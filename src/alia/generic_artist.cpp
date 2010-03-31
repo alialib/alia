@@ -327,40 +327,61 @@ font generic_artist::translate_standard_font(standard_font font) const
 {
     switch ((get_context().pass_state.style_code >> 4) & 0xf)
     {
+     case TITLE_STYLE_CODE:
+        switch (font)
+        {
+         case FIXED_FONT:
+            return alia::font("courier", 10 * get_context().font_scale_factor);
+         case NORMAL_FONT:
+         default:
+            return alia::font("georgia",
+                17 * get_context().font_scale_factor, font::BOLD);
+        }
+        break;
      case HEADING_STYLE_CODE:
         switch (font)
         {
          case FIXED_FONT:
-            return alia::font("courier",
-                10 * get_context().font_scale_factor);
+            return alia::font("courier", 10 * get_context().font_scale_factor);
          case NORMAL_FONT:
          default:
-            return alia::font("tahoma",
-                16 * get_context().font_scale_factor, alia::font::BOLD);
+            return alia::font("georgia",
+                15 * get_context().font_scale_factor, font::BOLD);
         }
         break;
      case SUBHEADING_STYLE_CODE:
         switch (font)
         {
          case FIXED_FONT:
-            return alia::font("courier",
-                10 * get_context().font_scale_factor);
+            return alia::font("courier", 10 * get_context().font_scale_factor);
          case NORMAL_FONT:
          default:
-            return alia::font("tahoma",
-                15 * get_context().font_scale_factor, alia::font::BOLD);
+            return alia::font("georgia",
+                12 * get_context().font_scale_factor, font::BOLD);
+        }
+        break;
+     case HIGHLIGHTED_STYLE_CODE:
+     case TEXT_CONTROL_STYLE_CODE:
+     case LIST_STYLE_CODE:
+        switch (font)
+        {
+         case FIXED_FONT:
+            return alia::font("courier", 10 * get_context().font_scale_factor);
+         case NORMAL_FONT:
+         default:
+            return alia::font("helvetica",
+                12 * get_context().font_scale_factor, 0, 1.1f);
         }
         break;
      default:
         switch (font)
         {
          case FIXED_FONT:
-            return alia::font("courier",
-                10 * get_context().font_scale_factor);
+            return alia::font("courier", 10 * get_context().font_scale_factor);
          case NORMAL_FONT:
          default:
-            return alia::font("tahoma",
-                13 * get_context().font_scale_factor);
+            return alia::font("helvetica",
+                12 * get_context().font_scale_factor, 0, 1.1f);
         }
         break;
     }
@@ -575,7 +596,7 @@ int generic_artist::get_scrollbar_width() const
 }
 int generic_artist::get_scrollbar_button_length() const
 {
-    return 17;
+    return 0;
 }
 int generic_artist::get_minimum_scrollbar_thumb_length() const
 {
@@ -618,12 +639,12 @@ void generic_artist::draw_scrollbar_thumb(artist_data_ptr& data,
 void generic_artist::draw_scrollbar_button(artist_data_ptr& data,
     point2i const& position, int axis, int which, widget_state state) const
 {
-    vector2i size;
-    size[axis] = get_scrollbar_button_length();
-    size[1 - axis] = get_scrollbar_width();
-    box2i rect(position, size);
-    draw_box(rect, state, axis);
-    draw_arrow(get_fg_color(state), rect, axis * 2 + which, 5);
+    //vector2i size;
+    //size[axis] = get_scrollbar_button_length();
+    //size[1 - axis] = get_scrollbar_width();
+    //box2i rect(position, size);
+    //draw_box(rect, state, axis);
+    //draw_arrow(get_fg_color(state), rect, axis * 2 + which, 5);
 }
 
 // junction
@@ -899,6 +920,54 @@ void generic_artist::draw_outline(box2i const& region,
     point2f poly[4];
     make_polygon(poly, adjusted_rect);
     get_surface().draw_line_loop(color, line_style(1, solid_line), poly, 4);
+}
+
+// PROGRESS BAR
+
+vector2i generic_artist::get_default_progress_bar_size() const
+{
+    return vector2i(100, 20);
+}
+vector2i generic_artist::get_minimum_progress_bar_size() const
+{
+    return vector2i(40, 20);
+}
+void generic_artist::draw_progress_bar(artist_data_ptr& data,
+    box2i const& region, double value) const
+{
+    draw_outline(region, active_style_colors->normal_fg);
+    box2i bar_rect(
+        region.corner + vector2i(2, 2),
+        region.size - vector2i(4, 4));
+    bar_rect.size[0] = int(bar_rect.size[0] * value + 0.5);
+    point2i poly[4];
+    make_polygon(poly, bar_rect);
+    get_surface().draw_filled_polygon(dark_blue, poly, 4);
+}
+
+// ICON BUTTONS
+
+static vector2i icon_button_size(15, 15);
+
+vector2i generic_artist::get_icon_button_size(artist_data_ptr& data,
+    standard_icon icon)
+{
+    return icon_button_size;
+}
+void generic_artist::draw_icon_button(artist_data_ptr& data,
+    standard_icon icon, point2i const& position, widget_state state)
+{
+    box2i region(position, icon_button_size);
+
+    point2i poly[4];
+    make_polygon(poly, region);
+    get_surface().draw_filled_polygon(get_bg_color(state), poly, 4);
+
+    if ((state & widget_states::FOCUSED) != 0)
+        draw_focus_rect(region);
+
+    rgba8 fg_color = get_fg_color(state);
+    // TODO
 }
 
 }

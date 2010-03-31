@@ -83,6 +83,16 @@ class generic_artist : public artist
     void draw_slider_thumb(artist_data_ptr& data, unsigned axis,
         point2i const& position, widget_state state) const;
 
+    vector2i get_default_progress_bar_size() const;
+    vector2i get_minimum_progress_bar_size() const;
+    void draw_progress_bar(artist_data_ptr& data,
+        box2i const& region, double value) const;
+
+    vector2i get_icon_button_size(artist_data_ptr& data,
+        standard_icon icon);
+    void draw_icon_button(artist_data_ptr& data, standard_icon icon,
+        point2i const& position, widget_state state);
+
     static unsigned const BACKGROUND_STYLE_CODE =           0x0;
     static unsigned const DIALOG_STYLE_CODE =               0x1;
     static unsigned const CONTENT_STYLE_CODE =              0x2;
