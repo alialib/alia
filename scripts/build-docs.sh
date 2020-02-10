@@ -6,7 +6,7 @@ set -e
 mkdir -p www
 cd www
 rm -rf *
-ln -s ../docs/* .
+cp ../docs/* .
 unzip favicon_io.zip && rm favicon_io.zip
-ln -s ../examples/asm-dom/build/*.js ../examples/asm-dom/build/*.wasm .
-ln -s ../examples/asm-dom/snippets/* .
+cp ../examples/asm-dom/build/*.js ../examples/asm-dom/build/*.wasm .
+cp ../examples/asm-dom/snippets/* .
