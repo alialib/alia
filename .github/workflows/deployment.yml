@@ -3,7 +3,7 @@ name: Deployment
 on:
   push:
     branches:
-      - main
+      - live
 
 env:
   EM_VERSION: 1.39.18
@@ -38,11 +38,8 @@ jobs:
           cd ..
           scripts/build-docs.sh
       - name: Deploy
-        uses: JamesIves/github-pages-deploy-action@3.7.1
+        uses: JamesIves/github-pages-deploy-action@4.1.0
         with:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BRANCH: gh-pages
-          FOLDER: www
-          CLEAN: true
-          SINGLE_COMMIT: true
-
+          branch: gh-pages
+          folder: www
+          single-commit: true
