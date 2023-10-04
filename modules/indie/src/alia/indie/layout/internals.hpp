@@ -8,9 +8,6 @@
 #include <alia/indie/layout/specification.hpp>
 #include <alia/indie/layout/traversal.hpp>
 
-// This file declares various internal types that are necessary to implement
-// the layout system and utilities for working with it.
-
 namespace alia { namespace indie {
 
 // layout_requirements stores the requirements for a layout element along a
