@@ -1,19 +1,3 @@
-# Add the core library.
-include_directories(src)
-if (ALIA_IS_MAIN_PROJECT)
-    set(ALIA_GLOB_OPTIONS "CONFIGURE_DEPENDS")
-else()
-    set(ALIA_GLOB_OPTIONS "")
-endif()
-file(GLOB_RECURSE ALIA_CORE_SRC_FILES ${ALIA_GLOB_OPTIONS} "src/*.cpp")
-add_library(alia_core STATIC ${ALIA_CORE_SRC_FILES})
-target_include_directories(alia_core PUBLIC src)
-target_compile_features(alia_core PUBLIC cxx_std_17)
-
-if (NOT ALIA_ENABLE_TESTING)
-    return()
-endif()
-
 find_package(Catch2 REQUIRED)
 
 # Add the unit test runner.
