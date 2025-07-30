@@ -5,11 +5,15 @@
 
 namespace alia {
 
-LayoutPlacementNode*
-resolve_layout(
-    LayoutScratchArena& scratch,
-    LayoutPlacementArena& arena,
-    LayoutNode& root_node,
-    Vec2 available_space);
+struct LayoutSystem
+{
+    InfiniteArena node_arena;
+    InfiniteArena scratch_arena;
+    LayoutContainer root;
+    InfiniteArena placement_arena;
+};
+
+void
+resolve_layout(LayoutSystem& system, Vec2 available_space);
 
 } // namespace alia
