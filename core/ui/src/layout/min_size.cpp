@@ -1,4 +1,4 @@
-#include <alia/ui/layout/min_size.hpp>
+#include <alia/ui/layout/modifiers/min_size.hpp>
 
 #include <alia/ui/context.hpp>
 
