@@ -259,11 +259,11 @@ msdf_engine_segment_info(
     *out = reinterpret_cast<msdf_text_block*>(block)->segments[index];
 }
 
-void
+alia_draw_id
 msdf_engine_draw_block_range(
     alia_text_engine* engine,
     alia_ui_context* ctx,
-    alia_instance_id id,
+    alia_draw_id first_id,
     alia_z_index z_index,
     alia_text_block* block_opaque,
     size_t byte_start,
@@ -272,10 +272,9 @@ msdf_engine_draw_block_range(
     alia_srgba8 color,
     alia_text_direction direction)
 {
-    // MSDF is LTR-only, so direction is ignored. Glyph commands use
-    // `ALIA_DRAW_ID_NONE`, so the caller's fragment ID is unused here.
+    // MSDF is LTR-only, so direction is ignored. Glyph quads aren't retained
+    // (they use `ALIA_DRAW_ID_NONE`), so no parts are used.
     (void) direction;
-    (void) id;
     auto const& eng = *reinterpret_cast<alia_msdf_text_engine*>(engine);
     auto const& block = *reinterpret_cast<msdf_text_block*>(block_opaque);
     msdf_font_data const& font = *block.font;
@@ -313,6 +312,7 @@ msdf_engine_draw_block_range(
         if (i + 1 < end)
             cursor.x += get_kerning(font, c, text[i + 1]) * scale;
     }
+    return first_id;
 }
 
 alia_text_engine_vtable const msdf_text_engine_vtable = {

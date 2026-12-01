@@ -29,9 +29,10 @@ fire_click_flare(
 // one for the active accumulation.
 constexpr uint32_t click_flare_part_count = 17;
 
-// Draw the click flares tracked by `bits`. The flares use the
+// Draw the click flares tracked by `bits`. The flares own the
 // `click_flare_part_count` draw parts starting at `first_id`.
-void
+// The return value is the next available draw ID.
+alia_draw_id
 render_click_flares(
     alia_ui_context* ctx,
     bitpack_ref<click_flare_bit_layout> bits,

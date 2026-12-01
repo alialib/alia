@@ -52,7 +52,7 @@ flare_alpha(float intensity, float peak)
     return (uint8_t) (a * 255.f + 0.5f);
 }
 
-void
+alia_draw_id
 render_click_flares(
     alia_ui_context* ctx,
     bitpack_ref<click_flare_bit_layout> bits,
@@ -151,6 +151,8 @@ render_click_flares(
             alia_srgba8_from_srgb8_alpha(
                 color, flare_alpha(scale_factor, peak)));
     }
+
+    return {first_id.instance, first_id.part + click_flare_part_count};
 }
 
 } // namespace alia
