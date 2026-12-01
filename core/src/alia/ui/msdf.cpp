@@ -59,38 +59,21 @@ require_glyph(msdf_font_data const& font, uint32_t unicode)
     return glyph;
 }
 
-// Glyph quads are rasterizer leaves, not retention units, so they carry
-// `ALIA_DRAW_ID_NONE`. Fragment/run identity belongs with a higher-level
-// command when one exists.
-static inline void
-emit_glyph_draw_command(
-    alia_ui_context* ctx,
-    alia_z_index z_index,
+// Compute the quad for `glyph` with the pen at `cursor`.
+static inline alia_msdf_glyph_quad
+make_glyph_quad(
     alia_msdf_glyph const& glyph,
     cached_glyph_data const& cached_glyph,
-    float sdf_scale,
     alia_vec2f cursor,
-    float scale,
-    alia_srgba8 color)
+    float scale)
 {
-    alia_box box;
-    box.min.x = cursor.x + glyph.plane_left * scale;
-    box.min.y = cursor.y - glyph.plane_top * scale;
-    box.size.x = (glyph.plane_right - glyph.plane_left) * scale;
-    box.size.y = (glyph.plane_top - glyph.plane_bottom) * scale;
-
-    auto* command = reinterpret_cast<alia_draw_msdf_glyph_command*>(
-        alia_draw_command_alloc(
-            ctx,
-            {ALIA_INSTANCE_ID_NONE, 0},
-            z_index,
-            ALIA_MSDF_MATERIAL_ID,
-            ALIA_MIN_ALIGNED_SIZE(sizeof(alia_draw_msdf_glyph_command))));
-    command->box = box;
-    command->color = color;
-    std::memcpy(
-        command->uv_rect, cached_glyph.uv_rect, sizeof(cached_glyph.uv_rect));
-    command->sdf_scale = sdf_scale;
+    alia_msdf_glyph_quad quad;
+    quad.box.min.x = cursor.x + glyph.plane_left * scale;
+    quad.box.min.y = cursor.y - glyph.plane_top * scale;
+    quad.box.size.x = (glyph.plane_right - glyph.plane_left) * scale;
+    quad.box.size.y = (glyph.plane_top - glyph.plane_bottom) * scale;
+    std::memcpy(quad.uv_rect, cached_glyph.uv_rect, sizeof(quad.uv_rect));
+    return quad;
 }
 
 float
@@ -100,6 +83,81 @@ get_kerning(msdf_font_data const& font, uint32_t left, uint32_t right)
     if (it != font.kerning.end())
         return it->second;
     return 0.0f;
+}
+
+// Allocate a glyph run command (with `glyph_count` quads) and return its
+// quads, which the caller must fill in.
+alia_msdf_glyph_quad*
+alloc_glyph_run(
+    alia_ui_context* ctx,
+    alia_draw_id id,
+    alia_z_index z_index,
+    uint32_t glyph_count,
+    alia_srgba8 color,
+    float sdf_scale)
+{
+    auto* run = reinterpret_cast<alia_draw_msdf_run_command*>(
+        alia_draw_command_alloc(
+            ctx,
+            id,
+            z_index,
+            ALIA_MSDF_MATERIAL_ID,
+            ALIA_MIN_ALIGNED_SIZE(
+                sizeof(alia_draw_msdf_run_command)
+                + sizeof(alia_msdf_glyph_quad) * glyph_count)));
+    run->color = color;
+    run->sdf_scale = sdf_scale;
+    run->glyph_count = glyph_count;
+    run->reserved = 0;
+    return reinterpret_cast<alia_msdf_glyph_quad*>(run + 1);
+}
+
+// Emit `text` as a single glyph run with draw ID `id` and the pen starting at
+// `cursor` (on the baseline). Control characters are skipped, and if there
+// are no visible glyphs, nothing is emitted.
+void
+emit_text_run(
+    alia_ui_context* ctx,
+    alia_draw_id id,
+    alia_z_index z_index,
+    msdf_font_data const& font,
+    alia_msdf_atlas_description const& atlas,
+    char const* text,
+    size_t length,
+    float scale,
+    alia_vec2f cursor,
+    alia_srgba8 color)
+{
+    uint32_t glyph_count = 0;
+    for (size_t i = 0; i != length; ++i)
+    {
+        if (text[i] >= 32)
+            ++glyph_count;
+    }
+    if (glyph_count == 0)
+        return;
+
+    alia_msdf_glyph_quad* quads = alloc_glyph_run(
+        ctx,
+        id,
+        z_index,
+        glyph_count,
+        color,
+        scale * atlas.distance_range / atlas.font_size);
+    for (size_t i = 0; i != length; ++i)
+    {
+        char const c = text[i];
+        if (c < 32)
+            continue;
+        uint32_t const unicode = static_cast<uint32_t>(c);
+        alia_msdf_glyph const& glyph = require_glyph(font, unicode);
+        auto const& cached_glyph
+            = font.glyph_cache.at(static_cast<int>(unicode));
+        *quads++ = make_glyph_quad(glyph, cached_glyph, cursor, scale);
+        cursor.x += glyph.advance * scale;
+        if (i + 1 < length)
+            cursor.x += get_kerning(font, c, text[i + 1]) * scale;
+    }
 }
 
 } // namespace
@@ -272,8 +330,7 @@ msdf_engine_draw_block_range(
     alia_srgba8 color,
     alia_text_direction direction)
 {
-    // MSDF is LTR-only, so direction is ignored. Glyph quads aren't retained
-    // (they use `ALIA_DRAW_ID_NONE`), so no parts are used.
+    // MSDF is LTR-only, so direction is ignored.
     (void) direction;
     auto const& eng = *reinterpret_cast<alia_msdf_text_engine*>(engine);
     auto const& block = *reinterpret_cast<msdf_text_block*>(block_opaque);
@@ -281,38 +338,26 @@ msdf_engine_draw_block_range(
     alia_msdf_atlas_description const& atlas = eng.atlas;
     float const scale = block.font_size;
 
+    // Each range is drawn as a single run command with its own part. The part
+    // is reserved even if the range has no visible glyphs, so the parts of
+    // later ranges don't depend on it.
+    size_t const end
+        = byte_end < block.text.size() ? byte_end : block.text.size();
     // `baseline_origin` is the pen position on the baseline in the current
     // frame's local space. Glyph planes are measured from the baseline, so no
     // ascender offset is added here.
-    alia_vec2f cursor = baseline_origin;
-    float const sdf_scale = scale * atlas.distance_range / atlas.font_size;
-
-    char const* text = block.text.data();
-    size_t const end
-        = byte_end < block.text.size() ? byte_end : block.text.size();
-    for (size_t i = byte_start; i < end; ++i)
-    {
-        char const c = text[i];
-        if (c < 32)
-            continue;
-        uint32_t const unicode = static_cast<uint32_t>(c);
-        alia_msdf_glyph const& glyph = require_glyph(font, unicode);
-        auto const& cached_glyph
-            = font.glyph_cache.at(static_cast<int>(unicode));
-        emit_glyph_draw_command(
-            ctx,
-            z_index,
-            glyph,
-            cached_glyph,
-            sdf_scale,
-            cursor,
-            scale,
-            color);
-        cursor.x += glyph.advance * scale;
-        if (i + 1 < end)
-            cursor.x += get_kerning(font, c, text[i + 1]) * scale;
-    }
-    return first_id;
+    emit_text_run(
+        ctx,
+        first_id,
+        z_index,
+        font,
+        atlas,
+        block.text.data() + byte_start,
+        end > byte_start ? end - byte_start : 0,
+        scale,
+        baseline_origin,
+        color);
+    return alia_draw_id_make(first_id.instance, first_id.part + 1);
 }
 
 alia_text_engine_vtable const msdf_text_engine_vtable = {
@@ -561,10 +606,11 @@ alia_msdf_break_text(
     return {end, x};
 }
 
-extern "C" void
+extern "C" alia_draw_id
 alia_msdf_draw_text(
     alia_msdf_text_engine* fonts,
     alia_ui_context* ctx,
+    alia_draw_id id,
     alia_z_index z_index,
     char const* text,
     size_t length,
@@ -574,43 +620,27 @@ alia_msdf_draw_text(
     size_t font_index)
 {
     msdf_font_data& font = fonts->fonts[font_index];
-    alia_msdf_atlas_description const& atlas = fonts->atlas;
-
-    alia_vec2f cursor = alia_vec2f_add(
+    alia_vec2f const cursor = alia_vec2f_add(
         position, alia_vec2f{0, font.metrics.ascender * scale});
-
-    float const sdf_scale = scale * atlas.distance_range / atlas.font_size;
-
-    for (size_t i = 0; i < length; ++i)
-    {
-        char const c = text[i];
-        if (c < 32)
-            continue;
-
-        uint32_t unicode = static_cast<uint32_t>(c);
-        alia_msdf_glyph const& glyph = require_glyph(font, unicode);
-        auto const& cached_glyph
-            = font.glyph_cache.at(static_cast<int>(unicode));
-        emit_glyph_draw_command(
-            ctx,
-            z_index,
-            glyph,
-            cached_glyph,
-            sdf_scale,
-            cursor,
-            scale,
-            color);
-
-        cursor.x += glyph.advance * scale;
-        if (i + 1 < length)
-            cursor.x += get_kerning(font, c, text[i + 1]) * scale;
-    }
+    emit_text_run(
+        ctx,
+        id,
+        z_index,
+        font,
+        fonts->atlas,
+        text,
+        length,
+        scale,
+        cursor,
+        color);
+    return alia_draw_id_make(id.instance, id.part + 1);
 }
 
-extern "C" void
+extern "C" alia_draw_id
 alia_msdf_draw_codepoint(
     alia_msdf_text_engine* fonts,
     alia_ui_context* ctx,
+    alia_draw_id id,
     alia_z_index z_index,
     uint32_t codepoint,
     float scale,
@@ -624,10 +654,15 @@ alia_msdf_draw_codepoint(
     auto const& cached_glyph
         = font.glyph_cache.at(static_cast<int>(codepoint));
 
-    alia_vec2f cursor = alia_vec2f_add(
+    alia_vec2f const cursor = alia_vec2f_add(
         position, alia_vec2f{0, font.metrics.ascender * scale});
-    float const sdf_scale = scale * atlas.distance_range / atlas.font_size;
-
-    emit_glyph_draw_command(
-        ctx, z_index, glyph, cached_glyph, sdf_scale, cursor, scale, color);
+    *alloc_glyph_run(
+        ctx,
+        id,
+        z_index,
+        1,
+        color,
+        scale * atlas.distance_range / atlas.font_size)
+        = make_glyph_quad(glyph, cached_glyph, cursor, scale);
+    return alia_draw_id_make(id.instance, id.part + 1);
 }
