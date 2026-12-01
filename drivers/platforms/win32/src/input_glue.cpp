@@ -346,7 +346,11 @@ alia_win32_enqueue_double_click(
 
 void
 alia_win32_enqueue_wheel(
-    alia_ui_system* ui, short wheel_delta, bool horizontal)
+    alia_ui_system* ui,
+    float x,
+    float y,
+    short wheel_delta,
+    bool horizontal)
 {
     ALIA_ASSERT(ui);
     float const notches = float(wheel_delta) / float(WHEEL_DELTA);
@@ -356,7 +360,7 @@ alia_win32_enqueue_wheel(
         delta.x = -notches * ALIA_SCROLL_PIXELS_PER_WHEEL_NOTCH;
     else
         delta.y = -notches * ALIA_SCROLL_PIXELS_PER_WHEEL_NOTCH;
-    alia_ui_enqueue_scroll(ui, delta);
+    alia_ui_enqueue_scroll(ui, {x, y}, delta);
 }
 
 void

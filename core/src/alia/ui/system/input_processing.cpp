@@ -71,10 +71,12 @@ alia_ui_enqueue_double_click(
 }
 
 void
-alia_ui_enqueue_scroll(alia_ui_system* ui, alia_vec2f delta)
+alia_ui_enqueue_scroll(
+    alia_ui_system* ui, alia_vec2f position, alia_vec2f delta)
 {
     ALIA_ASSERT(ui);
-    alia_event event = alia_make_scroll_input_event({.delta = delta});
+    alia_event event
+        = alia_make_scroll_input_event({.position = position, .delta = delta});
     alia_ui_enqueue_event(ui, &event);
 }
 

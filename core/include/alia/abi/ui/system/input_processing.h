@@ -41,10 +41,13 @@ alia_ui_enqueue_mouse_release(
     alia_button_t button,
     alia_kmods_t mods);
 
-// Enqueue scroll input. `delta` is in logical/surface pixels; see
+// Enqueue scroll input. `position` is the pointer position when the scroll
+// occurred (like the position of a mouse press), and the scroll is delivered
+// to whatever is under it. `delta` is in logical/surface pixels; see
 // `alia/abi/ui/input/scroll.h`.
 void
-alia_ui_enqueue_scroll(alia_ui_system* ui, alia_vec2f delta);
+alia_ui_enqueue_scroll(
+    alia_ui_system* ui, alia_vec2f position, alia_vec2f delta);
 
 // Enqueue a key press or release. `fields_present` selects which fields are
 // authoritative on the incoming side.

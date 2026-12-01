@@ -39,11 +39,17 @@ ALIA_API void
 alia_win32_enqueue_double_click(
     alia_ui_system* ui, float x, float y, alia_button_t button);
 
+// `x` and `y` are the pointer position in client coordinates. (Note that
+// WM_MOUSEWHEEL reports screen coordinates, so they must be converted.)
 // `wheel_delta` is in Win32 WHEEL_DELTA units (typically +/-120 per notch).
 // `horizontal` selects WM_MOUSEHWHEEL vs WM_MOUSEWHEEL.
 ALIA_API void
 alia_win32_enqueue_wheel(
-    alia_ui_system* ui, short wheel_delta, bool horizontal);
+    alia_ui_system* ui,
+    float x,
+    float y,
+    short wheel_delta,
+    bool horizontal);
 
 ALIA_API void
 alia_win32_enqueue_key(

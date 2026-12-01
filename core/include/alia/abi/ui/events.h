@@ -163,6 +163,9 @@ typedef struct alia_mouse_motion
 
 typedef struct alia_scroll_input
 {
+    // pointer position when the scroll occurred, in surface pixels - The
+    // scroll is delivered to whatever accepts scroll input at this position.
+    alia_vec2f position;
     // logical-pixel scroll motion in surface space - See
     // `alia/abi/ui/input/scroll.h`.
     alia_vec2f delta;
