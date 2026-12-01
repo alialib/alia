@@ -44,7 +44,7 @@ draw_radio_button_ring(
     float border_width_px,
     alia_srgb8 border_color,
     alia_instance_id id,
-    uint32_t sub_id)
+    uint32_t part)
 {
     float const d = radius_px * 2.f;
     alia_box const ring_box{
@@ -61,7 +61,7 @@ draw_radio_button_ring(
 
     alia_draw_box(
         ctx,
-        {id, sub_id},
+        {id, part},
         alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
         ring_box,
         paint);
@@ -126,13 +126,14 @@ render_radio_button(
 
     if (!is_disabled)
     {
+        // The flares use the parts after the radio button's own (0 to 2).
         render_click_flares(
             ctx,
             ALIA_NESTED_BITPACK(data.bits, click_flare),
             interaction_status,
             center,
             dot_srgb,
-            base_id,
+            alia_draw_id_make(base_id, 3),
             alia_px(ctx, style->flare_radius));
     }
 
@@ -282,7 +283,13 @@ alia_radio_button(
                                ? ALIA_INTERACTION_STATUS_ACTIVE
                                : 0));
             render_radio_button(
-                ctx, box, *data, selected, interaction_status, style, id.id);
+                ctx,
+                box,
+                *data,
+                selected,
+                interaction_status,
+                style,
+                id.instance);
             break;
         }
     }

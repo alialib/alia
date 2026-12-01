@@ -123,13 +123,6 @@ alia_substrate_use_memory(
 alia_instance_id
 alia_substrate_use_id(alia_kernel_context* ctx);
 
-// 'Use' a contiguous range of `count` instance IDs.
-// The returned ID is the first in the range. The caller can index into the
-// range with `alia_instance_id_at`. Passing a count of `0` is allowed, but it
-// doesn't allocate any IDs and the returned ID shouldn't be used.
-alia_instance_id
-alia_substrate_use_id_range(alia_kernel_context* ctx, uint32_t count);
-
 typedef enum
 {
     ALIA_SUBSTRATE_CLEAR_CACHE,

@@ -59,10 +59,9 @@ render_click_flares(
     alia_interaction_status_t state,
     alia_vec2f position,
     alia_srgb8 color,
-    alia_instance_id id,
+    alia_draw_id first_id,
     float radius)
 {
-    uint32_t const first_sub = alia_draw_id_animation_sub_base(bits.offset);
 
     alia_style_environment const* const env = alia_ctx_style(ctx)->environment;
     // Peak flare coverage is the highlight overlay baseline times FLARE_PEAK.
@@ -73,9 +72,9 @@ render_click_flares(
               alia_style_var(env, ALIA_STYLE_VAR_HIGHLIGHT_L))
         * alia_style_var(env, ALIA_STYLE_VAR_FLARE_PEAK);
 
-    // Within the animation band for `bits.offset`, click flares use [0, 8),
-    // press-and-hold flares use [8, 16), and active accumulation uses
-    // index 16.
+    // Relative to `first_id`, click flares use parts [0, 8), press-and-hold
+    // flares use [8, 16), and the active accumulation uses part 16. (See
+    // `click_flare_part_count`.)
     // TODO: Don't hardcode the maximum number of flares.
     alia_nanosecond_count flare_ticks_left[8];
     {
@@ -101,7 +100,7 @@ render_click_flares(
                 0.00001));
             alia_draw_circle(
                 ctx,
-                {id, first_sub + i},
+                {first_id.instance, first_id.part + i},
                 alia_z(ctx, ALIA_Z_PLANE_EFFECT),
                 position,
                 radius * radius_scale_factor,
@@ -122,7 +121,7 @@ render_click_flares(
             float intensity = float(ticks_left) / float(milliseconds(200));
             alia_draw_circle(
                 ctx,
-                {id, first_sub + 8u + i},
+                {first_id.instance, first_id.part + 8u + i},
                 alia_z(ctx, ALIA_Z_PLANE_EFFECT),
                 position,
                 radius,
@@ -145,7 +144,7 @@ render_click_flares(
             alia_animation_curve{0.2, 0, 1, 1}, scale_factor, 0.00001);
         alia_draw_circle(
             ctx,
-            {id, first_sub + 16u},
+            {first_id.instance, first_id.part + 16u},
             alia_z(ctx, ALIA_Z_PLANE_EFFECT),
             position,
             scale_factor * radius,

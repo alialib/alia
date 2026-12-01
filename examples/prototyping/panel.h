@@ -14,7 +14,8 @@ concrete_panel(
     Content&& content)
 {
     alia_box panel_box;
-    alia_instance_id const id = alia_element_use_id(alia_ctx_kernel(ctx)).id;
+    alia_instance_id const id
+        = alia_element_use_id(alia_ctx_kernel(ctx)).instance;
     column(ctx, provide_box(panel_box), flags, [&]() {
         if (alia_is_draw_pass(ctx))
         {

@@ -112,13 +112,14 @@ render_node_expander(
     flare_rgba.a = 255;
     alia_srgb8 const flare_srgb
         = alia_srgb8_make(flare_rgba.r, flare_rgba.g, flare_rgba.b);
+    // The flares use the parts after the node expander's own (0 and 1).
     render_click_flares(
         ctx,
         ALIA_NESTED_BITPACK(data.bits, click_flare),
         interaction_status,
         center,
         flare_srgb,
-        base_id,
+        alia_draw_id_make(base_id, 2),
         alia_px(ctx, style->flare_radius));
 }
 
@@ -248,7 +249,7 @@ alia_node_expander(
                 expanded_state,
                 interaction_status,
                 style,
-                id.id);
+                id.instance);
             break;
         }
     }

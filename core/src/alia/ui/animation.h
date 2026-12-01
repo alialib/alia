@@ -3,7 +3,7 @@
 
 #include <alia/impl/base/prelude.hpp>
 
-#include <alia/abi/kernel/instance_ids.h>
+#include <alia/abi/ui/drawing/ids.h>
 #include <alia/abi/ui/input/elements.h>
 #include <alia/impl/kernel/animation.hpp>
 
@@ -24,6 +24,13 @@ fire_click_flare(
     bitpack_ref<click_flare_bit_layout> bits,
     alia_button_t button = ALIA_BUTTON_LEFT);
 
+// number of draw parts that `render_click_flares` uses - This is the maximum
+// number of click flares, plus the same number of press-and-hold flares, plus
+// one for the active accumulation.
+constexpr uint32_t click_flare_part_count = 17;
+
+// Draw the click flares tracked by `bits`. The flares use the
+// `click_flare_part_count` draw parts starting at `first_id`.
 void
 render_click_flares(
     alia_ui_context* ctx,
@@ -31,7 +38,7 @@ render_click_flares(
     alia_interaction_status_t state,
     alia_vec2f position,
     alia_srgb8 color,
-    alia_instance_id id,
+    alia_draw_id first_id,
     float radius = 32);
 
 } // namespace alia

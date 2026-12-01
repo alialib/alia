@@ -261,18 +261,13 @@ page_area(
 }
 
 // Return the element ID for one part of a scrollbar. The parts for both axes
-// are carved from a single ID range starting at `scrollbar_base`.
+// are parts of the scroll view's own element ID (`view_id`), which keeps part
+// 0 for itself.
 static alia_element_id
-scrollbar_part_id(
-    alia_ui_context* ctx,
-    alia_instance_id scrollbar_base,
-    unsigned axis,
-    unsigned slot)
+scrollbar_part_id(alia_element_id view_id, unsigned axis, unsigned slot)
 {
     ALIA_ASSERT(axis < 2 && slot < 5);
-    return alia_element_id_here(
-        alia_ctx_kernel(ctx),
-        alia_instance_id_at(scrollbar_base, axis * 5 + slot));
+    return alia_element_id_with_part(view_id, 1 + axis * 5 + slot);
 }
 
 static void
@@ -320,7 +315,6 @@ static void
 draw_scrollbar(
     alia_ui_context* ctx,
     alia_element_id base_id,
-    alia_instance_id scrollbar_base,
     scroll_view_state& data,
     scroll_view_placement const& p,
     unsigned axis)
@@ -332,13 +326,13 @@ draw_scrollbar(
     alia_box const btn1 = button_area(data, p, axis, true);
     alia_interaction_status_t const thumb_status
         = alia_element_get_interaction_status(
-            ctx, scrollbar_part_id(ctx, scrollbar_base, axis, 0), 0);
+            ctx, scrollbar_part_id(base_id, axis, 0), 0);
 
     // Gutter scrollbars share BACKGROUND. Primitive emission order stacks
     // track, thumb, buttons, then arrow glyphs within the plane.
     alia_z_index const z = alia_z(ctx, ALIA_Z_PLANE_BACKGROUND);
 
-    alia_instance_id const draw_base = base_id.id;
+    alia_instance_id const draw_base = base_id.instance;
     uint32_t const draw_sub0 = 64u + axis * 8u;
 
     alia_draw_rounded_box(
@@ -394,7 +388,6 @@ static void
 do_scrollbar_pass(
     alia_ui_context* ctx,
     alia_element_id base_id,
-    alia_instance_id scrollbar_base,
     scroll_view_state& data,
     scroll_view_placement const& p,
     unsigned axis)
@@ -403,16 +396,11 @@ do_scrollbar_pass(
         return;
 
     auto& bar = data.bar[axis];
-    alia_element_id const thumb_id
-        = scrollbar_part_id(ctx, scrollbar_base, axis, 0);
-    alia_element_id const btn0_id
-        = scrollbar_part_id(ctx, scrollbar_base, axis, 1);
-    alia_element_id const btn1_id
-        = scrollbar_part_id(ctx, scrollbar_base, axis, 2);
-    alia_element_id const page0_id
-        = scrollbar_part_id(ctx, scrollbar_base, axis, 3);
-    alia_element_id const page1_id
-        = scrollbar_part_id(ctx, scrollbar_base, axis, 4);
+    alia_element_id const thumb_id = scrollbar_part_id(base_id, axis, 0);
+    alia_element_id const btn0_id = scrollbar_part_id(base_id, axis, 1);
+    alia_element_id const btn1_id = scrollbar_part_id(base_id, axis, 2);
+    alia_element_id const page0_id = scrollbar_part_id(base_id, axis, 3);
+    alia_element_id const page1_id = scrollbar_part_id(base_id, axis, 4);
 
     // Keep the physical position in sync on every pass so that elements and
     // draw commands are always output from the same values.
@@ -479,7 +467,7 @@ do_scrollbar_pass(
             ctx, page1_id, &page1, ALIA_Z_PLANE_BACKGROUND, ALIA_REGION_MOUSE);
 
         if (alia_is_draw_pass(ctx))
-            draw_scrollbar(ctx, base_id, scrollbar_base, data, p, axis);
+            draw_scrollbar(ctx, base_id, data, p, axis);
     }
 }
 
@@ -726,9 +714,6 @@ alia_scroll_view_begin(
     }
     scope.data = data;
     scope.id = alia_element_use_id(alia_ctx_kernel(ctx));
-    // Reserve the IDs for both axes' scrollbar parts.
-    alia_instance_id const scrollbar_base
-        = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 10);
 
     // On surfaces with native scrolling, the platform provides the scrollbars
     // and owns the scroll offset.
@@ -855,8 +840,7 @@ alia_scroll_view_begin(
 
         for (unsigned axis = 0; axis != 2; ++axis)
         {
-            do_scrollbar_pass(
-                ctx, scope.id, scrollbar_base, *data, scope.placement, axis);
+            do_scrollbar_pass(ctx, scope.id, *data, scope.placement, axis);
         }
     }
 

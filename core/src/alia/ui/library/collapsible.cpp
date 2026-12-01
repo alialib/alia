@@ -220,7 +220,7 @@ alia_collapsible_begin(
         alia_vec2f const content_offset{0.f, -offset};
         alia_geometry_push_clip_box(
             ctx,
-            alia_draw_id_make(scope.id.id, 0),
+            alia_draw_id_make(scope.id.instance, 0),
             alia_box_translate(
                 scope.placement.window, alia_ctx_geometry(ctx)->offset));
         alia_geometry_push_translation(ctx, content_offset);

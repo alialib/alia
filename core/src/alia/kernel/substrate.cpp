@@ -240,19 +240,6 @@ take_identity_slot(alia_substrate_block_traversal_state& block)
     return alia_instance_id_at(block_id_base(block), index);
 }
 
-static alia_instance_id
-take_identity_range(
-    alia_substrate_block_traversal_state& block, uint32_t count)
-{
-    ALIA_ASSERT(
-        block.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY
-        || block.identity_index + count <= block.spec.identity_count);
-    alia_instance_id const base
-        = alia_instance_id_at(block_id_base(block), block.identity_index);
-    block.identity_index += count;
-    return base;
-}
-
 void
 add_cleanup_record(
     alia_kernel_context* ctx,
@@ -672,13 +659,6 @@ alia_substrate_use_id(alia_kernel_context* ctx)
 {
     auto& traversal = *alia_ctx_substrate(ctx);
     return take_identity_slot(traversal.block);
-}
-
-alia_instance_id
-alia_substrate_use_id_range(alia_kernel_context* ctx, uint32_t count)
-{
-    auto& traversal = *alia_ctx_substrate(ctx);
-    return take_identity_range(traversal.block, count);
 }
 
 alia_substrate_usage_result

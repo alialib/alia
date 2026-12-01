@@ -739,7 +739,7 @@ test_substrate_generations(void)
 }
 
 static void
-test_substrate_use_id_range(void)
+test_substrate_use_consecutive_ids(void)
 {
     substrate_fixture t;
     substrate_fixture_init(&t);
@@ -758,21 +758,13 @@ test_substrate_use_id_range(void)
         = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
     TEST_CHECK(alia_instance_id_is_valid(single));
 
-    alia_instance_id const range
-        = alia_substrate_use_id_range(alia_ctx_kernel(&t.ctx), 3);
-    TEST_CHECK(alia_instance_id_is_valid(range));
-    TEST_CHECK(alia_instance_id_equal(range, alia_instance_id_at(single, 1)));
-    TEST_CHECK(alia_instance_id_is_valid(alia_instance_id_at(range, 1)));
-    TEST_CHECK(alia_instance_id_is_valid(alia_instance_id_at(range, 2)));
-
-    alia_instance_id const next
-        = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
-    TEST_CHECK(alia_instance_id_equal(next, alia_instance_id_at(range, 3)));
-
-    // A zero-length range does not consume slots.
-    TEST_CHECK(alia_instance_id_equal(
-        alia_substrate_use_id_range(alia_ctx_kernel(&t.ctx), 0),
-        alia_instance_id_at(single, 5)));
+    // IDs within a block are handed out consecutively.
+    for (uint32_t i = 1; i != 5; ++i)
+    {
+        TEST_CHECK(alia_instance_id_equal(
+            alia_substrate_use_id(alia_ctx_kernel(&t.ctx)),
+            alia_instance_id_at(single, i)));
+    }
 
     (void) alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
@@ -805,10 +797,11 @@ test_substrate_id_pool_commit(void)
 
     alia_instance_id const first
         = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
-    alia_instance_id const range
-        = alia_substrate_use_id_range(alia_ctx_kernel(&t.ctx), 2);
+    alia_instance_id const second
+        = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
+    (void) alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
     TEST_CHECK(alia_instance_id_equal(first, pool_before));
-    TEST_CHECK(alia_instance_id_equal(range, alia_instance_id_at(first, 1)));
+    TEST_CHECK(alia_instance_id_equal(second, alia_instance_id_at(first, 1)));
 
     (void) alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
@@ -859,7 +852,8 @@ test_substrate_id_ranges_unique_across_blocks(void)
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child_a, &child_a_spec);
     alia_instance_id const child_a_base
-        = alia_substrate_use_id_range(alia_ctx_kernel(&t.ctx), 2);
+        = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
+    (void) alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
     (void) alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
     alia_substrate_begin_block(
@@ -901,7 +895,8 @@ test_substrate_ids_stable_on_normal_pass(void)
     alia_instance_id const init_a
         = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
     alia_instance_id const init_b
-        = alia_substrate_use_id_range(alia_ctx_kernel(&t.ctx), 2);
+        = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
+    (void) alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
     (void) alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
     alia_instance_id const pool_after_init = pool->next;
@@ -913,7 +908,8 @@ test_substrate_ids_stable_on_normal_pass(void)
     alia_instance_id const normal_a
         = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
     alia_instance_id const normal_b
-        = alia_substrate_use_id_range(alia_ctx_kernel(&t.ctx), 2);
+        = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
+    (void) alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
     (void) alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
     TEST_CHECK(alia_instance_id_equal(normal_a, init_a));
@@ -960,7 +956,8 @@ test_substrate_ids_discovery_does_not_carve_pool(void)
     alia_instance_id const disc_a
         = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
     alia_instance_id const disc_b
-        = alia_substrate_use_id_range(alia_ctx_kernel(&t.ctx), 2);
+        = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
+    (void) alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
     TEST_CHECK(alia_instance_id_is_valid(disc_a));
     TEST_CHECK(alia_instance_id_equal(disc_b, alia_instance_id_at(disc_a, 1)));
 
@@ -976,7 +973,8 @@ test_substrate_ids_discovery_does_not_carve_pool(void)
     alia_instance_id const init_a
         = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
     alia_instance_id const init_b
-        = alia_substrate_use_id_range(alia_ctx_kernel(&t.ctx), 2);
+        = alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
+    (void) alia_substrate_use_id(alia_ctx_kernel(&t.ctx));
     (void) alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
     TEST_CHECK(alia_instance_id_equal(init_a, pool_before));
@@ -1669,7 +1667,8 @@ traverse_logged_blocks(
         &root_spec);
     alia_substrate_anchor* child = alia_substrate_use_anchor(kernel);
     alia_substrate_begin_block(kernel, child, &child_spec);
-    *child_ids = alia_substrate_use_id_range(kernel, 2);
+    *child_ids = alia_substrate_use_id(kernel);
+    (void) alia_substrate_use_id(kernel);
     alia_substrate_usage_result obj = alia_substrate_use_object(
         kernel,
         sizeof(test_object),
@@ -1874,7 +1873,7 @@ substrate_tests(void)
     test_substrate_path_for_object_discovery();
     test_substrate_path_capture_smoke();
     test_substrate_generations();
-    test_substrate_use_id_range();
+    test_substrate_use_consecutive_ids();
     test_substrate_id_pool_commit();
     test_substrate_id_ranges_unique_across_blocks();
     test_substrate_ids_stable_on_normal_pass();

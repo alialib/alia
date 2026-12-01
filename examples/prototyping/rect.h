@@ -45,7 +45,7 @@ do_rect(
             }
             alia_draw_squircle(
                 ctx,
-                {id.id, 0},
+                {id.instance, 0},
                 z_index,
                 box,
                 box.size.x / 2,
@@ -81,7 +81,7 @@ do_rect_with_offset(
     {
         alia_draw_rounded_box(
             ctx,
-            {id.id, 0},
+            {id.instance, 0},
             z_index,
             box,
             alia_srgba8_from_srgb8(color),

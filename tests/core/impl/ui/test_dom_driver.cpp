@@ -1101,7 +1101,7 @@ dom_leaf(alia_ui_context* ctx, alia_element_id id, alia_box box)
     {
         alia_draw_rounded_box(
             ctx,
-            {id.id, 0},
+            {id.instance, id.part},
             alia_z(ctx, ALIA_Z_PLANE_CONTENT),
             box,
             {90, 90, 90, 255},
@@ -1122,9 +1122,9 @@ TEST_CASE(
 
     dom_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 2);
-        scroll_id = alia_element_id_make(alia_instance_id_at(base, 0), 0);
-        target = alia_element_id_make(alia_instance_id_at(base, 1), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        scroll_id = alia_element_id_make(base, 0, 0);
+        target = alia_element_id_make(base, 1, 0);
         if (alia::is_refresh_event(*ctx))
             return;
 
@@ -1148,7 +1148,7 @@ TEST_CASE(
         alia_box const clip = alia_box_translate(
             {{0.f, 0.f}, {200.f, 150.f}}, alia_ctx_geometry(ctx)->offset);
         alia_geometry_push_clip_box(
-            ctx, alia_draw_id_make(target.id, 1), clip);
+            ctx, alia_draw_id_make(target.instance, 1), clip);
         alia_geometry_push_translation(ctx, {0.f, 40.f});
         dom_leaf(ctx, target, {{10.f, 60.f}, {50.f, 20.f}});
         alia_geometry_pop_translation(ctx);
@@ -1203,10 +1203,10 @@ TEST_CASE("DOM driver embeds GPU surfaces and the core hit-tests them")
 
     dom_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 3);
-        surface_id = alia_instance_id_at(base, 0);
-        gpu_target = alia_element_id_make(alia_instance_id_at(base, 1), 0);
-        dom_target = alia_element_id_make(alia_instance_id_at(base, 2), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        surface_id = base;
+        gpu_target = alia_element_id_make(base, 1, 0);
+        dom_target = alia_element_id_make(base, 2, 0);
         if (alia::is_refresh_event(*ctx))
             return;
 
@@ -1269,9 +1269,9 @@ TEST_CASE("DOM driver places overlays in the root container")
 
     dom_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 2);
-        scroll_id = alia_element_id_make(alia_instance_id_at(base, 0), 0);
-        popup = alia_element_id_make(alia_instance_id_at(base, 1), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        scroll_id = alia_element_id_make(base, 0, 0);
+        popup = alia_element_id_make(base, 1, 0);
         if (alia::is_refresh_event(*ctx))
             return;
 
@@ -1307,6 +1307,46 @@ TEST_CASE("DOM driver places overlays in the root container")
     CHECK(alia_element_id_equal(rig.ui->input.hot_element, popup));
 }
 
+TEST_CASE("DOM driver gives each part of an instance its own hit node")
+{
+    // These stand in for the data points of a chart, which share one instance
+    // ID and are numbered by part.
+    alia_element_id chart = ALIA_ELEMENT_ID_NONE;
+    auto point_box = [](uint32_t i) -> alia_box {
+        return {{10.f + 30.f * float(i), 10.f}, {20.f, 20.f}};
+    };
+
+    dom_test_rig rig({200, 100}, [&](alia_ui_context* ctx) {
+        chart = alia_element_use_id(alia_ctx_kernel(ctx));
+        if (alia::is_refresh_event(*ctx))
+            return;
+        for (uint32_t i = 0; i != 3; ++i)
+            dom_leaf(ctx, alia_element_id_with_part(chart, i), point_box(i));
+    });
+
+    rig.step_frame();
+
+    std::vector<alia_dom_node_id> nodes;
+    for (uint32_t i = 0; i != 3; ++i)
+    {
+        CAPTURE(i);
+        alia_element_id const point = alia_element_id_with_part(chart, i);
+        alia_dom_node_id const node
+            = alia_dom_driver_node_for_element(rig.driver, point);
+        REQUIRE(node != 0);
+        CHECK(std::find(nodes.begin(), nodes.end(), node) == nodes.end());
+        nodes.push_back(node);
+        CHECK(alia_element_id_equal(
+            alia_dom_driver_element_for_node(rig.driver, node), point));
+
+        alia_box const box = point_box(i);
+        rig.pointer_move(
+            box.min.x + box.size.x * 0.5f, box.min.y + box.size.y * 0.5f);
+        rig.step_frame();
+        CHECK(alia_element_id_equal(rig.ui->input.hot_element, point));
+    }
+}
+
 TEST_CASE("DOM driver moves nodes out of clip containers that go away")
 {
     // This is what happens when a collapsible finishes animating: while it
@@ -1318,14 +1358,14 @@ TEST_CASE("DOM driver moves nodes out of clip containers that go away")
 
     dom_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 1);
-        target = alia_element_id_make(alia_instance_id_at(base, 0), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        target = alia_element_id_make(base, 0, 0);
         if (alia::is_refresh_event(*ctx))
             return;
         alia_box const clip = clipped ? alia_box{{0.f, 0.f}, {300.f, 60.f}}
                                       : alia_box{{0.f, 0.f}, {300.f, 200.f}};
         alia_geometry_push_clip_box(
-            ctx, alia_draw_id_make(target.id, 1), clip);
+            ctx, alia_draw_id_make(target.instance, 1), clip);
         dom_leaf(ctx, target, {{20.f, 20.f}, {80.f, 30.f}});
         alia_geometry_pop_clip_box(ctx);
     });

@@ -370,7 +370,7 @@ alia_button_begin(
                     alia_ctx_geometry(ctx)->scale);
             alia_draw_box(
                 ctx,
-                {id.id, 0},
+                {id.instance, 0},
                 z,
                 scope.box,
                 {.fill_color = paint.fill,

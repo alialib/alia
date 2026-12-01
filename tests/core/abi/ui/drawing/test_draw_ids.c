@@ -14,10 +14,10 @@ test_draw_id_from_instance(void)
 
     alia_draw_id a = alia_draw_id_make(base, 1);
     alia_draw_id b = alia_draw_id_make(base, 2);
-    TEST_CHECK(alia_instance_id_equal(a.id, base));
-    TEST_CHECK(alia_instance_id_equal(b.id, base));
-    TEST_CHECK(a.sub_id == 1);
-    TEST_CHECK(b.sub_id == 2);
+    TEST_CHECK(alia_instance_id_equal(a.instance, base));
+    TEST_CHECK(alia_instance_id_equal(b.instance, base));
+    TEST_CHECK(a.part == 1);
+    TEST_CHECK(b.part == 2);
     TEST_CHECK(!alia_draw_id_equal(a, b));
     TEST_CHECK(!alia_draw_id_equal(a, alia_draw_id_make(base, 0)));
 }
