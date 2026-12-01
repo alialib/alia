@@ -2,6 +2,9 @@
 #include <alia/abi/kernel/ids.h>
 #include <alia/abi/kernel/signal.h>
 #include <alia/abi/ui/context.h>
+#include <alia/abi/ui/display/list.h>
+#include <alia/abi/ui/drawing/materials.h>
+#include <alia/abi/ui/drawing/text_runs.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/styling/context_api.h>
@@ -39,11 +42,17 @@ struct fake_text_engine
     float line_height = 1.2f;
     int prepare_count = 0;
     std::vector<fake_draw> draws;
+    // If this is set, ranges are drawn as text runs (as an engine serving a
+    // renderer with its own text rendering would). `typeface` is the
+    // typeface that the runs are attributed to.
+    bool emit_runs = false;
+    alia_typeface_id typeface = ALIA_TYPEFACE_ID_INVALID;
 };
 
 struct fake_text_block
 {
     std::string text;
+    float font_size;
     float advance;
     std::vector<alia_text_segment> segments;
 };
@@ -79,15 +88,15 @@ alia_text_block*
 fake_prepare_block(
     alia_text_engine* engine,
     void*,
-    float,
+    float font_size,
     alia_text_direction,
     char const* utf8,
     size_t length)
 {
     fake_text_engine& e = fake_engine_from(engine);
     ++e.prepare_count;
-    auto* block
-        = new fake_text_block{std::string(utf8, length), e.advance, {}};
+    auto* block = new fake_text_block{
+        std::string(utf8, length), font_size, e.advance, {}};
     size_t start = 0;
     for (size_t i = 0; i <= length; ++i)
     {
@@ -141,18 +150,35 @@ fake_segment_info(
 alia_draw_id
 fake_draw_block_range(
     alia_text_engine* engine,
-    alia_ui_context*,
+    alia_ui_context* ctx,
     alia_draw_id first_id,
-    alia_z_index,
-    alia_text_block*,
+    alia_z_index z_index,
+    alia_text_block* block,
     size_t byte_start,
     size_t byte_end,
-    alia_vec2f,
-    alia_srgba8,
-    alia_text_direction)
+    alia_vec2f baseline_origin,
+    alia_srgba8 color,
+    alia_text_direction direction)
 {
-    fake_engine_from(engine).draws.push_back(
-        fake_draw{first_id, byte_start, byte_end});
+    fake_text_engine& e = fake_engine_from(engine);
+    e.draws.push_back(fake_draw{first_id, byte_start, byte_end});
+    if (!e.emit_runs)
+        return alia_draw_id_make(first_id.instance, first_id.part + 1);
+
+    fake_text_block const& b = fake_block_from(block);
+    alia_text_run_desc const run = {
+        .text = b.text.data() + byte_start,
+        .length = byte_end - byte_start,
+        .typeface = e.typeface,
+        .font_size = b.font_size,
+        .color = color,
+        .direction = direction,
+        .baseline_origin = baseline_origin,
+        .advance_width = b.advance * float(byte_end - byte_start),
+        .ascender = b.font_size * 0.8f,
+        .descender = b.font_size * 0.2f,
+    };
+    alia_draw_text_run(ctx, first_id, z_index, &run);
     return alia_draw_id_make(first_id.instance, first_id.part + 1);
 }
 
@@ -318,6 +344,67 @@ TEST_CASE("text: each range of text is drawn with its own part")
         CAPTURE(i);
         CHECK(alia_draw_id_equal(second[i].first_id, first[i].first_id));
     }
+}
+
+TEST_CASE("text: engines can draw ranges as text runs")
+{
+    fake_text_engine engine;
+    engine.base.vtable = &fake_text_engine_vtable;
+    engine.emit_runs = true;
+
+    text_test_rig rig([&](alia_ui_context* ctx) {
+        // Text is only split into fragments within a flow.
+        alia_layout_flow_begin(ctx, ALIA_FILL_X, 0.f, 0.f, 0.f);
+        alia_text(
+            ctx,
+            0,
+            alia_text_input_signal_make(
+                "one\ntwo\nthree",
+                ALIA_TEXT_LENGTH_NULL_TERMINATED,
+                alia_id_view{}),
+            nullptr);
+        alia_layout_flow_end(ctx);
+    });
+
+    engine.typeface = alia_register_typeface(rig.ui, &engine.base, nullptr);
+    alia_ui_set_default_font(
+        rig.ui, ALIA_SURFACE_KIND_GPU, alia_font{engine.typeface, 10.f});
+    alia_ui_system_update(rig.ui);
+
+    alia_display_list const* list
+        = alia_ui_latest_display_list(rig.ui, ALIA_OUTPUT_DRAW);
+    REQUIRE(list != nullptr);
+    std::vector<alia_draw_command_header const*> runs;
+    for (alia_command_index i = 0; i != list->header_count; ++i)
+    {
+        if (list->headers[i].material == ALIA_TEXT_RUN_MATERIAL_ID)
+            runs.push_back(&list->headers[i]);
+    }
+    REQUIRE(runs.size() == 3);
+
+    char const* const expected[] = {"one", "two", "three"};
+    for (uint32_t i = 0; i != 3; ++i)
+    {
+        CAPTURE(i);
+        alia_draw_command_header const& header = *runs[i];
+        CHECK(header.draw_id.part == i);
+        auto const* run = reinterpret_cast<alia_draw_text_run_command const*>(
+            list->payloads + header.payload_offset);
+        CHECK(
+            std::string(alia_text_run_bytes(run), run->length) == expected[i]);
+        CHECK(run->typeface == engine.typeface);
+        CHECK(run->font_size == doctest::Approx(10.f));
+        CHECK(run->direction == ALIA_TEXT_DIRECTION_LTR);
+        CHECK(run->box.size.x == doctest::Approx(10.f * float(run->length)));
+        CHECK(run->box.size.y == doctest::Approx(10.f));
+        CHECK(run->box.min.y == doctest::Approx(run->baseline_origin.y - 8.f));
+    }
+    // The lines are stacked.
+    auto const* first = reinterpret_cast<alia_draw_text_run_command const*>(
+        list->payloads + runs[0]->payload_offset);
+    auto const* second = reinterpret_cast<alia_draw_text_run_command const*>(
+        list->payloads + runs[1]->payload_offset);
+    CHECK(second->baseline_origin.y > first->baseline_origin.y);
 }
 
 TEST_CASE("text: each kind of surface has its own default font")

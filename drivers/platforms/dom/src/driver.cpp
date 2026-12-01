@@ -5,6 +5,7 @@
 #include <alia/abi/ui/drawing/commands.h>
 #include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
+#include <alia/abi/ui/drawing/text_runs.h>
 #include <alia/abi/ui/system/platform.h>
 #include <alia/abi/ui/system/renderer.h>
 
@@ -12,6 +13,7 @@
 #include <cmath>
 #include <cstring>
 #include <new>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -30,6 +32,7 @@ enum class item_kind : uint8_t
     scroll_content = 4,
     clip = 5,
     surface = 6,
+    text = 7,
 };
 
 struct item_key
@@ -125,10 +128,27 @@ surface_item_key(alia_instance_id id) noexcept
 }
 
 inline item_key
+text_item_key(alia_draw_id id) noexcept
+{
+    return item_key{
+        .kind = item_kind::text, .a = id.instance.value, .b = id.part};
+}
+
+inline item_key
 clip_item_key(alia_draw_id id) noexcept
 {
     return item_key{
         .kind = item_kind::clip, .a = id.instance.value, .b = id.part};
+}
+
+inline bool
+text_style_equal(
+    alia_dom_text_style const& a, alia_dom_text_style const& b) noexcept
+{
+    return a.typeface == b.typeface && a.font_size == b.font_size
+        && a.color.r == b.color.r && a.color.g == b.color.g
+        && a.color.b == b.color.b && a.color.a == b.color.a
+        && a.baseline == b.baseline && a.direction == b.direction;
 }
 
 inline bool
@@ -221,6 +241,12 @@ struct retained_dom_node
 
     // for SCROLL_VIEW nodes: inner content wrapper node ID
     alia_dom_node_id scroll_content_node = 0;
+
+    // for TEXT nodes: the content and style that were last sent
+    bool has_text = false;
+    std::string text;
+    bool has_text_style = false;
+    alia_dom_text_style text_style = {};
 };
 
 struct scroll_state_entry
@@ -321,6 +347,8 @@ struct alia_dom_driver
 
     // pending mutation buffer
     std::vector<alia_dom_op> ops;
+    // text that the pending `SET_TEXT` ops refer to
+    std::vector<char> op_text;
 
     // statistics from the most recent update
     uint32_t last_node_count = 0;
@@ -444,6 +472,47 @@ sync_z_index(alia_dom_driver& p, retained_dom_node& node, int32_t z_index)
         op.kind = ALIA_DOM_OP_SET_Z_INDEX;
         op.node = node.id;
         op.z_index = z_index;
+        emit_op(p, op);
+    }
+}
+
+void
+sync_text(
+    alia_dom_driver& p,
+    retained_dom_node& node,
+    char const* text,
+    size_t length)
+{
+    if (node.has_text && node.text.size() == length
+        && std::memcmp(node.text.data(), text, length) == 0)
+    {
+        return;
+    }
+    node.has_text = true;
+    node.text.assign(text, length);
+    alia_dom_op op{};
+    op.kind = ALIA_DOM_OP_SET_TEXT;
+    op.node = node.id;
+    op.text.offset = static_cast<uint32_t>(p.op_text.size());
+    op.text.length = static_cast<uint32_t>(length);
+    p.op_text.insert(p.op_text.end(), text, text + length);
+    emit_op(p, op);
+}
+
+void
+sync_text_style(
+    alia_dom_driver& p,
+    retained_dom_node& node,
+    alia_dom_text_style const& style)
+{
+    if (!node.has_text_style || !text_style_equal(node.text_style, style))
+    {
+        node.has_text_style = true;
+        node.text_style = style;
+        alia_dom_op op{};
+        op.kind = ALIA_DOM_OP_SET_TEXT_STYLE;
+        op.node = node.id;
+        op.text_style = style;
         emit_op(p, op);
     }
 }
@@ -952,7 +1021,51 @@ finish_container(alia_dom_driver& p, alia_dom_node_id container_id)
 }
 
 void
-present_paint_command(
+present_text_run_command(
+    alia_dom_driver& p,
+    alia_display_list const& list,
+    alia_draw_command_header const& header,
+    alia_dom_node_id container_id,
+    alia_vec2f container_origin)
+{
+    auto const& run = *reinterpret_cast<alia_draw_text_run_command const*>(
+        list.payloads + header.payload_offset);
+    if (sizeof(run) + run.length > header.payload_size)
+        return;
+
+    alia_display_scope const& scope = list.scopes[header.scope];
+    alia_box const frame_box = alia_box_translate(run.box, scope.origin);
+    alia_box const local_box
+        = {.min = alia_vec2f_sub(frame_box.min, container_origin),
+           .size = frame_box.size};
+
+    // Every DOM node is keyed by a real identity, so text runs need draw IDs.
+    alia_draw_id const did = alia_draw_header_id(&header);
+    ALIA_ASSERT(alia_draw_id_is_valid(did));
+
+    alia_dom_node_id const id = present_keyed_child(
+        p,
+        container_id,
+        text_item_key(did),
+        ALIA_DOM_NODE_TEXT,
+        ALIA_ELEMENT_ID_NONE);
+    retained_dom_node& node = node_at(p, id);
+    sync_bounds(p, node, local_box);
+    sync_z_index(p, node, static_cast<int32_t>(header.z));
+    sync_text(p, node, alia_text_run_bytes(&run), run.length);
+    sync_text_style(
+        p,
+        node,
+        alia_dom_text_style{
+            .typeface = run.typeface,
+            .font_size = run.font_size,
+            .color = run.color,
+            .baseline = run.baseline_origin.y - run.box.min.y,
+            .direction = run.direction});
+}
+
+void
+present_draw_command(
     alia_dom_driver& p,
     alia_display_list const& list,
     alia_command_index cmd_index,
@@ -960,10 +1073,16 @@ present_paint_command(
     alia_vec2f container_origin)
 {
     alia_draw_command_header const& header = list.headers[cmd_index];
-    // Only the primitive material can be expressed as DOM nodes so far.
-    if (header.material != ALIA_PRIMITIVE_MATERIAL_ID)
-        return;
     if (header.payload_offset + header.payload_size > list.payload_size)
+        return;
+    // Only the primitive and text run materials can be expressed as DOM nodes.
+    if (header.material == ALIA_TEXT_RUN_MATERIAL_ID)
+    {
+        present_text_run_command(
+            p, list, header, container_id, container_origin);
+        return;
+    }
+    if (header.material != ALIA_PRIMITIVE_MATERIAL_ID)
         return;
 
     auto const& prim = *reinterpret_cast<alia_draw_primitive_command const*>(
@@ -1195,7 +1314,7 @@ walk_scope(
             for (alia_command_index cmd = item.first_command; cmd != cmd_end;
                  ++cmd)
             {
-                present_paint_command(
+                present_draw_command(
                     p, list, cmd, container.id, container.origin);
             }
             alia_element_index const el_end
@@ -1490,11 +1609,23 @@ alia_dom_driver_ops(alia_dom_driver const* driver, size_t* out_count)
     return driver->ops.empty() ? nullptr : driver->ops.data();
 }
 
+char const*
+alia_dom_driver_op_text(
+    alia_dom_driver const* driver, alia_dom_op const* op, size_t* length)
+{
+    ALIA_ASSERT(driver && op && length);
+    ALIA_ASSERT(op->kind == ALIA_DOM_OP_SET_TEXT);
+    ALIA_ASSERT(op->text.offset + op->text.length <= driver->op_text.size());
+    *length = op->text.length;
+    return driver->op_text.data() + op->text.offset;
+}
+
 void
 alia_dom_driver_clear_ops(alia_dom_driver* driver)
 {
     ALIA_ASSERT(driver);
     driver->ops.clear();
+    driver->op_text.clear();
 }
 
 uint32_t

@@ -1,0 +1,345 @@
+#include <alia/platforms/dom/text_engine.h>
+
+#include <alia/abi/ui/drawing/text_runs.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+// typeface served by the engine (the engine handle that the core holds)
+struct dom_typeface
+{
+    alia_typeface_id id = ALIA_TYPEFACE_ID_INVALID;
+    std::string family;
+    int weight = 400;
+    bool italic = false;
+    alia_dom_font_display display = ALIA_DOM_FONT_DISPLAY_AUTO;
+    uint32_t block_ms = 0;
+
+    alia_dom_font
+    font() const
+    {
+        return alia_dom_font{
+            .family = family.c_str(),
+            .weight = weight,
+            .italic = italic,
+            .display = display,
+            .block_ms = block_ms};
+    }
+};
+
+// prepared block of text
+struct dom_text_block
+{
+    dom_typeface const* typeface;
+    // font size, in physical pixels
+    float font_size;
+    std::string text;
+    std::vector<alia_text_segment> segments;
+    // ascender and descender of the font at `font_size` (both positive)
+    float ascender;
+    float descender;
+};
+
+bool
+is_control(char c)
+{
+    return static_cast<unsigned char>(c) < 32;
+}
+
+} // namespace
+
+struct alia_dom_text_engine
+{
+    // This must be first, since the core only knows about `base`.
+    alia_text_engine base;
+    alia_dom_text_measurer measurer;
+    std::vector<std::unique_ptr<dom_typeface>> typefaces;
+    // scratch space for measuring segments
+    std::vector<uint32_t> starts;
+    std::vector<uint32_t> ends;
+    std::vector<float> widths;
+};
+
+namespace {
+
+alia_dom_text_engine&
+engine_from(alia_text_engine* engine)
+{
+    return *reinterpret_cast<alia_dom_text_engine*>(engine);
+}
+
+dom_text_block&
+block_from(alia_text_block* block)
+{
+    return *reinterpret_cast<dom_text_block*>(block);
+}
+
+void
+dom_get_font_metrics(
+    alia_text_engine* engine, void* handle, float size, alia_font_metrics* out)
+{
+    alia_dom_text_engine& e = engine_from(engine);
+    alia_dom_font const font = static_cast<dom_typeface*>(handle)->font();
+    e.measurer.font_metrics(e.measurer.user, &font, size, out);
+}
+
+// Split `text` into words, runs of spaces and hard breaks. (Widths are filled
+// in separately.)
+void
+segment_text(std::string const& text, std::vector<alia_text_segment>& out)
+{
+    size_t const n = text.size();
+    size_t i = 0;
+    while (i != n)
+    {
+        alia_text_segment seg{};
+        seg.byte_start = i;
+        seg.direction = ALIA_TEXT_DIRECTION_LTR;
+        if (text[i] == '\n')
+        {
+            seg.kind = ALIA_TEXT_SEGMENT_HARD_BREAK;
+            ++i;
+        }
+        else if (text[i] == ' ')
+        {
+            seg.kind = ALIA_TEXT_SEGMENT_SPACE;
+            while (i != n && text[i] == ' ')
+                ++i;
+        }
+        else
+        {
+            seg.kind = ALIA_TEXT_SEGMENT_CONTENT;
+            while (i != n && text[i] != ' ' && text[i] != '\n')
+                ++i;
+        }
+        seg.byte_end = i;
+        out.push_back(seg);
+    }
+}
+
+alia_text_block*
+dom_prepare_block(
+    alia_text_engine* engine,
+    void* handle,
+    float font_size,
+    alia_text_direction base_direction,
+    char const* utf8,
+    size_t length)
+{
+    // Only left-to-right text is supported so far.
+    (void) base_direction;
+    alia_dom_text_engine& e = engine_from(engine);
+    auto const* typeface = static_cast<dom_typeface const*>(handle);
+    alia_dom_font const font = typeface->font();
+
+    auto* block = new dom_text_block{
+        .typeface = typeface,
+        .font_size = font_size,
+        .text = std::string(utf8, length),
+        .segments = {},
+        .ascender = 0.f,
+        .descender = 0.f};
+    segment_text(block->text, block->segments);
+
+    // Measure all of the words and spaces at once.
+    e.starts.clear();
+    e.ends.clear();
+    for (alia_text_segment const& seg : block->segments)
+    {
+        if (seg.kind != ALIA_TEXT_SEGMENT_HARD_BREAK)
+        {
+            e.starts.push_back(static_cast<uint32_t>(seg.byte_start));
+            e.ends.push_back(static_cast<uint32_t>(seg.byte_end));
+        }
+    }
+    e.widths.assign(e.starts.size(), 0.f);
+    if (!e.starts.empty())
+    {
+        e.measurer.measure(
+            e.measurer.user,
+            &font,
+            font_size,
+            block->text.data(),
+            e.starts.data(),
+            e.ends.data(),
+            e.starts.size(),
+            e.widths.data());
+    }
+    size_t measured = 0;
+    for (alia_text_segment& seg : block->segments)
+    {
+        if (seg.kind != ALIA_TEXT_SEGMENT_HARD_BREAK)
+            seg.advance_width = e.widths[measured++];
+    }
+
+    alia_font_metrics metrics{};
+    e.measurer.font_metrics(e.measurer.user, &font, font_size, &metrics);
+    block->ascender = metrics.ascender;
+    block->descender = -metrics.descender;
+
+    return reinterpret_cast<alia_text_block*>(block);
+}
+
+void
+dom_release_block(alia_text_engine*, alia_text_block* block)
+{
+    delete &block_from(block);
+}
+
+int
+dom_segment_count(alia_text_engine*, alia_text_block* block)
+{
+    return static_cast<int>(block_from(block).segments.size());
+}
+
+void
+dom_segment_info(
+    alia_text_engine*,
+    alia_text_block* block,
+    int index,
+    alia_text_segment* out)
+{
+    *out = block_from(block).segments[static_cast<size_t>(index)];
+}
+
+alia_draw_id
+dom_draw_block_range(
+    alia_text_engine*,
+    alia_ui_context* ctx,
+    alia_draw_id first_id,
+    alia_z_index z_index,
+    alia_text_block* block_opaque,
+    size_t byte_start,
+    size_t byte_end,
+    alia_vec2f baseline_origin,
+    alia_srgba8 color,
+    alia_text_direction direction)
+{
+    dom_text_block const& block = block_from(block_opaque);
+    if (byte_end > block.text.size())
+        byte_end = block.text.size();
+    if (byte_start > byte_end)
+        byte_start = byte_end;
+
+    // The range's advance is that of the segments within it. (Layout only
+    // draws ranges that consist of whole segments.)
+    float advance = 0.f;
+    for (alia_text_segment const& seg : block.segments)
+    {
+        if (seg.byte_start >= byte_start && seg.byte_end <= byte_end)
+            advance += seg.advance_width;
+    }
+
+    // The run is drawn on a single line, so control characters (including
+    // any newlines in the range) are left out of it.
+    char const* text = block.text.data() + byte_start;
+    size_t length = byte_end - byte_start;
+    std::string filtered;
+    for (size_t i = 0; i != length; ++i)
+    {
+        if (is_control(text[i]))
+        {
+            for (size_t j = 0; j != length; ++j)
+            {
+                if (!is_control(text[j]))
+                    filtered.push_back(text[j]);
+            }
+            text = filtered.data();
+            length = filtered.size();
+            break;
+        }
+    }
+
+    alia_text_run_desc const run = {
+        .text = text,
+        .length = length,
+        .typeface = block.typeface->id,
+        .font_size = block.font_size,
+        .color = color,
+        .direction = direction,
+        .baseline_origin = baseline_origin,
+        .advance_width = advance,
+        .ascender = block.ascender,
+        .descender = block.descender,
+    };
+    // Each range is a single run (with its own part), even if it's empty, so
+    // that the parts of later ranges don't depend on it.
+    alia_draw_text_run(ctx, first_id, z_index, &run);
+    return alia_draw_id_make(first_id.instance, first_id.part + 1);
+}
+
+alia_text_engine_vtable const dom_text_engine_vtable = {
+    .get_font_metrics = dom_get_font_metrics,
+    .prepare_block = dom_prepare_block,
+    .release_block = dom_release_block,
+    .segment_count = dom_segment_count,
+    .segment_info = dom_segment_info,
+    .draw_block_range = dom_draw_block_range,
+};
+
+} // namespace
+
+extern "C" {
+
+alia_dom_text_engine*
+alia_dom_text_engine_create(alia_dom_text_measurer measurer)
+{
+    ALIA_ASSERT(measurer.font_metrics && measurer.measure);
+    auto* engine = new alia_dom_text_engine{};
+    engine->base.vtable = &dom_text_engine_vtable;
+    engine->measurer = measurer;
+    return engine;
+}
+
+void
+alia_dom_text_engine_destroy(alia_dom_text_engine* engine)
+{
+    delete engine;
+}
+
+alia_text_engine*
+alia_dom_text_engine_base(alia_dom_text_engine* engine)
+{
+    ALIA_ASSERT(engine);
+    return &engine->base;
+}
+
+alia_typeface_id
+alia_dom_text_engine_add_typeface(
+    alia_dom_text_engine* engine, alia_ui_system* ui, alia_dom_font font)
+{
+    ALIA_ASSERT(engine && ui && font.family);
+    auto typeface = std::make_unique<dom_typeface>();
+    typeface->family = font.family;
+    typeface->weight = font.weight;
+    typeface->italic = font.italic;
+    typeface->display = font.display;
+    typeface->block_ms = font.block_ms;
+    typeface->id = alia_register_typeface(ui, &engine->base, typeface.get());
+    alia_typeface_id const id = typeface->id;
+    engine->typefaces.push_back(std::move(typeface));
+    return id;
+}
+
+bool
+alia_dom_text_engine_typeface_font(
+    alia_dom_text_engine const* engine,
+    alia_typeface_id typeface,
+    alia_dom_font* out)
+{
+    ALIA_ASSERT(engine && out);
+    for (auto const& entry : engine->typefaces)
+    {
+        if (entry->id == typeface)
+        {
+            *out = entry->font();
+            return true;
+        }
+    }
+    return false;
+}
+
+} // extern "C"

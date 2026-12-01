@@ -3,8 +3,10 @@
 
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/system/api.h>
+#include <alia/abi/ui/text.h>
 #include <alia/host/frame.h>
 #include <alia/platforms/dom/driver.h>
+#include <alia/platforms/dom/text_engine.h>
 
 #include <stdbool.h>
 
@@ -22,6 +24,19 @@ typedef struct alia_web_dom_host_config
 {
     alia_ui_system* ui;
     alia_dom_driver* driver;
+    // text engine that serves text on the DOM surface (optional) - Text
+    // nodes are rendered in the fonts that the engine measures their text
+    // with (see `alia_dom_text_engine_typeface_font`). Text in typefaces that
+    // the engine doesn't serve is rendered in the browser's default
+    // sans-serif font.
+    //
+    // If a font isn't loaded yet when text in it first appears, the host asks
+    // the browser to load it, and when it's ready, the host reports the
+    // change through `alia_typeface_changed` (so that text in the typeface is
+    // measured again). In the meantime, text in the typeface is displayed
+    // according to the font's display policy (see `alia_dom_font_display`).
+    // Hidden text still has its space reserved.
+    alia_dom_text_engine* text_engine;
     // CSS selector for the mount container (defaults to "#app")
     char const* root_selector;
     // optional frame callback - When `frame.fn` is NULL, the host runs a
@@ -48,6 +63,12 @@ alia_web_dom_host_init_gpu(alia_web_dom_host* host);
 void
 alia_web_dom_host_sync_surface(
     alia_web_dom_host* host, alia_ui_system* ui, char const* root_selector);
+
+// Get a text measurer for the DOM text engine that measures with the
+// browser's canvas text API (and thus with the same fonts that text nodes are
+// rendered with).
+alia_dom_text_measurer
+alia_web_text_measurer(void);
 
 // Apply any pending `alia_dom_op` records from the driver to the live DOM.
 void

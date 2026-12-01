@@ -18,6 +18,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <new>
+#include <string>
+#include <vector>
 
 ALIA_EXTERN_C_BEGIN
 
@@ -40,6 +42,9 @@ struct alia_web_dom_host
     int gpu_canvas_id = 0;
     // the GPU renderer that the host wraps to draw into canvases
     alia_renderer_ops gpu_renderer{};
+
+    // typefaces whose fonts have been sent to JS (in the order sent)
+    std::vector<alia_typeface_id> sent_fonts;
 };
 
 namespace {
@@ -130,6 +135,15 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
     if (!Module._aliaDomMounts) {
         Module._aliaDomMounts = new Map();
         Module._aliaDomNextMountId = 1;
+        // Apply a typeface's CSS font (or the default font, if `font` is
+        // undefined) to a text node.
+        Module._aliaDomApplyFont = function(el, font) {
+            var s = el.style;
+            s.fontFamily = font ? font.family : "sans-serif";
+            s.fontWeight = font ? String(font.weight) : "400";
+            s.fontStyle = font && font.italic ? "italic" : "normal";
+            s.visibility = font && font.blocking ? "hidden" : "";
+        };
     }
     var selector = UTF8ToString(selector_utf8);
     var root = document.querySelector(selector);
@@ -273,6 +287,8 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
     Module._aliaDomMounts.set(mountId, {
         root: root,
         nodes: nodes,
+        // CSS fonts by typeface ID
+        fonts: new Map(),
         hostPtr: host_ptr,
         gutterW: gutterW,
         gutterH: gutterH,
@@ -389,6 +405,24 @@ EM_JS(void, alia_js_dom_create_node, (int mount_id, uint32_t node_id, int node_k
         el.width = 0;
         el.height = 0;
         el._aliaSurfaceNodeId = node_id;
+    } else if (node_kind === 7) {
+        // ALIA_DOM_NODE_TEXT - Alia has already laid the text out on a single
+        // line, so the browser must not wrap it.
+        el = document.createElement("span");
+        s = el.style;
+        s.position = "absolute";
+        s.left = "0px";
+        s.top = "0px";
+        s.whiteSpace = "pre";
+        s.overflow = "visible";
+        s.pointerEvents = "none";
+        s.userSelect = "none";
+        s.margin = "0";
+        s.padding = "0";
+        el._aliaRotDeg = 0;
+        el._aliaTx = 0;
+        el._aliaTy = 0;
+        el._aliaIsText = true;
     }
 
     m.nodes.set(node_id, el);
@@ -422,10 +456,143 @@ EM_JS(void, alia_js_dom_set_bounds, (int mount_id, uint32_t node_id, float x, fl
     var s = el.style;
     s.width = w + "px";
     s.height = h + "px";
+    // A text node's box spans the font's ascender and descender, so a line
+    // height that matches it puts the baseline where Alia expects it.
+    if (el._aliaIsText) s.lineHeight = h + "px";
     var rot = el._aliaRotDeg || 0;
     s.transform = rot !== 0
         ? ("translate3d(" + x + "px," + y + "px,0) rotate(" + rot + "deg)")
         : ("translate3d(" + x + "px," + y + "px,0)");
+});
+
+EM_JS(void, alia_js_dom_set_text, (int mount_id, uint32_t node_id, char const* text, int length), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = m.nodes.get(node_id);
+    if (!el) return;
+    el.textContent = length > 0 ? UTF8ToString(text, length) : "";
+});
+
+EM_JS(void, alia_js_dom_set_text_style, (
+    int mount_id,
+    uint32_t node_id,
+    int typeface,
+    float font_size,
+    int r, int g, int b, int a,
+    int direction), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = m.nodes.get(node_id);
+    if (!el) return;
+    el._aliaTypeface = typeface;
+    Module._aliaDomApplyFont(el, m.fonts.get(typeface));
+    var s = el.style;
+    s.fontSize = font_size + "px";
+    s.color = "rgba(" + r + "," + g + "," + b + "," + (a / 255) + ")";
+    el.dir = direction === 1 ? "rtl" : "ltr";
+});
+
+// Set the font of `typeface`. `display` and `block_ms` follow
+// `alia_dom_font`.
+EM_JS(void, alia_js_dom_set_typeface_font, (
+    int mount_id,
+    int typeface,
+    char const* family_utf8,
+    int weight,
+    int italic,
+    int display,
+    int block_ms), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    if (!m) return;
+    var font = {
+        family: UTF8ToString(family_utf8),
+        weight: weight,
+        italic: italic !== 0,
+        // whether text in the font is hidden while the font loads
+        blocking: false
+    };
+    var spec = (font.italic ? "italic " : "") + font.weight + " 16px " + font.family;
+    var loading = !!document.fonts && !document.fonts.check(spec);
+    // Text is hidden while the font loads, unless the policy is SWAP.
+    font.blocking = loading && display !== 2;
+    m.fonts.set(typeface, font);
+
+    // Restyle the text that's already in the typeface.
+    function restyle() {
+        m.nodes.forEach(function(el) {
+            if (el._aliaIsText && el._aliaTypeface === typeface) {
+                Module._aliaDomApplyFont(el, font);
+            }
+        });
+    }
+    restyle();
+    if (!loading) return;
+
+    // Determine if this font is still the one in use for the typeface.
+    function current() {
+        return Module._aliaDomMounts.get(mount_id) === m
+            && m.fonts.get(typeface) === font;
+    }
+    // Show the text (in whatever font is available by then).
+    function unblock() {
+        if (!current() || !font.blocking) return;
+        font.blocking = false;
+        restyle();
+    }
+    // Ask the browser to load the font. Whenever it arrives, report it, since
+    // text in it has to be measured again. (Until then, it's measured with a
+    // fallback font.)
+    document.fonts.load(spec).then(function() {
+        if (!current()) return;
+        unblock();
+        _alia_web_dom_on_font_loaded(m.hostPtr, typeface);
+    }, unblock);
+    // With the AUTO policy, the text is only hidden for so long. (With BLOCK,
+    // it's hidden until the font loads or fails to load.)
+    if (display === 0) setTimeout(unblock, block_ms > 0 ? block_ms : 3000);
+});
+
+// Get the 2D canvas context that text is measured with.
+EM_JS(void, alia_js_text_init, (), {
+    if (Module._aliaTextContext) return;
+    var canvas = typeof OffscreenCanvas !== "undefined"
+        ? new OffscreenCanvas(1, 1)
+        : document.createElement("canvas");
+    Module._aliaTextContext = canvas.getContext("2d");
+});
+
+EM_JS(void, alia_js_text_measure, (
+    char const* font_css,
+    char const* text,
+    uint32_t const* starts,
+    uint32_t const* ends,
+    int count,
+    float* widths), {
+    var ctx = Module._aliaTextContext;
+    ctx.font = UTF8ToString(font_css);
+    for (var i = 0; i < count; ++i) {
+        var start = HEAPU32[(starts >> 2) + i];
+        var end = HEAPU32[(ends >> 2) + i];
+        var piece = UTF8ToString(text + start, end - start);
+        HEAPF32[(widths >> 2) + i] = ctx.measureText(piece).width;
+    }
+});
+
+// Write the ascent, descent and cap height of `font_css` to `out`.
+EM_JS(void, alia_js_text_font_metrics, (char const* font_css, float* out), {
+    var ctx = Module._aliaTextContext;
+    ctx.font = UTF8ToString(font_css);
+    var m = ctx.measureText("Hg");
+    // The font bounding box is what CSS uses for the content area of the
+    // text, so it's what puts a span's baseline in the right place. (Older
+    // browsers only have the actual bounding box.)
+    var ascent = m.fontBoundingBoxAscent;
+    var descent = m.fontBoundingBoxDescent;
+    if (ascent === undefined) {
+        ascent = m.actualBoundingBoxAscent;
+        descent = m.actualBoundingBoxDescent;
+    }
+    HEAPF32[(out >> 2) + 0] = ascent;
+    HEAPF32[(out >> 2) + 1] = descent;
+    HEAPF32[(out >> 2) + 2] = ctx.measureText("H").actualBoundingBoxAscent;
 });
 
 EM_JS(void, alia_js_dom_set_z_index, (int mount_id, uint32_t node_id, int32_t z_index), {
@@ -757,6 +924,34 @@ dom_key_callback(
     return true;
 }
 
+// Make sure that JS knows the font of `typeface` (as the text engine
+// describes it), so that text nodes in it can be styled.
+void
+send_typeface_font(alia_web_dom_host* host, alia_typeface_id typeface)
+{
+    for (alia_typeface_id const sent : host->sent_fonts)
+    {
+        if (sent == typeface)
+            return;
+    }
+    host->sent_fonts.push_back(typeface);
+    alia_dom_font font;
+    if (!host->config.text_engine
+        || !alia_dom_text_engine_typeface_font(
+            host->config.text_engine, typeface, &font))
+    {
+        return;
+    }
+    alia_js_dom_set_typeface_font(
+        host->js_mount_id,
+        int(typeface),
+        font.family,
+        font.weight,
+        font.italic ? 1 : 0,
+        int(font.display),
+        int(font.block_ms));
+}
+
 } // namespace
 
 extern "C" {
@@ -830,6 +1025,17 @@ alia_web_dom_on_scroll(
     // Content moved under the pointer, so the hot element may have changed.
     if (host->config.ui)
         alia_ui_mark_dirty(host->config.ui);
+    dom_host_schedule_frame(host);
+}
+
+EMSCRIPTEN_KEEPALIVE void
+alia_web_dom_on_font_loaded(void* host_ptr, int typeface)
+{
+    auto* host = static_cast<alia_web_dom_host*>(host_ptr);
+    if (!host || !host->config.ui)
+        return;
+    // Text in the typeface was measured with a fallback font until now.
+    alia_typeface_changed(host->config.ui, alia_typeface_id(typeface));
     dom_host_schedule_frame(host);
 }
 
@@ -994,6 +1200,26 @@ alia_web_dom_host_flush_ops(alia_web_dom_host* host)
                 alia_js_dom_set_scroll_offset(
                     m, op.node, op.scroll_offset.x, op.scroll_offset.y);
                 break;
+            case ALIA_DOM_OP_SET_TEXT: {
+                size_t length = 0;
+                char const* const text = alia_dom_driver_op_text(
+                    host->config.driver, &op, &length);
+                alia_js_dom_set_text(m, op.node, text, int(length));
+                break;
+            }
+            case ALIA_DOM_OP_SET_TEXT_STYLE:
+                send_typeface_font(host, op.text_style.typeface);
+                alia_js_dom_set_text_style(
+                    m,
+                    op.node,
+                    int(op.text_style.typeface),
+                    op.text_style.font_size,
+                    op.text_style.color.r,
+                    op.text_style.color.g,
+                    op.text_style.color.b,
+                    op.text_style.color.a,
+                    int(op.text_style.direction));
+                break;
             default:
                 break;
         }
@@ -1005,6 +1231,71 @@ void
 alia_web_dom_host_request_frame(alia_web_dom_host* host)
 {
     dom_host_schedule_frame(host);
+}
+
+namespace {
+
+// Format `font` at `size` as a CSS font shorthand.
+std::string
+css_font(alia_dom_font const* font, float size)
+{
+    char prefix[64];
+    std::snprintf(
+        prefix,
+        sizeof(prefix),
+        "%s%d %gpx ",
+        font->italic ? "italic " : "",
+        font->weight,
+        double(size));
+    return std::string(prefix) + font->family;
+}
+
+void
+web_font_metrics(
+    void*, alia_dom_font const* font, float size, alia_font_metrics* out)
+{
+    alia_js_text_init();
+    float measured[3] = {0.f, 0.f, 0.f};
+    alia_js_text_font_metrics(css_font(font, size).c_str(), measured);
+    float const ascent = measured[0];
+    float const descent = measured[1];
+    *out = alia_font_metrics{
+        .em_size = size,
+        .line_height = ascent + descent,
+        .ascender = ascent,
+        .descender = -descent,
+        .underline_y = -std::fmax(1.f, size * 0.08f),
+        .underline_thickness = std::fmax(1.f, size / 16.f),
+        .cap_height = measured[2],
+    };
+}
+
+void
+web_measure(
+    void*,
+    alia_dom_font const* font,
+    float size,
+    char const* text,
+    uint32_t const* starts,
+    uint32_t const* ends,
+    size_t count,
+    float* widths)
+{
+    alia_js_text_init();
+    alia_js_text_measure(
+        css_font(font, size).c_str(), text, starts, ends, int(count), widths);
+}
+
+} // namespace
+
+alia_dom_text_measurer
+alia_web_text_measurer(void)
+{
+    return alia_dom_text_measurer{
+        .user = nullptr,
+        .font_metrics = web_font_metrics,
+        .measure = web_measure,
+    };
 }
 
 void

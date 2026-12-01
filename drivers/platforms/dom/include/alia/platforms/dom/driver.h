@@ -13,6 +13,7 @@
 #include <alia/abi/ui/geometry/types.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/text.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -22,10 +23,10 @@ ALIA_EXTERN_C_BEGIN
 // The DOM driver maintains a retained tree of DOM nodes that mirrors the
 // native root surface of a display list. It's platform-neutral: it emits a
 // stream of mutation ops, and a host (such as the web DOM host) applies them
-// to a real DOM. Paint nodes, hit regions, scroll containers and placeholders
-// for embedded GPU surfaces all hang off the same mapping from scopes to DOM
-// containers, which is why the DOM driver implements both the renderer for
-// native surfaces and the DOM side of the platform interface.
+// to a real DOM. Paint nodes, text nodes, hit regions, scroll containers and
+// placeholders for embedded GPU surfaces all hang off the same mapping from
+// scopes to DOM containers, which is why the DOM driver implements both the
+// renderer for native surfaces and the DOM side of the platform interface.
 
 typedef struct alia_dom_driver alia_dom_driver;
 
@@ -55,6 +56,11 @@ enum
     ALIA_DOM_NODE_CLIP = 5,
     // placeholder for an embedded GPU surface (e.g., a `<canvas>`)
     ALIA_DOM_NODE_SURFACE = 6,
+    // run of text that Alia has laid out on a single line but that the host
+    // renders (e.g., a `<span>` with `white-space: pre` and
+    // `pointer-events: none`) - The node's bounds span the run's advance and
+    // the font's ascender and descender.
+    ALIA_DOM_NODE_TEXT = 7,
 };
 
 // opcode emitted into the driver's mutation buffer
@@ -84,6 +90,11 @@ enum
     ALIA_DOM_OP_SET_SCROLL_CONFIG = 9,
     // Programmatically set `(scrollLeft, scrollTop)` on a scroll container.
     ALIA_DOM_OP_SET_SCROLL_OFFSET = 10,
+    // Set the content of an `ALIA_DOM_NODE_TEXT` node. (See
+    // `alia_dom_driver_op_text`.)
+    ALIA_DOM_OP_SET_TEXT = 11,
+    // Set the style of an `ALIA_DOM_NODE_TEXT` node.
+    ALIA_DOM_OP_SET_TEXT_STYLE = 12,
 };
 
 // visual paint specification for an `ALIA_DOM_NODE_PAINT` node
@@ -102,6 +113,20 @@ typedef struct alia_dom_paint_style
     float gradient_angle;
     float rotation_degrees;
 } alia_dom_paint_style;
+
+// style of an `ALIA_DOM_NODE_TEXT` node
+typedef struct alia_dom_text_style
+{
+    // typeface of the text - The host resolves this to a font through the
+    // text engine that it works with.
+    alia_typeface_id typeface;
+    // font size, in CSS pixels
+    float font_size;
+    alia_srgba8 color;
+    // distance from the top of the node's bounds to the text's baseline
+    float baseline;
+    alia_text_direction direction;
+} alia_dom_text_style;
 
 // single mutation record in the driver's output stream
 typedef struct alia_dom_op
@@ -162,6 +187,17 @@ typedef struct alia_dom_op
 
         // ALIA_DOM_OP_SET_SCROLL_OFFSET
         alia_vec2f scroll_offset;
+
+        // ALIA_DOM_OP_SET_TEXT - This refers to UTF-8 text in the driver's
+        // text buffer. (See `alia_dom_driver_op_text`.)
+        struct
+        {
+            uint32_t offset;
+            uint32_t length;
+        } text;
+
+        // ALIA_DOM_OP_SET_TEXT_STYLE
+        alia_dom_text_style text_style;
     };
 } alia_dom_op;
 
@@ -240,7 +276,15 @@ alia_dom_driver_node_for_surface(
 alia_dom_op const*
 alia_dom_driver_ops(alia_dom_driver const* driver, size_t* out_count);
 
-// Clear the pending mutation buffer after the host has applied it.
+// Get the UTF-8 text that an `ALIA_DOM_OP_SET_TEXT` op refers to. `*length`
+// receives its length in bytes. (The text isn't null-terminated.) The text
+// remains valid until `alia_dom_driver_clear_ops`.
+char const*
+alia_dom_driver_op_text(
+    alia_dom_driver const* driver, alia_dom_op const* op, size_t* length);
+
+// Clear the pending mutation buffer (and the text that its ops refer to) after
+// the host has applied it.
 void
 alia_dom_driver_clear_ops(alia_dom_driver* driver);
 
