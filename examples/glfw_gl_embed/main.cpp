@@ -109,6 +109,7 @@ embed_controller(void* /*user*/, alia_ui_context* ctx)
             alia_msdf_draw_text(
                 g_text_engine,
                 ctx,
+                {base_id, 1},
                 2,
                 label,
                 std::strlen(label),

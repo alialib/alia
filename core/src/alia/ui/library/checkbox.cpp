@@ -53,6 +53,7 @@ checkbox_box(
 static void
 draw_checkbox_checkmark(
     alia_ui_context* ctx,
+    alia_draw_id id,
     alia_box box,
     alia_srgba8 color,
     alia_checkbox_style const* style)
@@ -76,6 +77,7 @@ draw_checkbox_checkmark(
     alia_msdf_draw_codepoint(
         alia_ctx_system(ctx)->msdf_text_engine,
         ctx,
+        id,
         alia_z(ctx, ALIA_Z_PLANE_CONTENT),
         style->checkmark_codepoint,
         icon_scale,
@@ -145,7 +147,8 @@ render_checkbox(
             env, style->steps, &style->checkmark, interaction_status);
         checkmark_color.a
             = uint8_t(float(checkmark_color.a) * checkmark_opacity);
-        draw_checkbox_checkmark(ctx, box, checkmark_color, style);
+        draw_checkbox_checkmark(
+            ctx, alia_draw_id_make(base_id, 1), box, checkmark_color, style);
     }
 
     if ((interaction_status

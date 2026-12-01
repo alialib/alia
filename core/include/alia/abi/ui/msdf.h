@@ -15,15 +15,32 @@ ALIA_EXTERN_C_BEGIN
 typedef struct alia_ui_system alia_ui_system;
 typedef struct alia_msdf_text_engine alia_msdf_text_engine;
 
-// MSDF glyph quad draw command
-typedef struct alia_draw_msdf_glyph_command
+// one glyph of an MSDF glyph run
+typedef struct alia_msdf_glyph_quad
 {
-    // glyph quad in the local space of the command's scope
+    // quad in the local space of the command's scope
     alia_box box;
-    alia_srgba8 color;
+    // texture coordinates of the glyph within the atlas
     float uv_rect[4];
+} alia_msdf_glyph_quad;
+
+// MSDF glyph run draw command - This draws a run of glyphs that share a color
+// and scale. The command's payload consists of this header followed
+// immediately by `glyph_count` glyph quads (see `alia_msdf_run_glyphs`).
+typedef struct alia_draw_msdf_run_command
+{
+    alia_srgba8 color;
     float sdf_scale;
-} alia_draw_msdf_glyph_command;
+    uint32_t glyph_count;
+    uint32_t reserved;
+} alia_draw_msdf_run_command;
+
+// Get the glyph quads of `run`.
+static inline alia_msdf_glyph_quad const*
+alia_msdf_run_glyphs(alia_draw_msdf_run_command const* run)
+{
+    return (alia_msdf_glyph_quad const*) (run + 1);
+}
 
 typedef struct alia_msdf_font_metrics
 {
@@ -166,13 +183,13 @@ alia_msdf_break_text(
     float width,
     bool force_break);
 
-// Emit per-glyph draw commands with `ALIA_DRAW_ID_NONE`.
-// Note that glyph quads aren't considered retention units, so there is no
-// instance ID associated with them.
-void
+// Draw `text` as a single glyph run, using the draw part `id`. Return the draw
+// ID after it.
+alia_draw_id
 alia_msdf_draw_text(
     alia_msdf_text_engine* fonts,
     alia_ui_context* ctx,
+    alia_draw_id id,
     alia_z_index z_index,
     char const* text,
     size_t length,
@@ -181,10 +198,13 @@ alia_msdf_draw_text(
     alia_srgba8 color,
     size_t font_index);
 
-void
+// Draw a single glyph for `codepoint`, using the draw part `id`. Return the
+// draw ID after it.
+alia_draw_id
 alia_msdf_draw_codepoint(
     alia_msdf_text_engine* fonts,
     alia_ui_context* ctx,
+    alia_draw_id id,
     alia_z_index z_index,
     uint32_t codepoint,
     float scale,

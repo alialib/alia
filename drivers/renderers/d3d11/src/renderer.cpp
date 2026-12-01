@@ -1489,39 +1489,55 @@ render_msdf_command_list(
     std::memcpy(mapped.pData, &cb, sizeof(cb));
     ctx->Unmap(renderer->constants, 0);
 
+    // Each command is a run of glyphs, and each glyph is drawn as an instance.
+    uint32_t glyph_count = 0;
+    for (uint32_t i = 0; i != batch->count; ++i)
+    {
+        alia_draw_command_header const* header
+            = &exec->list->headers[batch->command_indices[i]];
+        glyph_count += static_cast<alia_draw_msdf_run_command const*>(
+                           alia_draw_command_payload(exec, header))
+                           ->glyph_count;
+    }
+
     alia_memory_system* memory = alia_ui_memory(renderer->system);
     alia_bump_allocator rect_alloc
         = alia_memory_open_bump(memory, renderer->rect_instance_pool);
-    auto* instances = alia::arena_alloc_array<primitive_instance>(
-        rect_alloc, batch->count);
+    auto* instances
+        = alia::arena_alloc_array<primitive_instance>(rect_alloc, glyph_count);
 
     UINT written = 0;
     for (uint32_t i = 0; i != batch->count; ++i)
     {
         alia_draw_command_header const* header
             = &exec->list->headers[batch->command_indices[i]];
-        auto const* glyph = static_cast<alia_draw_msdf_glyph_command const*>(
+        auto const* run = static_cast<alia_draw_msdf_run_command const*>(
             alia_draw_command_payload(exec, header));
-        alia_box const box
-            = alia_draw_resolve_box(exec, header->scope, glyph->box);
+        alia_msdf_glyph_quad const* glyphs = alia_msdf_run_glyphs(run);
+        for (uint32_t j = 0; j != run->glyph_count; ++j)
+        {
+            alia_msdf_glyph_quad const& glyph = glyphs[j];
+            alia_box const box
+                = alia_draw_resolve_box(exec, header->scope, glyph.box);
 
-        primitive_instance& inst = instances[written++];
-        inst.min[0] = box.min.x;
-        inst.min[1] = box.min.y;
-        inst.size[0] = box.size.x;
-        inst.size[1] = box.size.y;
-        inst.color[0] = glyph->color.r;
-        inst.color[1] = glyph->color.g;
-        inst.color[2] = glyph->color.b;
-        inst.color[3] = glyph->color.a;
-        inst.primitive_type = k_instance_type_msdf_glyph;
-        std::memset(inst.data_a, 0, sizeof(inst.data_a));
-        std::memset(inst.data_b, 0, sizeof(inst.data_b));
-        inst.data_a[0] = glyph->uv_rect[0];
-        inst.data_a[1] = glyph->uv_rect[1];
-        inst.data_a[2] = glyph->uv_rect[2];
-        inst.data_a[3] = glyph->uv_rect[3];
-        inst.data_b[0] = glyph->sdf_scale;
+            primitive_instance& inst = instances[written++];
+            inst.min[0] = box.min.x;
+            inst.min[1] = box.min.y;
+            inst.size[0] = box.size.x;
+            inst.size[1] = box.size.y;
+            inst.color[0] = run->color.r;
+            inst.color[1] = run->color.g;
+            inst.color[2] = run->color.b;
+            inst.color[3] = run->color.a;
+            inst.primitive_type = k_instance_type_msdf_glyph;
+            std::memset(inst.data_a, 0, sizeof(inst.data_a));
+            std::memset(inst.data_b, 0, sizeof(inst.data_b));
+            inst.data_a[0] = glyph.uv_rect[0];
+            inst.data_a[1] = glyph.uv_rect[1];
+            inst.data_a[2] = glyph.uv_rect[2];
+            inst.data_a[3] = glyph.uv_rect[3];
+            inst.data_b[0] = run->sdf_scale;
+        }
     }
 
     auto finish_instances = [&]() {
