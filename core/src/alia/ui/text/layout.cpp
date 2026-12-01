@@ -291,6 +291,8 @@ struct text_block_cache
     alia_text_engine* engine;
     alia_text_block* block;
     void* engine_handle;
+    // generation of the typeface that the block was prepared with
+    uint32_t typeface_generation;
     float physical_size;
     // resolved byte length of the prepared text (a null-terminated signal's
     // length is computed here, once, when the block is prepared)
@@ -356,13 +358,15 @@ alia_text(
     alia_event_category const category = get_event_category(*ctx);
 
     // (Re)prepare the block when the content, typeface, or physical size
-    // changes. Layout nodes borrow this block until the next refresh, so
+    // changes (or the typeface itself has changed since the block was
+    // prepared). Layout nodes borrow this block until the next refresh, so
     // rebuilds must only happen on refresh (or when the substrate slot is
     // fresh). Doing so on input/draw would free a block that
     // `run_layout_resolve` still walks via the previous emission.
     if (category == ALIA_CATEGORY_REFRESH)
     {
         if (fresh || cache->engine_handle != engine_handle
+            || cache->typeface_generation != font->typeface.generation
             || cache->physical_size != physical_size
             || !alia_captured_id_matches_view(&cache->value_id, text.value_id))
         {
@@ -388,6 +392,7 @@ alia_text(
 
             cache->engine = engine;
             cache->engine_handle = engine_handle;
+            cache->typeface_generation = font->typeface.generation;
             cache->physical_size = physical_size;
             cache->text_length = length;
             cache->block = engine->vtable->prepare_block(

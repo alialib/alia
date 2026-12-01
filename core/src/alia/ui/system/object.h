@@ -76,6 +76,10 @@ struct alia_ui_system
     // typeface registry
     std::vector<alia_resolved_typeface> typefaces;
 
+    // default font for each kind of surface - A typeface ID of
+    // `ALIA_TYPEFACE_ID_INVALID` means that the default isn't set.
+    alia_resolved_font default_fonts[ALIA_SURFACE_KIND_COUNT]{};
+
     // pending dispatch events (input and other queueable work)
     std::deque<alia_event> event_queue;
 

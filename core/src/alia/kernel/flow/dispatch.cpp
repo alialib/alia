@@ -101,9 +101,12 @@ invoke_controller(ui_system& sys, event_traversal& events)
 
     ctx.system = &sys;
     ctx.style.active_styles = active_styles;
-    // No active font until something pushes one (see `alia_font_push`).
-    // Using text before then is a programming error and asserts.
-    ctx.style.text.font = nullptr;
+    // The active font starts out as the default font for the root surface's
+    // kind. If there isn't one, there's no active font until something pushes
+    // one (see `alia_font_push`), and using text before then is a programming
+    // error that triggers an assertion.
+    ctx.style.text.font
+        = alia_ui_default_font(&sys, sys.platform.root_surface_kind);
     // Initialize text and focus colors from palette roles.
     ctx.style.text.color = alia_palette_color_srgba(
         &sys.styling.environment.palette, ALIA_STYLE_COLOR_TEXT);

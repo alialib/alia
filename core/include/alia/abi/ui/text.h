@@ -6,6 +6,7 @@
 #include <alia/abi/kernel/signal.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
+#include <alia/abi/ui/display/surface.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/flags.h>
@@ -168,6 +169,11 @@ typedef struct alia_resolved_typeface
 {
     // the app-side typeface ID
     alia_typeface_id id;
+    // change counter for the typeface - This is incremented whenever the
+    // typeface's metrics or glyphs change (see `alia_typeface_changed`), so
+    // anything that caches results derived from the typeface can compare it to
+    // detect staleness.
+    uint32_t generation;
     // the text engine that owns this typeface
     alia_text_engine* engine;
     // the engine's private handle for this typeface
@@ -184,6 +190,15 @@ alia_register_typeface(
 // asserts.
 alia_resolved_typeface
 alia_typeface_resolve(alia_ui_system* system, alia_typeface_id typeface);
+
+// Record that `typeface` has changed (e.g., because font data that it depends
+// on has finished loading, so its metrics and glyph advances are different).
+// This invalidates the fonts and prepared text that were derived from it and
+// schedules a refresh to rebuild them. Engines should call this whenever a
+// typeface's measurements change. Note that this must be called outside of UI
+// passes.
+void
+alia_typeface_changed(alia_ui_system* system, alia_typeface_id typeface);
 
 // FONTS
 
@@ -222,12 +237,43 @@ alia_font_key(alia_font font)
 }
 
 // Resolve a font to a cached record. The result is cached in the substrate at
-// the call site. The font's typeface ID must be valid.
+// the call site (and recomputed when the typeface changes). The font's
+// typeface ID must be valid.
 // The returned pointer points into the substrate, so it is safe to use
 // anywhere within the current pass through the component subtree, but it
 // shouldn't be stored across frames without proper lifetime consideration.
 alia_resolved_font const*
 alia_resolve_font(alia_ui_context* ctx, alia_font font);
+
+// Bring `font` up to date if its typeface has changed since it was resolved.
+// Return true if it was updated. Applications that keep their own resolved
+// font records (outside of the substrate) should call this on them before
+// using them in a pass (e.g., once per frame).
+bool
+alia_font_refresh(alia_ui_system* system, alia_resolved_font* font);
+
+// DEFAULT FONTS
+//
+// Each kind of surface has its own default font, since different kinds of
+// surfaces are generally served by different text engines (e.g., the browser
+// on DOM surfaces and MSDF on GPU surfaces). At the start of each pass, the
+// default font for the root surface's kind is made active, and whenever
+// content enters a nested surface of a different kind, the default font for
+// that kind is made active until the surface is exited. Applications that
+// use multiple kinds of surfaces are responsible for using fonts that suit the
+// surfaces their content lands on.
+
+// Set the default font for surfaces of `kind`. Pass a font with an invalid
+// typeface to clear it, in which case there's no active font on those
+// surfaces until something pushes one. Note that this must be called outside
+// of UI passes.
+void
+alia_ui_set_default_font(
+    alia_ui_system* system, alia_surface_kind kind, alia_font font);
+
+// Get the default font for surfaces of `kind`. Return NULL if it isn't set.
+alia_resolved_font const*
+alia_ui_default_font(alia_ui_system const* system, alia_surface_kind kind);
 
 // Return the active font's metrics. Asserts if there is no active font.
 static inline alia_font_metrics const*

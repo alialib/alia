@@ -35,10 +35,6 @@ struct alia_shell
     // core typeface IDs for each MSDF font registered at setup (index-aligned
     // with the MSDF font table)
     std::vector<alia_typeface_id> typefaces;
-    // root/default font - This is pre-resolved at text-setup time and pushed
-    // as the active font before the app controller runs. `typeface.id` is
-    // `ALIA_TYPEFACE_ID_INVALID` until setup.
-    alia_resolved_font resolved_default_font{};
     // keyboard / smooth zoom target
     float zoom_target = 1.f;
     // last magnification written by the shell (detects external sets)
@@ -189,13 +185,8 @@ shell_controller(void* user_data, alia_ui_context* ctx)
         shell_draw_foundation_underlay(ctx, foundation_id);
     }
 
-    // Establish the root font so components (e.g. `alia_text`) have an active
-    // font. The resolved record lives on the shell (filled at setup), so this
-    // is just a pointer push - no substrate use.
-    bool const has_font
-        = shell->resolved_default_font.typeface.id != ALIA_TYPEFACE_ID_INVALID;
-    if (has_font)
-        alia_font_push(ctx, &shell->resolved_default_font);
+    // Note that the root font is the UI system's default font for GPU
+    // surfaces (set up in `alia_shell_setup_text`), so it's already active.
 
     if (edge_offsets_is_zero(shell->config.surface_padding))
     {
@@ -207,9 +198,6 @@ shell_controller(void* user_data, alia_ui_context* ctx)
         shell->inner.fn(shell->inner.user_data, ctx);
         alia_layout_edge_offsets_end(ctx);
     }
-
-    if (has_font)
-        alia_font_pop(ctx);
 }
 
 } // namespace
@@ -312,10 +300,9 @@ alia_shell_setup_text(
         = alia_msdf_create_text_engine(font_descriptions, font_count);
     alia_ui_bind_msdf_text_engine(ui, shell->text_engine);
 
-    // Register every MSDF font as a core typeface, then adopt the requested
-    // default at a fixed size as the root font. Resolve once into shell
-    // storage so the controller can push a stable pointer without touching the
-    // substrate.
+    // Register every MSDF font as a core typeface, then make the requested one
+    // (at a fixed size) the default font for GPU surfaces, which MSDF text
+    // serves.
     if (shell->text_engine)
     {
         shell->typefaces.reserve(font_count);
@@ -325,19 +312,12 @@ alia_shell_setup_text(
                 alia_msdf_register_typeface(ui, shell->text_engine, i));
         }
 
-        float const size = 15.f;
-        alia_resolved_typeface const resolved
-            = alia_typeface_resolve(ui, shell->typefaces[default_font_index]);
-        ALIA_ASSERT(
-            resolved.engine && resolved.engine->vtable
-            && resolved.engine->vtable->get_font_metrics);
-        shell->resolved_default_font.typeface = resolved;
-        shell->resolved_default_font.size = size;
-        resolved.engine->vtable->get_font_metrics(
-            resolved.engine,
-            resolved.engine_handle,
-            size,
-            &shell->resolved_default_font.metrics);
+        alia_ui_set_default_font(
+            ui,
+            ALIA_SURFACE_KIND_GPU,
+            alia_font{
+                .typeface = shell->typefaces[default_font_index],
+                .size = 15.f});
     }
 
     return shell->text_engine != nullptr;
@@ -356,7 +336,10 @@ alia_shell_teardown_text(alia_shell* shell, alia_ui_system* ui)
         shell->text_engine = nullptr;
     }
     shell->typefaces.clear();
-    shell->resolved_default_font = alia_resolved_font{};
+    alia_ui_set_default_font(
+        ui,
+        ALIA_SURFACE_KIND_GPU,
+        alia_font{.typeface = ALIA_TYPEFACE_ID_INVALID, .size = 0.f});
     shell->atlas_rgb.clear();
 }
 
