@@ -1,0 +1,276 @@
+#include <alia/abi/base/object.h>
+#include <alia/abi/kernel/ids.h>
+#include <alia/abi/kernel/signal.h>
+#include <alia/abi/ui/context.h>
+#include <alia/abi/ui/geometry/api.h>
+#include <alia/abi/ui/layout/api.h>
+#include <alia/abi/ui/styling/context_api.h>
+#include <alia/abi/ui/system/api.h>
+#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/work.h>
+#include <alia/abi/ui/text.h>
+#include <alia/impl/events.hpp>
+
+#include <doctest/doctest.h>
+
+#include <cstring>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace {
+
+// A text engine whose measurements can be changed (as if a font had finished
+// loading). Every glyph is `advance` wide, and blocks are a single segment.
+struct fake_text_engine
+{
+    alia_text_engine base;
+    float advance = 10.f;
+    float line_height = 1.2f;
+    int prepare_count = 0;
+};
+
+struct fake_text_block
+{
+    std::string text;
+    float advance;
+};
+
+fake_text_engine&
+fake_engine_from(alia_text_engine* engine)
+{
+    return *reinterpret_cast<fake_text_engine*>(engine);
+}
+
+void
+fake_get_font_metrics(
+    alia_text_engine* engine, void*, float size, alia_font_metrics* out)
+{
+    fake_text_engine const& e = fake_engine_from(engine);
+    *out = alia_font_metrics{
+        .em_size = size,
+        .line_height = size * e.line_height,
+        .ascender = size * 0.8f,
+        .descender = size * 0.2f,
+        .underline_y = 0.f,
+        .underline_thickness = 1.f,
+        .cap_height = size * 0.7f};
+}
+
+alia_text_block*
+fake_prepare_block(
+    alia_text_engine* engine,
+    void*,
+    float,
+    alia_text_direction,
+    char const* utf8,
+    size_t length)
+{
+    fake_text_engine& e = fake_engine_from(engine);
+    ++e.prepare_count;
+    return reinterpret_cast<alia_text_block*>(
+        new fake_text_block{std::string(utf8, length), e.advance});
+}
+
+void
+fake_release_block(alia_text_engine*, alia_text_block* block)
+{
+    delete reinterpret_cast<fake_text_block*>(block);
+}
+
+int
+fake_segment_count(alia_text_engine*, alia_text_block*)
+{
+    return 1;
+}
+
+void
+fake_segment_info(
+    alia_text_engine*, alia_text_block* block, int, alia_text_segment* out)
+{
+    auto const& b = *reinterpret_cast<fake_text_block*>(block);
+    *out = alia_text_segment{
+        .byte_start = 0,
+        .byte_end = b.text.size(),
+        .advance_width = b.advance * float(b.text.size()),
+        .kind = ALIA_TEXT_SEGMENT_CONTENT,
+        .direction = ALIA_TEXT_DIRECTION_LTR};
+}
+
+void
+fake_draw_block_range(
+    alia_text_engine*,
+    alia_ui_context*,
+    alia_instance_id,
+    alia_z_index,
+    alia_text_block*,
+    size_t,
+    size_t,
+    alia_vec2f,
+    alia_srgba8,
+    alia_text_direction)
+{
+}
+
+alia_text_engine_vtable const fake_text_engine_vtable = {
+    .get_font_metrics = fake_get_font_metrics,
+    .prepare_block = fake_prepare_block,
+    .release_block = fake_release_block,
+    .segment_count = fake_segment_count,
+    .segment_info = fake_segment_info,
+    .draw_block_range = fake_draw_block_range,
+};
+
+struct text_test_rig
+{
+    std::function<void(alia_ui_context*)> fn;
+    void* ui_storage = nullptr;
+    alia_ui_system* ui = nullptr;
+
+    static void
+    controller_thunk(void* user, alia_ui_context* ctx)
+    {
+        static_cast<text_test_rig*>(user)->fn(ctx);
+    }
+
+    text_test_rig(std::function<void(alia_ui_context*)> controller_fn)
+        : fn(std::move(controller_fn))
+    {
+        ui_storage = alia_object_alloc(alia_ui_system_object_spec());
+        REQUIRE(ui_storage != nullptr);
+        ui = alia_ui_system_init(
+            ui_storage,
+            alia_ui_controller{.fn = controller_thunk, .user_data = this},
+            {400, 300},
+            alia_memory_ops_system());
+        REQUIRE(ui != nullptr);
+        alia_ui_surface_set_dpi(ui, 96.f);
+    }
+
+    ~text_test_rig()
+    {
+        alia_ui_system_destroy(ui);
+        alia_object_free(ui_storage);
+    }
+};
+
+alia_typeface_id
+active_typeface(alia_ui_context* ctx)
+{
+    alia_resolved_font const* font = alia_ctx_style(ctx)->text.font;
+    return font ? font->typeface.id : ALIA_TYPEFACE_ID_INVALID;
+}
+
+} // namespace
+
+TEST_CASE("text: changing a typeface invalidates fonts and prepared text")
+{
+    fake_text_engine engine;
+    engine.base.vtable = &fake_text_engine_vtable;
+
+    alia_typeface_id typeface = ALIA_TYPEFACE_ID_INVALID;
+    alia_font_metrics resolved_metrics = {};
+    text_test_rig rig([&](alia_ui_context* ctx) {
+        resolved_metrics
+            = alia_resolve_font(ctx, alia_font{typeface, 10.f})->metrics;
+        alia_layout_column_begin(ctx, 0, 0.f);
+        alia_text(
+            ctx,
+            0,
+            alia_text_input_signal_make(
+                "hello", ALIA_TEXT_LENGTH_NULL_TERMINATED, alia_id_view{}),
+            nullptr);
+        alia_layout_column_end(ctx);
+    });
+
+    typeface = alia_register_typeface(rig.ui, &engine.base, nullptr);
+    alia_ui_set_default_font(
+        rig.ui, ALIA_SURFACE_KIND_GPU, alia_font{typeface, 12.f});
+    alia_resolved_font app_font = {};
+    app_font.typeface = alia_typeface_resolve(rig.ui, typeface);
+    app_font.size = 10.f;
+    CHECK(alia_font_refresh(rig.ui, &app_font) == false);
+
+    alia_ui_system_update(rig.ui);
+    int const prepares = engine.prepare_count;
+    CHECK(prepares > 0);
+    CHECK(resolved_metrics.line_height == doctest::Approx(12.f));
+
+    // Nothing changes when the UI is refreshed again.
+    alia_ui_mark_dirty(rig.ui);
+    alia_ui_system_update(rig.ui);
+    CHECK(engine.prepare_count == prepares);
+
+    // The engine's measurements change (as if a web font had loaded).
+    engine.advance = 7.f;
+    engine.line_height = 1.5f;
+    alia_typeface_changed(rig.ui, typeface);
+    alia_ui_system_update(rig.ui);
+    CHECK(engine.prepare_count > prepares);
+    CHECK(resolved_metrics.line_height == doctest::Approx(15.f));
+    CHECK(
+        alia_ui_default_font(rig.ui, ALIA_SURFACE_KIND_GPU)
+            ->metrics.line_height
+        == doctest::Approx(18.f));
+
+    // Records that the app holds itself are brought up to date on request.
+    CHECK(alia_font_refresh(rig.ui, &app_font) == true);
+    CHECK(app_font.metrics.line_height == doctest::Approx(15.f));
+    CHECK(alia_font_refresh(rig.ui, &app_font) == false);
+}
+
+TEST_CASE("text: each kind of surface has its own default font")
+{
+    fake_text_engine dom_engine;
+    dom_engine.base.vtable = &fake_text_engine_vtable;
+    fake_text_engine gpu_engine;
+    gpu_engine.base.vtable = &fake_text_engine_vtable;
+
+    alia_typeface_id root_font = ALIA_TYPEFACE_ID_INVALID;
+    alia_typeface_id gpu_font = ALIA_TYPEFACE_ID_INVALID;
+    alia_typeface_id after_font = ALIA_TYPEFACE_ID_INVALID;
+    text_test_rig rig([&](alia_ui_context* ctx) {
+        alia_instance_id const id
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        root_font = active_typeface(ctx);
+        alia_geometry_push_surface(
+            ctx, id, {{0.f, 0.f}, {100.f, 100.f}}, ALIA_SURFACE_KIND_GPU);
+        gpu_font = active_typeface(ctx);
+        alia_geometry_pop_surface(ctx);
+        after_font = active_typeface(ctx);
+    });
+
+    alia_platform_ops ops = alia_platform_ops_default();
+    ops.root_surface_kind = ALIA_SURFACE_KIND_NATIVE;
+    alia_ui_system_set_platform_ops(rig.ui, &ops);
+
+    alia_typeface_id const dom_typeface
+        = alia_register_typeface(rig.ui, &dom_engine.base, nullptr);
+    alia_typeface_id const gpu_typeface
+        = alia_register_typeface(rig.ui, &gpu_engine.base, nullptr);
+    alia_ui_set_default_font(
+        rig.ui, ALIA_SURFACE_KIND_NATIVE, alia_font{dom_typeface, 14.f});
+
+    // Without a default for GPU surfaces, there's no active font on them.
+    alia_ui_system_update(rig.ui);
+    CHECK(root_font == dom_typeface);
+    CHECK(gpu_font == ALIA_TYPEFACE_ID_INVALID);
+    CHECK(after_font == dom_typeface);
+
+    alia_ui_set_default_font(
+        rig.ui, ALIA_SURFACE_KIND_GPU, alia_font{gpu_typeface, 14.f});
+    alia_ui_system_update(rig.ui);
+    CHECK(root_font == dom_typeface);
+    CHECK(gpu_font == gpu_typeface);
+    CHECK(after_font == dom_typeface);
+
+    // Clearing a default leaves no active font on that kind of surface.
+    alia_ui_set_default_font(
+        rig.ui,
+        ALIA_SURFACE_KIND_NATIVE,
+        alia_font{ALIA_TYPEFACE_ID_INVALID, 0.f});
+    CHECK(alia_ui_default_font(rig.ui, ALIA_SURFACE_KIND_NATIVE) == nullptr);
+    alia_ui_system_update(rig.ui);
+    CHECK(root_font == ALIA_TYPEFACE_ID_INVALID);
+    CHECK(gpu_font == gpu_typeface);
+}

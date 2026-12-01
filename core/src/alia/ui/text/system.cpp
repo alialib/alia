@@ -3,6 +3,26 @@
 #include <alia/abi/kernel/substrate.h>
 #include <alia/ui/system/object.h>
 
+namespace {
+
+// Fill in `font` (in its entirety) by resolving `typeface` at `size`.
+void
+resolve_font_into(
+    alia_resolved_font& font,
+    alia_resolved_typeface const& typeface,
+    float size)
+{
+    ALIA_ASSERT(
+        typeface.engine && typeface.engine->vtable
+        && typeface.engine->vtable->get_font_metrics);
+    font.typeface = typeface;
+    font.size = size;
+    typeface.engine->vtable->get_font_metrics(
+        typeface.engine, typeface.engine_handle, size, &font.metrics);
+}
+
+} // namespace
+
 extern "C" {
 
 // TYPEFACE REGISTRY
@@ -18,7 +38,7 @@ alia_register_typeface(
 
     alia_typeface_id const id = (alia_typeface_id) system->typefaces.size();
     system->typefaces.push_back(
-        alia_resolved_typeface{id, engine, engine_handle});
+        alia_resolved_typeface{id, 0, engine, engine_handle});
     return id;
 }
 
@@ -30,6 +50,28 @@ alia_typeface_resolve(alia_ui_system* system, alia_typeface_id typeface)
         typeface != ALIA_TYPEFACE_ID_INVALID
         && typeface < system->typefaces.size());
     return system->typefaces[typeface];
+}
+
+void
+alia_typeface_changed(alia_ui_system* system, alia_typeface_id typeface)
+{
+    ALIA_ASSERT(system);
+    ALIA_ASSERT(
+        typeface != ALIA_TYPEFACE_ID_INVALID
+        && typeface < system->typefaces.size());
+    ++system->typefaces[typeface].generation;
+
+    // The default fonts are owned by the system, so they're refreshed here
+    // rather than by whoever uses them.
+    for (alia_resolved_font& font : system->default_fonts)
+    {
+        if (font.typeface.id == typeface)
+            alia_font_refresh(system, &font);
+    }
+
+    // Metrics have changed, so the UI needs a refresh.
+    ++system->metrics_revision;
+    system->kernel.dirty = true;
 }
 
 // FONT RESOLUTION
@@ -45,26 +87,61 @@ alia_resolve_font(alia_ui_context* ctx, alia_font font)
         alignof(alia_resolved_font));
     alia_resolved_font* const slot = (alia_resolved_font*) result.ptr;
 
-    // On INIT/DISCOVERY the slot is fresh (don't read it). On NORMAL it has
-    // been seen before, so it's safe to compare. Recompute whenever the
-    // requested font differs from what's cached.
+    // On INIT/DISCOVERY, the slot is fresh. On NORMAL, it has been seen
+    // before, so it's safe to compare. Recompute whenever the requested font
+    // differs from what's cached or the typeface has changed since it was
+    // cached.
+    // TODO: Discovery should be a no-op.
+    alia_resolved_typeface const typeface
+        = alia_typeface_resolve(alia_ctx_system(ctx), font.typeface);
     bool const fresh = result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
-    if (fresh || slot->typeface.id != font.typeface || slot->size != font.size)
+    if (fresh || slot->typeface.id != font.typeface || slot->size != font.size
+        || slot->typeface.generation != typeface.generation)
     {
-        alia_resolved_typeface const typeface
-            = alia_typeface_resolve(alia_ctx_system(ctx), font.typeface);
-        ALIA_ASSERT(
-            typeface.engine && typeface.engine->vtable
-            && typeface.engine->vtable->get_font_metrics);
-        slot->typeface = typeface;
-        slot->size = font.size;
-        typeface.engine->vtable->get_font_metrics(
-            typeface.engine,
-            typeface.engine_handle,
-            font.size,
-            &slot->metrics);
+        resolve_font_into(*slot, typeface, font.size);
     }
     return slot;
+}
+
+bool
+alia_font_refresh(alia_ui_system* system, alia_resolved_font* font)
+{
+    ALIA_ASSERT(system && font);
+    alia_resolved_typeface const typeface
+        = alia_typeface_resolve(system, font->typeface.id);
+    if (typeface.generation == font->typeface.generation)
+        return false;
+    resolve_font_into(*font, typeface, font->size);
+    return true;
+}
+
+// DEFAULT FONTS
+
+void
+alia_ui_set_default_font(
+    alia_ui_system* system, alia_surface_kind kind, alia_font font)
+{
+    ALIA_ASSERT(system);
+    ALIA_ASSERT(kind < ALIA_SURFACE_KIND_COUNT);
+    alia_resolved_font& slot = system->default_fonts[kind];
+    if (font.typeface == ALIA_TYPEFACE_ID_INVALID)
+        slot = alia_resolved_font{};
+    else
+        resolve_font_into(
+            slot, alia_typeface_resolve(system, font.typeface), font.size);
+
+    // Text that used the old default needs to be laid out again.
+    ++system->metrics_revision;
+    system->kernel.dirty = true;
+}
+
+alia_resolved_font const*
+alia_ui_default_font(alia_ui_system const* system, alia_surface_kind kind)
+{
+    ALIA_ASSERT(system);
+    ALIA_ASSERT(kind < ALIA_SURFACE_KIND_COUNT);
+    alia_resolved_font const& font = system->default_fonts[kind];
+    return font.typeface.id != ALIA_TYPEFACE_ID_INVALID ? &font : nullptr;
 }
 
 } // extern "C"

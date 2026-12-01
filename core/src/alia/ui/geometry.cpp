@@ -1,6 +1,7 @@
 #include <alia/abi/ui/geometry/api.h>
 
 #include <alia/abi/ui/display/list.h>
+#include <alia/abi/ui/text.h>
 #include <alia/impl/context.hpp>
 #include <alia/ui/display/builder.h>
 
@@ -189,17 +190,24 @@ alia_geometry_push_surface(
             0,
             opens);
     }
+    // Content on the new surface starts out with that kind of surface's
+    // default font. (The active font is restored when the surface is popped.)
+    alia_resolved_font const*& font = alia_ctx_style(ctx)->text.font;
+    alia::stack_push<alia_resolved_font const*>(alia_ctx_kernel(ctx)) = font;
     if (opens)
     {
         g.surface_kind = kind;
         g.surface_caps = 0;
         g.surface_box = geometry_bounds;
+        font = alia_ui_default_font(alia_ctx_system(ctx), kind);
     }
 }
 
 void
 alia_geometry_pop_surface(alia_ui_context* ctx)
 {
+    alia_ctx_style(ctx)->text.font
+        = alia::stack_pop<alia_resolved_font const*>(alia_ctx_kernel(ctx));
     if (alia_display_list_builder* r = alia::builder_of(ctx))
         alia::builder_pop(*r);
     restore_scope_geometry(ctx);
