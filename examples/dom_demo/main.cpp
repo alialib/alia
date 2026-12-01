@@ -8,6 +8,7 @@
 #include <alia/abi/ui/styling/palette_generation.h>
 #include <alia/abi/ui/styling/style_catalog.h>
 #include <alia/abi/ui/system/api.h>
+#include <alia/abi/ui/text.h>
 #include <alia/base/color.hpp>
 #include <alia/impl/context.hpp>
 #include <alia/impl/events.hpp>
@@ -17,9 +18,11 @@
 #include <alia/kernel/signals/basic.hpp>
 #include <alia/kernel/signals/state.hpp>
 #include <alia/platforms/dom/driver.h>
+#include <alia/platforms/dom/text_engine.h>
 #include <alia/ui/layout/api.hpp>
 #include <alia/ui/library.hpp>
 #include <alia/ui/system/object.h>
+#include <alia/ui/text.hpp>
 
 #ifdef __EMSCRIPTEN__
 #include <alia/platforms/web/dom_host.h>
@@ -40,6 +43,9 @@ struct dom_demo_app
     alia_ui_system* ui = nullptr;
     void* driver_storage = nullptr;
     alia_dom_driver* driver = nullptr;
+    // text engine for the DOM (native) surface, and its typefaces
+    alia_dom_text_engine* text_engine = nullptr;
+    alia_typeface_id heading_typeface = ALIA_TYPEFACE_ID_INVALID;
 #ifdef __EMSCRIPTEN__
     alia_web_dom_host* host = nullptr;
     void* gl_storage = nullptr;
@@ -181,6 +187,18 @@ gpu_panel(
     alia_layout_edge_offsets_end(ctx);
 }
 
+// Emit `label` as a card heading (in the bold typeface).
+void
+heading(ui_context ctx, char const* label)
+{
+    alia_text_style const style = {
+        .font = alia_resolve_font(
+            ctx, alia_font{.typeface = g_app.heading_typeface, .size = 16.f}),
+        .color = alia_text_color_active(ctx),
+    };
+    text(ctx, alia_text_literal(label), &style);
+}
+
 void
 demo_controller(void* user, alia_ui_context* raw_ctx)
 {
@@ -235,6 +253,7 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                 // Top toolbar card: theme toggle, preset hue buttons, OKLCH
                 // hue slider.
                 card_panel(ctx, card_surface, card_border, 12.f, [&] {
+                    heading(ctx, "Theme and color");
                     row(ctx, gap(12.f), FILL_X, [&] {
                         auto dark_state = use_state(ctx, true);
                         toggle_switch(ctx, dark_state, CENTER_Y);
@@ -297,6 +316,7 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
 
                 // Interactive controls + animated collapsible section.
                 card_panel(ctx, card_surface, card_border, 12.f, [&] {
+                    heading(ctx, "Controls");
                     row(ctx, gap(12.f), FILL_X, [&] {
                         node_expander(ctx, expanded, CENTER_Y);
                         toggle_switch(ctx, toggle_a, CENTER_Y);
@@ -378,6 +398,16 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                         auto row_on = use_state(ctx, (i % 2) == 0);
                         auto row_val = use_state(ctx, 15.0 + i * 7.0);
                         row(ctx, gap(12.f), FILL_X, [&] {
+                            char label[16];
+                            int const label_length = std::snprintf(
+                                label, sizeof(label), "Row %d", i + 1);
+                            text(
+                                ctx,
+                                alia_text_input_signal_make(
+                                    label,
+                                    size_t(label_length),
+                                    alia_id_view_make_u64(uint64_t(i))),
+                                CENTER_Y);
                             toggle_switch(ctx, row_on, CENTER_Y);
                             slider(
                                 ctx,
@@ -411,6 +441,61 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
 
         alia_layout_edge_offsets_end(raw_ctx);
     });
+}
+
+#ifndef __EMSCRIPTEN__
+// Natively, there's no browser to measure text with, so text is measured as
+// if every byte were half an em wide.
+void
+native_font_metrics(
+    void*, alia_dom_font const*, float size, alia_font_metrics* out)
+{
+    *out = alia_font_metrics{
+        .em_size = size,
+        .line_height = size * 1.2f,
+        .ascender = size * 0.95f,
+        .descender = -size * 0.25f,
+        .underline_y = -size * 0.08f,
+        .underline_thickness = size / 16.f,
+        .cap_height = size * 0.7f};
+}
+
+void
+native_measure(
+    void*,
+    alia_dom_font const*,
+    float size,
+    char const*,
+    uint32_t const* starts,
+    uint32_t const* ends,
+    size_t count,
+    float* widths)
+{
+    for (size_t i = 0; i != count; ++i)
+        widths[i] = float(ends[i] - starts[i]) * size * 0.5f;
+}
+#endif
+
+// Create the text engine for the DOM surface (measuring with `measurer`),
+// register the demo's typefaces, and make the regular one the default font for
+// DOM surfaces.
+void
+set_up_text(dom_demo_app& app, alia_dom_text_measurer measurer)
+{
+    app.text_engine = alia_dom_text_engine_create(measurer);
+    char const* const family
+        = "system-ui, -apple-system, \"Segoe UI\", "
+          "Roboto, sans-serif";
+    alia_typeface_id const body = alia_dom_text_engine_add_typeface(
+        app.text_engine,
+        app.ui,
+        alia_dom_font{.family = family, .weight = 400, .italic = false});
+    app.heading_typeface = alia_dom_text_engine_add_typeface(
+        app.text_engine,
+        app.ui,
+        alia_dom_font{.family = family, .weight = 600, .italic = false});
+    alia_ui_set_default_font(
+        app.ui, ALIA_SURFACE_KIND_NATIVE, alia_font{body, 14.f});
 }
 
 bool
@@ -479,6 +564,12 @@ destroy_demo_app(dom_demo_app& app)
         alia_object_free(app.ui_storage);
         app.ui_storage = nullptr;
     }
+    // The engine has to outlive the UI, since the UI releases its blocks.
+    if (app.text_engine)
+    {
+        alia_dom_text_engine_destroy(app.text_engine);
+        app.text_engine = nullptr;
+    }
 }
 
 } // namespace
@@ -499,9 +590,11 @@ main(void)
         g_app.gl = alia_gl_renderer_init(g_app.gl_storage);
         alia_gl_renderer_attach(g_app.gl, g_app.ui);
     }
+    set_up_text(g_app, alia_web_text_measurer());
     alia_web_dom_host_config const cfg = {
         .ui = g_app.ui,
         .driver = g_app.driver,
+        .text_engine = g_app.text_engine,
         .root_selector = "#app",
         .frame = {.fn = nullptr, .user_data = nullptr},
         .continuous = false,
@@ -510,6 +603,11 @@ main(void)
     return 0;
 #else
     // Native smoke mode: run two frames and print emitted DOM op counts.
+    set_up_text(
+        g_app,
+        {.user = nullptr,
+         .font_metrics = native_font_metrics,
+         .measure = native_measure});
     alia_ui_system_update(g_app.ui);
     alia_ui_render(g_app.ui);
     size_t ops1 = 0;

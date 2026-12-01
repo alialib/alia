@@ -20,14 +20,15 @@ enum
 // of the component that draws with a part number that distinguishes the
 // things that the component draws.
 //
-// Each component manages its own part numbers. When a component draws through
-// a utility, it passes the utility the first draw ID of a block of parts, and
-// the utility returns the first draw ID after the block that it owns, so a
-// component can simply thread the draw ID through successive utilities. A
-// utility that draws a bounded number of things owns a fixed block (which it
-// documents the size of), regardless of how many of those things it actually
-// draws. A utility that draws a variable number of things owns the parts that
-// it used.
+// Each component manages its own part numbers. Drawing primitives (like
+// `alia_draw_box`) take the exact draw ID of the one command that they emit.
+// When a component draws through a utility that may emit several commands, it
+// passes the utility the first draw ID of a block of parts, and the utility
+// returns the first draw ID after the block that it owns, so a component can
+// simply thread the draw ID through successive utilities. A utility that
+// draws a bounded number of things owns a fixed block (which it documents the
+// size of), regardless of how many of those things it actually draws. A
+// utility that draws a variable number of things owns the parts that it used.
 //
 // Note that retained renderers (like the DOM) key their nodes by draw ID, so a
 // component should keep its part numbers stable from frame to frame. Threading

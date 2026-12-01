@@ -20,6 +20,7 @@ add_library(alia_core STATIC
     src/alia/ui/drawing/commands.cpp
     src/alia/ui/drawing/materials.cpp
     src/alia/ui/drawing/targets.cpp
+    src/alia/ui/drawing/text_runs.cpp
     src/alia/ui/drawing/shader.cpp
     src/alia/ui/msdf.cpp
     src/alia/ui/text/system.cpp

@@ -19,10 +19,13 @@ enum
     ALIA_PRIMITIVE_MATERIAL_ID = 0,
     // Composite a draw target texture into the current target.
     ALIA_DRAW_TARGET_MATERIAL_ID = 1,
-    // MSDF glyph quads
+    // MSDF glyph runs
     ALIA_MSDF_MATERIAL_ID = 2,
+    // runs of text that the renderer shapes and rasterizes itself (see
+    // `alia/abi/ui/drawing/text_runs.h`)
+    ALIA_TEXT_RUN_MATERIAL_ID = 3,
     // TODO: monospaced/variable-width debug text material IDs
-    ALIA_BUILTIN_MATERIAL_COUNT = 3,
+    ALIA_BUILTIN_MATERIAL_COUNT = 4,
 };
 
 // Allocate `count` consecutive IDs for custom materials and return the first.

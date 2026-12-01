@@ -1,4 +1,5 @@
 #include <alia/platforms/dom/driver.h>
+#include <alia/platforms/dom/text_engine.h>
 
 #include <alia/abi/base/memory.h>
 #include <alia/abi/base/object.h>
@@ -6,6 +7,7 @@
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
+#include <alia/abi/ui/drawing/text_runs.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/input/constants.h>
 #include <alia/abi/ui/layout/api.h>
@@ -15,6 +17,7 @@
 #include <alia/abi/ui/system/platform.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
+#include <alia/abi/ui/text.h>
 #include <alia/impl/events.hpp>
 #include <alia/ui/system/object.h>
 
@@ -23,6 +26,7 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -48,6 +52,8 @@ struct fake_dom_node
     uint8_t scrollable_axes = 0;
     alia_vec2f scroll_content_size = {};
     alia_vec2f scroll_offset = {};
+    std::string text;
+    alia_dom_text_style text_style = {};
 };
 
 // result of a hit test in the fake DOM
@@ -80,14 +86,14 @@ struct fake_dom_document
         size_t count = 0;
         alia_dom_op const* ops = alia_dom_driver_ops(driver, &count);
         for (size_t i = 0; i < count; ++i)
-            apply_one(ops[i]);
+            apply_one(driver, ops[i]);
         alia_dom_driver_clear_ops(driver);
         applied_op_count += count;
         return count;
     }
 
     void
-    apply_one(alia_dom_op const& op)
+    apply_one(alia_dom_driver* driver, alia_dom_op const& op)
     {
         if (op.kind < 16)
             ++op_counts[op.kind];
@@ -178,6 +184,18 @@ struct fake_dom_document
                 break;
             case ALIA_DOM_OP_SET_SCROLL_OFFSET:
                 nodes.at(op.node).scroll_offset = op.scroll_offset;
+                break;
+            case ALIA_DOM_OP_SET_TEXT: {
+                REQUIRE(nodes.at(op.node).kind == ALIA_DOM_NODE_TEXT);
+                size_t length = 0;
+                char const* text
+                    = alia_dom_driver_op_text(driver, &op, &length);
+                nodes.at(op.node).text.assign(text, length);
+                break;
+            }
+            case ALIA_DOM_OP_SET_TEXT_STYLE:
+                REQUIRE(nodes.at(op.node).kind == ALIA_DOM_NODE_TEXT);
+                nodes.at(op.node).text_style = op.text_style;
                 break;
             default:
                 FAIL("unknown DOM op kind");
@@ -728,9 +746,8 @@ TEST_CASE("DOM driver reorders stable paint nodes with PLACE ops")
             paints_after.push_back(cid);
     }
     REQUIRE(paints_after.size() == 2);
-    CHECK(
-        std::is_permutation(
-            paints_before.begin(), paints_before.end(), paints_after.begin()));
+    CHECK(std::is_permutation(
+        paints_before.begin(), paints_before.end(), paints_after.begin()));
     CHECK(paints_before != paints_after);
 
     // No CREATE/REMOVE for the reorder - only PLACE (and possibly bounds).
@@ -1003,6 +1020,281 @@ TEST_CASE("DOM driver discards content from deactivated blocks incrementally")
         CHECK(after[3] == original[2]);
         CHECK(after[4] == original[3]);
         CHECK(after[5] == original[4]);
+    }
+}
+
+TEST_CASE("DOM driver realizes text runs as text nodes")
+{
+    // the runs to draw - Each one is drawn with its index as its part, so a
+    // run keeps its identity when the runs before it change.
+    std::vector<std::string> runs = {"hello", "world"};
+    std::vector<bool> shown = {true, true};
+    alia_srgba8 color = {10, 20, 30, 255};
+
+    dom_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
+        alia_instance_id const id
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        if (!alia_is_draw_pass(ctx))
+            return;
+        for (uint32_t i = 0; i != runs.size(); ++i)
+        {
+            if (!shown[i])
+                continue;
+            alia_text_run_desc const run = {
+                .text = runs[i].data(),
+                .length = runs[i].size(),
+                .typeface = 7,
+                .font_size = 20.f,
+                .color = color,
+                .direction = ALIA_TEXT_DIRECTION_LTR,
+                .baseline_origin = {10.f, 30.f + 30.f * float(i)},
+                .advance_width = 10.f * float(runs[i].size()),
+                .ascender = 16.f,
+                .descender = 4.f,
+            };
+            alia_draw_text_run(
+                ctx,
+                alia_draw_id_make(id, i),
+                alia_z(ctx, ALIA_Z_PLANE_CONTENT),
+                &run);
+        }
+    });
+
+    auto text_nodes = [&] {
+        std::vector<fake_dom_node const*> nodes;
+        for (alia_dom_node_id const child :
+             rig.doc.nodes.at(ALIA_DOM_ROOT_NODE_ID).children)
+        {
+            fake_dom_node const& node = rig.doc.nodes.at(child);
+            if (node.kind == ALIA_DOM_NODE_TEXT)
+                nodes.push_back(&node);
+        }
+        return nodes;
+    };
+    auto step = [&] {
+        alia_ui_mark_dirty(rig.ui);
+        return rig.step_frame();
+    };
+
+    rig.step_frame();
+    {
+        std::vector<fake_dom_node const*> const nodes = text_nodes();
+        REQUIRE(nodes.size() == 2);
+        CHECK(nodes[0]->text == "hello");
+        CHECK(nodes[1]->text == "world");
+        alia_dom_text_style const& style = nodes[0]->text_style;
+        CHECK(style.typeface == 7);
+        CHECK(style.font_size == doctest::Approx(20.f));
+        CHECK(style.color.r == 10);
+        CHECK(style.baseline == doctest::Approx(16.f));
+        CHECK(style.direction == ALIA_TEXT_DIRECTION_LTR);
+        CHECK(nodes[0]->bounds.min.x == doctest::Approx(10.f));
+        CHECK(nodes[0]->bounds.min.y == doctest::Approx(14.f));
+        CHECK(nodes[0]->bounds.size.x == doctest::Approx(50.f));
+        CHECK(nodes[0]->bounds.size.y == doctest::Approx(20.f));
+        CHECK(nodes[1]->bounds.min.y == doctest::Approx(44.f));
+    }
+
+    // Nothing changes when nothing is different.
+    CHECK(step() == 0);
+
+    // Changing one run's text only updates that node's text.
+    alia_dom_node_id const first = text_nodes()[0]->id;
+    size_t const sets_before = rig.doc.op_counts[ALIA_DOM_OP_SET_TEXT];
+    size_t const creates_before = rig.doc.op_counts[ALIA_DOM_OP_CREATE_NODE];
+    runs[1] = "there";
+    step();
+    CHECK(rig.doc.op_counts[ALIA_DOM_OP_SET_TEXT] - sets_before == 1);
+    CHECK(rig.doc.op_counts[ALIA_DOM_OP_CREATE_NODE] == creates_before);
+    CHECK(text_nodes()[1]->text == "there");
+
+    // Changing the style only updates the style.
+    size_t const styles_before = rig.doc.op_counts[ALIA_DOM_OP_SET_TEXT_STYLE];
+    color = {200, 20, 30, 255};
+    step();
+    CHECK(rig.doc.op_counts[ALIA_DOM_OP_SET_TEXT_STYLE] - styles_before == 2);
+    CHECK(text_nodes()[0]->text_style.color.r == 200);
+
+    // Hiding the second run removes its node and leaves the first alone.
+    size_t const removes_before = rig.doc.op_counts[ALIA_DOM_OP_REMOVE_NODE];
+    shown[1] = false;
+    step();
+    CHECK(rig.doc.op_counts[ALIA_DOM_OP_REMOVE_NODE] - removes_before == 1);
+    REQUIRE(text_nodes().size() == 1);
+    CHECK(text_nodes()[0]->id == first);
+}
+
+namespace {
+
+// A measurer for the DOM text engine in which every byte is half the font
+// size wide and the ascender and descender are 80% and 20% of it.
+void
+fake_font_metrics(
+    void*, alia_dom_font const*, float size, alia_font_metrics* out)
+{
+    *out = alia_font_metrics{
+        .em_size = size,
+        .line_height = size,
+        .ascender = size * 0.8f,
+        .descender = -size * 0.2f,
+        .underline_y = -1.f,
+        .underline_thickness = 1.f,
+        .cap_height = size * 0.7f};
+}
+
+void
+fake_measure(
+    void*,
+    alia_dom_font const*,
+    float size,
+    char const*,
+    uint32_t const* starts,
+    uint32_t const* ends,
+    size_t count,
+    float* widths)
+{
+    for (size_t i = 0; i != count; ++i)
+        widths[i] = float(ends[i] - starts[i]) * size * 0.5f;
+}
+
+} // namespace
+
+TEST_CASE("DOM text engine lays out text as text nodes")
+{
+    alia_dom_text_engine* engine = alia_dom_text_engine_create(
+        {.user = nullptr,
+         .font_metrics = fake_font_metrics,
+         .measure = fake_measure});
+    // The engine must outlive the UI (which releases its blocks), so it's
+    // destroyed by a guard that's declared before the rig.
+    struct engine_guard
+    {
+        alia_dom_text_engine* engine;
+        ~engine_guard()
+        {
+            alia_dom_text_engine_destroy(engine);
+        }
+    } const guard{engine};
+
+    char const* flowed = "Hello wide world\nsecond";
+    bool in_flow = true;
+    dom_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
+        alia_layout_column_begin(ctx, 0, 0.f);
+        if (in_flow)
+        {
+            alia_layout_flow_begin(ctx, ALIA_FILL_X, 0.f, 0.f, 0.f);
+            alia_text(
+                ctx,
+                0,
+                alia_text_input_signal_make(
+                    flowed,
+                    ALIA_TEXT_LENGTH_NULL_TERMINATED,
+                    alia_id_view_make_u64(1)),
+                nullptr);
+            alia_layout_flow_end(ctx);
+        }
+        else
+        {
+            // Outside of a flow, text is drawn as a single run, so control
+            // characters are dropped.
+            alia_text(
+                ctx,
+                0,
+                alia_text_input_signal_make(
+                    "a\tb c",
+                    ALIA_TEXT_LENGTH_NULL_TERMINATED,
+                    alia_id_view_make_u64(2)),
+                nullptr);
+        }
+        alia_layout_column_end(ctx);
+    });
+
+    alia_typeface_id const typeface = alia_dom_text_engine_add_typeface(
+        engine,
+        rig.ui,
+        alia_dom_font{
+            .family = "Test, serif", .weight = 400, .italic = false});
+    alia_ui_set_default_font(
+        rig.ui, ALIA_SURFACE_KIND_NATIVE, alia_font{typeface, 20.f});
+
+    // Renderers get the typeface's font from the engine.
+    alia_dom_font font{};
+    REQUIRE(alia_dom_text_engine_typeface_font(engine, typeface, &font));
+    CHECK(std::string(font.family) == "Test, serif");
+    CHECK(font.weight == 400);
+    CHECK(!font.italic);
+    CHECK(font.display == ALIA_DOM_FONT_DISPLAY_AUTO);
+    CHECK(!alia_dom_text_engine_typeface_font(
+        engine, alia_typeface_id(typeface + 100), &font));
+
+    // The display policy comes along with the rest of the font.
+    alia_typeface_id const icons = alia_dom_text_engine_add_typeface(
+        engine,
+        rig.ui,
+        alia_dom_font{
+            .family = "Icons",
+            .weight = 400,
+            .italic = false,
+            .display = ALIA_DOM_FONT_DISPLAY_BLOCK,
+            .block_ms = 0});
+    REQUIRE(alia_dom_text_engine_typeface_font(engine, icons, &font));
+    CHECK(font.display == ALIA_DOM_FONT_DISPLAY_BLOCK);
+
+    auto text_nodes = [&] {
+        std::vector<fake_dom_node const*> nodes;
+        for (auto const& [id, node] : rig.doc.nodes)
+        {
+            if (node.kind == ALIA_DOM_NODE_TEXT)
+                nodes.push_back(&node);
+        }
+        std::sort(
+            nodes.begin(),
+            nodes.end(),
+            [](fake_dom_node const* a, fake_dom_node const* b) {
+                return a->bounds.min.y != b->bounds.min.y
+                         ? a->bounds.min.y < b->bounds.min.y
+                         : a->bounds.min.x < b->bounds.min.x;
+            });
+        return nodes;
+    };
+
+    rig.step_frame();
+    {
+        // Each word is its own run, and the hard break starts a new line.
+        std::vector<fake_dom_node const*> const nodes = text_nodes();
+        REQUIRE(nodes.size() == 4);
+        char const* const words[] = {"Hello", "wide", "world", "second"};
+        for (size_t i = 0; i != 4; ++i)
+        {
+            CAPTURE(i);
+            CHECK(nodes[i]->text == words[i]);
+            CHECK(
+                nodes[i]->bounds.size.x
+                == doctest::Approx(10.f * float(nodes[i]->text.size())));
+            CHECK(nodes[i]->bounds.size.y == doctest::Approx(20.f));
+            CHECK(nodes[i]->text_style.typeface == typeface);
+            CHECK(nodes[i]->text_style.font_size == doctest::Approx(20.f));
+            CHECK(nodes[i]->text_style.baseline == doctest::Approx(16.f));
+        }
+        // The words on the first line are separated by measured spaces.
+        CHECK(
+            nodes[1]->bounds.min.x
+            == doctest::Approx(nodes[0]->bounds.min.x + 60.f));
+        CHECK(
+            nodes[0]->bounds.min.y == doctest::Approx(nodes[2]->bounds.min.y));
+        CHECK(nodes[3]->bounds.min.y > nodes[0]->bounds.min.y);
+    }
+
+    in_flow = false;
+    alia_ui_mark_dirty(rig.ui);
+    rig.step_frame();
+    {
+        std::vector<fake_dom_node const*> const nodes = text_nodes();
+        REQUIRE(nodes.size() == 1);
+        CHECK(nodes[0]->text == "ab c");
+        // The run spans all of the measured segments (including the control
+        // character, which the measurer still measured).
+        CHECK(nodes[0]->bounds.size.x == doctest::Approx(50.f));
     }
 }
 
