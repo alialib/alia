@@ -32,8 +32,9 @@ alia_draw_target_id
 alia_draw_target_use(alia_ui_context* ctx);
 
 // Begin a scope for drawing into `target`.
-// Within this scope, draw content is recorded in within the target's
-// coordinate space. `size` is in physical pixels.
+// Within this scope, draw content is output within the target's coordinate
+// space.
+// `size` is in physical pixels.
 void
 alia_draw_target_begin(
     alia_ui_context* ctx, alia_draw_target_id target, alia_vec2f size);
@@ -54,9 +55,8 @@ alia_draw_target(
 
 typedef struct alia_draw_target_command
 {
-    alia_draw_command base;
     alia_draw_target_id source;
-    // destination rect in the command's frame space
+    // destination rect in the local space of the command's scope
     alia_box dest;
     float opacity;
 } alia_draw_target_command;

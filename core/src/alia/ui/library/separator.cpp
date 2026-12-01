@@ -59,7 +59,7 @@ alia_separator(
 
     alia_box const box = alia_layout_consume_box(ctx);
 
-    if (category == ALIA_CATEGORY_DRAWING)
+    if (alia_is_draw_pass(ctx))
     {
         alia_separator_style const* const style
             = alia_separator_style_active(ctx);

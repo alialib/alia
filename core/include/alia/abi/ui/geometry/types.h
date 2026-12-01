@@ -3,6 +3,7 @@
 
 #include <alia/abi/base/geometry.h>
 #include <alia/abi/prelude.h>
+#include <alia/abi/ui/display/surface.h>
 
 ALIA_EXTERN_C_BEGIN
 
@@ -56,18 +57,23 @@ typedef struct alia_geometry_context
 {
     // current logical-to-physical scale (physical = logical * scale)
     float scale;
-
     // the current offset in physical pixels
     alia_vec2f offset;
 
     // the current clipping state
     alia_clip_state clip;
-
     // the next clip ID to use
     alia_clip_id next_clip_id;
 
     // base z-index of the current layer
     alia_z_index z_base;
+
+    // kind of the current surface
+    alia_surface_kind surface_kind;
+    // capabilities of the current surface
+    alia_surface_caps_t surface_caps;
+    // bounds of the current surface, in the same space as `offset`
+    alia_box surface_box;
 } alia_geometry_context;
 
 ALIA_EXTERN_C_END

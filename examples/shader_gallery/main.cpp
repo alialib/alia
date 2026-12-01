@@ -32,7 +32,6 @@
 #include <alia/kernel/signals/adaptors.hpp>
 #include <alia/kernel/signals/basic.hpp>
 #include <alia/kernel/signals/lambdas.hpp>
-#include <alia/ui/drawing/system.h>
 #include <alia/ui/layout/api.hpp>
 #include <alia/ui/library.hpp>
 #include <alia/ui/system/internal_api.h>

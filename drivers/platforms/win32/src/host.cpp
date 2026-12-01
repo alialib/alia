@@ -1,8 +1,8 @@
 #include <alia/platforms/win32/host.h>
 
 #include <alia/abi/prelude.h>
-#include <alia/abi/ui/system/host_window.h>
 #include <alia/abi/ui/system/input_processing.h>
+#include <alia/abi/ui/system/platform.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/platforms/win32/input_glue.h>
 #include <alia/platforms/win32/ui_binding.h>
@@ -1286,12 +1286,11 @@ alia_win32_host_run(
     if (config->ui)
     {
         alia_win32_host_install(host, config->ui);
-        alia_host_window_ops const ops = {
-            .toggle_fullscreen = host_toggle_fullscreen_cb,
-            .set_cursor = host_set_cursor_cb,
-            .user = host,
-        };
-        alia_ui_system_set_host_window_ops(config->ui, &ops);
+        alia_platform_ops ops = alia_platform_ops_default();
+        ops.set_cursor = host_set_cursor_cb;
+        ops.toggle_fullscreen = host_toggle_fullscreen_cb;
+        ops.user = host;
+        alia_ui_system_set_platform_ops(config->ui, &ops);
         // First paint so event-driven apps are not blank until input.
         host_present_frame(host);
     }

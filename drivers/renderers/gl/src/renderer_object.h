@@ -1,5 +1,7 @@
 #pragma once
 
+#include <alia/abi/ui/drawing/batching.h>
+#include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/system/api.h>
 
 #include <alia/abi/base/memory.h>
@@ -37,9 +39,20 @@ struct gl_linear_target
     int height = 0;
 };
 
+// material implementation registered with the renderer
+struct gl_material
+{
+    alia_material_draw_fn draw_batch = nullptr;
+    void* user = nullptr;
+};
+
 struct alia_gl_renderer
 {
     alia_ui_system* system = nullptr;
+    // material implementations, indexed by material ID
+    std::vector<gl_material> materials;
+    // size of the surface that's currently being rendered
+    alia_vec2i surface_size = {0, 0};
     GLuint primitive_shader_program = 0;
     GLuint vao = 0;
     GLuint vbo = 0;
@@ -49,7 +62,11 @@ struct alia_gl_renderer
     GLuint msdf_atlas_texture = 0;
     // pool ID for rectangle instances filled during a primitive draw
     alia_memory_pool_id rect_instance_pool = 0;
-    bool rect_instance_pool_registered = false;
+    // pool ID for the scratch memory that batching uses while rendering a
+    // surface
+    alia_memory_pool_id batch_scratch_pool = 0;
+    // whether the pools above are registered
+    bool pools_registered = false;
     // shared user-shader geometry - Each registered shader is its own
     // material.
     GLuint user_shader_vao = 0;
@@ -58,11 +75,11 @@ struct alia_gl_renderer
     GLuint user_shader_frame_ubo = 0;
     std::vector<std::unique_ptr<gl_user_shader_slot>> user_shaders;
     // Linear-blend primary surface - Shaders output linear premultiplied color
-    // into RGBA8. At draw_pass_end a present pass encodes linear->sRGB into
-    // the host framebuffer (WebGL has no sRGB backbuffer like D3D's RTV).
+    // into RGBA8. At the end of a render, a present pass encodes linear->sRGB
+    // into the host framebuffer (WebGL has no sRGB backbuffer like D3D's RTV).
     gl_linear_target primary_target{};
     GLuint present_program = 0;
     GLint present_sampler_location = -1;
-    // draw-framebuffer binding captured at draw_pass_begin (usually 0)
+    // draw-framebuffer binding captured when a render begins (usually 0)
     GLint pass_draw_fbo = 0;
 };

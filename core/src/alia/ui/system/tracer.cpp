@@ -118,10 +118,10 @@ alia_trace_pass_kind_name(alia_trace_pass_kind kind)
             return "EVENT";
         case ALIA_TRACE_PASS_LAYOUT:
             return "LAYOUT";
-        case ALIA_TRACE_PASS_DRAW_RECORD:
-            return "DRAW_RECORD";
-        case ALIA_TRACE_PASS_DRAW_EXECUTE:
-            return "DRAW_EXECUTE";
+        case ALIA_TRACE_PASS_OUTPUT:
+            return "OUTPUT";
+        case ALIA_TRACE_PASS_RENDER:
+            return "RENDER";
         default:
             return "?";
     }

@@ -5,7 +5,7 @@
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/drawing/commands.h>
-#include <alia/abi/ui/drawing/system.h>
+#include <alia/abi/ui/drawing/materials.h>
 
 ALIA_EXTERN_C_BEGIN
 
@@ -79,8 +79,7 @@ typedef union alia_primitive_payload
 
 typedef struct alia_draw_primitive_command
 {
-    alia_draw_command base;
-    // axis-aligned box in the command's frame space
+    // axis-aligned box in the local space of the command's scope
     alia_box box;
     alia_primitive_type primitive_type;
     // general per-primitive color (usually the fill color)

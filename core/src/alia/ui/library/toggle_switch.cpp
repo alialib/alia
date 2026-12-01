@@ -2,12 +2,12 @@
 
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/context.h>
+#include <alia/abi/ui/display/elements.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
-#include <alia/abi/ui/regions.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/impl/events.hpp>
 #include <alia/impl/kernel/animation.hpp>
@@ -262,12 +262,6 @@ alia_toggle_switch(
 
     switch (category)
     {
-        case ALIA_CATEGORY_REGIONS: {
-            alia_element_box_region(
-                ctx, id, &box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);
-            break;
-        }
-
         case ALIA_CATEGORY_INPUT: {
             if (is_disabled)
                 break;
@@ -287,11 +281,15 @@ alia_toggle_switch(
                 value->value = !value->value;
                 value->flags |= ALIA_SIGNAL_WRITTEN;
             }
-
             break;
         }
 
-        case ALIA_CATEGORY_DRAWING: {
+        case ALIA_CATEGORY_OUTPUT: {
+            alia_element_box_region(
+                ctx, id, &box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);
+            if (!alia_is_draw_pass(ctx))
+                break;
+
             alia_interaction_status_t interaction_status
                 = alia_element_get_interaction_status(
                     ctx,
@@ -303,7 +301,6 @@ alia_toggle_switch(
                                : 0));
             render_toggle_switch(
                 ctx, box, *data, selected, interaction_status, style, id.id);
-
             break;
         }
     }

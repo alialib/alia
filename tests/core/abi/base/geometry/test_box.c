@@ -99,6 +99,39 @@ test_union(void)
 }
 
 static void
+test_intersection(void)
+{
+    alia_box a = alia_box_make(
+        alia_vec2f_make(0.f, 0.f), alia_vec2f_make(10.f, 10.f));
+    alia_box b = alia_box_make(
+        alia_vec2f_make(5.f, 5.f), alia_vec2f_make(10.f, 10.f));
+
+    TEST_CHECK(alia_box_equal(
+        alia_box_intersection(a, b),
+        alia_box_make(alia_vec2f_make(5.f, 5.f), alia_vec2f_make(5.f, 5.f))));
+
+    // One box contained in the other returns the inner box.
+    alia_box outer = alia_box_make(
+        alia_vec2f_make(10.f, 20.f), alia_vec2f_make(30.f, 40.f));
+    alia_box inner = alia_box_make(
+        alia_vec2f_make(12.f, 22.f), alia_vec2f_make(5.f, 5.f));
+    TEST_CHECK(alia_box_equal(alia_box_intersection(outer, inner), inner));
+    TEST_CHECK(alia_box_equal(alia_box_intersection(inner, outer), inner));
+
+    // Boxes that don't overlap along an axis have zero size along it.
+    alia_box left
+        = alia_box_make(alia_vec2f_make(0.f, 0.f), alia_vec2f_make(5.f, 5.f));
+    alia_box right
+        = alia_box_make(alia_vec2f_make(10.f, 2.f), alia_vec2f_make(5.f, 5.f));
+    TEST_CHECK(alia_box_equal(
+        alia_box_intersection(left, right),
+        alia_box_make(alia_vec2f_make(10.f, 2.f), alia_vec2f_make(0.f, 3.f))));
+
+    // Intersection with itself is unchanged.
+    TEST_CHECK(alia_box_equal(alia_box_intersection(a, a), a));
+}
+
+static void
 test_contains_edges(void)
 {
     // box from (10,20) with size (30,40) covers:
@@ -131,5 +164,6 @@ box_tests()
     test_expand_and_shrink_roundtrip();
     test_shrink_and_expand_roundtrip();
     test_union();
+    test_intersection();
     test_contains_edges();
 }

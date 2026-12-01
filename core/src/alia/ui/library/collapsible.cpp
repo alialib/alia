@@ -4,10 +4,10 @@
 #include <alia/abi/kernel/animation.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/context.h>
+#include <alia/abi/ui/display/elements.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/layout/utilities.h>
-#include <alia/abi/ui/regions.h>
 
 #include <alia/impl/base/arena.hpp>
 #include <alia/impl/base/stack.hpp>
@@ -202,7 +202,7 @@ alia_collapsible_begin(
         *alia_layout_placement_arena(ctx));
     scope.placement = *placement;
 
-    if (get_event_category(*ctx) == ALIA_CATEGORY_REGIONS)
+    if (get_event_category(*ctx) == ALIA_CATEGORY_OUTPUT)
     {
         alia_element_box_region(
             ctx,
@@ -220,6 +220,7 @@ alia_collapsible_begin(
         alia_vec2f const content_offset{0.f, -offset};
         alia_geometry_push_clip_box(
             ctx,
+            alia_draw_id_make(scope.id.id, 0),
             alia_box_translate(
                 scope.placement.window, alia_ctx_geometry(ctx)->offset));
         alia_geometry_push_translation(ctx, content_offset);

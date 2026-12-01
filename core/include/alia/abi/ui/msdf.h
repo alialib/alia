@@ -7,7 +7,7 @@
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/drawing/commands.h>
-#include <alia/abi/ui/drawing/system.h>
+#include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/text.h>
 
 ALIA_EXTERN_C_BEGIN
@@ -15,11 +15,10 @@ ALIA_EXTERN_C_BEGIN
 typedef struct alia_ui_system alia_ui_system;
 typedef struct alia_msdf_text_engine alia_msdf_text_engine;
 
-// MSDF glyph quad recorded during the draw pass
+// MSDF glyph quad draw command
 typedef struct alia_draw_msdf_glyph_command
 {
-    alia_draw_command base;
-    // glyph quad in the command's frame space
+    // glyph quad in the local space of the command's scope
     alia_box box;
     alia_srgba8 color;
     float uv_rect[4];

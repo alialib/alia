@@ -1,6 +1,6 @@
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/drawing/commands.h>
-#include <alia/abi/ui/drawing/system.h>
+#include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/targets.h>
 #include <alia/abi/ui/system/renderer.h>
 
@@ -8,16 +8,15 @@
 #include <alia/impl/base/arena.hpp>
 #include <alia/impl/base/stack.hpp>
 #include <alia/impl/context.hpp>
+#include <alia/ui/display/builder.h>
 #include <alia/ui/system/object.h>
 
 namespace {
 
 struct draw_target_scope
 {
-    alia_draw_target_id target_id;
     alia_vec2f offset;
     alia_clip_state clip;
-    alia_frame_id frame;
 };
 
 struct draw_target_slot
@@ -48,9 +47,10 @@ alia_draw_target_id
 alia_draw_target_create(alia_ui_system* ui)
 {
     ALIA_ASSERT(ui);
-    if (!ui->renderer.draw_target_create)
+    alia_renderer_ops const& gpu = ui->renderers[ALIA_SURFACE_KIND_GPU];
+    if (!gpu.draw_target_create)
         return ALIA_DRAW_TARGET_PRIMARY;
-    return ui->renderer.draw_target_create(ui->renderer.user);
+    return gpu.draw_target_create(gpu.user);
 }
 
 void
@@ -59,8 +59,9 @@ alia_draw_target_destroy(alia_ui_system* ui, alia_draw_target_id target)
     ALIA_ASSERT(ui);
     if (target == ALIA_DRAW_TARGET_PRIMARY)
         return;
-    if (ui->renderer.draw_target_destroy)
-        ui->renderer.draw_target_destroy(ui->renderer.user, target);
+    alia_renderer_ops const& gpu = ui->renderers[ALIA_SURFACE_KIND_GPU];
+    if (gpu.draw_target_destroy)
+        gpu.draw_target_destroy(gpu.user, target);
 }
 
 void
@@ -70,8 +71,9 @@ alia_draw_target_ensure_size(
     ALIA_ASSERT(ui);
     if (target == ALIA_DRAW_TARGET_PRIMARY)
         return;
-    if (ui->renderer.draw_target_ensure_size)
-        ui->renderer.draw_target_ensure_size(ui->renderer.user, target, size);
+    alia_renderer_ops const& gpu = ui->renderers[ALIA_SURFACE_KIND_GPU];
+    if (gpu.draw_target_ensure_size)
+        gpu.draw_target_ensure_size(gpu.user, target, size);
 }
 
 alia_draw_target_id
@@ -102,7 +104,7 @@ alia_draw_target_begin(
 {
     ALIA_ASSERT(ctx);
     ALIA_ASSERT(alia_ctx_geometry(ctx));
-    ALIA_ASSERT(alia_ctx_draw(ctx));
+    ALIA_ASSERT(alia_is_draw_pass(ctx));
     ALIA_ASSERT(target != ALIA_DRAW_TARGET_PRIMARY);
     ALIA_ASSERT(size.x > 0.f && size.y > 0.f);
 
@@ -111,25 +113,23 @@ alia_draw_target_begin(
 
     auto& saved = alia::stack_push<draw_target_scope>(alia_ctx_kernel(ctx));
     saved = {
-        .target_id = alia_ctx_draw(ctx)->target_id,
         .offset = alia_ctx_geometry(ctx)->offset,
         .clip = alia_ctx_geometry(ctx)->clip,
-        .frame = alia_ctx_draw(ctx)->current_frame,
     };
 
     alia_box* clip_pointer
         = alia::arena_new<alia_box>(*alia_ctx_scratch(alia_ctx_kernel(ctx)));
     *clip_pointer = alia_box{{0.f, 0.f}, size};
 
-    alia_ctx_draw(ctx)->target_id = target;
     alia_ctx_geometry(ctx)->offset = {0.f, 0.f};
-    alia_draw_begin_root_frame(ctx);
     alia_ctx_geometry(ctx)->clip = {
         .box = *clip_pointer,
         .pointer = clip_pointer,
         .id = alia_ctx_geometry(ctx)->next_clip_id,
     };
     ++alia_ctx_geometry(ctx)->next_clip_id;
+    alia::builder_push_target(
+        *alia::builder_of(ctx), alia_ctx_geometry(ctx)->offset, target, size);
 }
 
 void
@@ -137,12 +137,11 @@ alia_draw_target_end(alia_ui_context* ctx)
 {
     ALIA_ASSERT(ctx);
     ALIA_ASSERT(alia_ctx_geometry(ctx));
-    ALIA_ASSERT(alia_ctx_draw(ctx));
+    ALIA_ASSERT(alia_is_draw_pass(ctx));
+    alia::builder_pop(*alia::builder_of(ctx));
     auto& saved = alia::stack_pop<draw_target_scope>(alia_ctx_kernel(ctx));
-    alia_ctx_draw(ctx)->target_id = saved.target_id;
     alia_ctx_geometry(ctx)->offset = saved.offset;
     alia_ctx_geometry(ctx)->clip = saved.clip;
-    alia_draw_restore_frame(ctx, saved.frame);
 }
 
 void
@@ -155,9 +154,9 @@ alia_draw_target(
     float opacity)
 {
     ALIA_ASSERT(ctx);
-    ALIA_ASSERT(alia_ctx_draw(ctx));
+    ALIA_ASSERT(alia_is_draw_pass(ctx));
     ALIA_ASSERT(source != ALIA_DRAW_TARGET_PRIMARY);
-    ALIA_ASSERT(source != alia_ctx_draw(ctx)->target_id);
+    ALIA_ASSERT(source != alia_ctx_output(ctx)->builder->current_target);
 
     auto* command = (alia_draw_target_command*) alia_draw_command_alloc(
         ctx,

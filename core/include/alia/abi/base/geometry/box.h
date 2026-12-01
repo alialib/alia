@@ -61,6 +61,18 @@ alia_box_union(alia_box a, alia_box b)
     return alia_box_make(min, alia_vec2f_sub(max, min));
 }
 
+// Get the intersection of `a` and `b`. If they don't overlap along an axis,
+// the result has a size of zero along that axis.
+static inline alia_box
+alia_box_intersection(alia_box a, alia_box b)
+{
+    alia_vec2f const a_max = alia_vec2f_add(a.min, a.size);
+    alia_vec2f const b_max = alia_vec2f_add(b.min, b.size);
+    alia_vec2f const min = alia_vec2f_max(a.min, b.min);
+    alia_vec2f const max = alia_vec2f_max(min, alia_vec2f_min(a_max, b_max));
+    return alia_box_make(min, alia_vec2f_sub(max, min));
+}
+
 ALIA_EXTERN_C_END
 
 #endif /* ALIA_ABI_BASE_GEOMETRY_BOX_H */

@@ -3,16 +3,16 @@
 #include <alia/abi/base/arena.h>
 #include <alia/abi/panic.h>
 #include <alia/abi/prelude.h>
+#include <alia/abi/ui/drawing/batching.h>
+#include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/drawing/shader.h>
-#include <alia/abi/ui/drawing/system.h>
 #include <alia/abi/ui/drawing/targets.h>
 #include <alia/abi/ui/msdf.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/memory.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/impl/base/arena.hpp>
-#include <alia/ui/drawing/system.h>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -53,8 +53,20 @@ struct d3d11_offscreen_target
     ID3D11ShaderResourceView* srv = nullptr;
 };
 
+// material implementation registered with the renderer
+struct d3d11_material
+{
+    alia_material_draw_fn draw_batch = nullptr;
+    void* user = nullptr;
+};
+
 struct alia_d3d11_renderer
 {
+    // material implementations, indexed by material ID
+    std::vector<d3d11_material> materials;
+    // size of the surface that's currently being rendered
+    alia_vec2i surface_size = {0, 0};
+
     alia_ui_system* system = nullptr;
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;
@@ -76,7 +88,11 @@ struct alia_d3d11_renderer
     UINT instance_capacity = 0;
     // pool ID for rectangle instances filled during a primitive draw
     alia_memory_pool_id rect_instance_pool = 0;
-    bool rect_instance_pool_registered = false;
+    // pool ID for the scratch memory that batching uses while rendering a
+    // surface
+    alia_memory_pool_id batch_scratch_pool = 0;
+    // whether the pools above are registered
+    bool pools_registered = false;
 
     // Shared user-shader geometry; each registered shader is its own material.
     ID3D11VertexShader* user_shader_vs = nullptr;
@@ -89,7 +105,8 @@ struct alia_d3d11_renderer
 
     // Offscreen draw targets. Slot 0 is unused (ALIA_DRAW_TARGET_PRIMARY).
     std::vector<d3d11_offscreen_target> draw_targets;
-    // Captured at draw_pass_begin; primary bind restores these.
+    // render targets captured when a render begins - Binding the primary
+    // target restores these.
     ID3D11RenderTargetView* pass_rtv = nullptr;
     ID3D11DepthStencilView* pass_dsv = nullptr;
 
@@ -758,7 +775,11 @@ float4 ps_main(PSIn input) : SV_TARGET
         alia_ui_memory(renderer->system),
         ALIA_MEMORY_POOL_BUMP,
         ALIA_MEMORY_RELEASE_ON_IDLE);
-    renderer->rect_instance_pool_registered = true;
+    renderer->batch_scratch_pool = alia_memory_register_pool(
+        alia_ui_memory(renderer->system),
+        ALIA_MEMORY_POOL_BUMP,
+        ALIA_MEMORY_RELEASE_ON_IDLE);
+    renderer->pools_registered = true;
     return true;
 }
 
@@ -1001,6 +1022,74 @@ d3d11_draw_target_clear(
     renderer->context->ClearRenderTargetView(slot->rtv, rgba);
 }
 
+// Bind `target`, clearing it first if it's offscreen.
+void
+d3d11_begin_target(void* user, alia_draw_target_id target)
+{
+    d3d11_draw_target_bind(user, target);
+    if (target != ALIA_DRAW_TARGET_PRIMARY)
+    {
+        float const transparent[4] = {0.f, 0.f, 0.f, 0.f};
+        d3d11_draw_target_clear(user, target, transparent);
+    }
+}
+
+void
+set_material(
+    alia_d3d11_renderer* renderer,
+    alia_draw_material_id id,
+    alia_material_draw_fn draw_batch,
+    void* user)
+{
+    if (id >= renderer->materials.size())
+        renderer->materials.resize(size_t(id) + 1);
+    renderer->materials[id]
+        = d3d11_material{.draw_batch = draw_batch, .user = user};
+}
+
+void
+d3d11_draw_batch(
+    void* user,
+    alia_draw_execution_context const* exec,
+    alia_draw_batch const* batch)
+{
+    auto* renderer = static_cast<alia_d3d11_renderer*>(user);
+    if (batch->material_id >= renderer->materials.size())
+        return;
+    d3d11_material const& material = renderer->materials[batch->material_id];
+    if (material.draw_batch)
+        material.draw_batch(material.user, exec, batch);
+}
+
+// Render one surface of a display list into the currently bound render
+// target.
+void
+d3d11_render(
+    void* user, alia_display_list const* list, alia_surface_index surface)
+{
+    auto* renderer = static_cast<alia_d3d11_renderer*>(user);
+    if (!renderer || !renderer->context || surface >= list->surface_count)
+        return;
+
+    alia_vec2f const size = list->surfaces[surface].bounds.size;
+    renderer->surface_size = {int(size.x + 0.5f), int(size.y + 0.5f)};
+    if (renderer->surface_size.x <= 0 || renderer->surface_size.y <= 0)
+        return;
+
+    d3d11_draw_pass_begin(renderer);
+    alia_draw_batch_ops const ops = {
+        .begin_target = d3d11_begin_target,
+        .draw_batch = d3d11_draw_batch,
+        .user = renderer,
+    };
+    alia_memory_system* memory = alia_ui_memory(renderer->system);
+    alia_bump_allocator scratch
+        = alia_memory_open_bump(memory, renderer->batch_scratch_pool);
+    alia_draw_batch_surface(list, surface, &scratch, &ops);
+    alia_memory_commit_bump(memory, renderer->batch_scratch_pool, &scratch);
+    d3d11_draw_pass_end(renderer);
+}
+
 struct blit_cb_data
 {
     float projection[16];
@@ -1014,15 +1103,15 @@ void
 render_draw_target_command_list(
     void* user,
     alia_draw_execution_context const* exec,
-    alia_draw_bucket const* bucket)
+    alia_draw_batch const* batch)
 {
     auto* renderer = static_cast<alia_d3d11_renderer*>(user);
-    if (!bucket || bucket->count == 0 || !bucket->clip_rect)
+    if (!batch || batch->count == 0)
         return;
     if (!renderer->blit_vs || !renderer->blit_ps || !renderer->blit_cb)
         return;
 
-    alia_box const* clip = bucket->clip_rect;
+    alia_box const* clip = &batch->clip;
     if (clip->size.x <= 0.f || clip->size.y <= 0.f)
         return;
 
@@ -1081,16 +1170,19 @@ render_draw_target_command_list(
     ctx->RSSetState(renderer->rasterizer);
     ctx->OMSetDepthStencilState(renderer->depth, 0);
 
-    for (auto const* cmd = bucket->head; cmd; cmd = cmd->next)
+    for (uint32_t i = 0; i != batch->count; ++i)
     {
-        auto const* blit = alia::downcast<alia_draw_target_command>(cmd);
+        alia_draw_command_header const* header
+            = &exec->list->headers[batch->command_indices[i]];
+        auto const* blit = static_cast<alia_draw_target_command const*>(
+            alia_draw_command_payload(exec, header));
         d3d11_offscreen_target* source
             = offscreen_target_slot(renderer, blit->source);
         if (!source || !source->srv)
             continue;
 
         alia_box const dest
-            = alia_draw_resolve_command_box(exec, cmd, blit->dest);
+            = alia_draw_resolve_box(exec, header->scope, blit->dest);
         blit_cb_data cb{};
         std::memcpy(cb.projection, ortho, sizeof(ortho));
         cb.dest_min[0] = dest.min.x;
@@ -1118,13 +1210,13 @@ void
 render_primitive_command_list(
     void* user,
     alia_draw_execution_context const* exec,
-    alia_draw_bucket const* bucket)
+    alia_draw_batch const* batch)
 {
     auto* renderer = static_cast<alia_d3d11_renderer*>(user);
-    if (!bucket || bucket->count == 0 || !bucket->clip_rect)
+    if (!batch || batch->count == 0)
         return;
 
-    alia_box const* clip = bucket->clip_rect;
+    alia_box const* clip = &batch->clip;
     if (clip->size.x <= 0.f || clip->size.y <= 0.f)
         return;
 
@@ -1183,7 +1275,7 @@ render_primitive_command_list(
     alia_bump_allocator rect_alloc
         = alia_memory_open_bump(memory, renderer->rect_instance_pool);
     auto* instances = alia::arena_alloc_array<primitive_instance>(
-        rect_alloc, bucket->count);
+        rect_alloc, batch->count);
 
     auto pack_color = [](alia_srgba8 c) -> float {
         uint32_t packed = uint32_t(c.r) | (uint32_t(c.g) << 8u)
@@ -1226,12 +1318,15 @@ render_primitive_command_list(
     };
 
     UINT written = 0;
-    for (auto const* cmd = bucket->head; cmd; cmd = cmd->next)
+    for (uint32_t i = 0; i != batch->count; ++i)
     {
+        alia_draw_command_header const* header
+            = &exec->list->headers[batch->command_indices[i]];
         auto const* primitive
-            = alia::downcast<alia_draw_primitive_command>(cmd);
+            = static_cast<alia_draw_primitive_command const*>(
+                alia_draw_command_payload(exec, header));
         alia_box const box
-            = alia_draw_resolve_command_box(exec, cmd, primitive->box);
+            = alia_draw_resolve_box(exec, header->scope, primitive->box);
 
         primitive_instance& inst = instances[written++];
         inst.min[0] = box.min.x;
@@ -1333,13 +1428,13 @@ void
 render_msdf_command_list(
     void* user,
     alia_draw_execution_context const* exec,
-    alia_draw_bucket const* bucket)
+    alia_draw_batch const* batch)
 {
     auto* renderer = static_cast<alia_d3d11_renderer*>(user);
-    if (!bucket || bucket->count == 0 || !bucket->clip_rect)
+    if (!batch || batch->count == 0)
         return;
 
-    alia_box const* clip = bucket->clip_rect;
+    alia_box const* clip = &batch->clip;
     if (clip->size.x <= 0.f || clip->size.y <= 0.f)
         return;
 
@@ -1398,14 +1493,17 @@ render_msdf_command_list(
     alia_bump_allocator rect_alloc
         = alia_memory_open_bump(memory, renderer->rect_instance_pool);
     auto* instances = alia::arena_alloc_array<primitive_instance>(
-        rect_alloc, bucket->count);
+        rect_alloc, batch->count);
 
     UINT written = 0;
-    for (auto const* cmd = bucket->head; cmd; cmd = cmd->next)
+    for (uint32_t i = 0; i != batch->count; ++i)
     {
-        auto const* glyph = alia::downcast<alia_draw_msdf_glyph_command>(cmd);
+        alia_draw_command_header const* header
+            = &exec->list->headers[batch->command_indices[i]];
+        auto const* glyph = static_cast<alia_draw_msdf_glyph_command const*>(
+            alia_draw_command_payload(exec, header));
         alia_box const box
-            = alia_draw_resolve_command_box(exec, cmd, glyph->box);
+            = alia_draw_resolve_box(exec, header->scope, glyph->box);
 
         primitive_instance& inst = instances[written++];
         inst.min[0] = box.min.x;
@@ -1587,11 +1685,10 @@ void
 render_user_shader_command_list(
     void* user,
     alia_draw_execution_context const* exec,
-    alia_draw_bucket const* bucket)
+    alia_draw_batch const* batch)
 {
     auto* slot = static_cast<d3d11_user_shader_slot*>(user);
-    if (!slot || !slot->renderer || !bucket || bucket->count == 0
-        || !bucket->clip_rect)
+    if (!slot || !slot->renderer || !batch || batch->count == 0)
         return;
 
     alia_d3d11_renderer* renderer = slot->renderer;
@@ -1600,12 +1697,12 @@ render_user_shader_command_list(
         || !slot->ps || !slot->params_cb)
         return;
 
-    alia_box const* clip = bucket->clip_rect;
+    alia_box const* clip = &batch->clip;
     if (clip->size.x <= 0.f || clip->size.y <= 0.f)
         return;
 
     alia_vec2f const surface_size
-        = alia_vec2i_to_vec2f(alia_ui_surface_get_size(renderer->system));
+        = alia_vec2i_to_vec2f(renderer->surface_size);
 
     ID3D11DeviceContext* ctx = renderer->context;
     ctx->IASetInputLayout(renderer->user_shader_layout);
@@ -1630,12 +1727,15 @@ render_user_shader_command_list(
     ID3D11Buffer* cbs[2] = {renderer->user_shader_frame_cb, slot->params_cb};
     ctx->PSSetConstantBuffers(0, 2, cbs);
 
-    for (auto const* cmd = bucket->head; cmd; cmd = cmd->next)
+    for (uint32_t i = 0; i != batch->count; ++i)
     {
-        auto const* shader_cmd = alia::downcast<alia_shader_draw_command>(cmd);
+        alia_draw_command_header const* header
+            = &exec->list->headers[batch->command_indices[i]];
+        auto const* shader_cmd = static_cast<alia_shader_draw_command const*>(
+            alia_draw_command_payload(exec, header));
 
         alia_box const r
-            = alia_draw_resolve_command_box(exec, cmd, shader_cmd->region);
+            = alia_draw_resolve_box(exec, header->scope, shader_cmd->region);
         if (r.size.x <= 0.f || r.size.y <= 0.f)
             continue;
 
@@ -1741,11 +1841,8 @@ register_shader_blob(
 
     alia_draw_material_id const material_id
         = alia_material_alloc_ids(renderer->system, 1);
-    alia_material_register(
-        renderer->system,
-        material_id,
-        alia_material_vtable{.draw_bucket = render_user_shader_command_list},
-        slot.get());
+    set_material(
+        renderer, material_id, render_user_shader_command_list, slot.get());
 
     renderer->user_shaders.push_back(std::move(slot));
     *out_material_id = material_id;
@@ -1790,23 +1887,21 @@ alia_d3d11_renderer_attach(
         return;
     }
 
-    alia_material_register(
-        ui,
+    set_material(
+        renderer,
         ALIA_PRIMITIVE_MATERIAL_ID,
-        alia_material_vtable{.draw_bucket = render_primitive_command_list},
+        render_primitive_command_list,
         renderer);
-    alia_material_register(
-        ui,
+    set_material(
+        renderer,
         ALIA_DRAW_TARGET_MATERIAL_ID,
-        alia_material_vtable{.draw_bucket = render_draw_target_command_list},
+        render_draw_target_command_list,
         renderer);
-    alia_material_register(
-        ui,
-        ALIA_MSDF_MATERIAL_ID,
-        alia_material_vtable{.draw_bucket = render_msdf_command_list},
-        renderer);
+    set_material(
+        renderer, ALIA_MSDF_MATERIAL_ID, render_msdf_command_list, renderer);
 
     alia_renderer_ops const ops = {
+        .render = d3d11_render,
         .upload_msdf_atlas =
             [](void* user, alia_msdf_atlas_image const* image) {
                 alia_d3d11_renderer_upload_msdf_atlas(
@@ -1824,13 +1919,9 @@ alia_d3d11_renderer_attach(
         .draw_target_create = d3d11_draw_target_create,
         .draw_target_destroy = d3d11_draw_target_destroy,
         .draw_target_ensure_size = d3d11_draw_target_ensure_size,
-        .draw_pass_begin = d3d11_draw_pass_begin,
-        .draw_pass_end = d3d11_draw_pass_end,
-        .draw_target_bind = d3d11_draw_target_bind,
-        .draw_target_clear = d3d11_draw_target_clear,
         .user = renderer,
     };
-    alia_ui_system_set_renderer_ops(ui, &ops);
+    alia_ui_system_set_renderer(ui, ALIA_SURFACE_KIND_GPU, &ops);
 }
 
 int
@@ -1933,6 +2024,8 @@ alia_d3d11_renderer_pool(alia_d3d11_renderer* renderer, alia_d3d11_pool name)
     {
         case ALIA_D3D11_POOL_RECT_INSTANCES:
             return renderer->rect_instance_pool;
+        case ALIA_D3D11_POOL_BATCH_SCRATCH:
+            return renderer->batch_scratch_pool;
     }
     alia_panic_info info = {
         .reason = ALIA_PANIC_API_MISUSE,
@@ -1948,11 +2041,13 @@ alia_d3d11_renderer_destroy(alia_d3d11_renderer* renderer)
 {
     if (!renderer)
         return;
-    if (renderer->rect_instance_pool_registered && renderer->system)
+    renderer->materials.clear();
+    if (renderer->pools_registered && renderer->system)
     {
-        alia_memory_unregister_pool(
-            alia_ui_memory(renderer->system), renderer->rect_instance_pool);
-        renderer->rect_instance_pool_registered = false;
+        alia_memory_system* memory = alia_ui_memory(renderer->system);
+        alia_memory_unregister_pool(memory, renderer->rect_instance_pool);
+        alia_memory_unregister_pool(memory, renderer->batch_scratch_pool);
+        renderer->pools_registered = false;
     }
     for (auto& slot : renderer->user_shaders)
     {

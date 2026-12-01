@@ -449,69 +449,55 @@ do_text(
 {
     bool result = false;
     alia_element_id id = alia_element_use_id(alia_ctx_kernel(ctx));
-    switch (get_event_category(ctx))
+
+    if (get_event_category(ctx) == ALIA_CATEGORY_REFRESH)
     {
-        case ALIA_CATEGORY_REFRESH: {
-            auto& emission = alia_ctx_layout(ctx)->emission;
-            msdf_text_layout_node* new_node
-                = arena_alloc<msdf_text_layout_node>(emission.arena);
-            new_node->base.vtable = &text_layout_vtable;
-            new_node->base.next_sibling = nullptr;
-            new_node->flags = raw_code(flags);
-            new_node->text = text;
-            new_node->font_size = scale * alia_ctx_geometry(ctx)->scale;
-            new_node->engine = the_msdf_text_engine;
-            new_node->font_index = font_index;
-            new_node->spacing = alia_spacing_active(ctx);
-            *emission.next_ptr = &new_node->base;
-            emission.next_ptr = &new_node->base.next_sibling;
-            break;
+        auto& emission = alia_ctx_layout(ctx)->emission;
+        msdf_text_layout_node* new_node
+            = arena_alloc<msdf_text_layout_node>(emission.arena);
+        new_node->base.vtable = &text_layout_vtable;
+        new_node->base.next_sibling = nullptr;
+        new_node->flags = raw_code(flags);
+        new_node->text = text;
+        new_node->font_size = scale * alia_ctx_geometry(ctx)->scale;
+        new_node->engine = the_msdf_text_engine;
+        new_node->font_index = font_index;
+        new_node->spacing = alia_spacing_active(ctx);
+        *emission.next_ptr = &new_node->base;
+        emission.next_ptr = &new_node->base.next_sibling;
+        return false;
+    }
+
+    auto& text_placement = msdf_consume_text_placement_header(ctx);
+    for (int i = 0; i < text_placement.fragment_count; ++i)
+    {
+        auto& fragment = msdf_consume_text_placement_fragment(ctx);
+        alia_box box = {.min = fragment.position, .size = fragment.size};
+
+        alia_element_box_region(
+            ctx, id, &box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);
+
+        if (alia_is_draw_pass(ctx))
+        {
+            alia_msdf_draw_text(
+                the_msdf_text_engine,
+                ctx,
+                z_index,
+                fragment.text,
+                fragment.length,
+                scale * alia_ctx_geometry(ctx)->scale,
+                fragment.position,
+                color,
+                fragment.font_index);
         }
-        case ALIA_CATEGORY_REGIONS: {
-            auto& text_placement = msdf_consume_text_placement_header(ctx);
-            for (int i = 0; i < text_placement.fragment_count; ++i)
+
+        if (get_event_category(ctx) == ALIA_CATEGORY_INPUT)
+        {
+            if (alia_element_detect_click(ctx, id, ALIA_BUTTON_LEFT))
             {
-                auto& fragment = msdf_consume_text_placement_fragment(ctx);
-                alia_box box
-                    = {.min = fragment.position, .size = fragment.size};
-                alia_element_box_region(
-                    ctx, id, &box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);
+                // TODO: Perform action, abort traversal.
+                result = true;
             }
-            break;
-        }
-        case ALIA_CATEGORY_DRAWING: {
-            auto& text_placement = msdf_consume_text_placement_header(ctx);
-            for (int i = 0; i < text_placement.fragment_count; ++i)
-            {
-                auto& fragment = msdf_consume_text_placement_fragment(ctx);
-                alia_msdf_draw_text(
-                    the_msdf_text_engine,
-                    ctx,
-                    z_index,
-                    fragment.text,
-                    fragment.length,
-                    scale * alia_ctx_geometry(ctx)->scale,
-                    fragment.position,
-                    color,
-                    fragment.font_index);
-            }
-            break;
-        }
-        default:
-        case ALIA_CATEGORY_INPUT: {
-            auto& text_placement = msdf_consume_text_placement_header(ctx);
-            for (int i = 0; i < text_placement.fragment_count; ++i)
-            {
-                auto& fragment = msdf_consume_text_placement_fragment(ctx);
-                alia_box box
-                    = {.min = fragment.position, .size = fragment.size};
-                if (alia_element_detect_click(ctx, id, ALIA_BUTTON_LEFT))
-                {
-                    // TODO: Perform action, abort traversal.
-                    result = true;
-                }
-            }
-            break;
         }
     }
     return result;

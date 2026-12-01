@@ -171,11 +171,68 @@ alia_substrate_reset_anchor(
     alia_substrate_system* system, alia_substrate_anchor* anchor);
 
 // Deactivate an anchor. If a block is attached to the anchor, any cached data
-// will be cleared from it, but the block itself will be retained for possible
-// reactivation.
+// will be cleared from it (and from the blocks nested within it), but the
+// block itself will be retained for possible reactivation. Deactivating a
+// block that's already inactive does nothing. The block becomes active again
+// when it's next traversed. (See the deactivation log below.)
 void
 alia_substrate_deactivate_anchor(
     alia_substrate_system* system, alia_substrate_anchor* anchor);
+
+// DEACTIVATION LOG
+//
+// Whenever a block goes from active to inactive (or is destroyed while
+// active), the substrate system records the block's range of instance IDs in
+// its deactivation log. This lets consumers of content that's keyed by
+// instance IDs (e.g., retained display trees) learn which content has gone
+// away without searching for it.
+//
+// Each entry has a sequence number, and readers keep a cursor (the sequence
+// number of the next entry they haven't read). Whoever owns the readers is
+// responsible for trimming the log to the oldest cursor. Sequence numbers are
+// 32 bits wide and wrap around.
+//
+// If a block is reactivated while its entry is still in the log, the entry is
+// retracted. Retracted entries stay in the log (so sequence numbers don't
+// change), but their count is set to 0. Thus, readers can be sure that any
+// non-empty entries that they observe refer to blocks that are genuinely
+// inactive (or destroyed).
+//
+// Note that the log has a fixed capacity (1024 entries by default). Once it's
+// full, the oldest entries are discarded to make room, so readers must be able
+// to cope with missing entries. (This has to be true anyway because entries
+// can disappear for many reasons even while their substrate block is still
+// active. This mechanism is only designed to help make bulk deletions more
+// efficient to detect.)
+
+// Get the sequence number that the next entry in the log of `system` will
+// have. (A new reader should start its cursor here.)
+uint32_t
+alia_substrate_deactivation_log_end(alia_substrate_system const* system);
+
+// Read the entries in the log of `system` from sequence number `cursor`
+// onward. Return a pointer to the first one and set `*count` to the number of
+// entries. If the entry at `cursor` has already been discarded, reading
+// starts with the oldest entry that remains. The pointer remains valid until
+// the next substrate operation on `system`. After reading, the reader should
+// advance its cursor to `alia_substrate_deactivation_log_end`.
+alia_instance_id_range const*
+alia_substrate_read_deactivations(
+    alia_substrate_system const* system, uint32_t cursor, uint32_t* count);
+
+// Discard the entries in the log of `system` that come before sequence number
+// `cursor`. Note that `cursor` must not be past the end of the log.
+void
+alia_substrate_trim_deactivation_log(
+    alia_substrate_system* system, uint32_t cursor);
+
+// Set the capacity of the log of `system` to `capacity` entries. If the log
+// holds more entries than that, only the newest ones are kept. Sequence
+// numbers (and thus readers' cursors) are unaffected. A capacity of 0
+// disables the log.
+void
+alia_substrate_set_deactivation_log_capacity(
+    alia_substrate_system* system, uint32_t capacity);
 
 // Determine if a block needs to be discovered.
 // `spec` is the memoized block layout specification.

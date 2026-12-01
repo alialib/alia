@@ -86,7 +86,6 @@ emit_glyph_draw_command(
             z_index,
             ALIA_MSDF_MATERIAL_ID,
             ALIA_MIN_ALIGNED_SIZE(sizeof(alia_draw_msdf_glyph_command))));
-
     command->box = box;
     command->color = color;
     std::memcpy(

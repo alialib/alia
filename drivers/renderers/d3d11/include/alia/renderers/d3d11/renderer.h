@@ -3,8 +3,8 @@
 
 #include <alia/abi/base/memory.h>
 #include <alia/abi/prelude.h>
+#include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/shader.h>
-#include <alia/abi/ui/drawing/system.h>
 #include <alia/abi/ui/msdf.h>
 #include <alia/abi/ui/system/api.h>
 
@@ -19,6 +19,7 @@ typedef struct alia_d3d11_renderer alia_d3d11_renderer;
 typedef enum alia_d3d11_pool
 {
     ALIA_D3D11_POOL_RECT_INSTANCES = 0,
+    ALIA_D3D11_POOL_BATCH_SCRATCH,
 } alia_d3d11_pool;
 
 // Get the pool ID registered for `name`.

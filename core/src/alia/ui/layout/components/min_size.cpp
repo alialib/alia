@@ -4,6 +4,8 @@
 #include <alia/impl/events.hpp>
 #include <alia/impl/ui/layout.hpp>
 
+#include <algorithm>
+
 namespace alia {
 
 struct min_size_node

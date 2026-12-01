@@ -6,6 +6,8 @@
 #include <alia/impl/events.hpp>
 #include <alia/impl/ui/layout.hpp>
 
+#include <algorithm>
+
 using namespace alia::operators;
 
 namespace alia {

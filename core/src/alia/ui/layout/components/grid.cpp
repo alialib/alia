@@ -6,6 +6,8 @@
 #include <alia/impl/ui/layout.hpp>
 #include <alia/ui/layout/components/column.h>
 
+#include <algorithm>
+
 namespace alia {
 
 struct grid_row_layout_node;

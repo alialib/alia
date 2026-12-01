@@ -53,8 +53,10 @@ demonstrate what's possible, these aren't early requirements for Alia.
 
 - `core/` - the C ABI and its C++ implementation
 - `apis/cpp/` - idiomatic C++ API
+- `drivers/` - platform hosts (including the DOM driver) and GPU renderers
+- `examples/` - desktop and web demos
 
-The above share the same internal organization:
+The core and C++ API share the same internal organization:
 
 - `ui/` - the UI layer: layout, input, drawing, widgets, styling, etc.
 - `kernel/` - the core Alia runtime for identity-stable re-execution of a

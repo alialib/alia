@@ -1,0 +1,1132 @@
+#include <alia/platforms/web/dom_host.h>
+
+#include <alia/abi/prelude.h>
+#include <alia/abi/ui/display/list.h>
+#include <alia/abi/ui/drawing/materials.h>
+#include <alia/abi/ui/input/constants.h>
+#include <alia/abi/ui/input/scroll.h>
+#include <alia/abi/ui/system/input_processing.h>
+#include <alia/abi/ui/system/memory.h>
+#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/renderer.h>
+#include <alia/abi/ui/system/work.h>
+
+#include <emscripten.h>
+#include <emscripten/html5.h>
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <new>
+
+ALIA_EXTERN_C_BEGIN
+
+alia_key_info
+alia_web_key_info_from_keyboard_event(EmscriptenKeyboardEvent const* event);
+
+ALIA_EXTERN_C_END
+
+struct alia_web_dom_host
+{
+    alia_web_dom_host_config config{};
+    bool installed = false;
+    bool frame_scheduled = false;
+    long animation_frame_handle = 0;
+    int js_mount_id = 0;
+
+    // shared WebGL context for GPU surfaces (0 if there isn't one)
+    EMSCRIPTEN_WEBGL_CONTEXT_HANDLE gpu_context = 0;
+    // JS-side ID of the offscreen canvas that owns `gpu_context`
+    int gpu_canvas_id = 0;
+    // the GPU renderer that the host wraps to draw into canvases
+    alia_renderer_ops gpu_renderer{};
+};
+
+namespace {
+
+// result of a JS hit test - This is written directly from JS, so the layout
+// must match `alia_js_dom_hit_test`.
+struct js_hit_result
+{
+    int32_t node;
+    float x;
+    float y;
+};
+
+char const*
+root_selector_or_default(char const* selector)
+{
+    return (selector && selector[0]) ? selector : "#app";
+}
+
+char const*
+css_cursor_name(alia_cursor_t cursor)
+{
+    switch (cursor)
+    {
+        case ALIA_CURSOR_POINTER:
+            return "pointer";
+        case ALIA_CURSOR_TEXT:
+            return "text";
+        case ALIA_CURSOR_CROSSHAIR:
+            return "crosshair";
+        case ALIA_CURSOR_MOVE:
+            return "move";
+        case ALIA_CURSOR_NOT_ALLOWED:
+            return "not-allowed";
+        case ALIA_CURSOR_EW_RESIZE:
+            return "ew-resize";
+        case ALIA_CURSOR_NS_RESIZE:
+            return "ns-resize";
+        case ALIA_CURSOR_NESW_RESIZE:
+            return "nesw-resize";
+        case ALIA_CURSOR_NWSE_RESIZE:
+            return "nwse-resize";
+        case ALIA_CURSOR_WAIT:
+            return "wait";
+        case ALIA_CURSOR_NONE:
+            return "none";
+        case ALIA_CURSOR_DEFAULT:
+        default:
+            return "default";
+    }
+}
+
+alia_kmods_t
+mods_from_flags(int mod_mask)
+{
+    alia_kmods_t mods = 0;
+    if ((mod_mask & 1) != 0)
+        mods |= ALIA_KMOD_SHIFT;
+    if ((mod_mask & 2) != 0)
+        mods |= ALIA_KMOD_CTRL;
+    if ((mod_mask & 4) != 0)
+        mods |= ALIA_KMOD_ALT;
+    if ((mod_mask & 8) != 0)
+        mods |= ALIA_KMOD_WIN;
+    return mods;
+}
+
+float
+normalize_wheel_axis(double delta, unsigned delta_mode)
+{
+    switch (delta_mode)
+    {
+        case ALIA_DOM_DELTA_LINE:
+            return static_cast<float>(delta * ALIA_SCROLL_PIXELS_PER_LINE);
+        case ALIA_DOM_DELTA_PAGE:
+            return static_cast<float>(delta * ALIA_SCROLL_PIXELS_PER_PAGE);
+        case ALIA_DOM_DELTA_PIXEL:
+        default:
+            return static_cast<float>(delta);
+    }
+}
+
+void
+dom_host_schedule_frame(alia_web_dom_host* host);
+
+// clang-format off
+EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), {
+    if (!Module._aliaDomMounts) {
+        Module._aliaDomMounts = new Map();
+        Module._aliaDomNextMountId = 1;
+    }
+    var selector = UTF8ToString(selector_utf8);
+    var root = document.querySelector(selector);
+    if (!root) {
+        console.error("alia_web_dom_host: root selector not found:", selector);
+        return 0;
+    }
+    root.style.position = "relative";
+    root.style.overflow = "hidden";
+    if (!root.hasAttribute("tabindex")) {
+        root.setAttribute("tabindex", "0");
+    }
+    root.style.outline = "none";
+
+    var mountId = Module._aliaDomNextMountId++;
+    var nodes = new Map();
+    nodes.set(0, root);
+
+    var capturing = false;
+
+    // Determine if `target` is part of something that Alia handles input for
+    // (a hit region or an embedded GPU surface).
+    function isAliaInteractive(target) {
+        var cur = target;
+        while (cur && cur !== root) {
+            if (cur.dataset && cur.dataset.aliaNative === "1") {
+                return false;
+            }
+            if (cur._aliaHitNodeId || cur._aliaSurfaceNodeId) {
+                return true;
+            }
+            cur = cur.parentElement;
+        }
+        return false;
+    }
+
+    // Find the embedded GPU surface (if any) that contains `target`.
+    function surfaceOf(target) {
+        var cur = target;
+        while (cur && cur !== root) {
+            if (cur._aliaSurfaceNodeId) {
+                return cur;
+            }
+            cur = cur.parentElement;
+        }
+        return null;
+    }
+
+    function modMask(ev) {
+        return (ev.shiftKey ? 1 : 0)
+             | (ev.ctrlKey  ? 2 : 0)
+             | (ev.altKey   ? 4 : 0)
+             | (ev.metaKey  ? 8 : 0);
+    }
+
+    function rootCoords(ev) {
+        var rect = root.getBoundingClientRect();
+        return [ev.clientX - rect.left, ev.clientY - rect.top];
+    }
+
+    // While the pointer is captured, `ev.target` is always the root, so
+    // interactivity is determined geometrically.
+    function interactiveAt(ev) {
+        var el = document.elementFromPoint(ev.clientX, ev.clientY);
+        return el && root.contains(el) && isAliaInteractive(el);
+    }
+
+    function onPointerMove(ev) {
+        var pos = rootCoords(ev);
+        _alia_web_dom_on_pointer_move(host_ptr, pos[0], pos[1]);
+    }
+
+    function onPointerDown(ev) {
+        var pos = rootCoords(ev);
+        if (interactiveAt(ev)) {
+            capturing = true;
+            try { root.setPointerCapture(ev.pointerId); } catch (e) {}
+            root.focus({ preventScroll: true });
+            ev.preventDefault();
+        }
+        _alia_web_dom_on_pointer_button(host_ptr, 1, ev.button, modMask(ev), pos[0], pos[1]);
+    }
+
+    function onPointerUp(ev) {
+        var pos = rootCoords(ev);
+        if (capturing) {
+            capturing = false;
+            try {
+                if (root.hasPointerCapture(ev.pointerId)) {
+                    root.releasePointerCapture(ev.pointerId);
+                }
+            } catch (e) {}
+        }
+        _alia_web_dom_on_pointer_button(host_ptr, 0, ev.button, modMask(ev), pos[0], pos[1]);
+    }
+
+    function onPointerCancel(ev) {
+        var pos = rootCoords(ev);
+        capturing = false;
+        _alia_web_dom_on_pointer_button(host_ptr, 0, 0, 0, pos[0], pos[1]);
+    }
+
+    function onPointerLeave(ev) {
+        if (ev.target === root && !capturing) {
+            _alia_web_dom_on_pointer_leave(host_ptr);
+        }
+    }
+
+    function onDblClick(ev) {
+        if (!interactiveAt(ev)) return;
+        var pos = rootCoords(ev);
+        _alia_web_dom_on_pointer_button(host_ptr, 2, ev.button, modMask(ev), pos[0], pos[1]);
+    }
+
+    // Wheel input over an embedded GPU surface is handled by Alia, since the
+    // browser can't scroll the contents of a canvas. Everywhere else, the
+    // browser scrolls natively.
+    function onWheel(ev) {
+        if (!surfaceOf(ev.target)) return;
+        ev.preventDefault();
+        var pos = rootCoords(ev);
+        _alia_web_dom_on_wheel(host_ptr, pos[0], pos[1], ev.deltaX, ev.deltaY, ev.deltaMode);
+    }
+
+    root.addEventListener("pointermove", onPointerMove);
+    root.addEventListener("pointerdown", onPointerDown);
+    root.addEventListener("pointerup", onPointerUp);
+    root.addEventListener("pointercancel", onPointerCancel);
+    root.addEventListener("pointerleave", onPointerLeave);
+    root.addEventListener("dblclick", onDblClick);
+    root.addEventListener("wheel", onWheel, { passive: false });
+
+    // Measure native scrollbar thickness once via a hidden probe div.
+    var probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;top:-9999px;width:100px;height:100px;overflow:scroll;visibility:hidden;";
+    document.body.appendChild(probe);
+    var gutterW = probe.offsetWidth - probe.clientWidth;
+    var gutterH = probe.offsetHeight - probe.clientHeight;
+    document.body.removeChild(probe);
+
+    Module._aliaDomMounts.set(mountId, {
+        root: root,
+        nodes: nodes,
+        hostPtr: host_ptr,
+        gutterW: gutterW,
+        gutterH: gutterH,
+        cleanup: function() {
+            root.removeEventListener("pointermove", onPointerMove);
+            root.removeEventListener("pointerdown", onPointerDown);
+            root.removeEventListener("pointerup", onPointerUp);
+            root.removeEventListener("pointercancel", onPointerCancel);
+            root.removeEventListener("pointerleave", onPointerLeave);
+            root.removeEventListener("dblclick", onDblClick);
+            root.removeEventListener("wheel", onWheel);
+        }
+    });
+    return mountId;
+});
+
+EM_JS(void, alia_js_dom_mount_destroy, (int mount_id), {
+    if (!Module._aliaDomMounts) return;
+    var m = Module._aliaDomMounts.get(mount_id);
+    if (!m) return;
+    m.cleanup();
+    m.root.innerHTML = "";
+    Module._aliaDomMounts.delete(mount_id);
+});
+
+EM_JS(float, alia_js_dom_mount_gutter, (int mount_id, int axis), {
+    var m = Module._aliaDomMounts && Module._aliaDomMounts.get(mount_id);
+    if (!m) return 0;
+    return axis === 0 ? m.gutterH : m.gutterW;
+});
+
+EM_JS(void, alia_js_dom_set_cursor, (int mount_id, char const* cursor_utf8), {
+    var m = Module._aliaDomMounts && Module._aliaDomMounts.get(mount_id);
+    if (!m) return;
+    m.root.style.cursor = UTF8ToString(cursor_utf8);
+});
+
+// Hit-test the point `(x, y)` (relative to the mount root) the way the browser
+// would. Return 0 for nothing, 1 for a hit region, or 2 for an embedded GPU
+// surface (in which case the point is also converted to surface coordinates).
+EM_JS(int, alia_js_dom_hit_test, (int mount_id, float x, float y, void* out), {
+    var m = Module._aliaDomMounts && Module._aliaDomMounts.get(mount_id);
+    if (!m) return 0;
+    var rect = m.root.getBoundingClientRect();
+    var cx = rect.left + x;
+    var cy = rect.top + y;
+    var el = document.elementFromPoint(cx, cy);
+    if (!el || !m.root.contains(el)) return 0;
+    for (var cur = el; cur && cur !== m.root; cur = cur.parentElement) {
+        if (cur.dataset && cur.dataset.aliaNative === "1") {
+            return 0;
+        }
+        if (cur._aliaHitNodeId) {
+            HEAP32[out >> 2] = cur._aliaHitNodeId;
+            return 1;
+        }
+        if (cur._aliaSurfaceNodeId) {
+            var r = cur.getBoundingClientRect();
+            HEAP32[out >> 2] = cur._aliaSurfaceNodeId;
+            HEAPF32[(out >> 2) + 1] = cx - r.left;
+            HEAPF32[(out >> 2) + 2] = cy - r.top;
+            return 2;
+        }
+    }
+    return 0;
+});
+
+EM_JS(void, alia_js_dom_create_node, (int mount_id, uint32_t node_id, int node_kind), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = document.createElement(node_kind === 6 ? "canvas" : "div");
+    var s = el.style;
+    s.position = "absolute";
+    s.left = "0px";
+    s.top = "0px";
+    s.boxSizing = "border-box";
+    el._aliaRotDeg = 0;
+    el._aliaTx = 0;
+    el._aliaTy = 0;
+
+    if (node_kind === 1) {
+        // ALIA_DOM_NODE_PAINT
+        s.pointerEvents = "none";
+        s.userSelect = "none";
+    } else if (node_kind === 2) {
+        // ALIA_DOM_NODE_HIT_REGION
+        s.pointerEvents = "auto";
+        s.background = "transparent";
+        s.userSelect = "none";
+        s.touchAction = "none";
+        el._aliaHitNodeId = node_id;
+        el.dataset.aliaRegion = String(node_id);
+    } else if (node_kind === 3) {
+        // ALIA_DOM_NODE_SCROLL_VIEW
+        s.pointerEvents = "auto";
+        el._aliaSuppressScrollEvent = false;
+        el.addEventListener("scroll", function() {
+            if (el._aliaSuppressScrollEvent) return;
+            _alia_web_dom_on_scroll(m.hostPtr, node_id, el.scrollLeft, el.scrollTop);
+        }, { passive: true });
+    } else if (node_kind === 4) {
+        // ALIA_DOM_NODE_SCROLL_CONTENT
+        s.position = "relative";
+        s.pointerEvents = "none";
+    } else if (node_kind === 5) {
+        // ALIA_DOM_NODE_CLIP
+        s.overflow = "hidden";
+        s.pointerEvents = "none";
+        s.userSelect = "none";
+    } else if (node_kind === 6) {
+        // ALIA_DOM_NODE_SURFACE
+        s.pointerEvents = "auto";
+        s.userSelect = "none";
+        s.touchAction = "none";
+        el.width = 0;
+        el.height = 0;
+        el._aliaSurfaceNodeId = node_id;
+    }
+
+    m.nodes.set(node_id, el);
+});
+
+EM_JS(void, alia_js_dom_remove_node, (int mount_id, uint32_t node_id), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = m.nodes.get(node_id);
+    if (!el) return;
+    if (el.parentNode) el.parentNode.removeChild(el);
+    m.nodes.delete(node_id);
+});
+
+EM_JS(void, alia_js_dom_place_node, (int mount_id, uint32_t node_id, uint32_t parent_id, uint32_t before_id), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = m.nodes.get(node_id);
+    var parent = m.nodes.get(parent_id);
+    if (!el || !parent) return;
+    var before = before_id ? m.nodes.get(before_id) : null;
+    parent.insertBefore(el, before || null);
+});
+
+EM_JS(void, alia_js_dom_set_bounds, (int mount_id, uint32_t node_id, float x, float y, float w, float h), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = m.nodes.get(node_id);
+    if (!el) return;
+    el._aliaTx = x;
+    el._aliaTy = y;
+    el._aliaW = w;
+    el._aliaH = h;
+    var s = el.style;
+    s.width = w + "px";
+    s.height = h + "px";
+    var rot = el._aliaRotDeg || 0;
+    s.transform = rot !== 0
+        ? ("translate3d(" + x + "px," + y + "px,0) rotate(" + rot + "deg)")
+        : ("translate3d(" + x + "px," + y + "px,0)");
+});
+
+EM_JS(void, alia_js_dom_set_z_index, (int mount_id, uint32_t node_id, int32_t z_index), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = m.nodes.get(node_id);
+    if (el) el.style.zIndex = String(z_index);
+});
+
+EM_JS(void, alia_js_dom_set_clip, (int mount_id, uint32_t node_id, int has_clip, float cx, float cy, float cw, float ch), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = m.nodes.get(node_id);
+    if (!el) return;
+    if (!has_clip) {
+        el.style.clipPath = el._aliaShapeClip || "";
+        return;
+    }
+    // Express `inset(top right bottom left)` relative to `el`'s own local box.
+    var top = Math.max(0, cy - (el._aliaTy || 0));
+    var left = Math.max(0, cx - (el._aliaTx || 0));
+    var bottom = Math.max(0, ((el._aliaTy || 0) + (el._aliaH || 0)) - (cy + ch));
+    var right = Math.max(0, ((el._aliaTx || 0) + (el._aliaW || 0)) - (cx + cw));
+    el.style.clipPath = "inset(" + top + "px " + right + "px " + bottom + "px " + left + "px)";
+});
+
+EM_JS(void, alia_js_dom_set_paint_style, (
+    int mount_id,
+    uint32_t node_id,
+    int shape,
+    int gradient,
+    int fr, int fg, int fb, int fa,
+    int er, int eg, int eb, int ea,
+    int br, int bg, int bb, int ba,
+    float corner_radius,
+    float border_width,
+    float gradient_angle,
+    float rotation_deg), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = m.nodes.get(node_id);
+    if (!el) return;
+    var s = el.style;
+    function rgba(r, g, b, a) {
+        return "rgba(" + r + "," + g + "," + b + "," + (a / 255) + ")";
+    }
+    var fillCss = rgba(fr, fg, fb, fa);
+    if (gradient) {
+        // Alia gradient_angle: 0 deg = right, clockwise. CSS linear-gradient:
+        // 0 deg = up, clockwise -> cssDeg = angle + 90.
+        var cssDeg = gradient_angle + 90;
+        s.background = "linear-gradient(" + cssDeg + "deg," + fillCss + "," + rgba(er, eg, eb, ea) + ")";
+    } else {
+        s.background = fillCss;
+    }
+
+    if (shape === 1) {
+        // Equilateral triangle pointing right at 0 deg (matching GPU shader).
+        el._aliaShapeClip = "polygon(15% 6.7%, 95% 50%, 15% 93.3%)";
+        s.clipPath = el._aliaShapeClip;
+        s.border = "none";
+        s.borderRadius = "0px";
+        el._aliaRotDeg = rotation_deg;
+    } else {
+        el._aliaShapeClip = "";
+        if (!s.clipPath || s.clipPath.indexOf("polygon") === 0) {
+            s.clipPath = "";
+        }
+        s.borderRadius = corner_radius + "px";
+        if (border_width > 0 && ba > 0) {
+            s.border = border_width + "px solid " + rgba(br, bg, bb, ba);
+        } else {
+            s.border = "none";
+        }
+        el._aliaRotDeg = 0;
+    }
+
+    var x = el._aliaTx || 0;
+    var y = el._aliaTy || 0;
+    var rot = el._aliaRotDeg || 0;
+    s.transform = rot !== 0
+        ? ("translate3d(" + x + "px," + y + "px,0) rotate(" + rot + "deg)")
+        : ("translate3d(" + x + "px," + y + "px,0)");
+});
+
+EM_JS(void, alia_js_dom_set_hit_region, (int mount_id, uint32_t node_id, int flags), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = m.nodes.get(node_id);
+    if (!el) return;
+    // Allow native touch pan scrolling unless the region captures touch drag
+    // (e.g. slider track/thumb).
+    el.style.touchAction = (flags & 4) ? "none" : "pan-x pan-y";
+    el.style.pointerEvents = (flags & 1) ? "auto" : "none";
+});
+
+EM_JS(void, alia_js_dom_set_scroll_config, (int mount_id, uint32_t node_id, int axes), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = m.nodes.get(node_id);
+    if (!el) return;
+    el.style.overflowX = (axes & 1) ? "auto" : "hidden";
+    el.style.overflowY = (axes & 2) ? "auto" : "hidden";
+});
+
+EM_JS(void, alia_js_dom_set_scroll_offset, (int mount_id, uint32_t node_id, float sx, float sy), {
+    var m = Module._aliaDomMounts.get(mount_id);
+    var el = m.nodes.get(node_id);
+    if (!el) return;
+    el._aliaSuppressScrollEvent = true;
+    el.scrollLeft = sx;
+    el.scrollTop = sy;
+    el._aliaSuppressScrollEvent = false;
+});
+
+// Create the hidden canvas that owns the shared WebGL context for GPU
+// surfaces. Return its ID, which is also its element ID suffix.
+EM_JS(int, alia_js_dom_create_gpu_canvas, (), {
+    if (!Module._aliaNextGpuCanvasId) Module._aliaNextGpuCanvasId = 1;
+    var id = Module._aliaNextGpuCanvasId++;
+    var canvas = document.createElement("canvas");
+    canvas.id = "alia-gpu-canvas-" + id;
+    canvas.width = 1;
+    canvas.height = 1;
+    canvas.style.display = "none";
+    document.body.appendChild(canvas);
+    return id;
+});
+
+EM_JS(void, alia_js_dom_destroy_gpu_canvas, (int canvas_id), {
+    var canvas = document.getElementById("alia-gpu-canvas-" + canvas_id);
+    if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
+});
+
+// Copy the contents of the shared GPU canvas into the canvas for `node_id`,
+// which is `w` by `h` pixels.
+EM_JS(void, alia_js_dom_present_surface, (int mount_id, uint32_t node_id, int canvas_id, int w, int h), {
+    var m = Module._aliaDomMounts && Module._aliaDomMounts.get(mount_id);
+    if (!m) return;
+    var target = m.nodes.get(node_id);
+    var source = document.getElementById("alia-gpu-canvas-" + canvas_id);
+    if (!target || !source) return;
+    if (target.width !== w) target.width = w;
+    if (target.height !== h) target.height = h;
+    var ctx = target._aliaContext2d;
+    if (!ctx) {
+        ctx = target.getContext("2d");
+        target._aliaContext2d = ctx;
+    }
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(source, 0, 0, w, h, 0, 0, w, h);
+});
+// clang-format on
+
+void
+dom_host_set_cursor(void* user, alia_cursor_t cursor)
+{
+    auto* host = static_cast<alia_web_dom_host*>(user);
+    if (host && host->js_mount_id != 0)
+        alia_js_dom_set_cursor(host->js_mount_id, css_cursor_name(cursor));
+}
+
+// Synchronize the DOM with a newly built display list and apply the result
+// immediately, so that the browser's hit testing reflects it.
+void
+dom_host_sync(void* user, alia_display_list const* list)
+{
+    auto* host = static_cast<alia_web_dom_host*>(user);
+    alia_dom_driver_update(host->config.driver, list);
+    alia_web_dom_host_flush_ops(host);
+}
+
+void
+dom_host_hit_test(void* user, alia_vec2f point, alia_platform_hit* out)
+{
+    auto* host = static_cast<alia_web_dom_host*>(user);
+    *out = {};
+    if (host->js_mount_id == 0)
+        return;
+    // `elementFromPoint` sees the live DOM, so apply anything that's pending.
+    alia_web_dom_host_flush_ops(host);
+
+    js_hit_result result{};
+    int const kind
+        = alia_js_dom_hit_test(host->js_mount_id, point.x, point.y, &result);
+    alia_dom_node_id const node = static_cast<alia_dom_node_id>(result.node);
+    if (kind == 1)
+    {
+        out->kind = ALIA_PLATFORM_HIT_ELEMENT;
+        out->element
+            = alia_dom_driver_element_for_node(host->config.driver, node);
+    }
+    else if (kind == 2)
+    {
+        out->kind = ALIA_PLATFORM_HIT_SURFACE;
+        out->surface
+            = alia_dom_driver_surface_for_node(host->config.driver, node);
+        out->surface_point = {result.x, result.y};
+    }
+}
+
+// Draw a GPU surface by rendering it into the shared WebGL canvas and copying
+// that into the surface's own canvas.
+void
+dom_host_render_gpu_surface(
+    void* user, alia_display_list const* list, alia_surface_index surface)
+{
+    auto* host = static_cast<alia_web_dom_host*>(user);
+    if (!host->gpu_context || !host->gpu_renderer.render)
+        return;
+    alia_display_surface const& s = list->surfaces[surface];
+    // The root surface is native, so only embedded surfaces are drawn here.
+    if (surface == 0)
+        return;
+
+    // Make sure the canvas element exists before drawing into it.
+    alia_web_dom_host_flush_ops(host);
+    alia_dom_node_id const node
+        = alia_dom_driver_node_for_surface(host->config.driver, s.id);
+    if (node == 0)
+        return;
+
+    int const w = static_cast<int>(std::lround(s.bounds.size.x));
+    int const h = static_cast<int>(std::lround(s.bounds.size.y));
+    if (w <= 0 || h <= 0)
+        return;
+
+    emscripten_webgl_make_context_current(host->gpu_context);
+    char selector[48];
+    std::snprintf(
+        selector,
+        sizeof(selector),
+        "#alia-gpu-canvas-%d",
+        host->gpu_canvas_id);
+    emscripten_set_canvas_element_size(selector, w, h);
+    host->gpu_renderer.render(host->gpu_renderer.user, list, surface);
+    alia_js_dom_present_surface(
+        host->js_mount_id, node, host->gpu_canvas_id, w, h);
+}
+
+bool
+dom_host_should_tick(alia_web_dom_host* host)
+{
+    if (host->config.continuous)
+        return true;
+    if (alia_ui_needs_tick(host->config.ui))
+        return true;
+    alia_nanosecond_count wake_ns = 0;
+    return alia_ui_next_wake_ns(host->config.ui, &wake_ns);
+}
+
+void
+dom_host_default_frame(alia_web_dom_host* host)
+{
+    alia_ui_system* ui = host->config.ui;
+    alia_ui_system_update(ui);
+    alia_ui_render(ui);
+    alia_web_dom_host_flush_ops(host);
+    if (!alia_ui_needs_tick(ui))
+        alia_memory_release_idle(alia_ui_memory(ui));
+}
+
+bool
+dom_host_animation_frame(double /*time*/, void* user_data)
+{
+    auto* host = static_cast<alia_web_dom_host*>(user_data);
+    host->frame_scheduled = false;
+    host->animation_frame_handle = 0;
+
+    if (dom_host_should_tick(host))
+    {
+        if (host->config.frame.fn)
+        {
+            host->config.frame.fn(host->config.frame.user_data);
+            alia_web_dom_host_flush_ops(host);
+        }
+        else
+        {
+            dom_host_default_frame(host);
+        }
+    }
+
+    if (dom_host_should_tick(host))
+        dom_host_schedule_frame(host);
+
+    return true;
+}
+
+void
+dom_host_schedule_frame(alia_web_dom_host* host)
+{
+    if (!host || host->frame_scheduled)
+        return;
+    host->frame_scheduled = true;
+    host->animation_frame_handle
+        = emscripten_request_animation_frame(dom_host_animation_frame, host);
+}
+
+bool
+dom_resize_callback(
+    int /*event_type*/, EmscriptenUiEvent const* /*ui_event*/, void* user_data)
+{
+    auto* host = static_cast<alia_web_dom_host*>(user_data);
+    alia_web_dom_host_sync_surface(
+        host, host->config.ui, host->config.root_selector);
+    dom_host_schedule_frame(host);
+    return true;
+}
+
+bool
+dom_key_callback(
+    int event_type, EmscriptenKeyboardEvent const* event, void* user_data)
+{
+    auto* host = static_cast<alia_web_dom_host*>(user_data);
+    alia_key_info const key = alia_web_key_info_from_keyboard_event(event);
+    if (key.fields_present == 0)
+        return false;
+
+    switch (event_type)
+    {
+        case EMSCRIPTEN_EVENT_KEYDOWN:
+            if (event->repeat)
+                return true;
+            alia_ui_enqueue_key_press(host->config.ui, key);
+            break;
+        case EMSCRIPTEN_EVENT_KEYUP:
+            alia_ui_enqueue_key_release(host->config.ui, key);
+            break;
+        default:
+            return false;
+    }
+
+    dom_host_schedule_frame(host);
+    return true;
+}
+
+} // namespace
+
+extern "C" {
+
+EMSCRIPTEN_KEEPALIVE void
+alia_web_dom_on_pointer_move(void* host_ptr, float x, float y)
+{
+    auto* host = static_cast<alia_web_dom_host*>(host_ptr);
+    if (!host || !host->config.ui)
+        return;
+    alia_ui_enqueue_mouse_motion(host->config.ui, {x, y});
+    dom_host_schedule_frame(host);
+}
+
+EMSCRIPTEN_KEEPALIVE void
+alia_web_dom_on_pointer_button(
+    void* host_ptr, int kind, int button, int mod_mask, float x, float y)
+{
+    auto* host = static_cast<alia_web_dom_host*>(host_ptr);
+    if (!host || !host->config.ui)
+        return;
+
+    alia_ui_enqueue_mouse_motion(host->config.ui, {x, y});
+
+    alia_kmods_t const mods = mods_from_flags(mod_mask);
+    auto const btn = static_cast<alia_button_t>(button);
+    if (kind == 1)
+        alia_ui_enqueue_mouse_press(host->config.ui, {x, y}, btn, mods);
+    else if (kind == 0)
+        alia_ui_enqueue_mouse_release(host->config.ui, {x, y}, btn, mods);
+    else if (kind == 2)
+        alia_ui_enqueue_double_click(host->config.ui, {x, y}, btn, mods);
+
+    dom_host_schedule_frame(host);
+}
+
+EMSCRIPTEN_KEEPALIVE void
+alia_web_dom_on_pointer_leave(void* host_ptr)
+{
+    auto* host = static_cast<alia_web_dom_host*>(host_ptr);
+    if (!host || !host->config.ui)
+        return;
+    alia_ui_enqueue_mouse_loss(host->config.ui);
+    dom_host_schedule_frame(host);
+}
+
+EMSCRIPTEN_KEEPALIVE void
+alia_web_dom_on_wheel(
+    void* host_ptr, float x, float y, double dx, double dy, int delta_mode)
+{
+    auto* host = static_cast<alia_web_dom_host*>(host_ptr);
+    if (!host || !host->config.ui)
+        return;
+    alia_ui_enqueue_mouse_motion(host->config.ui, {x, y});
+    unsigned const mode = static_cast<unsigned>(delta_mode);
+    alia_ui_enqueue_scroll(
+        host->config.ui,
+        {normalize_wheel_axis(dx, mode), normalize_wheel_axis(dy, mode)});
+    dom_host_schedule_frame(host);
+}
+
+EMSCRIPTEN_KEEPALIVE void
+alia_web_dom_on_scroll(
+    void* host_ptr, uint32_t scroll_node_id, float scroll_x, float scroll_y)
+{
+    auto* host = static_cast<alia_web_dom_host*>(host_ptr);
+    if (!host || !host->config.driver)
+        return;
+    alia_dom_driver_notify_scroll(
+        host->config.driver, scroll_node_id, {scroll_x, scroll_y});
+    // Content moved under the pointer, so the hot element may have changed.
+    if (host->config.ui)
+        alia_ui_mark_dirty(host->config.ui);
+    dom_host_schedule_frame(host);
+}
+
+alia_web_dom_host*
+alia_web_dom_host_create(void)
+{
+    auto* host = new (std::nothrow) alia_web_dom_host{};
+    ALIA_ASSERT(host);
+    return host;
+}
+
+void
+alia_web_dom_host_destroy(alia_web_dom_host* host)
+{
+    if (!host)
+        return;
+    if (host->frame_scheduled && host->animation_frame_handle)
+        emscripten_cancel_animation_frame(host->animation_frame_handle);
+    if (host->js_mount_id != 0)
+        alia_js_dom_mount_destroy(host->js_mount_id);
+    if (host->gpu_context)
+        emscripten_webgl_destroy_context(host->gpu_context);
+    if (host->gpu_canvas_id != 0)
+        alia_js_dom_destroy_gpu_canvas(host->gpu_canvas_id);
+    delete host;
+}
+
+bool
+alia_web_dom_host_init_gpu(alia_web_dom_host* host)
+{
+    ALIA_ASSERT(host);
+    if (host->gpu_context)
+        return true;
+
+    host->gpu_canvas_id = alia_js_dom_create_gpu_canvas();
+    char selector[48];
+    std::snprintf(
+        selector,
+        sizeof(selector),
+        "#alia-gpu-canvas-%d",
+        host->gpu_canvas_id);
+
+    EmscriptenWebGLContextAttributes attrs;
+    emscripten_webgl_init_context_attributes(&attrs);
+    attrs.alpha = EM_TRUE;
+    attrs.premultipliedAlpha = EM_TRUE;
+    attrs.depth = EM_FALSE;
+    attrs.stencil = EM_FALSE;
+    attrs.antialias = EM_FALSE;
+    attrs.majorVersion = 2;
+    attrs.minorVersion = 0;
+
+    EMSCRIPTEN_WEBGL_CONTEXT_HANDLE const context
+        = emscripten_webgl_create_context(selector, &attrs);
+    if (context <= 0)
+    {
+        std::fprintf(stderr, "alia_web_dom_host: WebGL 2 is unavailable\n");
+        alia_js_dom_destroy_gpu_canvas(host->gpu_canvas_id);
+        host->gpu_canvas_id = 0;
+        return false;
+    }
+    emscripten_webgl_make_context_current(context);
+    host->gpu_context = context;
+    return true;
+}
+
+void
+alia_web_dom_host_sync_surface(
+    alia_web_dom_host* host, alia_ui_system* ui, char const* root_selector)
+{
+    ALIA_ASSERT(host);
+    ALIA_ASSERT(ui);
+    char const* const selector = root_selector_or_default(root_selector);
+    double css_w = 0.0;
+    double css_h = 0.0;
+    emscripten_get_element_css_size(selector, &css_w, &css_h);
+    int const w = static_cast<int>(std::lround(css_w));
+    int const h = static_cast<int>(std::lround(css_h));
+    alia_ui_surface_set_size(ui, {w, h});
+    alia_ui_surface_set_dpi(ui, 96.f);
+    alia_ui_mark_dirty(ui);
+}
+
+void
+alia_web_dom_host_flush_ops(alia_web_dom_host* host)
+{
+    ALIA_ASSERT(host);
+    if (!host->config.driver || host->js_mount_id == 0)
+        return;
+
+    int const m = host->js_mount_id;
+    size_t count = 0;
+    alia_dom_op const* ops = alia_dom_driver_ops(host->config.driver, &count);
+    for (size_t i = 0; i < count; ++i)
+    {
+        alia_dom_op const& op = ops[i];
+        switch (op.kind)
+        {
+            case ALIA_DOM_OP_CREATE_NODE:
+                alia_js_dom_create_node(m, op.node, op.create.node_kind);
+                break;
+            case ALIA_DOM_OP_REMOVE_NODE:
+                alia_js_dom_remove_node(m, op.node);
+                break;
+            case ALIA_DOM_OP_PLACE_NODE:
+                alia_js_dom_place_node(
+                    m, op.node, op.place.parent, op.place.before);
+                break;
+            case ALIA_DOM_OP_SET_BOUNDS:
+                alia_js_dom_set_bounds(
+                    m,
+                    op.node,
+                    op.bounds.min.x,
+                    op.bounds.min.y,
+                    op.bounds.size.x,
+                    op.bounds.size.y);
+                break;
+            case ALIA_DOM_OP_SET_Z_INDEX:
+                alia_js_dom_set_z_index(m, op.node, op.z_index);
+                break;
+            case ALIA_DOM_OP_SET_CLIP:
+                alia_js_dom_set_clip(
+                    m,
+                    op.node,
+                    op.clip.has_clip ? 1 : 0,
+                    op.clip.clip.min.x,
+                    op.clip.clip.min.y,
+                    op.clip.clip.size.x,
+                    op.clip.clip.size.y);
+                break;
+            case ALIA_DOM_OP_SET_PAINT_STYLE:
+                alia_js_dom_set_paint_style(
+                    m,
+                    op.node,
+                    op.paint.shape,
+                    op.paint.gradient,
+                    op.paint.fill_color.r,
+                    op.paint.fill_color.g,
+                    op.paint.fill_color.b,
+                    op.paint.fill_color.a,
+                    op.paint.fill_end_color.r,
+                    op.paint.fill_end_color.g,
+                    op.paint.fill_end_color.b,
+                    op.paint.fill_end_color.a,
+                    op.paint.border_color.r,
+                    op.paint.border_color.g,
+                    op.paint.border_color.b,
+                    op.paint.border_color.a,
+                    op.paint.corner_radius,
+                    op.paint.border_width,
+                    op.paint.gradient_angle,
+                    op.paint.rotation_degrees);
+                break;
+            case ALIA_DOM_OP_SET_HIT_REGION:
+                alia_js_dom_set_hit_region(m, op.node, op.hit_region.flags);
+                break;
+            case ALIA_DOM_OP_SET_SCROLL_CONFIG:
+                alia_js_dom_set_scroll_config(
+                    m, op.node, op.scroll_config.scrollable_axes);
+                break;
+            case ALIA_DOM_OP_SET_SCROLL_OFFSET:
+                alia_js_dom_set_scroll_offset(
+                    m, op.node, op.scroll_offset.x, op.scroll_offset.y);
+                break;
+            default:
+                break;
+        }
+    }
+    alia_dom_driver_clear_ops(host->config.driver);
+}
+
+void
+alia_web_dom_host_request_frame(alia_web_dom_host* host)
+{
+    dom_host_schedule_frame(host);
+}
+
+void
+alia_web_dom_host_run(
+    alia_web_dom_host* host, alia_web_dom_host_config const* config)
+{
+    ALIA_ASSERT(host);
+    ALIA_ASSERT(config);
+    ALIA_ASSERT(config->ui);
+    ALIA_ASSERT(config->driver);
+
+    host->config = *config;
+    char const* const selector
+        = root_selector_or_default(host->config.root_selector);
+    host->config.root_selector = selector;
+
+    if (!host->installed)
+    {
+        host->js_mount_id = alia_js_dom_mount_init(selector, host);
+        ALIA_ASSERT(host->js_mount_id != 0);
+
+        alia_dom_driver_set_scrollbar_gutter(
+            config->driver, 0, alia_js_dom_mount_gutter(host->js_mount_id, 0));
+        alia_dom_driver_set_scrollbar_gutter(
+            config->driver, 1, alia_js_dom_mount_gutter(host->js_mount_id, 1));
+
+        alia_dom_driver_attach(config->driver, config->ui);
+
+        // Extend the driver's platform ops with what only the browser can
+        // provide.
+        alia_platform_ops ops = alia_dom_driver_platform_ops(config->driver);
+        ops.sync = dom_host_sync;
+        ops.hit_test = dom_host_hit_test;
+        ops.set_cursor = dom_host_set_cursor;
+        ops.user = host;
+        // The driver's own callbacks expect the driver as their user data, so
+        // forward to them through the host.
+        ops.get_scrollbar_gutter = [](void* user, unsigned axis) {
+            auto* h = static_cast<alia_web_dom_host*>(user);
+            alia_platform_ops const driver_ops
+                = alia_dom_driver_platform_ops(h->config.driver);
+            return driver_ops.get_scrollbar_gutter(driver_ops.user, axis);
+        };
+        ops.get_scroll_offset = [](void* user, alia_element_id id) {
+            auto* h = static_cast<alia_web_dom_host*>(user);
+            alia_platform_ops const driver_ops
+                = alia_dom_driver_platform_ops(h->config.driver);
+            return driver_ops.get_scroll_offset(driver_ops.user, id);
+        };
+        ops.set_scroll_offset
+            = [](void* user, alia_element_id id, alia_vec2f offset) {
+                  auto* h = static_cast<alia_web_dom_host*>(user);
+                  alia_platform_ops const driver_ops
+                      = alia_dom_driver_platform_ops(h->config.driver);
+                  driver_ops.set_scroll_offset(driver_ops.user, id, offset);
+                  // Apply the new offset on the next frame.
+                  alia_ui_mark_dirty(h->config.ui);
+              };
+        alia_ui_system_set_platform_ops(config->ui, &ops);
+
+        // If a GPU renderer is attached, wrap it so that GPU surfaces are
+        // drawn into their canvases.
+        alia_renderer_ops const* gpu
+            = alia_ui_system_get_renderer(config->ui, ALIA_SURFACE_KIND_GPU);
+        if (host->gpu_context && gpu->render)
+        {
+            host->gpu_renderer = *gpu;
+            alia_renderer_ops wrapped{};
+            wrapped.render = dom_host_render_gpu_surface;
+            // The resource hooks go straight through to the GPU renderer.
+            wrapped.upload_msdf_atlas =
+                [](void* user, alia_msdf_atlas_image const* image) {
+                    auto& r
+                        = static_cast<alia_web_dom_host*>(user)->gpu_renderer;
+                    if (r.upload_msdf_atlas)
+                        r.upload_msdf_atlas(r.user, image);
+                };
+            wrapped.register_shader =
+                [](void* user,
+                   alia_shader_desc const* desc,
+                   alia_draw_material_id* out_material_id) {
+                    auto& r
+                        = static_cast<alia_web_dom_host*>(user)->gpu_renderer;
+                    return r.register_shader
+                             ? r.register_shader(r.user, desc, out_material_id)
+                             : -1;
+                };
+            wrapped.draw_target_create = [](void* user) {
+                auto& r = static_cast<alia_web_dom_host*>(user)->gpu_renderer;
+                return r.draw_target_create
+                         ? r.draw_target_create(r.user)
+                         : alia_draw_target_id(ALIA_DRAW_TARGET_PRIMARY);
+            };
+            wrapped.draw_target_destroy = [](void* user,
+                                             alia_draw_target_id target) {
+                auto& r = static_cast<alia_web_dom_host*>(user)->gpu_renderer;
+                if (r.draw_target_destroy)
+                    r.draw_target_destroy(r.user, target);
+            };
+            wrapped.draw_target_ensure_size =
+                [](void* user, alia_draw_target_id target, alia_vec2i size) {
+                    auto& r
+                        = static_cast<alia_web_dom_host*>(user)->gpu_renderer;
+                    if (r.draw_target_ensure_size)
+                        r.draw_target_ensure_size(r.user, target, size);
+                };
+            wrapped.user = host;
+            alia_ui_system_set_renderer(
+                config->ui, ALIA_SURFACE_KIND_GPU, &wrapped);
+        }
+
+        emscripten_set_resize_callback(
+            EMSCRIPTEN_EVENT_TARGET_WINDOW, host, false, dom_resize_callback);
+        emscripten_set_keydown_callback(
+            selector, host, false, dom_key_callback);
+        emscripten_set_keyup_callback(selector, host, false, dom_key_callback);
+
+        host->installed = true;
+    }
+
+    alia_web_dom_host_sync_surface(host, config->ui, selector);
+    dom_host_schedule_frame(host);
+}
+
+} // extern "C"

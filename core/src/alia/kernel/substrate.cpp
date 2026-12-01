@@ -68,15 +68,123 @@ void
 block_release(alia_substrate_system* system, alia_substrate_block* block)
 {
     system->allocator.free(
-        system->allocator.user_data,
-        block,
-        block->spec.size,
-        block->spec.align);
+        system->allocator.user_data, block, block->size, block->align);
+}
+
+// default capacity of the deactivation log
+constexpr uint32_t default_deactivation_log_capacity = 1024;
+
+// Discard the oldest `n` entries of `log`.
+void
+discard_log_entries(alia_substrate_deactivation_log& log, uint32_t n)
+{
+    ALIA_ASSERT(n <= log.count);
+    std::copy(log.entries + n, log.entries + log.count, log.entries);
+    log.count -= n;
+    log.base += n;
+}
+
+// Record the ID range of `block` in `log`.
+void
+log_deactivation(
+    alia_substrate_deactivation_log& log, alia_substrate_block* block)
+{
+    if (block->identity_count == 0 || log.capacity == 0)
+        return;
+
+    // Once the log is full, make room by evicting the oldest quarter of it.
+    // (Readers that haven't seen those entries simply miss them.)
+    if (log.count == log.capacity)
+        discard_log_entries(log, (std::max) (log.capacity / 4, 1u));
+
+    block->log_entry = log.base + log.count;
+    log.entries[log.count++]
+        = {.base = block->id_base, .count = block->identity_count};
+}
+
+// Retract the entry of `block` (which is being reactivated) from `log`, if
+// it's still there. Retracted entries are left in place with a count of 0, so
+// sequence numbers don't change.
+void
+retract_deactivation(
+    alia_substrate_deactivation_log& log, alia_substrate_block* block)
+{
+    if (block->identity_count == 0)
+        return;
+    // Note that this relies on unsigned wraparound. If the entry has been
+    // trimmed, the index is out of range. (The base check guards against the
+    // sequence numbers wrapping all the way around.)
+    uint32_t const index = block->log_entry - log.base;
+    if (index < log.count
+        && alia_instance_id_equal(log.entries[index].base, block->id_base))
+    {
+        log.entries[index].count = 0;
+    }
+}
+
+void
+free_log_storage(
+    alia_general_allocator const& allocator,
+    alia_substrate_deactivation_log& log)
+{
+    if (log.entries)
+    {
+        allocator.free(
+            allocator.user_data,
+            log.entries,
+            sizeof(alia_instance_id_range) * log.capacity,
+            alignof(alia_instance_id_range));
+    }
+    log.entries = nullptr;
+    log.count = 0;
+    log.capacity = 0;
+}
+
+// Reallocate `log` with room for `capacity` entries. If there are more
+// entries than that, only the newest ones are kept. Sequence numbers are
+// preserved.
+void
+resize_log(
+    alia_general_allocator const& allocator,
+    alia_substrate_deactivation_log& log,
+    uint32_t capacity)
+{
+    if (log.count > capacity)
+        discard_log_entries(log, log.count - capacity);
+
+    alia_instance_id_range* new_entries = nullptr;
+    if (capacity != 0)
+    {
+        new_entries = static_cast<alia_instance_id_range*>(allocator.alloc(
+            allocator.user_data,
+            sizeof(alia_instance_id_range) * capacity,
+            alignof(alia_instance_id_range)));
+        std::copy_n(log.entries, log.count, new_entries);
+    }
+
+    uint32_t const count = log.count;
+    free_log_storage(allocator, log);
+    log.entries = new_entries;
+    log.count = count;
+    log.capacity = capacity;
+}
+
+void
+block_deactivate(alia_substrate_system* system, alia_substrate_block* block)
+{
+    if (block->inactive)
+        return;
+    block->inactive = true;
+    log_deactivation(system->deactivation_log, block);
+    invoke_cleanup_records(system, block, ALIA_SUBSTRATE_CLEAR_CACHE);
 }
 
 void
 block_destroy(alia_substrate_system* system, alia_substrate_block* block)
 {
+    // An inactive block was already logged when it was deactivated.
+    if (!block->inactive)
+        log_deactivation(system->deactivation_log, block);
     invoke_cleanup_records(system, block, ALIA_SUBSTRATE_DESTROY);
     block_release(system, block);
 }
@@ -89,19 +197,25 @@ anchor_cleanup(
     // It's possible that the anchor was never used.
     if (!anchor->block)
         return;
-    invoke_cleanup_records(system, anchor->block, mode);
     if (mode == ALIA_SUBSTRATE_DESTROY)
-        block_release(system, anchor->block);
+        block_destroy(system, anchor->block);
+    else
+        block_deactivate(system, anchor->block);
 }
 
 alia_substrate_block*
 init_block(alia_kernel_context* ctx, void* ptr, alia_struct_spec spec)
 {
     (void) ctx;
+    ALIA_ASSERT(spec.size <= UINT32_MAX);
     return new (ptr) alia_substrate_block{
         .cleanup_records = nullptr,
         .id_base = ALIA_INSTANCE_ID_NONE,
-        .spec = spec};
+        .size = static_cast<uint32_t>(spec.size),
+        .align = static_cast<uint16_t>(spec.align),
+        .inactive = false,
+        .identity_count = 0,
+        .log_entry = 0};
 }
 
 // temporary ID base for discovery passes
@@ -446,15 +560,21 @@ substrate_system_init(
     memset(&system, 0, sizeof(system));
     system.allocator = allocator;
     system.instance_ids = instance_ids;
+    resize_log(
+        system.allocator,
+        system.deactivation_log,
+        default_deactivation_log_capacity);
 }
 
 void
 substrate_system_destroy(alia_substrate_system& system)
 {
-    if (!system.root_anchor.block)
-        return;
-    block_destroy(&system, system.root_anchor.block);
-    system.root_anchor.block = nullptr;
+    if (system.root_anchor.block)
+    {
+        block_destroy(&system, system.root_anchor.block);
+        system.root_anchor.block = nullptr;
+    }
+    free_log_storage(system.allocator, system.deactivation_log);
 }
 
 void
@@ -617,10 +737,56 @@ alia_substrate_deactivate_anchor(
     alia_substrate_system* system, alia_substrate_anchor* anchor)
 {
     if (anchor->block)
-    {
-        invoke_cleanup_records(
-            system, anchor->block, ALIA_SUBSTRATE_CLEAR_CACHE);
-    }
+        block_deactivate(system, anchor->block);
+}
+
+uint32_t
+alia_substrate_deactivation_log_end(alia_substrate_system const* system)
+{
+    ALIA_ASSERT(system);
+    return system->deactivation_log.base + system->deactivation_log.count;
+}
+
+alia_instance_id_range const*
+alia_substrate_read_deactivations(
+    alia_substrate_system const* system, uint32_t cursor, uint32_t* count)
+{
+    ALIA_ASSERT(system && count);
+    // If entries that the reader hasn't seen have already been discarded,
+    // `cursor` precedes the oldest remaining entry, so the (unsigned)
+    // subtraction wraps around to a value beyond the end of the log. (It
+    // can't legitimately be beyond the end, since cursors never are.) In that
+    // case, reading starts with the oldest remaining entry.
+    alia_substrate_deactivation_log const& log = system->deactivation_log;
+    uint32_t offset = cursor - log.base;
+    if (offset > log.count)
+        offset = 0;
+    *count = log.count - offset;
+    return log.entries + offset;
+}
+
+void
+alia_substrate_trim_deactivation_log(
+    alia_substrate_system* system, uint32_t cursor)
+{
+    ALIA_ASSERT(system);
+    // Similar to `alia_substrate_read_deactivations`, if `cursor` precedes the
+    // oldest remaining entry (because the entries before it have already been
+    // discarded), the (unsigned) subtraction wraps around to a value beyond
+    // the end of the log. In that case, there's nothing to trim.
+    alia_substrate_deactivation_log& log = system->deactivation_log;
+    uint32_t const offset = cursor - log.base;
+    if (offset <= log.count)
+        discard_log_entries(log, offset);
+}
+
+void
+alia_substrate_set_deactivation_log_capacity(
+    alia_substrate_system* system, uint32_t capacity)
+{
+    ALIA_ASSERT(system);
+    if (capacity != system->deactivation_log.capacity)
+        resize_log(system->allocator, system->deactivation_log, capacity);
 }
 
 // Begin the scope of a child substrate block.
@@ -683,11 +849,19 @@ alia_substrate_begin_block(
                 ALIA_ASSERT(traversal.system->instance_ids);
                 anchor->block->id_base = alia_instance_id_alloc_range(
                     traversal.system->instance_ids, spec->identity_count);
+                anchor->block->identity_count = spec->identity_count;
             }
             traversal.block.mode = ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT;
         }
         else
         {
+            // Traversing the block reactivates it.
+            if (anchor->block->inactive)
+            {
+                anchor->block->inactive = false;
+                retract_deactivation(
+                    traversal.system->deactivation_log, anchor->block);
+            }
             traversal.block.mode = ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
         }
         traversal.block.block = anchor->block;

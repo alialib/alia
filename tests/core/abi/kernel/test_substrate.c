@@ -1643,6 +1643,221 @@ test_key_table_cache_clear_preserves_sibling_block(void)
     substrate_fixture_destroy(&t);
 }
 
+// Traverse a root block holding a child block (with two IDs and an object)
+// that holds a nested block (with one ID). Return the child's anchor.
+static alia_substrate_anchor*
+traverse_logged_blocks(
+    substrate_fixture* t,
+    test_state* state,
+    alia_instance_id* child_ids,
+    alia_instance_id* nested_id)
+{
+    static alia_substrate_block_spec root_spec
+        = {.memory = {.size = 256u, .align = 16u}, .identity_count = 0};
+    static alia_substrate_block_spec child_spec
+        = {.memory = {.size = 256u, .align = 16u}, .identity_count = 2};
+    static alia_substrate_block_spec nested_spec
+        = {.memory = {.size = 256u, .align = 16u}, .identity_count = 1};
+
+    alia_kernel_context* kernel = alia_ctx_kernel(&t->ctx);
+    alia_test_substrate_fixture_reset_traversal(t->fixture, true);
+    alia_stack_reset(&t->stack);
+
+    alia_substrate_begin_block(
+        kernel,
+        alia_test_substrate_fixture_root_anchor(t->fixture),
+        &root_spec);
+    alia_substrate_anchor* child = alia_substrate_use_anchor(kernel);
+    alia_substrate_begin_block(kernel, child, &child_spec);
+    *child_ids = alia_substrate_use_id_range(kernel, 2);
+    alia_substrate_usage_result obj = alia_substrate_use_object(
+        kernel,
+        sizeof(test_object),
+        _Alignof(test_object),
+        test_object_cleanup);
+    if (obj.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    {
+        ((test_object*) obj.ptr)->state = state;
+        ((test_object*) obj.ptr)->id = 1;
+    }
+    alia_substrate_anchor* nested = alia_substrate_use_anchor(kernel);
+    alia_substrate_begin_block(kernel, nested, &nested_spec);
+    *nested_id = alia_substrate_use_id(kernel);
+    (void) alia_substrate_end_block(kernel);
+    (void) alia_substrate_end_block(kernel);
+    (void) alia_substrate_end_block(kernel);
+    return child;
+}
+
+// Count the entries in the log of `system` from `cursor` onward that haven't
+// been retracted.
+static uint32_t
+count_live_entries(alia_substrate_system* system, uint32_t cursor)
+{
+    uint32_t count = 0;
+    alia_instance_id_range const* log
+        = alia_substrate_read_deactivations(system, cursor, &count);
+    uint32_t live = 0;
+    for (uint32_t i = 0; i != count; ++i)
+    {
+        if (log[i].count != 0)
+            ++live;
+    }
+    return live;
+}
+
+// Check that the live entries in the log of `system` from `cursor` onward are
+// exactly the child and nested ranges (in either order).
+static void
+check_logged_blocks(
+    alia_substrate_system* system,
+    uint32_t cursor,
+    alia_instance_id child_ids,
+    alia_instance_id nested_id)
+{
+    TEST_CHECK(count_live_entries(system, cursor) == 2);
+    uint32_t count = 0;
+    alia_instance_id_range const* log
+        = alia_substrate_read_deactivations(system, cursor, &count);
+    int saw_child = 0;
+    int saw_nested = 0;
+    for (uint32_t i = 0; i != count; ++i)
+    {
+        if (log[i].base.value == child_ids.value && log[i].count == 2)
+            saw_child = 1;
+        if (log[i].base.value == nested_id.value && log[i].count == 1)
+            saw_nested = 1;
+    }
+    TEST_CHECK(saw_child);
+    TEST_CHECK(saw_nested);
+}
+
+static void
+test_substrate_deactivation_log(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
+
+    test_state state;
+    memset(&state, 0, sizeof(state));
+    alia_instance_id child_ids;
+    alia_instance_id nested_id;
+    uint32_t count = 0;
+
+    uint32_t cursor = alia_substrate_deactivation_log_end(system);
+    alia_substrate_anchor* child
+        = traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
+    TEST_CHECK(count_live_entries(system, cursor) == 0);
+
+    // Deactivating the child logs it along with the block nested inside it.
+    alia_substrate_deactivate_anchor(system, child);
+    check_logged_blocks(system, cursor, child_ids, nested_id);
+    TEST_CHECK(state.clear_cache_count == 1);
+
+    // Deactivating it again does nothing, not even clearing caches.
+    alia_substrate_deactivate_anchor(system, child);
+    (void) alia_substrate_read_deactivations(system, cursor, &count);
+    TEST_CHECK(count == 2);
+    TEST_CHECK(state.clear_cache_count == 1);
+
+    // Traversing the blocks reactivates them, which retracts their entries.
+    (void) traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
+    (void) alia_substrate_read_deactivations(system, cursor, &count);
+    TEST_CHECK(count == 2);
+    TEST_CHECK(count_live_entries(system, cursor) == 0);
+
+    // They're logged again when they're next deactivated.
+    cursor = alia_substrate_deactivation_log_end(system);
+    alia_substrate_deactivate_anchor(system, child);
+    check_logged_blocks(system, cursor, child_ids, nested_id);
+    TEST_CHECK(state.clear_cache_count == 2);
+
+    // Trimming discards entries before the cursor. A reader whose cursor is
+    // behind the start of the log reads what remains.
+    alia_substrate_trim_deactivation_log(system, cursor);
+    check_logged_blocks(system, 0, child_ids, nested_id);
+
+    // Reactivating a block whose entry has been trimmed is harmless.
+    cursor = alia_substrate_deactivation_log_end(system);
+    alia_substrate_trim_deactivation_log(system, cursor);
+    (void) traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
+    TEST_CHECK(alia_substrate_deactivation_log_end(system) == cursor);
+
+    // Destroying blocks that are already inactive doesn't log them again.
+    alia_substrate_deactivate_anchor(system, child);
+    cursor = alia_substrate_deactivation_log_end(system);
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    TEST_CHECK(alia_substrate_deactivation_log_end(system) == cursor);
+    TEST_CHECK(state.count == 1);
+
+    // Destroying active blocks logs them.
+    (void) traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    check_logged_blocks(system, cursor, child_ids, nested_id);
+
+    substrate_fixture_destroy(&t);
+}
+
+static void
+test_substrate_deactivation_log_capacity(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
+
+    test_state state;
+    memset(&state, 0, sizeof(state));
+    alia_instance_id child_ids;
+    alia_instance_id nested_id;
+    uint32_t count = 0;
+
+    // Each cycle logs two entries (for the child and nested blocks), so three
+    // cycles overflow a log with room for four.
+    alia_substrate_set_deactivation_log_capacity(system, 4);
+    uint32_t const start = alia_substrate_deactivation_log_end(system);
+    for (int i = 0; i != 3; ++i)
+    {
+        alia_substrate_anchor* child
+            = traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
+        alia_substrate_deactivate_anchor(system, child);
+    }
+    uint32_t const end = alia_substrate_deactivation_log_end(system);
+    TEST_CHECK(end - start == 6);
+    // The oldest entries were evicted, so reading from the start yields what
+    // remains.
+    (void) alia_substrate_read_deactivations(system, start, &count);
+    TEST_CHECK(count == 4);
+    check_logged_blocks(system, end - 2, child_ids, nested_id);
+
+    // Shrinking the log keeps the newest entries without changing sequence
+    // numbers.
+    alia_substrate_set_deactivation_log_capacity(system, 1);
+    TEST_CHECK(alia_substrate_deactivation_log_end(system) == end);
+    (void) alia_substrate_read_deactivations(system, start, &count);
+    TEST_CHECK(count == 1);
+
+    // A capacity of 0 disables the log.
+    alia_substrate_set_deactivation_log_capacity(system, 0);
+    alia_substrate_anchor* child
+        = traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
+    alia_substrate_deactivate_anchor(system, child);
+    TEST_CHECK(alia_substrate_deactivation_log_end(system) == end);
+    (void) alia_substrate_read_deactivations(system, start, &count);
+    TEST_CHECK(count == 0);
+
+    // Logging resumes once the log has room again.
+    alia_substrate_set_deactivation_log_capacity(system, 8);
+    (void) traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
+    alia_substrate_deactivate_anchor(system, child);
+    check_logged_blocks(system, end, child_ids, nested_id);
+
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
+}
+
 void
 substrate_tests(void)
 {
@@ -1651,6 +1866,8 @@ substrate_tests(void)
     test_substrate_use_anchor();
     test_substrate_destructors();
     test_substrate_deactivate_anchor();
+    test_substrate_deactivation_log();
+    test_substrate_deactivation_log_capacity();
     test_substrate_path_for_object_flat();
     test_substrate_path_for_object_nested();
     test_substrate_path_for_object_stable_normal_pass();

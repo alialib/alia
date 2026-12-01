@@ -3,13 +3,13 @@
 #include <alia/abi/kernel/routing.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/context.h>
+#include <alia/abi/ui/display/elements.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/input/constants.h>
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
-#include <alia/abi/ui/regions.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/impl/events.hpp>
 #include <alia/impl/ui/styling/color_program.hpp>
@@ -340,121 +340,114 @@ alia_slider(
 
     alia_box const box = alia_layout_consume_box(ctx);
 
-    switch (category)
+    if (category == ALIA_CATEGORY_INPUT && !is_disabled)
     {
-        case ALIA_CATEGORY_REGIONS: {
-            alia_region_flags_t const interaction_flags
-                = ALIA_REGION_MOUSE | ALIA_REGION_TOUCH_DRAG;
-            alia_element_box_region(
-                ctx, track_id, &box, ALIA_Z_PLANE_CONTENT, interaction_flags);
-            alia_box const thumb_box = get_thumb_region(
-                box, axis, ctx, style, minimum, maximum, current);
-            alia_element_box_region(
-                ctx,
-                thumb_id,
-                &thumb_box,
-                ALIA_Z_PLANE_CONTENT,
-                interaction_flags);
-            break;
+        // TODO: Focus assignment is still stubbed, so key handling below
+        // stays inert until `alia_element_focus_on_click` / set_focus
+        // work.
+        alia_element_add_to_focus_order(ctx, thumb_id);
+
+        if (alia_element_detect_press_or_drag(ctx, track_id, ALIA_BUTTON_LEFT)
+            || alia_element_detect_press_or_drag(
+                ctx, thumb_id, ALIA_BUTTON_LEFT))
+        {
+            alia_vec2f const p = alia_input_pointer_position(ctx);
+            double const p_axis
+                = axis ? static_cast<double>(p.y) : static_cast<double>(p.x);
+            double const min_axis = axis ? static_cast<double>(box.min.y)
+                                         : static_cast<double>(box.min.x);
+            double new_value
+                = (p_axis - min_axis
+                   - static_cast<double>(left_pad(ctx, style)))
+                    * get_values_per_pixel(
+                        box, axis, ctx, style, minimum, maximum)
+                + minimum;
+            value->value = round_and_clamp(new_value, minimum, maximum, step);
+            value->flags |= ALIA_SIGNAL_WRITTEN;
+            // TODO: Set focus on drag once set_focus is wired.
         }
 
-        case ALIA_CATEGORY_INPUT: {
-            if (is_disabled)
-                break;
-
-            // TODO: Focus assignment is still stubbed, so key handling below
-            // stays inert until `alia_element_focus_on_click` / set_focus
-            // work.
-            alia_element_add_to_focus_order(ctx, thumb_id);
-
-            if (alia_element_detect_press_or_drag(
-                    ctx, track_id, ALIA_BUTTON_LEFT)
-                || alia_element_detect_press_or_drag(
-                    ctx, thumb_id, ALIA_BUTTON_LEFT))
+        alia_key_info key{};
+        if (alia_element_detect_key_press(ctx, thumb_id, &key)
+            && key.mods == 0)
+        {
+            double const increment = (maximum - minimum) / 10.0;
+            bool handled = false;
+            if (axis == 0
+                && alia_key_info_matches_hid_or_logical(
+                    key, ALIA_HID_LEFT_ARROW, ALIA_KEY_LEFT_ARROW))
             {
-                alia_vec2f const p = alia_input_pointer_position(ctx);
-                double const p_axis = axis ? static_cast<double>(p.y)
-                                           : static_cast<double>(p.x);
-                double const min_axis = axis ? static_cast<double>(box.min.y)
-                                             : static_cast<double>(box.min.x);
-                double new_value
-                    = (p_axis - min_axis
-                       - static_cast<double>(left_pad(ctx, style)))
-                        * get_values_per_pixel(
-                            box, axis, ctx, style, minimum, maximum)
-                    + minimum;
-                value->value
-                    = round_and_clamp(new_value, minimum, maximum, step);
+                value->value = round_and_clamp(
+                    current - increment, minimum, maximum, step);
+                handled = true;
+            }
+            else if (
+                axis == 0
+                && alia_key_info_matches_hid_or_logical(
+                    key, ALIA_HID_RIGHT_ARROW, ALIA_KEY_RIGHT_ARROW))
+            {
+                value->value = round_and_clamp(
+                    current + increment, minimum, maximum, step);
+                handled = true;
+            }
+            else if (
+                axis == 1
+                && alia_key_info_matches_hid_or_logical(
+                    key, ALIA_HID_DOWN_ARROW, ALIA_KEY_DOWN_ARROW))
+            {
+                value->value = round_and_clamp(
+                    current - increment, minimum, maximum, step);
+                handled = true;
+            }
+            else if (
+                axis == 1
+                && alia_key_info_matches_hid_or_logical(
+                    key, ALIA_HID_UP_ARROW, ALIA_KEY_UP_ARROW))
+            {
+                value->value = round_and_clamp(
+                    current + increment, minimum, maximum, step);
+                handled = true;
+            }
+            else if (
+                alia_key_info_matches_hid_or_logical(
+                    key, ALIA_HID_HOME, ALIA_KEY_HOME))
+            {
+                value->value = minimum;
+                handled = true;
+            }
+            else if (
+                alia_key_info_matches_hid_or_logical(
+                    key, ALIA_HID_END, ALIA_KEY_END))
+            {
+                value->value = maximum;
+                handled = true;
+            }
+
+            if (handled)
+            {
                 value->flags |= ALIA_SIGNAL_WRITTEN;
-                // TODO: Set focus on drag once set_focus is wired.
+                alia_input_acknowledge_key_event(ctx);
             }
-
-            alia_key_info key{};
-            if (alia_element_detect_key_press(ctx, thumb_id, &key)
-                && key.mods == 0)
-            {
-                double const increment = (maximum - minimum) / 10.0;
-                bool handled = false;
-                if (axis == 0
-                    && alia_key_info_matches_hid_or_logical(
-                        key, ALIA_HID_LEFT_ARROW, ALIA_KEY_LEFT_ARROW))
-                {
-                    value->value = round_and_clamp(
-                        current - increment, minimum, maximum, step);
-                    handled = true;
-                }
-                else if (
-                    axis == 0
-                    && alia_key_info_matches_hid_or_logical(
-                        key, ALIA_HID_RIGHT_ARROW, ALIA_KEY_RIGHT_ARROW))
-                {
-                    value->value = round_and_clamp(
-                        current + increment, minimum, maximum, step);
-                    handled = true;
-                }
-                else if (
-                    axis == 1
-                    && alia_key_info_matches_hid_or_logical(
-                        key, ALIA_HID_DOWN_ARROW, ALIA_KEY_DOWN_ARROW))
-                {
-                    value->value = round_and_clamp(
-                        current - increment, minimum, maximum, step);
-                    handled = true;
-                }
-                else if (
-                    axis == 1
-                    && alia_key_info_matches_hid_or_logical(
-                        key, ALIA_HID_UP_ARROW, ALIA_KEY_UP_ARROW))
-                {
-                    value->value = round_and_clamp(
-                        current + increment, minimum, maximum, step);
-                    handled = true;
-                }
-                else if (
-                    alia_key_info_matches_hid_or_logical(
-                        key, ALIA_HID_HOME, ALIA_KEY_HOME))
-                {
-                    value->value = minimum;
-                    handled = true;
-                }
-                else if (
-                    alia_key_info_matches_hid_or_logical(
-                        key, ALIA_HID_END, ALIA_KEY_END))
-                {
-                    value->value = maximum;
-                    handled = true;
-                }
-
-                if (handled)
-                {
-                    value->flags |= ALIA_SIGNAL_WRITTEN;
-                    alia_input_acknowledge_key_event(ctx);
-                }
-            }
-            break;
         }
+    }
 
-        case ALIA_CATEGORY_DRAWING: {
+    if (category == ALIA_CATEGORY_OUTPUT)
+    {
+        alia_region_flags_t const interaction_flags
+            = ALIA_REGION_MOUSE | ALIA_REGION_TOUCH_DRAG;
+        alia_element_box_region(
+            ctx, track_id, &box, ALIA_Z_PLANE_CONTENT, interaction_flags);
+        alia_box const thumb_box = get_thumb_region(
+            box, axis, ctx, style, minimum, maximum, current);
+        alia_element_box_region(
+            ctx,
+            thumb_id,
+            &thumb_box,
+            ALIA_Z_PLANE_CONTENT,
+            interaction_flags);
+
+        if (alia_is_draw_pass(ctx))
+        {
             alia_interaction_status_t const thumb_status
                 = alia_element_get_interaction_status(
                     ctx,
@@ -470,7 +463,6 @@ alia_slider(
                 current,
                 thumb_status,
                 base_id.id);
-            break;
         }
     }
 

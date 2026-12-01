@@ -8,6 +8,8 @@
 #include <alia/abi/kernel/timing.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
+#include <alia/abi/ui/display/elements.h>
+#include <alia/abi/ui/drawing/commands.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/events.h>
 #include <alia/abi/ui/geometry/api.h>
@@ -15,8 +17,8 @@
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/utilities.h>
-#include <alia/abi/ui/regions.h>
 #include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/system/platform.h>
 #include <alia/impl/base/arena.hpp>
 #include <alia/impl/base/stack.hpp>
 #include <alia/impl/events.hpp>
@@ -59,9 +61,11 @@ struct scroll_view_state
     alia_scroll_view_flags_t flags = ALIA_SCROLL_VIEW_X | ALIA_SCROLL_VIEW_Y;
     alia_layout_flags_t layout_flags = 0;
     alia_scrollbar_style style = {};
+    float gutter[2] = {0.f, 0.f};
     alia_vec2f content_size = {0.f, 0.f};
     alia_vec2f view_size = {0.f, 0.f};
     bool scrollbars_on[2] = {false, false};
+    bool native_scroll = false;
 };
 
 static inline float
@@ -410,98 +414,72 @@ do_scrollbar_pass(
     alia_element_id const page1_id
         = scrollbar_part_id(ctx, scrollbar_base, axis, 4);
 
-    switch (get_event_category(*ctx))
+    // Keep the physical position in sync on every pass so that elements and
+    // draw commands are always output from the same values.
+    if (!alia_element_is_drag_in_progress(ctx, thumb_id, ALIA_BUTTON_LEFT))
+        bar.physical = logical_to_physical(data, p, axis, bar.logical);
+
+    if (get_event_category(*ctx) == ALIA_CATEGORY_INPUT)
     {
-        case ALIA_CATEGORY_REGIONS: {
-            alia_box thumb = thumb_area(data, p, axis);
-            alia_box btn0 = button_area(data, p, axis, false);
-            alia_box btn1 = button_area(data, p, axis, true);
-            alia_box page0 = page_area(data, p, axis, false);
-            alia_box page1 = page_area(data, p, axis, true);
-            alia_element_box_region(
-                ctx,
-                thumb_id,
-                &thumb,
-                ALIA_Z_PLANE_BACKGROUND,
-                ALIA_REGION_MOUSE | ALIA_REGION_TOUCH_DRAG);
-            alia_element_box_region(
-                ctx,
-                btn0_id,
-                &btn0,
-                ALIA_Z_PLANE_BACKGROUND,
-                ALIA_REGION_MOUSE);
-            alia_element_box_region(
-                ctx,
-                btn1_id,
-                &btn1,
-                ALIA_Z_PLANE_BACKGROUND,
-                ALIA_REGION_MOUSE);
-            alia_element_box_region(
-                ctx,
-                page0_id,
-                &page0,
-                ALIA_Z_PLANE_BACKGROUND,
-                ALIA_REGION_MOUSE);
-            alia_element_box_region(
-                ctx,
-                page1_id,
-                &page1,
-                ALIA_Z_PLANE_BACKGROUND,
-                ALIA_REGION_MOUSE);
-            break;
+        if (alia_element_detect_mouse_press(ctx, btn0_id, ALIA_BUTTON_LEFT))
+            set_logical(data, p, axis, bar.logical - data.style.line_size);
+        if (alia_element_detect_mouse_press(ctx, btn1_id, ALIA_BUTTON_LEFT))
+            set_logical(data, p, axis, bar.logical + data.style.line_size);
+
+        float const page = axis_of(p.view_size, axis);
+        if (alia_element_detect_mouse_press(ctx, page0_id, ALIA_BUTTON_LEFT))
+            set_logical(data, p, axis, bar.logical - page);
+        if (alia_element_detect_mouse_press(ctx, page1_id, ALIA_BUTTON_LEFT))
+            set_logical(data, p, axis, bar.logical + page);
+
+        if (alia_element_detect_mouse_press(ctx, thumb_id, ALIA_BUTTON_LEFT))
+        {
+            alia_vec2f const pointer = alia_input_pointer_position(ctx);
+            float const pointer_axis = axis == 0 ? pointer.x : pointer.y;
+            float const thumb_min
+                = axis == 0 ? thumb_area(data, p, axis).min.x
+                            : thumb_area(data, p, axis).min.y;
+            bar.drag_start_delta = thumb_min - pointer_axis;
         }
-
-        case ALIA_CATEGORY_INPUT: {
-            if (alia_element_detect_mouse_press(
-                    ctx, btn0_id, ALIA_BUTTON_LEFT))
-                set_logical(data, p, axis, bar.logical - data.style.line_size);
-            if (alia_element_detect_mouse_press(
-                    ctx, btn1_id, ALIA_BUTTON_LEFT))
-                set_logical(data, p, axis, bar.logical + data.style.line_size);
-
-            float const page = axis_of(p.view_size, axis);
-            if (alia_element_detect_mouse_press(
-                    ctx, page0_id, ALIA_BUTTON_LEFT))
-                set_logical(data, p, axis, bar.logical - page);
-            if (alia_element_detect_mouse_press(
-                    ctx, page1_id, ALIA_BUTTON_LEFT))
-                set_logical(data, p, axis, bar.logical + page);
-
-            if (alia_element_detect_mouse_press(
-                    ctx, thumb_id, ALIA_BUTTON_LEFT))
-            {
-                alia_vec2f const pointer = alia_input_pointer_position(ctx);
-                float const pointer_axis = axis == 0 ? pointer.x : pointer.y;
-                float const thumb_min
-                    = axis == 0 ? thumb_area(data, p, axis).min.x
-                                : thumb_area(data, p, axis).min.y;
-                bar.drag_start_delta = thumb_min - pointer_axis;
-            }
-            if (alia_element_detect_drag(ctx, thumb_id, ALIA_BUTTON_LEFT))
-            {
-                alia_vec2f const pointer = alia_input_pointer_position(ctx);
-                float const pointer_axis = axis == 0 ? pointer.x : pointer.y;
-                float const sb_min = axis == 0 ? p.scrollbar_area[axis].min.x
-                                               : p.scrollbar_area[axis].min.y;
-                float const physical = pointer_axis + bar.drag_start_delta
-                                     - sb_min - data.style.button_length;
-                bar.physical
-                    = clamp_float(physical, 0.f, max_physical(data, p, axis));
-                bar.logical = physical_to_logical(data, p, axis, bar.physical);
-                bar.smoothed = bar.logical;
-            }
-            break;
+        if (alia_element_detect_drag(ctx, thumb_id, ALIA_BUTTON_LEFT))
+        {
+            alia_vec2f const pointer = alia_input_pointer_position(ctx);
+            float const pointer_axis = axis == 0 ? pointer.x : pointer.y;
+            float const sb_min = axis == 0 ? p.scrollbar_area[axis].min.x
+                                           : p.scrollbar_area[axis].min.y;
+            float const physical = pointer_axis + bar.drag_start_delta - sb_min
+                                 - data.style.button_length;
+            bar.physical
+                = clamp_float(physical, 0.f, max_physical(data, p, axis));
+            bar.logical = physical_to_logical(data, p, axis, bar.physical);
+            bar.smoothed = bar.logical;
         }
+    }
 
-        case ALIA_CATEGORY_DRAWING:
-            if (!alia_element_is_drag_in_progress(
-                    ctx, thumb_id, ALIA_BUTTON_LEFT))
-                bar.physical = logical_to_physical(data, p, axis, bar.logical);
+    if (get_event_category(*ctx) == ALIA_CATEGORY_OUTPUT)
+    {
+        alia_box thumb = thumb_area(data, p, axis);
+        alia_box btn0 = button_area(data, p, axis, false);
+        alia_box btn1 = button_area(data, p, axis, true);
+        alia_box page0 = page_area(data, p, axis, false);
+        alia_box page1 = page_area(data, p, axis, true);
+        alia_element_box_region(
+            ctx,
+            thumb_id,
+            &thumb,
+            ALIA_Z_PLANE_BACKGROUND,
+            ALIA_REGION_MOUSE | ALIA_REGION_TOUCH_DRAG);
+        alia_element_box_region(
+            ctx, btn0_id, &btn0, ALIA_Z_PLANE_BACKGROUND, ALIA_REGION_MOUSE);
+        alia_element_box_region(
+            ctx, btn1_id, &btn1, ALIA_Z_PLANE_BACKGROUND, ALIA_REGION_MOUSE);
+        alia_element_box_region(
+            ctx, page0_id, &page0, ALIA_Z_PLANE_BACKGROUND, ALIA_REGION_MOUSE);
+        alia_element_box_region(
+            ctx, page1_id, &page1, ALIA_Z_PLANE_BACKGROUND, ALIA_REGION_MOUSE);
+
+        if (alia_is_draw_pass(ctx))
             draw_scrollbar(ctx, base_id, scrollbar_base, data, p, axis);
-            break;
-
-        default:
-            break;
     }
 }
 
@@ -509,15 +487,14 @@ static void
 handle_scroll_into_view(
     scroll_view_state& data,
     scroll_view_placement const& p,
+    alia_box const& surface_viewport,
     alia_scroll_into_view const& e)
 {
     alia_box const region = e.region;
     float const r_min[2] = {region.min.x, region.min.y};
     float const r_max[2]
         = {region.min.x + region.size.x, region.min.y + region.size.y};
-    float const v_min[2]
-        = {p.viewport_box.min.x + data.bar[0].logical,
-           p.viewport_box.min.y + data.bar[1].logical};
+    float const v_min[2] = {surface_viewport.min.x, surface_viewport.min.y};
     float const v_max[2]
         = {v_min[0] + p.view_size.x, v_min[1] + p.view_size.y};
     for (unsigned axis = 0; axis != 2; ++axis)
@@ -528,7 +505,9 @@ handle_scroll_into_view(
         else if (r_max[axis] > v_max[axis])
             correction = r_max[axis] - v_max[axis];
         if (correction != 0.f)
+        {
             set_logical(data, p, axis, data.bar[axis].logical + correction);
+        }
     }
 }
 
@@ -548,7 +527,7 @@ scroll_view_measure_horizontal(
     if ((d.flags & ALIA_SCROLL_VIEW_X) && !ctx->measure_preferred_size)
         required = d.style.minimum_thumb_length;
     if (d.flags & ALIA_SCROLL_VIEW_RESERVE_Y)
-        required += d.style.width;
+        required += d.gutter[1];
 
     d.content_size.x = child.min_size;
     return {
@@ -567,7 +546,7 @@ scroll_view_measure_vertical(
     auto& d = *n.data;
     float viewport_width = assigned_width;
     if (d.scrollbars_on[1] || (d.flags & ALIA_SCROLL_VIEW_RESERVE_Y))
-        viewport_width = (std::max) (0.f, viewport_width - d.style.width);
+        viewport_width = (std::max) (0.f, viewport_width - d.gutter[1]);
     float const child_width = (std::max) (viewport_width, d.content_size.x);
     alia_vertical_requirements child = {0.f, 0.f, 0.f, 0.f};
     if (n.base.first_child)
@@ -602,9 +581,9 @@ scroll_view_assign_boxes(
     alia_vec2f view_size = box.size;
 
     if (vertical_on)
-        view_size.x -= d.style.width;
+        view_size.x -= d.gutter[1];
     if (horizontal_on)
-        view_size.y -= d.style.width;
+        view_size.y -= d.gutter[0];
 
     bool changed = true;
     for (int i = 0; i != 2 && changed; ++i)
@@ -629,9 +608,9 @@ scroll_view_assign_boxes(
 
         view_size = box.size;
         if (vertical_on)
-            view_size.x -= d.style.width;
+            view_size.x -= d.gutter[1];
         if (horizontal_on)
-            view_size.y -= d.style.width;
+            view_size.y -= d.gutter[0];
     }
 
     d.scrollbars_on[0] = horizontal_on;
@@ -654,19 +633,19 @@ scroll_view_assign_boxes(
     placement->scrollbar_on[1] = vertical_on;
     placement->scrollbar_area[0]
         = {.min = {viewport.min.x, viewport.min.y + viewport.size.y},
-           .size = {viewport.size.x, d.style.width}};
+           .size = {viewport.size.x, d.gutter[0]}};
     placement->scrollbar_area[1]
         = {.min = {viewport.min.x + viewport.size.x, viewport.min.y},
-           .size = {d.style.width, viewport.size.y}};
+           .size = {d.gutter[1], viewport.size.y}};
+
+    // Content is laid out in its own coordinates. The scroll view's geometry
+    // scope maps those onto the viewport.
+    alia_box const child_box = {.min = {0.f, 0.f}, .size = content_box_size};
 
     if (n.base.first_child)
     {
         alia_assign_boxes(
-            ctx,
-            main_axis,
-            n.base.first_child,
-            {.min = viewport.min, .size = content_box_size},
-            baseline);
+            ctx, main_axis, n.base.first_child, child_box, baseline);
     }
 }
 
@@ -684,6 +663,7 @@ struct scroll_view_scope
     scroll_view_state* data = nullptr;
     scroll_view_placement placement = {};
     alia_element_id id = ALIA_ELEMENT_ID_NONE;
+    bool native_scroll = false;
 };
 
 } // namespace alia
@@ -750,6 +730,17 @@ alia_scroll_view_begin(
     alia_instance_id const scrollbar_base
         = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 10);
 
+    // On surfaces with native scrolling, the platform provides the scrollbars
+    // and owns the scroll offset.
+    bool const native_scroll
+        = (alia_geometry_get_surface_caps(ctx)
+           & ALIA_SURFACE_CAP_NATIVE_SCROLL)
+       != 0;
+    alia_platform_ops const* platform
+        = alia_ui_system_get_platform_ops(alia_ctx_system(ctx));
+    scope.native_scroll = native_scroll;
+    data->native_scroll = native_scroll;
+
     static alia_scroll_view_flags_t const scroll_axes
         = ALIA_SCROLL_VIEW_X | ALIA_SCROLL_VIEW_Y;
     data->flags = flags;
@@ -765,6 +756,16 @@ alia_scroll_view_begin(
     data->style.thumb_corner_radius
         = alia_px(ctx, data->style.thumb_corner_radius);
     data->style.line_size = alia_px(ctx, data->style.line_size);
+    for (unsigned axis = 0; axis != 2; ++axis)
+    {
+        if (!native_scroll)
+            data->gutter[axis] = data->style.width;
+        else if (platform->get_scrollbar_gutter)
+            data->gutter[axis]
+                = platform->get_scrollbar_gutter(platform->user, axis);
+        else
+            data->gutter[axis] = 0.f;
+    }
 
     if (is_refresh_event(*ctx))
     {
@@ -786,75 +787,95 @@ alia_scroll_view_begin(
         *alia_layout_placement_arena(ctx));
     scope.placement = *placement;
 
-    for (unsigned axis = 0; axis != 2; ++axis)
+    if (native_scroll)
     {
-        if (!scope.placement.scrollbar_on[axis])
-            set_logical(*data, scope.placement, axis, 0.f);
-        else
-            set_logical(*data, scope.placement, axis, data->bar[axis].logical);
-    }
-
-    if (get_event_category(*ctx) == ALIA_CATEGORY_REGIONS)
-    {
-        alia_element_box_region(
-            ctx,
-            scope.id,
-            &scope.placement.viewport_box,
-            ALIA_Z_PLANE_CONTENT,
-            ALIA_REGION_SCROLL_INPUT);
-    }
-
-    if (get_event_category(*ctx) == ALIA_CATEGORY_INPUT)
-    {
-        alia_vec2f scroll_input_delta = {};
-        if (alia_element_detect_scroll(ctx, scope.id, &scroll_input_delta))
+        // The platform owns the offset, so just track it.
+        alia_vec2f const offset
+            = platform->get_scroll_offset
+                ? platform->get_scroll_offset(platform->user, scope.id)
+                : alia_vec2f{0.f, 0.f};
+        for (unsigned axis = 0; axis != 2; ++axis)
         {
-            if (scope.placement.scrollbar_on[0])
+            float const clamped
+                = scope.placement.scrollbar_on[axis]
+                    ? clamp_logical(
+                          scope.placement, axis, axis_of(offset, axis))
+                    : 0.f;
+            data->bar[axis].logical = clamped;
+            data->bar[axis].smoothed = clamped;
+        }
+    }
+    else
+    {
+        for (unsigned axis = 0; axis != 2; ++axis)
+        {
+            if (!scope.placement.scrollbar_on[axis])
+                set_logical(*data, scope.placement, axis, 0.f);
+            else
             {
                 set_logical(
-                    *data,
-                    scope.placement,
-                    0,
-                    data->bar[0].logical
-                        + alia_px(ctx, scroll_input_delta.x)
-                              * data->style.scroll_sensitivity);
-            }
-            if (scope.placement.scrollbar_on[1])
-            {
-                set_logical(
-                    *data,
-                    scope.placement,
-                    1,
-                    data->bar[1].logical
-                        + alia_px(ctx, scroll_input_delta.y)
-                              * data->style.scroll_sensitivity);
+                    *data, scope.placement, axis, data->bar[axis].logical);
             }
         }
 
-        alia_element_focus_on_click(ctx, scope.id);
-        alia_key_info key = {};
-        if (alia_element_detect_key_press(ctx, scope.id, &key))
-            scroll_view_handle_key(*data, scope.placement, key);
+        if (get_event_category(*ctx) == ALIA_CATEGORY_OUTPUT)
+        {
+            alia_element_box_region(
+                ctx,
+                scope.id,
+                &scope.placement.viewport_box,
+                ALIA_Z_PLANE_CONTENT,
+                ALIA_REGION_SCROLL_INPUT);
+        }
+
+        if (get_event_category(*ctx) == ALIA_CATEGORY_INPUT)
+        {
+            alia_vec2f scroll_input_delta = {};
+            if (alia_element_detect_scroll(ctx, scope.id, &scroll_input_delta))
+            {
+                for (unsigned axis = 0; axis != 2; ++axis)
+                {
+                    if (!scope.placement.scrollbar_on[axis])
+                        continue;
+                    set_logical(
+                        *data,
+                        scope.placement,
+                        axis,
+                        data->bar[axis].logical
+                            + alia_px(ctx, axis_of(scroll_input_delta, axis))
+                                  * data->style.scroll_sensitivity);
+                }
+            }
+
+            alia_element_focus_on_click(ctx, scope.id);
+            alia_key_info key = {};
+            if (alia_element_detect_key_press(ctx, scope.id, &key))
+                scroll_view_handle_key(*data, scope.placement, key);
+        }
+
+        for (unsigned axis = 0; axis != 2; ++axis)
+        {
+            do_scrollbar_pass(
+                ctx, scope.id, scrollbar_base, *data, scope.placement, axis);
+        }
     }
 
-    for (unsigned axis = 0; axis != 2; ++axis)
-    {
-        do_scrollbar_pass(
-            ctx, scope.id, scrollbar_base, *data, scope.placement, axis);
-    }
-
-    alia_vec2f const content_offset{
-        -data->bar[0].smoothed, -data->bar[1].smoothed};
-    alia_geometry_push_clip_box(ctx, scope.placement.viewport_box);
-    alia_geometry_push_translation(ctx, content_offset);
+    uint8_t const scrollable_axes
+        = ((data->flags & ALIA_SCROLL_VIEW_X) ? 1u : 0u)
+        | ((data->flags & ALIA_SCROLL_VIEW_Y) ? 2u : 0u);
+    alia_geometry_push_scroll(
+        ctx,
+        scope.id,
+        scope.placement.viewport_box,
+        scope.placement.content_size,
+        {data->bar[0].smoothed, data->bar[1].smoothed},
+        scrollable_axes,
+        native_scroll);
 }
 
 void
 alia_scroll_view_end(alia_ui_context* ctx)
 {
-    // `scroll_view_begin` pushes, in order: scroll_view_scope, then
-    // (non-refresh only) clip, then translation, all on
-    // `alia_ctx_stack(alia_ctx_kernel(ctx))`. Pops must be LIFO.
     if (is_refresh_event(*ctx))
     {
         auto scope = stack_pop<scroll_view_scope>(alia_ctx_kernel(ctx));
@@ -865,20 +886,40 @@ alia_scroll_view_end(alia_ui_context* ctx)
         return;
     }
 
-    alia_geometry_pop_translation(ctx);
-    alia_geometry_pop_clip_box(ctx);
+    alia_geometry_pop_scroll(ctx);
 
     auto scope = stack_pop<scroll_view_scope>(alia_ctx_kernel(ctx));
     if (!scope.data)
         return;
 
+    alia_box const geometry_viewport = alia_box_translate(
+        scope.placement.viewport_box, alia_ctx_geometry(ctx)->offset);
+
     if (get_event_type(*ctx) == ALIA_EVENT_SCROLL_INTO_VIEW)
     {
         auto const& e = as_scroll_into_view_event(*ctx);
         if (e.acknowledged)
-            handle_scroll_into_view(*scope.data, scope.placement, e);
+        {
+            handle_scroll_into_view(
+                *scope.data, scope.placement, geometry_viewport, e);
+            if (scope.native_scroll)
+            {
+                alia_platform_ops const* platform
+                    = alia_ui_system_get_platform_ops(alia_ctx_system(ctx));
+                if (platform->set_scroll_offset)
+                {
+                    platform->set_scroll_offset(
+                        platform->user,
+                        scope.id,
+                        {scope.data->bar[0].logical,
+                         scope.data->bar[1].logical});
+                }
+            }
+        }
     }
-    else if (get_event_category(*ctx) == ALIA_CATEGORY_INPUT)
+    else if (
+        !scope.native_scroll
+        && get_event_category(*ctx) == ALIA_CATEGORY_INPUT)
     {
         alia_key_info key = {};
         if (alia_input_detect_key_press(ctx, &key))

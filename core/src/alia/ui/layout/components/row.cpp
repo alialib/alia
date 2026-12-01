@@ -2,6 +2,8 @@
 #include <alia/abi/ui/layout/utilities/placement.h>
 #include <alia/impl/ui/layout.hpp>
 
+#include <algorithm>
+
 using namespace alia::operators;
 
 namespace alia {

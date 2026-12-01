@@ -4,6 +4,8 @@
 #include <alia/abi/kernel/events.h>
 #include <alia/abi/kernel/routing.h>
 #include <alia/abi/prelude.h>
+#include <alia/abi/ui/display/list.h>
+#include <alia/abi/ui/display/surface.h>
 
 ALIA_EXTERN_C_BEGIN
 
@@ -25,8 +27,10 @@ typedef enum alia_trace_pass_kind
     ALIA_TRACE_PASS_REFRESH = 0,
     ALIA_TRACE_PASS_EVENT,
     ALIA_TRACE_PASS_LAYOUT,
-    ALIA_TRACE_PASS_DRAW_RECORD,
-    ALIA_TRACE_PASS_DRAW_EXECUTE,
+    // output (display list building)
+    ALIA_TRACE_PASS_OUTPUT,
+    // rendering of one surface
+    ALIA_TRACE_PASS_RENDER,
 } alia_trace_pass_kind;
 
 // One timed unit of work within a presented frame.
@@ -50,9 +54,19 @@ typedef struct alia_trace_pass
         } event;
         struct
         {
-            uint16_t target_count;
-            uint16_t bucket_count;
-        } draw;
+            // flags of the output pass
+            alia_output_flags_t flags;
+            uint32_t scope_count;
+            uint32_t command_count;
+            uint32_t element_count;
+        } output;
+        struct
+        {
+            // index of the surface within the display list
+            uint32_t surface;
+            // kind of the surface
+            alia_surface_kind kind;
+        } render;
     };
 } alia_trace_pass;
 

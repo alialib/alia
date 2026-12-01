@@ -1,14 +1,15 @@
 #include <alia/abi/ui/system/api.h>
-#include <alia/abi/ui/system/host_window.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/ui/system/internal_api.h>
 #include <alia/ui/system/work_internal.h>
 #include <alia/ui/trace_internal.h>
 
+#include <alia/abi/kernel/substrate.h>
 #include <alia/abi/panic.h>
 #include <alia/abi/ui/input/constants.h>
 #include <alia/abi/ui/layout/system.h>
 #include <alia/abi/ui/system/memory.h>
+#include <alia/abi/ui/system/platform.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/kernel/flow/dispatch.h>
 #include <alia/ui/styling/descriptors_internal.h>
@@ -95,16 +96,9 @@ alia_ui_system_init(
     alia_layout_system_init(&ui->layout, alia_kernel_memory(&ui->kernel));
     ui->surface_size = surface_size;
 
-    ui->draw.command_pool = alia_memory_register_pool(
-        alia_kernel_memory(&ui->kernel),
-        ALIA_MEMORY_POOL_BUMP,
-        ALIA_MEMORY_RELEASE_ON_IDLE);
-
-    ui->draw.next_material_id = ALIA_BUILTIN_MATERIAL_COUNT;
-
-    ui->regions.pool = alia_memory_register_pool(
-        alia_kernel_memory(&ui->kernel), ALIA_MEMORY_POOL_BUMP, 0);
-    ui->regions.root = nullptr;
+    ui->next_material_id = ALIA_BUILTIN_MATERIAL_COUNT;
+    ui->platform = alia_platform_ops_default();
+    alia::init_display_system(*ui);
 
     ui->refresh_policy.before_input = ALIA_UI_REFRESH_ALWAYS;
     ui->refresh_policy.before_draw = ALIA_UI_REFRESH_ALWAYS;
@@ -152,7 +146,7 @@ alia_ui_pool(alia_ui_system* ui, alia_ui_pool_name name)
         case ALIA_UI_POOL_LAYOUT_PLACEMENT:
             return ui->layout.placement_pool;
         case ALIA_UI_POOL_DRAW_COMMANDS:
-            return ui->draw.command_pool;
+            return ui->display.drawn.payload_pool;
         case ALIA_UI_POOL_STYLES:
             return ui->styling.styles.styles_pool;
     }
@@ -232,6 +226,14 @@ alia_ui_get_magnification(alia_ui_system* ui)
 }
 
 void
+alia_ui_set_deactivation_log_capacity(alia_ui_system* ui, uint32_t capacity)
+{
+    ALIA_ASSERT(ui);
+    alia_substrate_set_deactivation_log_capacity(
+        &ui->kernel.substrate, capacity);
+}
+
+void
 alia_ui_metrics_changed(alia_ui_system* ui)
 {
     ALIA_ASSERT(ui);
@@ -245,30 +247,45 @@ alia_ui_paint_changed(alia_ui_system* ui)
     ++ui->paint_revision;
 }
 
-void
-alia_ui_system_set_host_window_ops(
-    alia_ui_system* ui, alia_host_window_ops const* ops)
+alia_platform_ops
+alia_platform_ops_default(void)
 {
-    ALIA_ASSERT(ui);
-    if (!ops)
-    {
-        ui->host_window = {};
-        return;
-    }
-    ui->host_window = *ops;
+    alia_platform_ops ops{};
+    ops.root_surface_kind = ALIA_SURFACE_KIND_GPU;
+    return ops;
 }
 
 void
-alia_ui_system_set_renderer_ops(
-    alia_ui_system* ui, alia_renderer_ops const* ops)
+alia_ui_system_set_platform_ops(
+    alia_ui_system* ui, alia_platform_ops const* ops)
 {
     ALIA_ASSERT(ui);
-    if (!ops)
-    {
-        ui->renderer = {};
-        return;
-    }
-    ui->renderer = *ops;
+    ui->platform = ops ? *ops : alia_platform_ops_default();
+    ui->kernel.dirty = true;
+}
+
+alia_platform_ops const*
+alia_ui_system_get_platform_ops(alia_ui_system const* ui)
+{
+    ALIA_ASSERT(ui);
+    return &ui->platform;
+}
+
+void
+alia_ui_system_set_renderer(
+    alia_ui_system* ui, alia_surface_kind kind, alia_renderer_ops const* ops)
+{
+    ALIA_ASSERT(ui);
+    ALIA_ASSERT(kind < ALIA_SURFACE_KIND_COUNT);
+    ui->renderers[kind] = ops ? *ops : alia_renderer_ops{};
+}
+
+alia_renderer_ops const*
+alia_ui_system_get_renderer(alia_ui_system const* ui, alia_surface_kind kind)
+{
+    ALIA_ASSERT(ui);
+    ALIA_ASSERT(kind < ALIA_SURFACE_KIND_COUNT);
+    return &ui->renderers[kind];
 }
 
 } // extern "C"

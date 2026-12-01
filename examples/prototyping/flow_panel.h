@@ -28,11 +28,13 @@ do_flow_panel(
     if (!is_refresh_event(ctx))
     {
         alia_layout_box_array box_array = alia_layout_consume_box_array(ctx);
-        if (get_event_type(ctx) == ALIA_EVENT_DRAW)
+        if (alia_is_draw_pass(ctx))
         {
             for (int i = 0; i < box_array.count; ++i)
             {
-                alia_draw_box(ctx, {base_id, (uint32_t) i},
+                alia_draw_box(
+                    ctx,
+                    {base_id, (uint32_t) i},
                     z_index,
                     box_array.boxes[i],
                     {.fill_color = alia_srgba8_from_srgb8(color)});
