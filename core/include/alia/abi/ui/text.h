@@ -7,6 +7,7 @@
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/display/surface.h>
+#include <alia/abi/ui/drawing/ids.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/flags.h>
@@ -141,13 +142,20 @@ struct alia_text_engine_vtable
         alia_text_segment* out);
 
     // Draw the glyphs covering `[byte_start, byte_end)` with the baseline
-    // starting at `baseline_origin`. The `id` argument is the caller's
-    // fragment/run identity when the engine emits a retention unit for that
-    // range. Engines that only emit non-retained glyph leaves may ignore it.
-    void (*draw_block_range)(
+    // starting at `baseline_origin`. Return the draw ID after the parts that
+    // the engine used.
+    //
+    // `first_id` is the first draw ID of a block of parts that the engine can
+    // assign to whatever it emits (e.g., one per run of text, so that a
+    // retained renderer can keep a node for each one). The engine numbers its
+    // parts from `first_id.part`. (See `alia_draw_id`.) Engines that only emit
+    // glyphs that aren't retained (and so don't need draw IDs) return
+    // `first_id` unchanged.
+    //
+    alia_draw_id (*draw_block_range)(
         alia_text_engine* engine,
         alia_ui_context* ctx,
-        alia_instance_id id,
+        alia_draw_id first_id,
         alia_z_index z_index,
         alia_text_block* block,
         size_t byte_start,

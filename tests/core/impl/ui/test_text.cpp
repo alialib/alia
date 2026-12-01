@@ -20,26 +20,44 @@
 
 namespace {
 
+// draw call that a fake text engine received
+struct fake_draw
+{
+    alia_draw_id first_id;
+    size_t byte_start;
+    size_t byte_end;
+};
+
 // A text engine whose measurements can be changed (as if a font had finished
-// loading). Every glyph is `advance` wide, and blocks are a single segment.
+// loading). Every glyph is `advance` wide, and each line of a block (separated
+// by newlines) is a single segment. Like a retained engine, it uses one part
+// for each range that it draws.
 struct fake_text_engine
 {
     alia_text_engine base;
     float advance = 10.f;
     float line_height = 1.2f;
     int prepare_count = 0;
+    std::vector<fake_draw> draws;
 };
 
 struct fake_text_block
 {
     std::string text;
     float advance;
+    std::vector<alia_text_segment> segments;
 };
 
 fake_text_engine&
 fake_engine_from(alia_text_engine* engine)
 {
     return *reinterpret_cast<fake_text_engine*>(engine);
+}
+
+fake_text_block&
+fake_block_from(alia_text_block* block)
+{
+    return *reinterpret_cast<fake_text_block*>(block);
 }
 
 void
@@ -68,48 +86,74 @@ fake_prepare_block(
 {
     fake_text_engine& e = fake_engine_from(engine);
     ++e.prepare_count;
-    return reinterpret_cast<alia_text_block*>(
-        new fake_text_block{std::string(utf8, length), e.advance});
+    auto* block
+        = new fake_text_block{std::string(utf8, length), e.advance, {}};
+    size_t start = 0;
+    for (size_t i = 0; i <= length; ++i)
+    {
+        if (i != length && utf8[i] != '\n')
+            continue;
+        if (i != start)
+        {
+            block->segments.push_back(alia_text_segment{
+                .byte_start = start,
+                .byte_end = i,
+                .advance_width = e.advance * float(i - start),
+                .kind = ALIA_TEXT_SEGMENT_CONTENT,
+                .direction = ALIA_TEXT_DIRECTION_LTR});
+        }
+        if (i != length)
+        {
+            block->segments.push_back(alia_text_segment{
+                .byte_start = i,
+                .byte_end = i + 1,
+                .advance_width = 0.f,
+                .kind = ALIA_TEXT_SEGMENT_HARD_BREAK,
+                .direction = ALIA_TEXT_DIRECTION_LTR});
+        }
+        start = i + 1;
+    }
+    return reinterpret_cast<alia_text_block*>(block);
 }
 
 void
 fake_release_block(alia_text_engine*, alia_text_block* block)
 {
-    delete reinterpret_cast<fake_text_block*>(block);
+    delete &fake_block_from(block);
 }
 
 int
-fake_segment_count(alia_text_engine*, alia_text_block*)
+fake_segment_count(alia_text_engine*, alia_text_block* block)
 {
-    return 1;
+    return int(fake_block_from(block).segments.size());
 }
 
 void
 fake_segment_info(
-    alia_text_engine*, alia_text_block* block, int, alia_text_segment* out)
+    alia_text_engine*,
+    alia_text_block* block,
+    int index,
+    alia_text_segment* out)
 {
-    auto const& b = *reinterpret_cast<fake_text_block*>(block);
-    *out = alia_text_segment{
-        .byte_start = 0,
-        .byte_end = b.text.size(),
-        .advance_width = b.advance * float(b.text.size()),
-        .kind = ALIA_TEXT_SEGMENT_CONTENT,
-        .direction = ALIA_TEXT_DIRECTION_LTR};
+    *out = fake_block_from(block).segments[size_t(index)];
 }
 
-void
+alia_draw_id
 fake_draw_block_range(
-    alia_text_engine*,
+    alia_text_engine* engine,
     alia_ui_context*,
-    alia_instance_id,
+    alia_draw_id first_id,
     alia_z_index,
     alia_text_block*,
-    size_t,
-    size_t,
+    size_t byte_start,
+    size_t byte_end,
     alia_vec2f,
     alia_srgba8,
     alia_text_direction)
 {
+    fake_engine_from(engine).draws.push_back(
+        fake_draw{first_id, byte_start, byte_end});
+    return alia_draw_id_make(first_id.instance, first_id.part + 1);
 }
 
 alia_text_engine_vtable const fake_text_engine_vtable = {
@@ -217,6 +261,63 @@ TEST_CASE("text: changing a typeface invalidates fonts and prepared text")
     CHECK(alia_font_refresh(rig.ui, &app_font) == true);
     CHECK(app_font.metrics.line_height == doctest::Approx(15.f));
     CHECK(alia_font_refresh(rig.ui, &app_font) == false);
+}
+
+TEST_CASE("text: each range of text is drawn with its own part")
+{
+    fake_text_engine engine;
+    engine.base.vtable = &fake_text_engine_vtable;
+
+    text_test_rig rig([&](alia_ui_context* ctx) {
+        // Text is only split into fragments within a flow.
+        alia_layout_flow_begin(ctx, ALIA_FILL_X, 0.f, 0.f, 0.f);
+        alia_text(
+            ctx,
+            0,
+            alia_text_input_signal_make(
+                "one\ntwo\nthree",
+                ALIA_TEXT_LENGTH_NULL_TERMINATED,
+                alia_id_view{}),
+            nullptr);
+        alia_layout_flow_end(ctx);
+    });
+
+    alia_typeface_id const typeface
+        = alia_register_typeface(rig.ui, &engine.base, nullptr);
+    alia_ui_set_default_font(
+        rig.ui, ALIA_SURFACE_KIND_GPU, alia_font{typeface, 12.f});
+
+    auto drawn_parts = [&] {
+        engine.draws.clear();
+        alia_ui_mark_dirty(rig.ui);
+        alia_ui_system_update(rig.ui);
+        std::vector<fake_draw> draws = engine.draws;
+        return draws;
+    };
+
+    // Each line is a fragment, and each fragment gets the next part of the
+    // text's instance.
+    std::vector<fake_draw> const first = drawn_parts();
+    REQUIRE(first.size() == 3);
+    alia_instance_id const instance = first[0].first_id.instance;
+    CHECK(alia_instance_id_is_valid(instance));
+    for (uint32_t i = 0; i != 3; ++i)
+    {
+        CAPTURE(i);
+        CHECK(alia_instance_id_equal(first[i].first_id.instance, instance));
+        CHECK(first[i].first_id.part == i);
+    }
+    CHECK(first[1].byte_start == 4);
+    CHECK(first[2].byte_start == 8);
+
+    // The draw IDs are stable from one frame to the next.
+    std::vector<fake_draw> const second = drawn_parts();
+    REQUIRE(second.size() == 3);
+    for (uint32_t i = 0; i != 3; ++i)
+    {
+        CAPTURE(i);
+        CHECK(alia_draw_id_equal(second[i].first_id, first[i].first_id));
+    }
 }
 
 TEST_CASE("text: each kind of surface has its own default font")
