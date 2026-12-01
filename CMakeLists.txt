@@ -79,6 +79,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_subdirectory(core)
+add_subdirectory(drivers/platforms/dom)
 
 if(ALIA_ENABLE_OPENGL)
     add_subdirectory(drivers/renderers/gl)
@@ -249,6 +250,15 @@ if(ALIA_ENABLE_EXAMPLES)
         "${ALIA_GEN_DIR}"
         "${ALIA_GALLERY_SHADER_DIR}")
 
+    add_executable(alia_dom_demo
+        ${ALIA_SOURCE_DIR}/examples/dom_demo/main.cpp)
+    target_link_libraries(alia_dom_demo PRIVATE
+        alia_cpp alia_dom_platform)
+    if(EMSCRIPTEN)
+        target_link_libraries(alia_dom_demo PRIVATE
+            alia_web_platform alia_gl_renderer)
+    endif()
+
     if(ALIA_ENABLE_GLFW AND ALIA_ENABLE_OPENGL AND NOT EMSCRIPTEN
             AND TARGET alia_glfw)
         add_executable(alia_glfw_gl_embed
@@ -276,6 +286,17 @@ if(ALIA_ENABLE_EXAMPLES)
             )
             set_target_properties(${_alia_web_target} PROPERTIES SUFFIX ".html")
         endforeach()
+
+        target_compile_options(alia_dom_demo PRIVATE "-fwasm-exceptions")
+        target_link_options(alia_dom_demo PRIVATE
+            "-sUSE_WEBGL2=1"
+            "-sFULL_ES3=1"
+            "-sWASM=1"
+            "-fwasm-exceptions"
+            "-sALLOW_MEMORY_GROWTH=1"
+            "--shell-file" "${ALIA_SOURCE_DIR}/shell/shell_dom.html"
+        )
+        set_target_properties(alia_dom_demo PROPERTIES SUFFIX ".html")
     endif()
 endif()
 

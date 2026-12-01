@@ -14,17 +14,17 @@ concrete_panel(
     Content&& content)
 {
     alia_box panel_box;
-    alia_instance_id const id
-        = alia_element_use_id(alia_ctx_kernel(ctx)).id;
+    alia_instance_id const id = alia_element_use_id(alia_ctx_kernel(ctx)).id;
     column(ctx, provide_box(panel_box), flags, [&]() {
-        if (get_event_type(ctx) == ALIA_EVENT_DRAW)
+        if (alia_is_draw_pass(ctx))
         {
-            alia_draw_rounded_box(ctx, {id, 0},
+            alia_draw_rounded_box(
+                ctx,
+                {id, 0},
                 z_index,
                 panel_box,
                 alia_srgba8_from_srgb8(color),
-                0.0f
-            );
+                0.0f);
         }
 
         std::forward<Content>(content)();

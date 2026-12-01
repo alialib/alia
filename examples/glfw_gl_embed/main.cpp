@@ -8,8 +8,8 @@
 #include <alia/abi/base/object.h>
 #include <alia/abi/kernel/effect.h>
 #include <alia/abi/kernel/substrate.h>
+#include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
-#include <alia/abi/ui/drawing/system.h>
 #include <alia/abi/ui/events.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/library.h>
@@ -17,6 +17,7 @@
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/styling/palette_generation.h>
 #include <alia/abi/ui/system/api.h>
+#include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/ui/system/internal_api.h>
 
@@ -82,10 +83,7 @@ embed_controller(void* /*user*/, alia_ui_context* ctx)
     alia_instance_id const base_id
         = alia_substrate_use_id(alia_ctx_kernel(ctx));
 
-    if (alia_ctx_events(alia_ctx_kernel(ctx))
-        && alia_ctx_events(alia_ctx_kernel(ctx))->event
-        && alia_ctx_events(alia_ctx_kernel(ctx))->event->type
-               == ALIA_EVENT_DRAW)
+    if (alia_is_draw_pass(ctx))
     {
         alia_vec2i const size = alia_ui_surface_get_size(alia_ctx_system(ctx));
         alia_srgba8 const bg = alia_srgba8_from_srgb8(alia_palette_color_srgb(
@@ -268,7 +266,7 @@ main()
         glClear(GL_COLOR_BUFFER_BIT);
 
         alia_ui_system_update(g_ui);
-        alia_ui_execute_draw_pass(g_ui);
+        alia_ui_render(g_ui);
 
         glfwSwapBuffers(window);
     }

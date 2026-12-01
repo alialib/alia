@@ -8,7 +8,6 @@
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/impl/base/arena.hpp>
 #include <alia/impl/events.hpp>
-#include <alia/ui/drawing/system.h>
 #include <alia/ui/system/object.h>
 
 #include <cstring>
@@ -37,10 +36,10 @@ alia_ui_register_shader(
     ALIA_ASSERT(ui);
     ALIA_ASSERT(desc);
     ALIA_ASSERT(out_material_id);
-    if (!ui->renderer.register_shader)
+    alia_renderer_ops const& gpu = ui->renderers[ALIA_SURFACE_KIND_GPU];
+    if (!gpu.register_shader)
         return -1;
-    return ui->renderer.register_shader(
-        ui->renderer.user, desc, out_material_id);
+    return gpu.register_shader(gpu.user, desc, out_material_id);
 }
 
 void
@@ -54,7 +53,7 @@ alia_draw_shader(
     size_t params_size)
 {
     ALIA_ASSERT(ctx);
-    ALIA_ASSERT(alia_ctx_draw(ctx));
+    ALIA_ASSERT(alia_is_draw_pass(ctx));
     ALIA_ASSERT(params_size == 0 || params != nullptr);
     ALIA_ASSERT(params_size <= UINT16_MAX);
 
@@ -72,9 +71,7 @@ alia_draw_shader(
 
     if (params_size > 0)
     {
-        void* blob = alia_arena_ptr(
-            &alia_ctx_draw(ctx)->arena,
-            alia_arena_alloc(&alia_ctx_draw(ctx)->arena, params_size));
+        void* blob = alia_draw_payload_alloc(ctx, params_size);
         std::memcpy(blob, params, params_size);
         command->params = blob;
     }
@@ -113,34 +110,25 @@ alia_do_shader(
 
     alia_box const box = alia_layout_consume_box(ctx);
 
-    switch (category)
+    if (alia_is_draw_pass(ctx))
     {
-        case ALIA_CATEGORY_REGIONS:
-        case ALIA_CATEGORY_INPUT:
-            break;
-
-        case ALIA_CATEGORY_DRAWING: {
-            alia_shader_draw_command* command
-                = (alia_shader_draw_command*) alia_draw_command_alloc(
-                    ctx,
-                    {id.id, 0},
-                    z_index,
-                    material_id,
-                    ALIA_MIN_ALIGNED_SIZE(sizeof(alia_shader_draw_command)));
-            command->region = box;
-            command->params_size = (uint16_t) params_size;
-            command->params = nullptr;
-            if (params_size > 0)
-            {
-                ALIA_ASSERT(params != nullptr);
-                ALIA_ASSERT(params_size <= UINT16_MAX);
-                void* blob = alia_arena_ptr(
-                    &alia_ctx_draw(ctx)->arena,
-                    alia_arena_alloc(&alia_ctx_draw(ctx)->arena, params_size));
-                std::memcpy(blob, params, params_size);
-                command->params = blob;
-            }
-            break;
+        alia_shader_draw_command* command
+            = (alia_shader_draw_command*) alia_draw_command_alloc(
+                ctx,
+                {id.id, 0},
+                z_index,
+                material_id,
+                ALIA_MIN_ALIGNED_SIZE(sizeof(alia_shader_draw_command)));
+        command->region = box;
+        command->params_size = (uint16_t) params_size;
+        command->params = nullptr;
+        if (params_size > 0)
+        {
+            ALIA_ASSERT(params != nullptr);
+            ALIA_ASSERT(params_size <= UINT16_MAX);
+            void* blob = alia_draw_payload_alloc(ctx, params_size);
+            std::memcpy(blob, params, params_size);
+            command->params = blob;
         }
     }
 

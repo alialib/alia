@@ -36,6 +36,7 @@ if not exist "%BUILD_DIR%\build.ninja" (
     echo Configuring Emscripten build...
     emcmake cmake -G Ninja -B "%BUILD_DIR%" ^
         -DCMAKE_BUILD_TYPE=Release ^
+        -DALIA_ENABLE_STOCK_FONTS=ON ^
         -DALIA_ENABLE_EXAMPLES=ON ^
         -DALIA_ENABLE_TESTING=OFF ^
         -DALIA_ENABLE_BENCHMARKS=OFF

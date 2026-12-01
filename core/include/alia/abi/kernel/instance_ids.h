@@ -38,6 +38,24 @@ alia_instance_id_at(alia_instance_id base, uint32_t index)
     return ALIA_BRACED_INIT(alia_instance_id, base.value + index);
 }
 
+// contiguous range of instance IDs
+typedef struct alia_instance_id_range
+{
+    // first ID in the range
+    alia_instance_id base;
+    // number of IDs in the range
+    uint32_t count;
+} alia_instance_id_range;
+
+// Determine if `id` lies within `range`.
+static inline bool
+alia_instance_id_range_contains(
+    alia_instance_id_range range, alia_instance_id id)
+{
+    return id.value >= range.base.value
+        && id.value - range.base.value < range.count;
+}
+
 // mint cursor for instance IDs - Owned by the persistent kernel. Allocation
 // may happen inside or outside a pass.
 typedef struct alia_instance_id_pool

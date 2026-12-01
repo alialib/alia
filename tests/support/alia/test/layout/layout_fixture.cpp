@@ -32,8 +32,8 @@ alia_substrate_block_spec const undiscovered_root_block_spec
     = {.memory = {.size = 0u, .align = 0u}, .identity_count = 0};
 
 // Fallback spec for the root block when a spatial pass runs before any refresh
-// pass has discovered the real spec. It is large enough for layout UI that uses
-// a modest amount of substrate state but reserves no IDs.
+// pass has discovered the real spec. It is large enough for layout UI that
+// uses a modest amount of substrate state but reserves no IDs.
 alia_substrate_block_spec const fallback_root_block_spec
     = {.memory = {.size = 4096u, .align = 16u}, .identity_count = 0};
 
@@ -120,9 +120,9 @@ wire_context(layout_fixture& fixture, bool refresh)
     }
     else
     {
-        // The spatial pass uses a regions event rather than a draw event so
-        // that widgets don't try to draw without a real drawing context.
-        fixture.spatial_event = alia_make_regions_event(alia_nil{});
+        // The spatial pass uses an output event without any output state, so
+        // widgets neither draw nor emit elements.
+        fixture.spatial_event = alia_make_output_event(alia_nil{});
         fixture.event_traversal.event = &fixture.spatial_event;
     }
 
@@ -169,7 +169,7 @@ wire_context(layout_fixture& fixture, bool refresh)
         .geometry = fixture.geometry,
         .input = nullptr,
         .layout = &fixture.layout_context,
-        .draw = nullptr,
+        .output = nullptr,
         .id = {},
     };
 }
@@ -348,8 +348,7 @@ layout_fixture_run_refresh_impl(
     {
         wire_context(*fixture, true);
         run_with_substrate_root(*fixture, fn, user);
-        alia_memory_discard_bump(
-            &fixture->memory, fixture->layout.node_pool);
+        alia_memory_discard_bump(&fixture->memory, fixture->layout.node_pool);
         fixture->layout.root.first_child = nullptr;
     }
 
@@ -379,8 +378,8 @@ layout_fixture_run_spatial_impl(
     if (!fixture || !fn)
         return;
 
-    // Discovery is only possible during a refresh pass, so fall back to a fixed
-    // spec if no refresh pass has run yet.
+    // Discovery is only possible during a refresh pass, so fall back to a
+    // fixed spec if no refresh pass has run yet.
     if (alia_substrate_block_needs_discovery(&fixture->root_block_spec))
         fixture->root_block_spec = fallback_root_block_spec;
 

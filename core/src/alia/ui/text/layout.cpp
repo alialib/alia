@@ -429,31 +429,25 @@ alia_text(
     alia_bump_allocator* arena = alia_layout_placement_arena(ctx);
     auto const* header = arena_alloc<text_placement_header>(*arena);
     alia_z_index const z = alia_z(ctx, ALIA_Z_PLANE_CONTENT);
+    bool const drawing = alia_is_draw_pass(ctx);
     for (int i = 0; i < header->fragment_count; ++i)
     {
         auto const* frag = arena_alloc<text_placement_fragment>(*arena);
-        switch (category)
+        // Plain text does not participate in mouse hit testing.
+        // Selectable/copyable text can opt in when that exists.
+        if (drawing)
         {
-            case ALIA_CATEGORY_REGIONS:
-                // Plain text does not participate in mouse hit testing.
-                // Selectable/copyable text can opt in when that exists.
-                break;
-            case ALIA_CATEGORY_DRAWING: {
-                cache->engine->vtable->draw_block_range(
-                    cache->engine,
-                    ctx,
-                    ALIA_INSTANCE_ID_NONE,
-                    z,
-                    cache->block,
-                    frag->byte_start,
-                    frag->byte_end,
-                    frag->baseline_origin,
-                    color,
-                    ALIA_TEXT_DIRECTION_LTR);
-                break;
-            }
-            default:
-                break;
+            cache->engine->vtable->draw_block_range(
+                cache->engine,
+                ctx,
+                ALIA_INSTANCE_ID_NONE,
+                z,
+                cache->block,
+                frag->byte_start,
+                frag->byte_end,
+                frag->baseline_origin,
+                color,
+                ALIA_TEXT_DIRECTION_LTR);
         }
     }
 }

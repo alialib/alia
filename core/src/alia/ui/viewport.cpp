@@ -76,24 +76,17 @@ alia_do_viewport(
 
     alia_box const box = alia_layout_consume_box(ctx);
 
-    switch (category)
+    if (alia_is_draw_pass(ctx))
     {
-        case ALIA_CATEGORY_REGIONS:
-        case ALIA_CATEGORY_INPUT:
-            break;
-
-        case ALIA_CATEGORY_DRAWING: {
-            alia_viewport_draw_command* command
-                = (alia_viewport_draw_command*) alia_draw_command_alloc(
-                    ctx,
-                    {id.id, 0},
-                    z_index,
-                    material_id,
-                    ALIA_MIN_ALIGNED_SIZE(sizeof(alia_viewport_draw_command)));
-            command->region = box;
-            command->scene_to_surface = alia_affine2_identity();
-            break;
-        }
+        alia_viewport_draw_command* command
+            = (alia_viewport_draw_command*) alia_draw_command_alloc(
+                ctx,
+                {id.id, 0},
+                z_index,
+                material_id,
+                ALIA_MIN_ALIGNED_SIZE(sizeof(alia_viewport_draw_command)));
+        command->region = box;
+        command->scene_to_surface = alia_affine2_identity();
     }
 
     return id;

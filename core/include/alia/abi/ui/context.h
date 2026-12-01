@@ -4,6 +4,7 @@
 #include <alia/abi/kernel/context.h>
 #include <alia/abi/kernel/ids.h>
 #include <alia/abi/prelude.h>
+#include <alia/abi/ui/display/output.h>
 #include <alia/abi/ui/geometry/types.h>
 #include <alia/abi/ui/styling/context_types.h>
 
@@ -12,8 +13,6 @@ ALIA_EXTERN_C_BEGIN
 typedef struct alia_ui_system alia_ui_system;
 typedef struct alia_input_state alia_input_state;
 typedef struct alia_layout_context alia_layout_context;
-typedef struct alia_draw_context alia_draw_context;
-typedef struct alia_regions_context alia_regions_context;
 
 // metrics and paint IDs for one UI pass
 typedef struct alia_context_ids
@@ -41,10 +40,8 @@ typedef struct alia_ui_context
     alia_geometry_context geometry;
     alia_input_state* input;
     alia_layout_context* layout;
-    // NULL when this pass is not drawing
-    alia_draw_context* draw;
-    // NULL when this is not a regions pass
-    alia_regions_context* regions;
+    // output pass state - This is NULL when this pass isn't an output pass.
+    alia_output_context* output;
     // context IDs for this pass
     alia_context_ids id;
 } alia_ui_context;
@@ -85,16 +82,12 @@ alia_ctx_layout(alia_ui_context* ctx)
     return ctx->layout;
 }
 
-static inline alia_draw_context*
-alia_ctx_draw(alia_ui_context* ctx)
+// Get the state of the current output pass, or NULL if the current pass isn't
+// an output pass.
+static inline alia_output_context*
+alia_ctx_output(alia_ui_context* ctx)
 {
-    return ctx->draw;
-}
-
-static inline alia_regions_context*
-alia_ctx_regions(alia_ui_context* ctx)
-{
-    return ctx->regions;
+    return ctx->output;
 }
 
 ALIA_EXTERN_C_END

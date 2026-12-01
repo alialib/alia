@@ -17,8 +17,8 @@ ALIA_EXTERN_C_BEGIN
 
 enum
 {
-    ALIA_CATEGORY_DRAWING = 3,
-    ALIA_CATEGORY_REGIONS = 4,
+    // output - Output passes build a display list.
+    ALIA_CATEGORY_OUTPUT = 3,
 };
 
 enum
@@ -27,14 +27,12 @@ enum
     ALIA_EVENT_FLAGS_TARGETED = 1 << 0,
 };
 
-// EVENT TYPES - This extends the kervel event table and follows the same
+// EVENT TYPES - This extends the kernel event table and follows the same
 // format.
 #define ALIA_EVENTS(X)                                                        \
     ALIA_KERNEL_EVENTS(X)                                                     \
-    /* drawing */                                                             \
-    X(0x30, DRAWING, NONE, DRAW, draw, alia_draw)                             \
-    /* regions */                                                             \
-    X(0x44, REGIONS, NONE, REGIONS, regions, alia_nil)                        \
+    /* output (display list building) */                                      \
+    X(0x30, OUTPUT, NONE, OUTPUT, output, alia_nil)                           \
     /* keyboard */                                                            \
     X(0x50, INPUT, TARGETED, TEXT_INPUT, text_input, alia_text_input)         \
     X(0x51,                                                                   \
@@ -97,22 +95,6 @@ typedef struct alia_refresh
 {
     bool incomplete;
 } alia_refresh;
-
-typedef struct alia_draw_context alia_draw_context;
-
-typedef struct alia_draw
-{
-    // TODO: Not this.
-    alia_draw_context* context;
-    // element that owns the mouse cursor for this pass - Set by the system
-    // before dispatch (hot or capture). Widgets answer via
-    // `alia_element_set_cursor` (see `alia/abi/ui/input/pointer.h`).
-    alia_element_id cursor_target;
-    // why `cursor_target` was chosen - See `alia_cursor_reason_t`.
-    uint8_t cursor_reason;
-    // filled during the draw walk; applied afterward
-    alia_cursor_t cursor;
-} alia_draw;
 
 typedef struct alia_nil
 {

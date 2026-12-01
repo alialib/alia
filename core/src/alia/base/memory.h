@@ -4,9 +4,9 @@
 
 #include <stdint.h>
 
-// fixed count of memory pool slots - Kernel, UI, and one renderer pool fit
-// with room for a few custom pools.
-#define ALIA_MEMORY_POOL_SLOT_COUNT 16
+// fixed count of memory pool slots - The kernel, the UI and a renderer pool
+// fit with room for a few custom pools.
+#define ALIA_MEMORY_POOL_SLOT_COUNT 32
 
 #define ALIA_MEMORY_COMMIT_CHUNK (64u * 1024u)
 #define ALIA_MEMORY_DEFAULT_VM_CAP (64u * 1024u * 1024u)

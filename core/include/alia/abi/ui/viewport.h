@@ -5,7 +5,7 @@
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/drawing/commands.h>
-#include <alia/abi/ui/drawing/system.h>
+#include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/input/elements.h>
 #include <alia/abi/ui/layout/flags.h>
 
@@ -13,17 +13,17 @@ ALIA_EXTERN_C_BEGIN
 
 typedef struct alia_viewport_style
 {
-    // Minimum layout size in logical pixels.
+    // minimum layout size in logical pixels
     alia_vec2f min_size;
 } alia_viewport_style;
 
-// Standard payload for custom viewport materials.
+// standard payload for custom viewport materials
 typedef struct alia_viewport_draw_command
 {
-    alia_draw_command base;
-    // Allocated layout region in surface space (top-left origin).
+    // allocated layout region in surface space (top-left origin)
     alia_box region;
-    // Scene-to-surface transform. Identity when no camera is configured.
+    // scene-to-surface transform - This is the identity matrix when no camera
+    // is configured.
     alia_affine2 scene_to_surface;
 } alia_viewport_draw_command;
 

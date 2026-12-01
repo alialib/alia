@@ -332,6 +332,8 @@ system_heap_free(void* user, void* ptr, size_t size, size_t alignment)
 #endif
 }
 
+#if !defined(__EMSCRIPTEN__)
+
 void*
 system_vm_reserve(void* user, size_t size)
 {
@@ -395,6 +397,8 @@ system_page_size(void)
 #endif
 }
 
+#endif
+
 void
 decommit_tail(alia_memory_pool* pool, size_t keep)
 {
@@ -439,6 +443,16 @@ extern "C" {
 alia_memory_ops
 alia_memory_ops_system(void)
 {
+    alia_memory_ops ops = {};
+    ops.heap.user_data = nullptr;
+    ops.heap.alloc = system_heap_alloc;
+    ops.heap.free = system_heap_free;
+
+    // Emscripten has no real address space reservation. An anonymous `mmap`
+    // allocates and zeroes the whole range from the wasm heap, and `mprotect`
+    // does nothing, so every bump or stack pool would cost its full VM cap up
+    // front. Pools there fall back to (much smaller) heap blocks instead.
+#if !defined(__EMSCRIPTEN__)
     static alia_vm_ops vm = {
         .user = nullptr,
         .page_size = 0,
@@ -448,12 +462,9 @@ alia_memory_ops_system(void)
         .release = system_vm_release,
     };
     vm.page_size = system_page_size();
-
-    alia_memory_ops ops = {};
     ops.vm = &vm;
-    ops.heap.user_data = nullptr;
-    ops.heap.alloc = system_heap_alloc;
-    ops.heap.free = system_heap_free;
+#endif
+
     return ops;
 }
 

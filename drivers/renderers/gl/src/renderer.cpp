@@ -6,9 +6,10 @@
 #include <alia/abi/base/arena.h>
 #include <alia/abi/panic.h>
 #include <alia/abi/prelude.h>
+#include <alia/abi/ui/drawing/batching.h>
+#include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/drawing/shader.h>
-#include <alia/abi/ui/drawing/system.h>
 #include <alia/abi/ui/msdf.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/memory.h>
@@ -18,7 +19,6 @@
 #include <alia/impl/base/prelude.hpp>
 
 // TODO: Remove these.
-#include <alia/ui/drawing/system.h>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -501,7 +501,7 @@ gl_draw_pass_begin(void* user)
     if (!renderer || !renderer->system)
         return;
 
-    alia_vec2i const size = alia_ui_surface_get_size(renderer->system);
+    alia_vec2i const size = renderer->surface_size;
     if (!ensure_linear_target(renderer->primary_target, size.x, size.y))
         return;
     if (!ensure_present_pipeline(renderer))
@@ -540,6 +540,64 @@ gl_draw_pass_end(void* user)
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D, 0);
     glEnable(GL_BLEND);
+}
+
+void
+set_material(
+    alia_gl_renderer* renderer,
+    alia_draw_material_id id,
+    alia_material_draw_fn draw_batch,
+    void* user)
+{
+    if (id >= renderer->materials.size())
+        renderer->materials.resize(size_t(id) + 1);
+    renderer->materials[id]
+        = gl_material{.draw_batch = draw_batch, .user = user};
+}
+
+void
+gl_draw_batch(
+    void* user,
+    alia_draw_execution_context const* exec,
+    alia_draw_batch const* batch)
+{
+    auto* renderer = static_cast<alia_gl_renderer*>(user);
+    if (batch->material_id >= renderer->materials.size())
+        return;
+    gl_material const& material = renderer->materials[batch->material_id];
+    if (material.draw_batch)
+        material.draw_batch(material.user, exec, batch);
+}
+
+void
+gl_draw_target_bind(void* user, alia_draw_target_id target);
+
+// Render one surface of a display list into the current framebuffer.
+void
+gl_render(
+    void* user, alia_display_list const* list, alia_surface_index surface)
+{
+    auto* renderer = static_cast<alia_gl_renderer*>(user);
+    if (!renderer || !renderer->system || surface >= list->surface_count)
+        return;
+
+    alia_vec2f const size = list->surfaces[surface].bounds.size;
+    renderer->surface_size = {int(size.x + 0.5f), int(size.y + 0.5f)};
+    if (renderer->surface_size.x <= 0 || renderer->surface_size.y <= 0)
+        return;
+
+    gl_draw_pass_begin(renderer);
+    alia_draw_batch_ops const ops = {
+        .begin_target = gl_draw_target_bind,
+        .draw_batch = gl_draw_batch,
+        .user = renderer,
+    };
+    alia_memory_system* memory = alia_ui_memory(renderer->system);
+    alia_bump_allocator scratch
+        = alia_memory_open_bump(memory, renderer->batch_scratch_pool);
+    alia_draw_batch_surface(list, surface, &scratch, &ops);
+    alia_memory_commit_bump(memory, renderer->batch_scratch_pool, &scratch);
+    gl_draw_pass_end(renderer);
 }
 
 void
@@ -682,25 +740,27 @@ renderer_init_gpu(alia_ui_system* system, alia_gl_renderer* renderer)
         alia_ui_memory(system),
         ALIA_MEMORY_POOL_BUMP,
         ALIA_MEMORY_RELEASE_ON_IDLE);
-    renderer->rect_instance_pool_registered = true;
+    renderer->batch_scratch_pool = alia_memory_register_pool(
+        alia_ui_memory(system),
+        ALIA_MEMORY_POOL_BUMP,
+        ALIA_MEMORY_RELEASE_ON_IDLE);
+    renderer->pools_registered = true;
 }
 
 void
 render_primitive_command_list(
     void* user,
     alia_draw_execution_context const* exec,
-    alia_draw_bucket const* bucket)
+    alia_draw_batch const* batch)
 {
     alia_gl_renderer* renderer = static_cast<alia_gl_renderer*>(user);
-    if (bucket->count == 0)
+    if (batch->count == 0)
         return;
 
-    alia_draw_bucket const& boxes = *bucket;
-
-    alia_box const* clip_rect = bucket->clip_rect;
+    alia_box const* clip_rect = &batch->clip;
 
     alia_vec2f const surface_size
-        = alia_vec2i_to_vec2f(alia_ui_surface_get_size(renderer->system));
+        = alia_vec2i_to_vec2f(renderer->surface_size);
 
     check_gl_errors();
 
@@ -750,7 +810,8 @@ render_primitive_command_list(
     alia_bump_allocator rect_alloc
         = alia_memory_open_bump(memory, renderer->rect_instance_pool);
     primitive_instance* primitive_instances
-        = alia::arena_alloc_array<primitive_instance>(rect_alloc, boxes.count);
+        = alia::arena_alloc_array<primitive_instance>(
+            rect_alloc, batch->count);
 
     auto pack_color = [](alia_srgba8 c) -> float {
         uint32_t packed = uint32_t(c.r) | (uint32_t(c.g) << 8u)
@@ -795,12 +856,15 @@ render_primitive_command_list(
 
     {
         primitive_instance* instance = primitive_instances;
-        for (auto const* cmd = boxes.head; cmd; cmd = cmd->next)
+        for (uint32_t i = 0; i != batch->count; ++i)
         {
+            alia_draw_command_header const* header
+                = &exec->list->headers[batch->command_indices[i]];
             auto const* primitive_cmd
-                = alia::downcast<alia_draw_primitive_command>(cmd);
-            alia_box const box
-                = alia_draw_resolve_command_box(exec, cmd, primitive_cmd->box);
+                = static_cast<alia_draw_primitive_command const*>(
+                    alia_draw_command_payload(exec, header));
+            alia_box const box = alia_draw_resolve_box(
+                exec, header->scope, primitive_cmd->box);
             instance->min = box.min;
             instance->size = box.size;
             instance->color = primitive_cmd->color;
@@ -853,7 +917,7 @@ render_primitive_command_list(
     glBindBuffer(GL_ARRAY_BUFFER, renderer->instance_vbo);
     glBufferData(
         GL_ARRAY_BUFFER,
-        sizeof(primitive_instance) * boxes.count,
+        sizeof(primitive_instance) * batch->count,
         primitive_instances,
         GL_STREAM_DRAW);
 
@@ -864,7 +928,7 @@ render_primitive_command_list(
     check_gl_errors();
 
     glBindVertexArray(renderer->vao);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, boxes.count);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, batch->count);
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
@@ -879,16 +943,16 @@ void
 render_msdf_command_list(
     void* user,
     alia_draw_execution_context const* exec,
-    alia_draw_bucket const* bucket)
+    alia_draw_batch const* batch)
 {
     alia_gl_renderer* renderer = static_cast<alia_gl_renderer*>(user);
-    if (bucket->count == 0)
+    if (batch->count == 0)
         return;
 
-    alia_box const* clip_rect = bucket->clip_rect;
+    alia_box const* clip_rect = &batch->clip;
 
     alia_vec2f const surface_size
-        = alia_vec2i_to_vec2f(alia_ui_surface_get_size(renderer->system));
+        = alia_vec2i_to_vec2f(renderer->surface_size);
 
     check_gl_errors();
 
@@ -936,16 +1000,19 @@ render_msdf_command_list(
         = alia_memory_open_bump(memory, renderer->rect_instance_pool);
     primitive_instance* primitive_instances
         = alia::arena_alloc_array<primitive_instance>(
-            rect_alloc, bucket->count);
+            rect_alloc, batch->count);
 
     {
         primitive_instance* instance = primitive_instances;
-        for (auto const* cmd = bucket->head; cmd; cmd = cmd->next)
+        for (uint32_t i = 0; i != batch->count; ++i)
         {
+            alia_draw_command_header const* header
+                = &exec->list->headers[batch->command_indices[i]];
             auto const* glyph
-                = alia::downcast<alia_draw_msdf_glyph_command>(cmd);
+                = static_cast<alia_draw_msdf_glyph_command const*>(
+                    alia_draw_command_payload(exec, header));
             alia_box const box
-                = alia_draw_resolve_command_box(exec, cmd, glyph->box);
+                = alia_draw_resolve_box(exec, header->scope, glyph->box);
             instance->min = box.min;
             instance->size = box.size;
             instance->color = glyph->color;
@@ -971,7 +1038,7 @@ render_msdf_command_list(
     glBindBuffer(GL_ARRAY_BUFFER, renderer->instance_vbo);
     glBufferData(
         GL_ARRAY_BUFFER,
-        sizeof(primitive_instance) * bucket->count,
+        sizeof(primitive_instance) * batch->count,
         primitive_instances,
         GL_STREAM_DRAW);
 
@@ -982,7 +1049,7 @@ render_msdf_command_list(
     check_gl_errors();
 
     glBindVertexArray(renderer->vao);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, bucket->count);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, batch->count);
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
@@ -1103,10 +1170,10 @@ void
 render_user_shader_command_list(
     void* user,
     alia_draw_execution_context const* exec,
-    alia_draw_bucket const* bucket)
+    alia_draw_batch const* batch)
 {
     auto* slot = static_cast<gl_user_shader_slot*>(user);
-    if (!slot || !slot->renderer || !bucket || bucket->count == 0)
+    if (!slot || !slot->renderer || !batch || batch->count == 0)
         return;
 
     alia_gl_renderer* renderer = slot->renderer;
@@ -1115,20 +1182,21 @@ render_user_shader_command_list(
         return;
 
     alia_vec2f const surface_size
-        = alia_vec2i_to_vec2f(alia_ui_surface_get_size(renderer->system));
+        = alia_vec2i_to_vec2f(renderer->surface_size);
 
     glDisable(GL_BLEND);
     glBindVertexArray(renderer->user_shader_vao);
     glUseProgram(slot->program);
 
-    for (alia_draw_command const* walk = bucket->head; walk != nullptr;
-         walk = walk->next)
+    for (uint32_t i = 0; i != batch->count; ++i)
     {
-        auto const* shader_cmd
-            = alia::downcast<alia_shader_draw_command>(walk);
+        alia_draw_command_header const* header
+            = &exec->list->headers[batch->command_indices[i]];
+        auto const* shader_cmd = static_cast<alia_shader_draw_command const*>(
+            alia_draw_command_payload(exec, header));
 
         alia_box const r
-            = alia_draw_resolve_command_box(exec, walk, shader_cmd->region);
+            = alia_draw_resolve_box(exec, header->scope, shader_cmd->region);
         if (r.size.x <= 0.f || r.size.y <= 0.f)
             continue;
 
@@ -1267,11 +1335,8 @@ register_shader_blob(
 
     alia_draw_material_id const material_id
         = alia_material_alloc_ids(renderer->system, 1);
-    alia_material_register(
-        renderer->system,
-        material_id,
-        alia_material_vtable{.draw_bucket = render_user_shader_command_list},
-        slot.get());
+    set_material(
+        renderer, material_id, render_user_shader_command_list, slot.get());
 
     renderer->user_shaders.push_back(std::move(slot));
     *out_material_id = material_id;
@@ -1303,23 +1368,17 @@ alia_gl_renderer_attach(alia_gl_renderer* renderer, alia_ui_system* ui)
     ALIA_ASSERT(renderer);
 
     renderer_init_gpu(ui, renderer);
-    alia_material_register(
-        ui,
+    set_material(
+        renderer,
         ALIA_PRIMITIVE_MATERIAL_ID,
-        alia_material_vtable{
-            .draw_bucket = render_primitive_command_list,
-        },
+        render_primitive_command_list,
         renderer);
-    alia_material_register(
-        ui,
-        ALIA_MSDF_MATERIAL_ID,
-        alia_material_vtable{
-            .draw_bucket = render_msdf_command_list,
-        },
-        renderer);
+    set_material(
+        renderer, ALIA_MSDF_MATERIAL_ID, render_msdf_command_list, renderer);
     renderer_setup_blend();
 
     alia_renderer_ops const ops = {
+        .render = gl_render,
         .upload_msdf_atlas =
             [](void* user, alia_msdf_atlas_image const* image) {
                 alia_gl_renderer_upload_msdf_atlas(
@@ -1334,12 +1393,9 @@ alia_gl_renderer_attach(alia_gl_renderer* renderer, alia_ui_system* ui)
                     desc,
                     out_material_id);
             },
-        .draw_pass_begin = gl_draw_pass_begin,
-        .draw_pass_end = gl_draw_pass_end,
-        .draw_target_bind = gl_draw_target_bind,
         .user = renderer,
     };
-    alia_ui_system_set_renderer_ops(ui, &ops);
+    alia_ui_system_set_renderer(ui, ALIA_SURFACE_KIND_GPU, &ops);
 }
 
 int
@@ -1407,6 +1463,8 @@ alia_gl_renderer_pool(alia_gl_renderer* renderer, alia_gl_pool name)
     {
         case ALIA_GL_POOL_RECT_INSTANCES:
             return renderer->rect_instance_pool;
+        case ALIA_GL_POOL_BATCH_SCRATCH:
+            return renderer->batch_scratch_pool;
     }
     alia_panic_info info = {
         .reason = ALIA_PANIC_API_MISUSE,
@@ -1422,11 +1480,12 @@ alia_gl_renderer_destroy(alia_gl_renderer* renderer)
 {
     ALIA_ASSERT(renderer);
 
-    if (renderer->rect_instance_pool_registered && renderer->system)
+    if (renderer->pools_registered && renderer->system)
     {
-        alia_memory_unregister_pool(
-            alia_ui_memory(renderer->system), renderer->rect_instance_pool);
-        renderer->rect_instance_pool_registered = false;
+        alia_memory_system* memory = alia_ui_memory(renderer->system);
+        alia_memory_unregister_pool(memory, renderer->rect_instance_pool);
+        alia_memory_unregister_pool(memory, renderer->batch_scratch_pool);
+        renderer->pools_registered = false;
     }
 
     for (auto& slot : renderer->user_shaders)
@@ -1488,6 +1547,8 @@ alia_gl_renderer_destroy(alia_gl_renderer* renderer)
     }
     release_linear_target(renderer->primary_target);
     renderer->pass_draw_fbo = 0;
+
+    renderer->materials.clear();
 }
 
 } // extern "C"

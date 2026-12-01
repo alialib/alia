@@ -6,7 +6,7 @@
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/drawing/commands.h>
-#include <alia/abi/ui/drawing/system.h>
+#include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/input/elements.h>
 #include <alia/abi/ui/layout/flags.h>
 
@@ -61,15 +61,15 @@ alia_ui_register_shader(
 
 typedef struct alia_shader_draw_command
 {
-    alia_draw_command base;
-    // allocated layout region in the command's frame space
+    // allocated layout region in the local space of the command's scope
     alia_box region;
     uint16_t params_size;
-    // points into the draw-pass arena; valid only during draw_bucket
+    // parameter bytes - These point into the payload arena of the display list
+    // and remain valid as long as the display list.
     void const* params;
 } alia_shader_draw_command;
 
-// Record a shader draw command.
+// Emit a shader draw command.
 void
 alia_draw_shader(
     alia_ui_context* ctx,

@@ -4,8 +4,9 @@
 #include <alia/abi/kernel/animation.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/prelude.h>
+#include <alia/abi/ui/context.h>
+#include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
-#include <alia/abi/ui/drawing/system.h>
 #include <alia/abi/ui/events.h>
 #include <alia/abi/ui/input/constants.h>
 #include <alia/abi/ui/input/keyboard.h>
@@ -13,6 +14,7 @@
 #include <alia/abi/ui/msdf.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/system/memory.h>
+#include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/abi/ui/text.h>
 #include <alia/abi/ui/trace.h>
@@ -64,7 +66,9 @@ shell_draw_foundation_underlay(alia_ui_context* ctx, alia_instance_id id)
         = {{0.f, 0.f}, alia_vec2i_to_vec2f(ui->surface_size)};
     alia_srgba8 const fill = alia_palette_color_srgba(
         &ui->styling.environment.palette, ALIA_STYLE_COLOR_SURFACE);
-    alia_draw_box(ctx, {id, 0},
+    alia_draw_box(
+        ctx,
+        {id, 0},
         0,
         surface_box,
         {.fill_color = fill,
@@ -180,8 +184,7 @@ shell_controller(void* user_data, alia_ui_context* ctx)
 
     alia_instance_id const foundation_id
         = alia_substrate_use_id(alia_ctx_kernel(ctx));
-    if (get_event_type(*ctx) == ALIA_EVENT_DRAW
-        && shell->config.draw_foundation_underlay)
+    if (alia_is_draw_pass(ctx) && shell->config.draw_foundation_underlay)
     {
         shell_draw_foundation_underlay(ctx, foundation_id);
     }
@@ -288,7 +291,9 @@ alia_shell_setup_text(
     ALIA_ASSERT(font_descriptions);
     ALIA_ASSERT(font_count > 0);
     ALIA_ASSERT(default_font_index < font_count);
-    ALIA_ASSERT(ui->renderer.upload_msdf_atlas);
+    alia_renderer_ops const* gpu
+        = alia_ui_system_get_renderer(ui, ALIA_SURFACE_KIND_GPU);
+    ALIA_ASSERT(gpu->upload_msdf_atlas);
 
     alia_shell_teardown_text(shell, ui);
 
@@ -301,7 +306,7 @@ alia_shell_setup_text(
         .width = atlas_rle->width,
         .height = atlas_rle->height,
     };
-    ui->renderer.upload_msdf_atlas(ui->renderer.user, &atlas_image);
+    gpu->upload_msdf_atlas(gpu->user, &atlas_image);
 
     shell->text_engine
         = alia_msdf_create_text_engine(font_descriptions, font_count);
@@ -359,7 +364,7 @@ void
 alia_shell_draw(alia_ui_system* ui)
 {
     ALIA_ASSERT(ui);
-    alia_ui_execute_draw_pass(ui);
+    alia_ui_render(ui);
 }
 
 void

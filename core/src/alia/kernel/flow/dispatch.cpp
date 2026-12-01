@@ -4,13 +4,14 @@
 #include <alia/abi/base/memory.h>
 #include <alia/abi/kernel/effect.h>
 #include <alia/abi/kernel/substrate.h>
+#include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/geometry/api.h>
-#include <alia/abi/ui/regions.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/styling/style_catalog.h>
 #include <alia/impl/base/arena.hpp>
 #include <alia/impl/context.hpp>
 #include <alia/impl/events.hpp>
+#include <alia/ui/display/builder.h>
 #include <alia/ui/system/object.h>
 
 #include <cstring>
@@ -22,7 +23,11 @@ void
 invoke_controller(ui_system& sys, event_traversal& events)
 {
     bool const refresh = events.event->type == ALIA_EVENT_REFRESH;
-    bool const regions_pass = events.event->type == ALIA_EVENT_REGIONS;
+    // Output passes use the output state that `build_display_list` set up.
+    alia_output_context* output
+        = events.event->type == ALIA_EVENT_OUTPUT
+            ? sys.display.active_output
+            : nullptr;
     alia_memory_system* memory = &sys.kernel.memory;
 
     alia_layout_context layout = {};
@@ -39,30 +44,8 @@ invoke_controller(ui_system& sys, event_traversal& events)
             = alia_memory_open_bump(memory, sys.layout.placement_pool);
     }
 
-    alia_regions_context regions = {};
-    alia_region* root_region = nullptr;
-    if (regions_pass)
-    {
-        regions.arena = alia_memory_open_bump(memory, sys.regions.pool);
-        // Set up the root as a clip node that covers the entire surface.
-        root_region = arena_alloc<alia_region>(regions.arena);
-        root_region->parent = nullptr;
-        root_region->next = nullptr;
-        root_region->first_child = nullptr;
-        root_region->kind = ALIA_REGION_KIND_CLIP;
-        root_region->clip
-            = {{0.f, 0.f}, alia_vec2i_to_vec2f(sys.surface_size)};
-        regions.current = root_region;
-        regions.next_child = &root_region->first_child;
-    }
-
     alia_stack pass_stack
         = alia_memory_open_stack(memory, sys.kernel.stack_pool);
-
-    // TODO: Not this?
-    alia_draw_context* draw = (events.event->type == ALIA_EVENT_DRAW)
-                                ? as_draw_event(*events.event).context
-                                : nullptr;
 
     alia_substrate_traversal substrate_traversal;
     alia_bump_allocator substrate_bump_allocator
@@ -96,6 +79,12 @@ invoke_controller(ui_system& sys, event_traversal& events)
         },
         .next_clip_id = 1,
         .z_base = ALIA_DEFAULT_Z_BASE,
+        .surface_kind = sys.platform.root_surface_kind,
+        .surface_caps
+        = sys.platform.root_surface_kind == ALIA_SURFACE_KIND_NATIVE
+            ? sys.platform.native_surface_caps
+            : 0,
+        .surface_box = clip_box,
     };
 
     ALIA_ASSERT(
@@ -124,8 +113,7 @@ invoke_controller(ui_system& sys, event_traversal& events)
     ctx.style.environment = &sys.styling.environment;
     ctx.input = &sys.input;
     ctx.layout = &layout;
-    ctx.draw = draw;
-    ctx.regions = regions_pass ? &regions : nullptr;
+    ctx.output = output;
     ctx.id.metrics = alia_id_view_make_u64(sys.metrics_revision);
     ctx.id.paint = alia_id_view_make_u64(sys.paint_revision);
 
@@ -152,13 +140,6 @@ invoke_controller(ui_system& sys, event_traversal& events)
     else
     {
         alia_memory_discard_bump(memory, sys.layout.placement_pool);
-    }
-
-    if (regions_pass)
-    {
-        alia_memory_commit_bump(memory, sys.regions.pool, &regions.arena);
-        alia_memory_trim(memory, sys.regions.pool, ALIA_MEMORY_RETAIN_USED);
-        sys.regions.root = root_region;
     }
 
     alia_memory_commit_bump(

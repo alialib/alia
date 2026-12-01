@@ -61,6 +61,14 @@ alia_ui_set_magnification(alia_ui_system* ui, float magnification);
 float
 alia_ui_get_magnification(alia_ui_system* ui);
 
+// Set the capacity (in entries) of the substrate deactivation log of `ui`. The
+// display lists that `ui` builds report deactivated blocks from this log, so a
+// larger capacity lets them report more deactivations between builds. A
+// capacity of 0 disables the log. (See the deactivation log in
+// `alia/abi/kernel/substrate.h`.)
+void
+alia_ui_set_deactivation_log_capacity(alia_ui_system* ui, uint32_t capacity);
+
 // Record that `ui`'s metrics inputs have changed.
 // The next pass will see a new paint ID.
 void

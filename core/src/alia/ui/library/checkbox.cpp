@@ -2,6 +2,7 @@
 
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/context.h>
+#include <alia/abi/ui/display/elements.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/icons.h>
@@ -9,7 +10,6 @@
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/msdf.h>
-#include <alia/abi/ui/regions.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/styling/paint.h>
 #include <alia/impl/events.hpp>
@@ -273,12 +273,6 @@ alia_checkbox(
 
     switch (category)
     {
-        case ALIA_CATEGORY_REGIONS: {
-            alia_element_box_region(
-                ctx, id, &box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);
-            break;
-        }
-
         case ALIA_CATEGORY_INPUT: {
             if (is_disabled)
                 break;
@@ -293,7 +287,12 @@ alia_checkbox(
             break;
         }
 
-        case ALIA_CATEGORY_DRAWING: {
+        case ALIA_CATEGORY_OUTPUT: {
+            alia_element_box_region(
+                ctx, id, &box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);
+            if (!alia_is_draw_pass(ctx))
+                break;
+
             alia_interaction_status_t interaction_status
                 = alia_element_get_interaction_status(
                     ctx,

@@ -22,8 +22,10 @@ apply_refresh_hook_policy(ui_system& ui, alia_ui_refresh_hook_policy mode);
 void
 run_layout_resolve(ui_system& ui);
 
+// Bring the drawn display list and the hot element up to date at the end of
+// an update.
 void
-rebuild_regions(ui_system& ui);
+finalize_update(ui_system& ui);
 
 void
 update_hot_from_pointer(ui_system& ui);

@@ -1,9 +1,8 @@
 #pragma once
 
-#include <cassert>
 #include <cstddef>
-#include <cstdint>
-#include <memory>
+#include <new>
+#include <type_traits>
 
 #include <alia/abi/base/arena.h>
 
@@ -35,13 +34,22 @@ arena_alloc_trailing(alia_bump_allocator& arena, std::size_t trailing_bytes)
         alia_arena_alloc(&arena, align_up(sizeof(T) + trailing_bytes))));
 }
 
+// Get the number of bytes that `arena_alloc_array<T>(arena, count)` takes from
+// the arena. This is useful for calculating scratch sizes up front.
+template<class T>
+constexpr std::size_t
+arena_array_bytes(std::size_t count)
+{
+    static_assert(alignof(T) <= ALIA_MIN_ALIGN, "ALIA_MIN_ALIGN exceeded");
+    return align_up(count * sizeof(T));
+}
+
 template<class T>
 T*
 arena_alloc_array(alia_bump_allocator& arena, std::size_t count)
 {
-    static_assert(alignof(T) <= ALIA_MIN_ALIGN, "ALIA_MIN_ALIGN exceeded");
     return reinterpret_cast<T*>(alia_arena_ptr(
-        &arena, alia_arena_alloc(&arena, align_up(count * sizeof(T)))));
+        &arena, alia_arena_alloc(&arena, arena_array_bytes<T>(count))));
 }
 
 template<class T>

@@ -10,21 +10,29 @@ do_rect(
 {
     alia_element_id id = alia_element_use_id(alia_ctx_kernel(ctx));
 
+    if (get_event_category(ctx) == ALIA_CATEGORY_REFRESH)
+    {
+        alia_layout_leaf_emit(
+            ctx, alia_layout_content_metrics_make(size), raw_code(flags));
+        return false;
+    }
+
+    alia_box box = alia_layout_consume_box(ctx);
+
     switch (get_event_category(ctx))
     {
-        case ALIA_CATEGORY_REFRESH: {
-            alia_layout_leaf_emit(
-                ctx, alia_layout_content_metrics_make(size), raw_code(flags));
+        case ALIA_CATEGORY_INPUT: {
+            if (alia_element_detect_click(ctx, id, ALIA_BUTTON_LEFT))
+                return true;
             break;
         }
-        case ALIA_CATEGORY_REGIONS: {
-            alia_box box = alia_layout_consume_box(ctx);
+
+        case ALIA_CATEGORY_OUTPUT: {
             alia_element_box_region(
                 ctx, id, &box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);
-            break;
-        }
-        case ALIA_CATEGORY_DRAWING: {
-            alia_box box = alia_layout_consume_box(ctx);
+            if (!alia_is_draw_pass(ctx))
+                break;
+
             alia_interaction_status_t status
                 = alia_element_get_interaction_status(ctx, id, 0);
             if (status & ALIA_INTERACTION_STATUS_HOVERED)
@@ -35,18 +43,13 @@ do_rect(
             {
                 color = {0xff, 0x00, 0xff};
             }
-            alia_draw_squircle(ctx, {id.id, 0},
+            alia_draw_squircle(
+                ctx,
+                {id.id, 0},
                 z_index,
                 box,
                 box.size.x / 2,
-                alia_srgba8_from_srgb8(color)
-            );
-            break;
-        }
-        case ALIA_CATEGORY_INPUT: {
-            alia_box box = alia_layout_consume_box(ctx);
-            if (alia_element_detect_click(ctx, id, ALIA_BUTTON_LEFT))
-                return true;
+                alia_srgba8_from_srgb8(color));
             break;
         }
     }
@@ -62,34 +65,32 @@ do_rect_with_offset(
     layout_flag_set flags,
     alia_vec2f offset)
 {
+    (void) offset;
     alia_element_id id = alia_element_use_id(alia_ctx_kernel(ctx));
 
-    switch (get_event_category(ctx))
+    if (get_event_category(ctx) == ALIA_CATEGORY_REFRESH)
     {
-        case ALIA_CATEGORY_REFRESH: {
-            alia_layout_leaf_emit(
-                ctx, alia_layout_content_metrics_make(size), raw_code(flags));
-            break;
-        }
-        case ALIA_CATEGORY_REGIONS: {
-            alia_box box = alia_layout_consume_box(ctx);
-            // box_region(ctx, id, box);
-            break;
-        }
-        case ALIA_CATEGORY_DRAWING: {
-            alia_box box = alia_layout_consume_box(ctx);
-            alia_draw_rounded_box(ctx, {id.id, 0},
-                z_index,
-                box,
-                alia_srgba8_from_srgb8(color),
-                0.0f
-            );
-            break;
-        }
-        case ALIA_CATEGORY_INPUT: {
-            alia_box box = alia_layout_consume_box(ctx);
-            break;
-        }
+        alia_layout_leaf_emit(
+            ctx, alia_layout_content_metrics_make(size), raw_code(flags));
+        return false;
+    }
+
+    alia_box box = alia_layout_consume_box(ctx);
+
+    if (alia_is_draw_pass(ctx))
+    {
+        alia_draw_rounded_box(
+            ctx,
+            {id.id, 0},
+            z_index,
+            box,
+            alia_srgba8_from_srgb8(color),
+            0.0f);
+    }
+
+    if (get_event_category(ctx) == ALIA_CATEGORY_INPUT)
+    {
+        (void) box;
     }
     return false;
 }
@@ -123,7 +124,7 @@ do_animated_rect(
             placement_hook(ctx, FILL, [&](auto inner_placement) {
                 alia_vec2f inner_pos
                     = inner_placement.box.min - outer_placement.box.min;
-                if (get_event_type(ctx) == ALIA_EVENT_DRAW)
+                if (alia_is_draw_pass(ctx))
                 {
                     if (!initialized)
                     {

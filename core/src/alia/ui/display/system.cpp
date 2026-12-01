@@ -1,0 +1,329 @@
+#include <alia/ui/display/system.h>
+
+#include <alia/abi/kernel/substrate.h>
+#include <alia/abi/ui/display/list.h>
+#include <alia/abi/ui/drawing/materials.h>
+#include <alia/abi/ui/events.h>
+#include <alia/abi/ui/input/pointer.h>
+#include <alia/abi/ui/system/memory.h>
+#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/renderer.h>
+#include <alia/impl/events.hpp>
+#include <alia/kernel/flow/dispatch.h>
+#include <alia/ui/display/builder.h>
+#include <alia/ui/system/object.h>
+#include <alia/ui/system/work_internal.h>
+#include <alia/ui/trace_internal.h>
+
+#include <algorithm>
+
+namespace alia {
+
+namespace {
+
+alia_memory_pool_id
+register_pool(alia_memory_system* memory)
+{
+    return alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+}
+
+void
+register_buffer_pools(
+    alia_memory_system* memory,
+    display_buffer& buffer,
+    bool stores_draw_commands)
+{
+    buffer.scope_pool = register_pool(memory);
+    buffer.scope_item_pool = register_pool(memory);
+    buffer.clip_pool = register_pool(memory);
+    buffer.scroll_pool = register_pool(memory);
+    buffer.surface_pool = register_pool(memory);
+    buffer.element_pool = register_pool(memory);
+    buffer.finish_pool = register_pool(memory);
+    buffer.stores_draw_commands = stores_draw_commands;
+    if (stores_draw_commands)
+    {
+        buffer.header_pool = register_pool(memory);
+        buffer.payload_pool = register_pool(memory);
+    }
+}
+
+void
+commit_pool(
+    alia_memory_system* memory,
+    alia_memory_pool_id pool,
+    alia_bump_allocator& arena)
+{
+    alia_memory_commit_bump(memory, pool, &arena);
+    alia_memory_trim(memory, pool, ALIA_MEMORY_RETAIN_PEAK);
+}
+
+alia_surface_caps_t
+root_surface_caps(alia_platform_ops const& platform)
+{
+    return platform.root_surface_kind == ALIA_SURFACE_KIND_NATIVE
+             ? platform.native_surface_caps
+             : 0;
+}
+
+// Copy the deactivations that `buffer` hasn't seen yet into `list` (using
+// `arena` for storage) and advance its cursor. Then trim the substrate's log
+// to whichever buffer's cursor is further behind.
+void
+take_deactivations(
+    alia_ui_system& ui,
+    display_buffer& buffer,
+    alia_bump_allocator& arena,
+    alia_display_list& list)
+{
+    alia_substrate_system* substrate = &ui.kernel.substrate;
+
+    uint32_t count = 0;
+    alia_instance_id_range const* ranges = alia_substrate_read_deactivations(
+        substrate, buffer.deactivation_cursor, &count);
+
+    // Retracted entries (with a count of 0) are left out.
+    uint32_t live_count = 0;
+    for (uint32_t i = 0; i != count; ++i)
+    {
+        if (ranges[i].count != 0)
+            ++live_count;
+    }
+
+    alia_instance_id_range* copy = nullptr;
+    if (live_count != 0)
+    {
+        alia_offset const offset = alia_arena_alloc(
+            &arena,
+            ALIA_MIN_ALIGNED_SIZE(
+                sizeof(alia_instance_id_range) * live_count));
+        copy = reinterpret_cast<alia_instance_id_range*>(
+            alia_arena_ptr(&arena, offset));
+        std::copy_if(
+            ranges, ranges + count, copy, [](alia_instance_id_range const& r) {
+                return r.count != 0;
+            });
+    }
+    list.deactivated = copy;
+    list.deactivated_count = live_count;
+
+    uint32_t const end = alia_substrate_deactivation_log_end(substrate);
+    buffer.deactivation_cursor = end;
+    // Sequence numbers wrap, so cursors are compared by how far they are
+    // behind the end.
+    uint32_t const drawn = ui.display.drawn.deactivation_cursor;
+    uint32_t const elements = ui.display.elements_only.deactivation_cursor;
+    alia_substrate_trim_deactivation_log(
+        substrate, end - drawn > end - elements ? drawn : elements);
+}
+
+} // namespace
+
+void
+init_display_system(alia_ui_system& ui)
+{
+    alia_memory_system* memory = alia_ui_memory(&ui);
+    register_buffer_pools(memory, ui.display.drawn, true);
+    register_buffer_pools(memory, ui.display.elements_only, false);
+    ui.display.frame_pool = register_pool(memory);
+    ui.display.latest = nullptr;
+    ui.display.next_revision = 1;
+    ui.display.active_output = nullptr;
+    // Both kinds of display list start with the deactivations that happen
+    // from here on.
+    uint32_t const log_end
+        = alia_substrate_deactivation_log_end(&ui.kernel.substrate);
+    ui.display.drawn.deactivation_cursor = log_end;
+    ui.display.elements_only.deactivation_cursor = log_end;
+}
+
+alia_display_list const&
+build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
+{
+    if ((flags & ALIA_OUTPUT_DRAW) != 0)
+        flags |= ALIA_OUTPUT_ELEMENTS;
+    bool const drawing = (flags & ALIA_OUTPUT_DRAW) != 0;
+    display_buffer& buffer
+        = drawing ? ui.display.drawn : ui.display.elements_only;
+    alia_memory_system* memory = alia_ui_memory(&ui);
+
+    alia_display_list_builder builder{};
+    builder.scopes = alia_memory_open_bump(memory, buffer.scope_pool);
+    builder.build_state = alia_memory_open_bump(memory, ui.display.frame_pool);
+    builder.scope_items
+        = alia_memory_open_bump(memory, buffer.scope_item_pool);
+    builder.clips = alia_memory_open_bump(memory, buffer.clip_pool);
+    builder.scrolls = alia_memory_open_bump(memory, buffer.scroll_pool);
+    builder.surfaces = alia_memory_open_bump(memory, buffer.surface_pool);
+    builder.elements = alia_memory_open_bump(memory, buffer.element_pool);
+    if (buffer.stores_draw_commands)
+    {
+        builder.headers = alia_memory_open_bump(memory, buffer.header_pool);
+        builder.payloads = alia_memory_open_bump(memory, buffer.payload_pool);
+    }
+    builder_begin(
+        builder,
+        flags,
+        alia_vec2i_to_vec2f(ui.surface_size),
+        ui.platform.root_surface_kind,
+        root_surface_caps(ui.platform));
+
+    alia_output_context output = {
+        .flags = builder.flags,
+        .cursor_reason = ALIA_CURSOR_REASON_NONE,
+        .cursor = ALIA_CURSOR_DEFAULT,
+        .cursor_target = {},
+        .builder = &builder,
+    };
+    if (drawing)
+    {
+        if (alia_element_id_is_valid(ui.input.element_with_capture))
+        {
+            output.cursor_target = ui.input.element_with_capture;
+            output.cursor_reason = ALIA_CURSOR_REASON_CAPTURE;
+        }
+        else if (alia_element_id_is_valid(ui.input.hot_element))
+        {
+            output.cursor_target = ui.input.hot_element;
+            output.cursor_reason = ALIA_CURSOR_REASON_HOT;
+        }
+    }
+
+    alia_cursor_t resolved_cursor = ALIA_CURSOR_DEFAULT;
+    {
+        trace_pass_builder trace(ui, ALIA_TRACE_PASS_OUTPUT);
+        alia_event event = alia_make_output_event(alia_nil{});
+        ui.display.active_output = &output;
+        dispatch_event(ui, event);
+        ui.display.active_output = nullptr;
+        resolved_cursor = output.cursor;
+        if (trace.active())
+        {
+            trace.pass.output.flags = builder.flags;
+            trace.pass.output.scope_count = builder.scope_count;
+            trace.pass.output.command_count = builder.command_count;
+            trace.pass.output.element_count = builder.element_count;
+        }
+    }
+
+    // Everything that's produced when the display list is finished shares
+    // one pool.
+    alia_bump_allocator finish
+        = alia_memory_open_bump(memory, buffer.finish_pool);
+    buffer.list = builder_finish(builder, finish, ui.display.next_revision++);
+    take_deactivations(ui, buffer, finish, buffer.list);
+
+    commit_pool(memory, buffer.scope_pool, builder.scopes);
+    commit_pool(memory, buffer.scope_item_pool, builder.scope_items);
+    alia_memory_discard_bump(memory, ui.display.frame_pool);
+    commit_pool(memory, buffer.clip_pool, builder.clips);
+    commit_pool(memory, buffer.scroll_pool, builder.scrolls);
+    commit_pool(memory, buffer.surface_pool, builder.surfaces);
+    commit_pool(memory, buffer.element_pool, builder.elements);
+    if (buffer.stores_draw_commands)
+    {
+        commit_pool(memory, buffer.header_pool, builder.headers);
+        commit_pool(memory, buffer.payload_pool, builder.payloads);
+    }
+    commit_pool(memory, buffer.finish_pool, finish);
+
+    buffer.surface_size = ui.surface_size;
+    buffer.metrics_revision = ui.metrics_revision;
+    buffer.paint_revision = ui.paint_revision;
+    ui.display.latest = &buffer;
+
+    if (drawing)
+    {
+        if (ui.input.current_cursor != resolved_cursor)
+        {
+            ui.input.current_cursor = resolved_cursor;
+            if (ui.platform.set_cursor)
+                ui.platform.set_cursor(ui.platform.user, resolved_cursor);
+        }
+    }
+
+    if (ui.platform.sync
+        && (buffer.list.flags & ui.platform.sync_flags)
+               == ui.platform.sync_flags)
+    {
+        ui.platform.sync(ui.platform.user, &buffer.list);
+    }
+
+    return buffer.list;
+}
+
+bool
+drawn_display_list_is_current(alia_ui_system const& ui)
+{
+    display_buffer const& buffer = ui.display.drawn;
+    return buffer.list.revision != 0
+        && buffer.surface_size.x == ui.surface_size.x
+        && buffer.surface_size.y == ui.surface_size.y
+        && buffer.metrics_revision == ui.metrics_revision
+        && buffer.paint_revision == ui.paint_revision;
+}
+
+} // namespace alia
+
+extern "C" {
+
+void
+alia_ui_build_display_list(alia_ui_system* ui, alia_output_flags_t flags)
+{
+    ALIA_ASSERT(ui);
+    alia::build_display_list(*ui, flags);
+}
+
+alia_display_list const*
+alia_ui_latest_display_list(
+    alia_ui_system const* ui, alia_output_flags_t flags)
+{
+    ALIA_ASSERT(ui);
+    if ((flags & ALIA_OUTPUT_DRAW) != 0)
+    {
+        alia::display_buffer const& drawn = ui->display.drawn;
+        return drawn.list.revision != 0 ? &drawn.list : nullptr;
+    }
+    return ui->display.latest ? &ui->display.latest->list : nullptr;
+}
+
+alia_surface_index
+alia_display_list_find_surface(
+    alia_display_list const* list, alia_instance_id id)
+{
+    ALIA_ASSERT(list);
+    for (alia_surface_index i = 0; i != list->surface_count; ++i)
+    {
+        if (alia_instance_id_equal(list->surfaces[i].id, id))
+            return i;
+    }
+    return ALIA_SURFACE_INDEX_NONE;
+}
+
+void
+alia_ui_render(alia_ui_system* ui)
+{
+    ALIA_ASSERT(ui);
+    if (!alia::drawn_display_list_is_current(*ui))
+        alia::finalize_update(*ui);
+
+    alia_display_list const& list = ui->display.drawn.list;
+    for (alia_surface_index i = 0; i != list.surface_count; ++i)
+    {
+        alia_surface_kind const kind = list.surfaces[i].kind;
+        if (kind >= ALIA_SURFACE_KIND_COUNT)
+            continue;
+        alia_renderer_ops const& renderer = ui->renderers[kind];
+        if (!renderer.render)
+            continue;
+        alia::trace_pass_builder trace(*ui, ALIA_TRACE_PASS_RENDER);
+        if (trace.active())
+        {
+            trace.pass.render.surface = i;
+            trace.pass.render.kind = kind;
+        }
+        renderer.render(renderer.user, &list, i);
+    }
+}
+
+} // extern "C"

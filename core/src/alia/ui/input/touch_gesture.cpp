@@ -1,6 +1,6 @@
 #include <alia/abi/ui/input/touch_gesture.h>
 
-#include <alia/abi/ui/regions.h>
+#include <alia/abi/ui/display/elements.h>
 #include <alia/ui/system/object.h>
 #include <alia/ui/system/work_internal.h>
 
@@ -14,7 +14,7 @@ alia_ui_resolve_touch_gesture(alia_ui_system* ui, alia_vec2f position)
     ALIA_ASSERT(ui);
 
     run_layout_resolve(*ui);
-    rebuild_regions(*ui);
+    build_display_list(*ui, ALIA_OUTPUT_ELEMENTS);
 
     ui->input.mouse_position = position;
     ui->input.mouse_inside_window = true;

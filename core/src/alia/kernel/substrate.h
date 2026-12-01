@@ -36,10 +36,28 @@ struct alia_substrate_block
     // the memoized identity count. Identity slot `i` within the block has ID
     // `alia_instance_id_at(id_base, i)`. Discovery blocks leave this as NONE.
     alia_instance_id id_base;
-    // TODO: We should be able to squeeze this into 32 bits: 24 bits for the
+    // size and alignment of the block's memory - These are stored compactly
+    // so that the block header stays at 32 bytes.
+    // TODO: We should be able to squeeze these into 32 bits: 24 bits for the
     // size, 8 bits for the alignment (in powers of 2).
-    alia_struct_spec spec;
+    uint32_t size;
+    uint16_t align;
+    // whether the block has been deactivated since it was last traversed -
+    // This keeps repeated deactivations from clearing the block's caches (and
+    // logging its IDs) again.
+    bool inactive;
+    // number of instance IDs owned by this block (starting at `id_base`)
+    uint32_t identity_count;
+    // sequence number of the block's most recent entry in the deactivation
+    // log - This is used to retract the entry if the block is reactivated
+    // before the entry is trimmed. It's only meaningful while the block is
+    // inactive.
+    uint32_t log_entry;
 };
+
+// TODO: The size could be smaller!
+static_assert(
+    sizeof(alia_substrate_block) == 32, "substrate block header size changed");
 
 struct alia_substrate_key_entry
 {
@@ -62,6 +80,23 @@ struct alia_substrate_key_table
     uint32_t last_seen;
 };
 
+// `alia_substrate_deactivation_log` records the ID ranges of the blocks that
+// have been deactivated. (See the deactivation log in
+// `alia/abi/kernel/substrate.h`.)
+struct alia_substrate_deactivation_log
+{
+    // fixed-size buffer of entries - Storage comes from the system's
+    // allocator.
+    alia_instance_id_range* entries;
+    // number of entries in the log
+    uint32_t count;
+    // number of entries that `entries` has room for
+    uint32_t capacity;
+    // sequence number of `entries[0]` - Entry `i` has sequence number
+    // `base + i`.
+    uint32_t base;
+};
+
 struct alia_substrate_system
 {
     alia_general_allocator allocator;
@@ -70,6 +105,7 @@ struct alia_substrate_system
     // instance ID pool used by this system - This is owned by the kernel.
     alia_instance_id_pool* instance_ids;
     alia_substrate_key_table* key_table_registry;
+    alia_substrate_deactivation_log deactivation_log;
 };
 
 struct alia_substrate_block_traversal_state

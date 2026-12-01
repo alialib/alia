@@ -14,8 +14,11 @@ add_library(alia_core STATIC
     src/alia/kernel/timing.cpp
     src/alia/kernel/object.cpp
     src/alia/kernel/animation/unit_cubic_bezier.cpp
+    src/alia/ui/display/builder.cpp
+    src/alia/ui/display/system.cpp
+    src/alia/ui/drawing/batching.cpp
     src/alia/ui/drawing/commands.cpp
-    src/alia/ui/drawing/system.cpp
+    src/alia/ui/drawing/materials.cpp
     src/alia/ui/drawing/targets.cpp
     src/alia/ui/drawing/shader.cpp
     src/alia/ui/msdf.cpp
@@ -23,7 +26,7 @@ add_library(alia_core STATIC
     src/alia/ui/text/layout.cpp
     src/alia/ui/animation.cpp
     src/alia/ui/input/pointer.cpp
-    src/alia/ui/regions.cpp
+    src/alia/ui/display/elements.cpp
     src/alia/ui/input/touch_gesture.cpp
     src/alia/ui/input/elements.cpp
     src/alia/ui/input/keyboard.cpp

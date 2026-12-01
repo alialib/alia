@@ -1,6 +1,7 @@
+#include <alia/abi/ui/display/elements.h>
+#include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/input/constants.h>
 #include <alia/abi/ui/layout/system.h>
-#include <alia/abi/ui/regions.h>
 #include <alia/abi/ui/system/memory.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/impl/events.hpp>
@@ -97,12 +98,6 @@ run_layout_resolve(ui_system& ui)
     alia::trace_pass_builder trace(ui, ALIA_TRACE_PASS_LAYOUT);
     alia_layout_system_resolve(
         &ui.layout, alia_vec2i_to_vec2f(ui.surface_size));
-}
-
-void
-rebuild_regions(ui_system& ui)
-{
-    alia_ui_rebuild_regions(&ui);
 }
 
 void
@@ -229,7 +224,9 @@ drain_one_queued_event(ui_system& ui)
 
     apply_refresh_hook_policy(ui, ui.refresh_policy.before_input);
     run_layout_resolve(ui);
-    rebuild_regions(ui);
+    // Hit testing and event delivery need elements that reflect everything
+    // that previous events changed.
+    build_display_list(ui, ALIA_OUTPUT_ELEMENTS);
 
     apply_pointer_state_from_event(ui, ev);
     update_hot_from_pointer(ui);
@@ -259,8 +256,16 @@ finalize_update(ui_system& ui)
     if (evaluate_refresh_hook_policy(ui, ui.refresh_policy.before_draw))
         refresh_system(ui);
     run_layout_resolve(ui);
-    rebuild_regions(ui);
+
+    // Speculatively build the display list (elements and draw commands)
+    // assuming that the hot element hasn't changed. Building synchronizes the
+    // platform, so hit-testing afterward confirms the guess. If it was wrong,
+    // build it again so that hover styling matches what's under the pointer.
+    alia_element_id const hot_before = ui.input.hot_element;
+    build_display_list(ui, ALIA_OUTPUT_DRAW);
     update_hot_from_pointer(ui);
+    if (!alia_element_id_equal(hot_before, ui.input.hot_element))
+        build_display_list(ui, ALIA_OUTPUT_DRAW);
 }
 
 } // namespace alia

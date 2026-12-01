@@ -135,6 +135,9 @@ TEST_CASE("popup places content, resets clip, and raises z")
             alia_ctx_geometry(ctx)->offset = incoming_offset;
             alia_ctx_geometry(ctx)->z_base = ALIA_DEFAULT_Z_BASE;
             alia_ctx_geometry(ctx)->clip.box = incoming_clip;
+            // Popups are placed within the current surface.
+            alia_ctx_geometry(ctx)->surface_box = alia_box_make(
+                alia_vec2f_make(0.f, 0.f), alia_vec2i_to_vec2f(surface_size));
         }
 
         alia::popup(alia::ui_context{ctx}, anchor, [&] {

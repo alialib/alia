@@ -7,6 +7,7 @@
 #include <alia/abi/base/color.h>
 #include <alia/abi/base/geometry.h>
 #include <alia/abi/kernel/substrate.h>
+#include <alia/abi/ui/context.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/drawing/targets.h>
 #include <alia/abi/ui/events.h>
@@ -104,7 +105,7 @@ do_draw_target_demo(ui_context ctx)
     }
 
     alia_box const box = alia_layout_consume_box(ctx);
-    if (get_event_category(ctx) != ALIA_CATEGORY_DRAWING)
+    if (!alia_is_draw_pass(ctx))
         return;
     if (box.size.x < 1.f || box.size.y < 1.f)
         return;

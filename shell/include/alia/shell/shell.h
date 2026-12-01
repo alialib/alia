@@ -82,11 +82,12 @@ alia_shell_setup_text(
 void
 alia_shell_teardown_text(alia_shell* shell, alia_ui_system* ui);
 
-// Update and execute the draw pass.
+// Update the UI and render it.
 void
 alia_shell_frame(alia_ui_system* ui);
 
-// Draw pass only. Caller must run `alia_ui_system_update` first if needed.
+// Render the latest display list without updating the UI. (This is safe at any
+// time, e.g., in response to an expose event.)
 void
 alia_shell_draw(alia_ui_system* ui);
 

@@ -3,11 +3,11 @@
 #include <alia/abi/base/geometry.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/context.h>
+#include <alia/abi/ui/display/elements.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
-#include <alia/abi/ui/regions.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/styling/paint.h>
 #include <alia/abi/ui/text.h>
@@ -342,52 +342,45 @@ alia_button_begin(
                 &style->label,
                 interaction_status));
 
-        alia_event_category const category = get_event_category(*ctx);
-        switch (category)
+        if (get_event_category(*ctx) == ALIA_CATEGORY_INPUT && !is_disabled)
         {
-            case ALIA_CATEGORY_INPUT: {
-                if (is_disabled)
-                    break;
-                // TODO: Wire focus order / keyboard activate once set_focus
-                // is implemented. Honor ALIA_BUTTON_SKIP_FOCUS when that
-                // lands.
-                if (alia_element_detect_click(ctx, id, ALIA_BUTTON_LEFT))
-                    pass_result = ALIA_BUTTON_RESULT_ACTIVATED;
-                else if (alia_element_detect_click(ctx, id, ALIA_BUTTON_RIGHT))
-                    pass_result = ALIA_BUTTON_RESULT_CONTEXT;
-                break;
-            }
-            case ALIA_CATEGORY_DRAWING: {
-                if (!is_disabled)
-                    alia_element_set_cursor(ctx, id, ALIA_CURSOR_POINTER);
-                alia_style_environment const* env
-                    = alia_ctx_style(ctx)->environment;
-                float const corner = alia_px(ctx, style->corner_radius);
-                alia_z_index const z = alia_z(ctx, ALIA_Z_PLANE_BACKGROUND);
-                alia_resolved_box_paint const paint
-                    = alia_responsive_box_paint_program_resolve(
-                        env,
-                        style->steps,
-                        &style->paint,
-                        interaction_status,
-                        alia_ctx_geometry(ctx)->scale);
-                alia_draw_box(
-                    ctx,
-                    {id.id, 0},
-                    z,
-                    scope.box,
-                    {.fill_color = paint.fill,
-                     .corner_radius = corner,
-                     .border_width = paint.border_width,
-                     .border_color = paint.border,
-                     .fill_end_color = paint.fill_end,
-                     .border_end_color = paint.border_end,
-                     .gradient = paint.gradient,
-                     .gradient_angle = paint.angle});
-                break;
-            }
-            default:
-                break;
+            // TODO: Wire focus order / keyboard activate once set_focus
+            // is implemented. Honor ALIA_BUTTON_SKIP_FOCUS when that
+            // lands.
+            if (alia_element_detect_click(ctx, id, ALIA_BUTTON_LEFT))
+                pass_result = ALIA_BUTTON_RESULT_ACTIVATED;
+            else if (alia_element_detect_click(ctx, id, ALIA_BUTTON_RIGHT))
+                pass_result = ALIA_BUTTON_RESULT_CONTEXT;
+        }
+
+        if (alia_is_draw_pass(ctx))
+        {
+            if (!is_disabled)
+                alia_element_set_cursor(ctx, id, ALIA_CURSOR_POINTER);
+            alia_style_environment const* env
+                = alia_ctx_style(ctx)->environment;
+            float const corner = alia_px(ctx, style->corner_radius);
+            alia_z_index const z = alia_z(ctx, ALIA_Z_PLANE_BACKGROUND);
+            alia_resolved_box_paint const paint
+                = alia_responsive_box_paint_program_resolve(
+                    env,
+                    style->steps,
+                    &style->paint,
+                    interaction_status,
+                    alia_ctx_geometry(ctx)->scale);
+            alia_draw_box(
+                ctx,
+                {id.id, 0},
+                z,
+                scope.box,
+                {.fill_color = paint.fill,
+                 .corner_radius = corner,
+                 .border_width = paint.border_width,
+                 .border_color = paint.border,
+                 .fill_end_color = paint.fill_end,
+                 .border_end_color = paint.border_end,
+                 .gradient = paint.gradient,
+                 .gradient_angle = paint.angle});
         }
     }
 
@@ -413,8 +406,15 @@ alia_button_end(alia_ui_context* ctx)
     // Register after children so the button owns the hit (last writer wins).
     // Focus order stays on the INPUT path (`alia_element_add_to_focus_order`);
     // honor ALIA_BUTTON_SKIP_FOCUS there when focus is wired.
-    alia_element_box_region(
-        ctx, scope.id, &scope.box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);
+    if (get_event_category(*ctx) == ALIA_CATEGORY_OUTPUT)
+    {
+        alia_element_box_region(
+            ctx,
+            scope.id,
+            &scope.box,
+            ALIA_Z_PLANE_CONTENT,
+            ALIA_REGION_MOUSE);
+    }
 }
 
 ALIA_EXTERN_C_END

@@ -210,7 +210,7 @@ TEST_CASE("context id collapse")
         });
     });
 
-    alia_event draw = alia_make_draw_event(alia_draw{nullptr});
+    alia_event draw = alia_make_output_event(alia_nil{});
     alia_event_traversal traversal{};
     traversal.event = &draw;
     host.pass.ctx.kernel.events = &traversal;

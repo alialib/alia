@@ -2,12 +2,13 @@
 
 #include <alia/abi/base/geometry.h>
 #include <alia/abi/kernel/routing.h>
+#include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/icons.h>
 #include <alia/abi/ui/input/state.h>
 #include <alia/abi/ui/msdf.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/system/api.h>
-#include <alia/abi/ui/system/host_window.h>
+#include <alia/abi/ui/system/platform.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/abi/ui/text.h>
@@ -15,9 +16,8 @@
 #include <alia/impl/context.hpp>
 #include <alia/impl/events.hpp>
 #include <alia/kernel/object.h>
-#include <alia/ui/drawing/system.h>
+#include <alia/ui/display/system.h>
 #include <alia/ui/layout/system.h>
-#include <alia/ui/regions.h>
 #include <alia/ui/styling/style_system.h>
 
 #include <cstdint>
@@ -31,13 +31,19 @@ struct alia_ui_system
     // persistent kernel state for this UI
     alia_kernel kernel;
 
-    alia_draw_system draw;
+    // next material ID to hand out from `alia_material_alloc_ids`
+    alia_draw_material_id next_material_id;
 
     alia_ui_controller controller{};
 
-    alia_host_window_ops host_window{};
+    // interface to the host platform
+    alia_platform_ops platform{};
 
-    alia_renderer_ops renderer{};
+    // renderers, indexed by surface kind
+    alia_renderer_ops renderers[ALIA_SURFACE_KIND_COUNT]{};
+
+    // display lists
+    alia::display_system display;
 
     // alia__shared_ptr<alia::surface> surface;
     alia_vec2i surface_size;
@@ -50,9 +56,6 @@ struct alia_ui_system
     // std::shared_ptr<window_interface> window;
 
     alia_input_state input;
-
-    // tree of interaction regions
-    alia::regions_state regions;
 
     alia_layout_system layout;
 
