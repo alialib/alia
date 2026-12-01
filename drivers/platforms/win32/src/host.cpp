@@ -1073,8 +1073,15 @@ host_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             if (host && host->binding.ui)
             {
                 short const delta = GET_WHEEL_DELTA_WPARAM(wParam);
+                // Wheel messages report the pointer in screen coordinates.
+                POINT p{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                ScreenToClient(hwnd, &p);
                 alia_win32_enqueue_wheel(
-                    host->binding.ui, delta, msg == WM_MOUSEHWHEEL);
+                    host->binding.ui,
+                    float(p.x),
+                    float(p.y),
+                    delta,
+                    msg == WM_MOUSEHWHEEL);
                 return 0;
             }
             break;

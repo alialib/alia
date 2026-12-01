@@ -54,6 +54,15 @@ apply_pointer_state_from_event(alia_ui_system& ui, alia_event const& ev)
             ui.input.mouse_inside_window = true;
             break;
         }
+        // Scroll input carries its own position, since the pointer may not
+        // have reported moving there first (e.g., after content moved under
+        // it, or when a platform reports the wheel without a motion event).
+        case ALIA_EVENT_SCROLL_INPUT: {
+            auto const& s = as_scroll_input_event(ev);
+            ui.input.mouse_position = s.position;
+            ui.input.mouse_inside_window = true;
+            break;
+        }
         default:
             break;
     }

@@ -234,9 +234,16 @@ alia_glfw_enqueue_cursor_pos(
 }
 
 void
-alia_glfw_enqueue_scroll(alia_ui_system* ui, double x, double y)
+alia_glfw_enqueue_scroll(
+    alia_ui_system* ui, GLFWwindow* window, double x, double y)
 {
     ALIA_ASSERT(ui);
+    ALIA_ASSERT(window);
+    double cursor_x = 0;
+    double cursor_y = 0;
+    glfwGetCursorPos(window, &cursor_x, &cursor_y);
+    alia_vec2f const position
+        = alia_glfw_cursor_window_to_framebuffer(window, cursor_x, cursor_y);
     // GLFW reports wheel clicks as small floats (typically +/-1 per notch)
     // with inverted vertical sign on Windows. Convert to canonical logical
     // pixels.
@@ -244,7 +251,7 @@ alia_glfw_enqueue_scroll(alia_ui_system* ui, double x, double y)
         alia_vec2f,
         static_cast<float>(-x * ALIA_SCROLL_PIXELS_PER_WHEEL_NOTCH),
         static_cast<float>(-y * ALIA_SCROLL_PIXELS_PER_WHEEL_NOTCH));
-    alia_ui_enqueue_scroll(ui, delta);
+    alia_ui_enqueue_scroll(ui, position, delta);
 }
 
 void
@@ -300,7 +307,7 @@ scroll_callback(GLFWwindow* window, double x, double y)
         = static_cast<alia_glfw_ui_binding*>(glfwGetWindowUserPointer(window));
     ALIA_ASSERT(binding);
     ALIA_ASSERT(binding->ui);
-    alia_glfw_enqueue_scroll(binding->ui, x, y);
+    alia_glfw_enqueue_scroll(binding->ui, window, x, y);
 }
 
 static void

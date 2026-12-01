@@ -9,6 +9,7 @@
 #include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
+#include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/library.h>
 #include <alia/abi/ui/system/api.h>
@@ -589,6 +590,56 @@ TEST_CASE("display list: later equal-z element wins")
         overlap.min.y + overlap.size.y * 0.5f,
         &hit);
     CHECK(alia_element_id_equal(hit.target.id, second));
+}
+
+TEST_CASE("display list: scroll input goes to what's under its own position")
+{
+    // Two side-by-side regions accept scroll input.
+    alia_element_id left = ALIA_ELEMENT_ID_NONE;
+    alia_element_id right = ALIA_ELEMENT_ID_NONE;
+    alia_vec2f left_delta = {0.f, 0.f};
+    alia_vec2f right_delta = {0.f, 0.f};
+    alia_box const left_box = {{0.f, 0.f}, {100.f, 100.f}};
+    alia_box const right_box = {{100.f, 0.f}, {100.f, 100.f}};
+
+    display_test_rig rig({200, 100}, [&](alia_ui_context* ctx) {
+        alia_instance_id const id
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        left = alia_element_id_make(id, 0, 0);
+        right = alia_element_id_make(id, 1, 0);
+        if (alia::is_refresh_event(*ctx))
+            return;
+        alia_element_box_region(
+            ctx,
+            left,
+            &left_box,
+            ALIA_Z_PLANE_CONTENT,
+            ALIA_REGION_SCROLL_INPUT);
+        alia_element_box_region(
+            ctx,
+            right,
+            &right_box,
+            ALIA_Z_PLANE_CONTENT,
+            ALIA_REGION_SCROLL_INPUT);
+        alia_vec2f delta;
+        if (alia_element_detect_scroll(ctx, left, &delta))
+            left_delta = alia_vec2f_add(left_delta, delta);
+        if (alia_element_detect_scroll(ctx, right, &delta))
+            right_delta = alia_vec2f_add(right_delta, delta);
+    });
+
+    alia_ui_system_update(rig.ui);
+
+    // The pointer was last reported over the left region, but the wheel
+    // arrives over the right one without a motion event in between.
+    alia_ui_enqueue_mouse_motion(rig.ui, {50.f, 50.f});
+    alia_ui_system_update(rig.ui);
+    alia_ui_enqueue_scroll(rig.ui, {150.f, 50.f}, {0.f, 30.f});
+    alia_ui_system_update(rig.ui);
+
+    CHECK(left_delta.y == 0.f);
+    CHECK(right_delta.y == 30.f);
+    CHECK(rig.ui->input.mouse_position.x == 150.f);
 }
 
 TEST_CASE("display list: elements of one instance are told apart by part")

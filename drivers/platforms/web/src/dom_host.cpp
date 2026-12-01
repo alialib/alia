@@ -810,10 +810,10 @@ alia_web_dom_on_wheel(
     auto* host = static_cast<alia_web_dom_host*>(host_ptr);
     if (!host || !host->config.ui)
         return;
-    alia_ui_enqueue_mouse_motion(host->config.ui, {x, y});
     unsigned const mode = static_cast<unsigned>(delta_mode);
     alia_ui_enqueue_scroll(
         host->config.ui,
+        {x, y},
         {normalize_wheel_axis(dx, mode), normalize_wheel_axis(dy, mode)});
     dom_host_schedule_frame(host);
 }

@@ -389,7 +389,7 @@ web_host_move_primary_touch(alia_web_host* host, alia_vec2f pos)
                 pos.y - host->last_pointer_pos.y);
             web_host_record_pointer(host, pos);
             alia_ui_enqueue_mouse_motion(host->config.ui, pos);
-            alia_ui_enqueue_scroll(host->config.ui, delta);
+            alia_ui_enqueue_scroll(host->config.ui, pos, delta);
             break;
         }
         case ALIA_TOUCH_GESTURE_POINTER:
@@ -479,12 +479,18 @@ wheel_callback(
     ALIA_ASSERT(host->config.ui);
     ALIA_ASSERT(event);
 
+    alia_vec2f const pos = web_pointer_to_framebuffer(
+        host,
+        host->config.canvas_selector,
+        event->mouse.targetX,
+        event->mouse.targetY);
+    web_host_record_pointer(host, pos);
     unsigned const delta_mode = static_cast<unsigned>(event->deltaMode);
     alia_vec2f const delta = ALIA_BRACED_INIT(
         alia_vec2f,
         web_normalize_wheel_axis(event->deltaX, delta_mode),
         web_normalize_wheel_axis(event->deltaY, delta_mode));
-    alia_ui_enqueue_scroll(host->config.ui, delta);
+    alia_ui_enqueue_scroll(host->config.ui, pos, delta);
     web_host_schedule_frame(host);
     return true;
 }

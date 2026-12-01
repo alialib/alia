@@ -40,8 +40,11 @@ alia_glfw_enqueue_cursor_pos(
     double x,
     double y);
 
+// Enqueue scroll input for `window`, which reported the wheel offsets `x` and
+// `y`. (The scroll's position is the window's current cursor position.)
 void
-alia_glfw_enqueue_scroll(alia_ui_system* ui, double x, double y);
+alia_glfw_enqueue_scroll(
+    alia_ui_system* ui, GLFWwindow* window, double x, double y);
 
 void
 alia_glfw_enqueue_key(alia_ui_system* ui, int key, int action, int mods);
