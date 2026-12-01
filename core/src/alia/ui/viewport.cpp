@@ -81,7 +81,7 @@ alia_do_viewport(
         alia_viewport_draw_command* command
             = (alia_viewport_draw_command*) alia_draw_command_alloc(
                 ctx,
-                {id.id, 0},
+                {id.instance, 0},
                 z_index,
                 material_id,
                 ALIA_MIN_ALIGNED_SIZE(sizeof(alia_viewport_draw_command)));

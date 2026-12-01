@@ -154,13 +154,14 @@ render_toggle_switch(
             alia_color_program_resolve(env, style->steps, style->highlight));
     }
 
+    // The flares use the parts after the toggle switch's own (0 to 3).
     render_click_flares(
         ctx,
         ALIA_NESTED_BITPACK(data.bits, click_flare),
         interaction_status,
         dot_center,
         dot_color,
-        base_id,
+        alia_draw_id_make(base_id, 4),
         alia_px(ctx, style->flare_radius));
 }
 
@@ -300,7 +301,13 @@ alia_toggle_switch(
                                ? ALIA_INTERACTION_STATUS_ACTIVE
                                : 0));
             render_toggle_switch(
-                ctx, box, *data, selected, interaction_status, style, id.id);
+                ctx,
+                box,
+                *data,
+                selected,
+                interaction_status,
+                style,
+                id.instance);
             break;
         }
     }

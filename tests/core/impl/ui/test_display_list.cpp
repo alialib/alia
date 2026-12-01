@@ -297,7 +297,7 @@ leaf(
     {
         alia_draw_rounded_box(
             ctx,
-            {id.id, 0},
+            {id.instance, id.part},
             alia_z(ctx, plane),
             box,
             {100, 100, 100, 255},
@@ -330,15 +330,15 @@ TEST_CASE("display list: z-order, clip nesting, and translation")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 8);
-        draw_bg = alia_draw_id_make(alia_instance_id_at(base, 0), 0);
-        draw_fg = alia_draw_id_make(alia_instance_id_at(base, 1), 0);
-        draw_clipped = alia_draw_id_make(alia_instance_id_at(base, 2), 0);
-        draw_translated = alia_draw_id_make(alia_instance_id_at(base, 3), 0);
-        hit_a = alia_element_id_make(alia_instance_id_at(base, 4), 0);
-        hit_b = alia_element_id_make(alia_instance_id_at(base, 5), 0);
-        hit_clipped = alia_element_id_make(alia_instance_id_at(base, 6), 0);
-        hit_translated = alia_element_id_make(alia_instance_id_at(base, 7), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        draw_bg = alia_draw_id_make(base, 0);
+        draw_fg = alia_draw_id_make(base, 1);
+        draw_clipped = alia_draw_id_make(base, 2);
+        draw_translated = alia_draw_id_make(base, 3);
+        hit_a = alia_element_id_make(base, 4, 0);
+        hit_b = alia_element_id_make(base, 5, 0);
+        hit_clipped = alia_element_id_make(base, 6, 0);
+        hit_translated = alia_element_id_make(base, 7, 0);
 
         if (alia::is_refresh_event(*ctx))
         {
@@ -403,7 +403,7 @@ TEST_CASE("display list: z-order, clip nesting, and translation")
                    {box.size.x - 20.f, box.size.y - 20.f}};
             box_clipped_inner = inner;
             alia_geometry_push_clip_box(
-                ctx, alia_draw_id_make(hit_clipped.id, 1), inner);
+                ctx, alia_draw_id_make(hit_clipped.instance, 1), inner);
             alia_element_box_region(
                 ctx,
                 hit_clipped,
@@ -552,9 +552,9 @@ TEST_CASE("display list: later equal-z element wins")
 
     display_test_rig rig({200, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 2);
-        first = alia_element_id_make(alia_instance_id_at(base, 0), 0);
-        second = alia_element_id_make(alia_instance_id_at(base, 1), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        first = alia_element_id_make(base, 0, 0);
+        second = alia_element_id_make(base, 1, 0);
 
         if (alia::is_refresh_event(*ctx))
         {
@@ -591,6 +591,48 @@ TEST_CASE("display list: later equal-z element wins")
     CHECK(alia_element_id_equal(hit.target.id, second));
 }
 
+TEST_CASE("display list: elements of one instance are told apart by part")
+{
+    // These stand in for the data points of a chart, which share one instance
+    // ID and are numbered by part.
+    alia_element_id chart = ALIA_ELEMENT_ID_NONE;
+    auto point_box = [](uint32_t i) -> alia_box {
+        return {{10.f + 30.f * float(i), 10.f}, {20.f, 20.f}};
+    };
+
+    display_test_rig rig({200, 100}, [&](alia_ui_context* ctx) {
+        chart = alia_element_use_id(alia_ctx_kernel(ctx));
+        if (alia::is_refresh_event(*ctx))
+            return;
+        for (uint32_t i = 0; i != 3; ++i)
+        {
+            alia_box const box = point_box(i);
+            alia_element_box_region(
+                ctx,
+                alia_element_id_with_part(chart, i),
+                &box,
+                ALIA_Z_PLANE_CONTENT,
+                ALIA_REGION_MOUSE);
+        }
+    });
+
+    alia_ui_system_update(rig.ui);
+
+    for (uint32_t i = 0; i != 3; ++i)
+    {
+        CAPTURE(i);
+        alia_box const box = point_box(i);
+        alia_mouse_hit_test_result hit{};
+        alia_ui_mouse_hit_test(
+            rig.ui,
+            box.min.x + box.size.x * 0.5f,
+            box.min.y + box.size.y * 0.5f,
+            &hit);
+        CHECK(alia_element_id_equal(
+            hit.target.id, alia_element_id_with_part(chart, i)));
+    }
+}
+
 TEST_CASE(
     "display list: scroll content frames don't depend on native scrolling")
 {
@@ -609,9 +651,9 @@ TEST_CASE(
 
         display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
             alia_instance_id const base
-                = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 2);
-            scroll_id = alia_element_id_make(alia_instance_id_at(base, 0), 0);
-            inner_id = alia_element_id_make(alia_instance_id_at(base, 1), 0);
+                = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            scroll_id = alia_element_id_make(base, 0, 0);
+            inner_id = alia_element_id_make(base, 1, 0);
             if (alia::is_refresh_event(*ctx))
                 return;
 
@@ -621,7 +663,7 @@ TEST_CASE(
             alia_box const clip = alia_box_translate(
                 {{0.f, 0.f}, {200.f, 400.f}}, alia_ctx_geometry(ctx)->offset);
             alia_geometry_push_clip_box(
-                ctx, alia_draw_id_make(inner_id.id, 1), clip);
+                ctx, alia_draw_id_make(inner_id.instance, 1), clip);
             leaf(ctx, inner_id, inner_box);
             alia_geometry_pop_clip_box(ctx);
             alia_geometry_pop_translation(ctx);
@@ -675,7 +717,8 @@ TEST_CASE(
         // same place. (The native surface isn't drawn by the GPU renderer.)
         if (!native)
         {
-            observed_command const* cmd = rig.find_command({inner_id.id, 0});
+            observed_command const* cmd
+                = rig.find_command({inner_id.instance, inner_id.part});
             REQUIRE(cmd != nullptr);
             CHECK(cmd->resolved_box.min.x == doctest::Approx(screen.x));
             CHECK(cmd->resolved_box.min.y == doctest::Approx(screen.y));
@@ -814,11 +857,11 @@ TEST_CASE("display list: nested scroll containers restore their frames")
 
     display_test_rig rig({400, 400}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 4);
-        outer = alia_element_id_make(alia_instance_id_at(base, 0), 0);
-        inner = alia_element_id_make(alia_instance_id_at(base, 1), 0);
-        inner_leaf = alia_element_id_make(alia_instance_id_at(base, 2), 0);
-        after_leaf = alia_element_id_make(alia_instance_id_at(base, 3), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        outer = alia_element_id_make(base, 0, 0);
+        inner = alia_element_id_make(base, 1, 0);
+        inner_leaf = alia_element_id_make(base, 2, 0);
+        after_leaf = alia_element_id_make(base, 3, 0);
         if (alia::is_refresh_event(*ctx))
             return;
 
@@ -871,9 +914,9 @@ TEST_CASE("display list: overlays escape clips and scroll containers")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 2);
-        scroll_id = alia_element_id_make(alia_instance_id_at(base, 0), 0);
-        popup_id = alia_element_id_make(alia_instance_id_at(base, 1), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        scroll_id = alia_element_id_make(base, 0, 0);
+        popup_id = alia_element_id_make(base, 1, 0);
         if (alia::is_refresh_event(*ctx))
             return;
 
@@ -930,17 +973,17 @@ TEST_CASE("display list: content interrupted by a scope forms separate runs")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 4);
-        before = alia_element_id_make(alia_instance_id_at(base, 0), 0);
-        inside = alia_element_id_make(alia_instance_id_at(base, 1), 0);
-        popup = alia_element_id_make(alia_instance_id_at(base, 2), 0);
-        after = alia_element_id_make(alia_instance_id_at(base, 3), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        before = alia_element_id_make(base, 0, 0);
+        inside = alia_element_id_make(base, 1, 0);
+        popup = alia_element_id_make(base, 2, 0);
+        after = alia_element_id_make(base, 3, 0);
         if (alia::is_refresh_event(*ctx))
             return;
 
         alia_geometry_push_clip_box(
             ctx,
-            alia_draw_id_make(before.id, 1),
+            alia_draw_id_make(before.instance, 1),
             {{0.f, 0.f}, {200.f, 100.f}});
         leaf(ctx, before, {{10.f, 10.f}, {40.f, 20.f}});
         alia_geometry_push_translation(ctx, {50.f, 0.f});
@@ -995,10 +1038,10 @@ TEST_CASE("display list: content interrupted by a scope forms separate runs")
 
     // The overlay's command is drawn with the surface's clip.
     observed_batch const* const popup_batch
-        = rig.find_batch_containing({popup.id, 0});
+        = rig.find_batch_containing({popup.instance, popup.part});
     REQUIRE(popup_batch != nullptr);
     CHECK(popup_batch->clip.size.x == doctest::Approx(400.f));
-    REQUIRE(rig.find_command({after.id, 0}) != nullptr);
+    REQUIRE(rig.find_command({after.instance, after.part}) != nullptr);
 }
 
 TEST_CASE("display list: GPU surfaces embedded in a native surface")
@@ -1012,11 +1055,11 @@ TEST_CASE("display list: GPU surfaces embedded in a native surface")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 4);
-        surface_id = alia_instance_id_at(base, 0);
-        scroll_id = alia_element_id_make(alia_instance_id_at(base, 1), 0);
-        inside = alia_element_id_make(alia_instance_id_at(base, 2), 0);
-        outside = alia_element_id_make(alia_instance_id_at(base, 3), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        surface_id = base;
+        scroll_id = alia_element_id_make(base, 1, 0);
+        inside = alia_element_id_make(base, 2, 0);
+        outside = alia_element_id_make(base, 3, 0);
         if (alia::is_refresh_event(*ctx))
             return;
 
@@ -1066,8 +1109,9 @@ TEST_CASE("display list: GPU surfaces embedded in a native surface")
     CHECK(native.rendered_surfaces[0] == 0);
     REQUIRE(rig.gpu.rendered_surfaces.size() == 1);
     CHECK(rig.gpu.rendered_surfaces[0] == 1);
-    REQUIRE(rig.find_command({outside.id, 0}) == nullptr);
-    observed_command const* cmd = rig.find_command({inside.id, 0});
+    REQUIRE(rig.find_command({outside.instance, outside.part}) == nullptr);
+    observed_command const* cmd
+        = rig.find_command({inside.instance, inside.part});
     REQUIRE(cmd != nullptr);
     CHECK(cmd->resolved_box.min.x == doctest::Approx(10.f));
     CHECK(cmd->resolved_box.min.y == doctest::Approx(10.f));
@@ -1083,15 +1127,12 @@ TEST_CASE("display list: GPU surfaces are inlined on GPU surfaces")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 2);
-        inside = alia_element_id_make(alia_instance_id_at(base, 1), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        inside = alia_element_id_make(base, 1, 0);
         if (alia::is_refresh_event(*ctx))
             return;
         alia_geometry_push_surface(
-            ctx,
-            alia_instance_id_at(base, 0),
-            {{100.f, 80.f}, {200.f, 100.f}},
-            ALIA_SURFACE_KIND_GPU);
+            ctx, base, {{100.f, 80.f}, {200.f, 100.f}}, ALIA_SURFACE_KIND_GPU);
         leaf(ctx, inside, {{110.f, 90.f}, {40.f, 20.f}});
         alia_geometry_pop_surface(ctx);
     });
@@ -1099,7 +1140,8 @@ TEST_CASE("display list: GPU surfaces are inlined on GPU surfaces")
     rig.update_and_render();
     alia_display_list const& list = rig.drawn();
     CHECK(list.surface_count == 1);
-    observed_command const* cmd = rig.find_command({inside.id, 0});
+    observed_command const* cmd
+        = rig.find_command({inside.instance, inside.part});
     REQUIRE(cmd != nullptr);
     CHECK(cmd->resolved_box.min.x == doctest::Approx(110.f));
     CHECK(alia_element_id_equal(rig.hit({120.f, 100.f}), inside));
@@ -1132,10 +1174,10 @@ TEST_CASE("display list: platform hit test results")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 3);
-        surface_id = alia_instance_id_at(base, 0);
-        native_element = alia_element_id_make(alia_instance_id_at(base, 1), 0);
-        gpu_element = alia_element_id_make(alia_instance_id_at(base, 2), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        surface_id = base;
+        native_element = alia_element_id_make(base, 1, 0);
+        gpu_element = alia_element_id_make(base, 2, 0);
         if (alia::is_refresh_event(*ctx))
             return;
         leaf(ctx, native_element, {{0.f, 0.f}, {50.f, 50.f}});
@@ -1186,8 +1228,8 @@ TEST_CASE("display list: hover is confirmed before an update finishes")
     alia_element_id hot_while_drawing = ALIA_ELEMENT_ID_NONE;
     display_test_rig rig({200, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 1);
-        target = alia_element_id_make(alia_instance_id_at(base, 0), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        target = alia_element_id_make(base, 0, 0);
         if (alia::is_refresh_event(*ctx))
             return;
         leaf(ctx, target, {{50.f, 50.f}, {100.f, 100.f}});
@@ -1261,8 +1303,8 @@ TEST_CASE("display list: survives idle memory release")
         {200, 200},
         [&](alia_ui_context* ctx) {
             alia_instance_id const base
-                = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 1);
-            target = alia_element_id_make(alia_instance_id_at(base, 0), 0);
+                = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            target = alia_element_id_make(base, 0, 0);
             if (alia::is_refresh_event(*ctx))
                 return;
             leaf(ctx, target, {{50.f, 50.f}, {40.f, 40.f}});
@@ -1270,8 +1312,9 @@ TEST_CASE("display list: survives idle memory release")
         memory_ops);
 
     rig.update_and_render();
-    REQUIRE(rig.find_command({target.id, 0}) != nullptr);
-    alia_box const box_before = rig.find_command({target.id, 0})->resolved_box;
+    REQUIRE(rig.find_command({target.instance, target.part}) != nullptr);
+    alia_box const box_before
+        = rig.find_command({target.instance, target.part})->resolved_box;
 
     // Hosts release idle memory between frames, and then they may draw again
     // (e.g., for an expose event) or hit-test without another update.
@@ -1279,7 +1322,8 @@ TEST_CASE("display list: survives idle memory release")
 
     rig.gpu.clear();
     alia_ui_render(rig.ui);
-    observed_command const* cmd = rig.find_command({target.id, 0});
+    observed_command const* cmd
+        = rig.find_command({target.instance, target.part});
     REQUIRE(cmd != nullptr);
     CHECK(cmd->resolved_box.min.x == box_before.min.x);
     CHECK(cmd->resolved_box.min.y == box_before.min.y);
@@ -1291,8 +1335,8 @@ TEST_CASE("display list: platforms are synced according to their sync flags")
     alia_element_id element = ALIA_ELEMENT_ID_NONE;
     display_test_rig rig({200, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 1);
-        element = alia_element_id_make(alia_instance_id_at(base, 0), 0);
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        element = alia_element_id_make(base, 0, 0);
         if (alia::is_refresh_event(*ctx))
             return;
         leaf(ctx, element, {{50.f, 50.f}, {100.f, 100.f}});

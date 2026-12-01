@@ -124,13 +124,14 @@ render_checkbox(
         flare_rgba.a = 255;
         alia_srgb8 const flare_srgb
             = alia_srgb8_make(flare_rgba.r, flare_rgba.g, flare_rgba.b);
+        // The flares use the parts after the checkbox's own (0 to 2).
         render_click_flares(
             ctx,
             ALIA_NESTED_BITPACK(data.bits, click_flare),
             interaction_status,
             center,
             flare_srgb,
-            base_id,
+            alia_draw_id_make(base_id, 3),
             alia_px(ctx, style->flare_radius));
     }
 
@@ -302,7 +303,13 @@ alia_checkbox(
                                ? ALIA_INTERACTION_STATUS_ACTIVE
                                : 0));
             render_checkbox(
-                ctx, box, *data, checked, interaction_status, style, id.id);
+                ctx,
+                box,
+                *data,
+                checked,
+                interaction_status,
+                style,
+                id.instance);
             break;
         }
     }

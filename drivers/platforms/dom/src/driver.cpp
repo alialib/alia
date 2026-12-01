@@ -59,13 +59,12 @@ struct item_key_hash
 
 struct element_key
 {
-    uint64_t instance_val;
-    uint16_t route;
+    alia_element_id id;
 
     bool
     operator==(element_key const& o) const noexcept
     {
-        return instance_val == o.instance_val && route == o.route;
+        return alia_element_id_equal(id, o.id);
     }
 };
 
@@ -74,9 +73,9 @@ struct element_key_hash
     size_t
     operator()(element_key const& k) const noexcept
     {
-        uint64_t h = k.instance_val * 0x9e3779b97f4a7c15ull;
-        h ^= static_cast<uint64_t>(k.route) + 0x9e3779b9ull + (h << 6)
-           + (h >> 2);
+        uint64_t h = k.id.instance.value * 0x9e3779b97f4a7c15ull;
+        h ^= ((static_cast<uint64_t>(k.id.route) << 32) | k.id.part)
+           + 0x9e3779b9ull + (h << 6) + (h >> 2);
         return static_cast<size_t>(h);
     }
 };
@@ -84,32 +83,30 @@ struct element_key_hash
 inline element_key
 make_element_key(alia_element_id id) noexcept
 {
-    return element_key{.instance_val = id.id.value, .route = id.route};
+    return element_key{.id = id};
 }
 
 inline item_key
 paint_item_key(alia_draw_id id) noexcept
 {
     return item_key{
-        .kind = item_kind::paint, .a = id.id.value, .b = id.sub_id};
+        .kind = item_kind::paint, .a = id.instance.value, .b = id.part};
 }
 
+// Nodes for elements are keyed by instance and part. (The route only
+// matters for event delivery.)
 inline item_key
 hit_item_key(alia_element_id id) noexcept
 {
     return item_key{
-        .kind = item_kind::hit,
-        .a = id.id.value,
-        .b = static_cast<uint32_t>(id.route)};
+        .kind = item_kind::hit, .a = id.instance.value, .b = id.part};
 }
 
 inline item_key
 scroll_item_key(alia_element_id id) noexcept
 {
     return item_key{
-        .kind = item_kind::scroll,
-        .a = id.id.value,
-        .b = static_cast<uint32_t>(id.route)};
+        .kind = item_kind::scroll, .a = id.instance.value, .b = id.part};
 }
 
 inline item_key
@@ -117,8 +114,8 @@ scroll_content_item_key(alia_element_id id) noexcept
 {
     return item_key{
         .kind = item_kind::scroll_content,
-        .a = id.id.value,
-        .b = static_cast<uint32_t>(id.route)};
+        .a = id.instance.value,
+        .b = id.part};
 }
 
 inline item_key
@@ -130,7 +127,8 @@ surface_item_key(alia_instance_id id) noexcept
 inline item_key
 clip_item_key(alia_draw_id id) noexcept
 {
-    return item_key{.kind = item_kind::clip, .a = id.id.value, .b = id.sub_id};
+    return item_key{
+        .kind = item_kind::clip, .a = id.instance.value, .b = id.part};
 }
 
 inline bool

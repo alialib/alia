@@ -23,7 +23,7 @@ alia_element_id
 make_test_element_id(std::uintptr_t raw)
 {
     return alia_element_id{
-        .id = alia_instance_id{.value = (uint64_t) raw}, .route = 0};
+        .instance = alia_instance_id{.value = (uint64_t) raw}, .route = 0};
 }
 
 } // namespace

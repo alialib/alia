@@ -25,6 +25,7 @@ static_assert(sizeof(alia_display_scope_item) == 24);
 static_assert(sizeof(alia_display_clip) == 24);
 static_assert(sizeof(alia_display_scroll) == 56);
 static_assert(sizeof(alia_display_surface) == 72);
+static_assert(sizeof(alia_element_id) == 16);
 static_assert(sizeof(alia_display_element) == 40);
 
 namespace {

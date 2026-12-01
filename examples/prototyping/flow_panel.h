@@ -23,7 +23,7 @@ do_flow_panel(
     alia_layout_edge_offsets_begin(ctx, offsets, ALIA_PROVIDE_BOX);
 
     alia_instance_id const base_id
-        = alia_element_use_id(alia_ctx_kernel(ctx)).id;
+        = alia_element_use_id(alia_ctx_kernel(ctx)).instance;
 
     if (!is_refresh_event(ctx))
     {

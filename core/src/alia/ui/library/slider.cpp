@@ -310,12 +310,10 @@ alia_slider(
 {
     ALIA_ASSERT(value);
 
-    alia_instance_id const ids
-        = alia_substrate_use_id_range(alia_ctx_kernel(ctx), 2);
-    alia_element_id const track_id
-        = alia_element_id_here(alia_ctx_kernel(ctx), ids);
-    alia_element_id const thumb_id = alia_element_id_here(
-        alia_ctx_kernel(ctx), alia_instance_id_at(ids, 1));
+    // The track is the slider's main element, and the thumb is a separate part
+    // of the same instance.
+    alia_element_id const track_id = alia_element_use_id(alia_ctx_kernel(ctx));
+    alia_element_id const thumb_id = alia_element_id_with_part(track_id, 1);
     alia_element_id const base_id = track_id;
 
     bool const is_disabled = ((value->flags & ALIA_SIGNAL_WRITABLE) == 0);
@@ -462,7 +460,7 @@ alia_slider(
                 maximum,
                 current,
                 thumb_status,
-                base_id.id);
+                base_id.instance);
         }
     }
 

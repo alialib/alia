@@ -16,9 +16,9 @@ ALIA_EXTERN_C_BEGIN
 
 // Begin clipping to `box`, which is in the same space as the geometry offset
 // (i.e., local coordinates translated by `alia_geometry_context::offset`).
-// `id` is the stable identity of the clip. Like a draw ID, it's usually the ID
-// of the component that clips, with a sub-ID that the component chooses, so it
-// can't be ALIA_DRAW_ID_NONE.
+// `id` is the stable identity of the clip. Like any draw ID, it's the instance
+// ID of the component that clips, with a part number that the component
+// chooses, so it can't be ALIA_DRAW_ID_NONE.
 void
 alia_geometry_push_clip_box(
     alia_ui_context* ctx, alia_draw_id id, alia_box box);
