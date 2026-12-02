@@ -20,6 +20,19 @@ Prefer cleaner solutions and APIs over legacy/convenience.
 The source tree is layered as **base** / **kernel** / **ui**. See the Source
 Layout section of the README.
 
+# Design Principles
+
+The long-term direction and policies are described in
+`docs/design/principles.md`, and plans and open questions are in
+`docs/design/roadmap.md`. Read the principles document before making
+architectural changes. `docs/design/README.md` indexes the design documents
+and their statuses. Keep it up to date when adding a document or when a
+document's status changes.
+
+The documentation in `legacy/docs/` describes the API of previous generations
+of Alia. Don't treat it as a description of the current code. It's only a
+reference for concepts, writing style and example code.
+
 # Build Environment and Execution
 
 A build directory is already set up in `build/Release`. To build it, use
@@ -80,3 +93,12 @@ with proper capitalization and punctuation.
 
 Spell the abbreviation for "identifier" as `ID` (e.g. "slot ID", "element ID"),
 not `id`.
+
+# Git Usage
+
+You are free to use Git on this repo in a read-only fashion. Don't commit or
+make any other changes without explicit direction to do so. I always review and
+commit your work myself. In extraordinary circumstances where you feel that
+non-read-only Git activity is called for on your part, please make the request
+very explicit and obvious. Even then, the work should still be on the local
+repo. NEVER PUSH!
