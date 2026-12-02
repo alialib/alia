@@ -453,6 +453,7 @@ alia_msdf_create_text_engine(
 {
     auto* ctx = new alia_msdf_text_engine{};
     ctx->base.vtable = &msdf_text_engine_vtable;
+    ctx->base.surface_kinds = alia_surface_kind_bit(ALIA_SURFACE_KIND_GPU);
     ctx->atlas = font_count > 0 ? font_descriptions[0].atlas
                                 : alia_msdf_atlas_description{};
 

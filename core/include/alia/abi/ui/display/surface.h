@@ -22,6 +22,16 @@ enum
     ALIA_SURFACE_KIND_COUNT = 2,
 };
 
+// set of surface kinds, with bit `(1 << kind)` set for each kind in the set
+typedef uint32_t alia_surface_kind_mask;
+
+// Get the mask containing only `kind`.
+static inline alia_surface_kind_mask
+alia_surface_kind_bit(alia_surface_kind kind)
+{
+    return (alia_surface_kind_mask) 1 << kind;
+}
+
 // capabilities that a surface can provide to the widgets inside it
 typedef uint32_t alia_surface_caps_t;
 

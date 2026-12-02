@@ -44,6 +44,10 @@ typedef struct alia_text_engine_vtable alia_text_engine_vtable;
 typedef struct alia_text_engine
 {
     alia_text_engine_vtable const* vtable;
+    // kinds of surfaces that the engine can draw text on (e.g., GPU surfaces
+    // for an engine that draws glyph quads, or native surfaces for one that
+    // hands text to the platform)
+    alia_surface_kind_mask surface_kinds;
 } alia_text_engine;
 
 // an opaque, engine-owned "prepared text" object - This is a cache slot
@@ -267,8 +271,9 @@ alia_font_refresh(alia_ui_system* system, alia_resolved_font* font);
 // on DOM surfaces and MSDF on GPU surfaces). At the start of each pass, the
 // default font for the root surface's kind is made active, and whenever
 // content enters a nested surface of a different kind, the default font for
-// that kind is made active until the surface is exited. Applications that
-// use multiple kinds of surfaces are responsible for using fonts that suit the
+// that kind is made active until the surface is exited. (Nested surfaces of
+// the same kind, like overlays, keep the active font.) Applications that use
+// multiple kinds of surfaces are responsible for using fonts that suit the
 // surfaces their content lands on.
 
 // Set the default font for surfaces of `kind`. Pass a font with an invalid
