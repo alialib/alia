@@ -84,12 +84,9 @@ generate_checkbox_style(
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter)
 {
-    // `user_data` is the owning `alia_ui_system` (see style_catalog_init).
+    (void) user_data;
     alia_checkbox_style_generate(
-        static_cast<alia_checkbox_style*>(out),
-        static_cast<alia_ui_system*>(user_data),
-        seeds,
-        emitter);
+        static_cast<alia_checkbox_style*>(out), seeds, emitter);
 }
 
 void

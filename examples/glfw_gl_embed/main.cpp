@@ -58,10 +58,7 @@ setup_stock_text()
 
     g_text_engine = alia_msdf_create_text_engine(
         alia_font_descriptions, alia_font_count);
-    if (!g_text_engine)
-        return false;
-    alia_ui_bind_msdf_text_engine(g_ui, g_text_engine);
-    return true;
+    return g_text_engine != nullptr;
 }
 
 void
@@ -69,7 +66,6 @@ teardown_stock_text()
 {
     if (!g_ui)
         return;
-    alia_ui_unbind_msdf_text_engine(g_ui);
     if (g_text_engine)
     {
         alia_msdf_destroy_text_engine(g_text_engine);

@@ -131,13 +131,6 @@ void
 alia_msdf_decompress_atlas_rle(
     alia_msdf_atlas_rle const* atlas_rle, uint8_t* out_rgb, size_t out_size);
 
-void
-alia_ui_bind_msdf_text_engine(
-    alia_ui_system* ui, alia_msdf_text_engine* engine);
-
-void
-alia_ui_unbind_msdf_text_engine(alia_ui_system* ui);
-
 alia_msdf_text_engine*
 alia_msdf_create_text_engine(
     alia_msdf_font_description const* font_descriptions, size_t font_count);
@@ -164,13 +157,6 @@ alia_msdf_measure_text_width(
     size_t length,
     float font_size);
 
-float
-alia_msdf_measure_codepoint_width(
-    alia_msdf_text_engine* ctx,
-    size_t font_index,
-    uint32_t codepoint,
-    float font_size);
-
 alia_msdf_break_result
 alia_msdf_break_text(
     alia_msdf_text_engine* ctx,
@@ -193,20 +179,6 @@ alia_msdf_draw_text(
     alia_z_index z_index,
     char const* text,
     size_t length,
-    float scale,
-    alia_vec2f position,
-    alia_srgba8 color,
-    size_t font_index);
-
-// Draw a single glyph for `codepoint`, using the draw part `id`. Return the
-// draw ID after it.
-alia_draw_id
-alia_msdf_draw_codepoint(
-    alia_msdf_text_engine* fonts,
-    alia_ui_context* ctx,
-    alia_draw_id id,
-    alia_z_index z_index,
-    uint32_t codepoint,
     float scale,
     alia_vec2f position,
     alia_srgba8 color,

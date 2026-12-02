@@ -217,13 +217,10 @@ typedef struct alia_checkbox_style
     // border width for the checkbox square, logical px
     float border_width;
 
-    // icon glyph size for the checkmark, logical px
+    // size of the square that the checkmark icon fills, logical px - The
+    // glyph is the standard icon `ALIA_STANDARD_ICON_CHECK` for the current
+    // kind of surface.
     float checkmark_size;
-
-    // checkmark glyph in the bound MSDF text engine - Filled from
-    // `ALIA_UI_ICON_CHECK` when `ui` is non-null. Zero both to skip drawing.
-    size_t checkmark_font_index;
-    uint32_t checkmark_codepoint;
 
     // hover/active highlight and click flare radius, logical px
     float highlight_radius;
@@ -231,15 +228,12 @@ typedef struct alia_checkbox_style
 } alia_checkbox_style;
 
 // Fill `out` with the checkbox style for `seeds`.
-// If `ui` is not `NULL`, the checkmark glyph is taken from the UI icon
-// registry (via `ALIA_UI_ICON_CHECK`).
 // Seeds can be `NULL` to use the default seeds.
 // Programs are emitted into `emitter`.
 // `out->steps` is set to the emitter region origin.
 void
 alia_checkbox_style_generate(
     alia_checkbox_style* out,
-    alia_ui_system* ui,
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter);
 

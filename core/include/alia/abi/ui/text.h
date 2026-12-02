@@ -167,6 +167,23 @@ struct alia_text_engine_vtable
         alia_vec2f baseline_origin,
         alia_srgba8 color,
         alia_text_direction direction);
+
+    // Draw the glyph for `codepoint` so that its em square fills `box` (which
+    // is square), using the draw part `id`. This is how icons are drawn (see
+    // `alia_draw_icon`), so the typeface is expected to be an icon typeface
+    // (with glyphs designed on a square em). Engines should place the glyph
+    // the way CSS places text in a line box that's as tall as the font size,
+    // i.e., with the font's ascender and descender centered vertically in
+    // `box`, since that's how icon fonts are designed to be used.
+    void (*draw_icon)(
+        alia_text_engine* engine,
+        alia_ui_context* ctx,
+        alia_draw_id id,
+        alia_z_index z_index,
+        void* engine_handle,
+        uint32_t codepoint,
+        alia_box box,
+        alia_srgba8 color);
 };
 
 // TYPEFACE REGISTRY

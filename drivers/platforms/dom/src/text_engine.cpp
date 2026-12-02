@@ -1,5 +1,6 @@
 #include <alia/platforms/dom/text_engine.h>
 
+#include <alia/abi/base/utf8.h>
 #include <alia/abi/ui/drawing/text_runs.h>
 
 #include <memory>
@@ -17,6 +18,15 @@ struct dom_typeface
     bool italic = false;
     alia_dom_font_display display = ALIA_DOM_FONT_DISPLAY_AUTO;
     uint32_t block_ms = 0;
+
+    // ascent and descent of the font per pixel of font size (both positive),
+    // and the generation of the typeface that they were measured for - These
+    // are used to place icons, which are drawn too often to measure the font
+    // each time.
+    float ascent_per_px = 0.f;
+    float descent_per_px = 0.f;
+    uint32_t metrics_generation = 0;
+    bool has_metrics = false;
 
     alia_dom_font
     font() const
@@ -271,6 +281,64 @@ dom_draw_block_range(
     return alia_draw_id_make(first_id.instance, first_id.part + 1);
 }
 
+void
+dom_draw_icon(
+    alia_text_engine* engine,
+    alia_ui_context* ctx,
+    alia_draw_id id,
+    alia_z_index z_index,
+    void* handle,
+    uint32_t codepoint,
+    alia_box box,
+    alia_srgba8 color)
+{
+    alia_dom_text_engine& e = engine_from(engine);
+    dom_typeface& typeface = *static_cast<dom_typeface*>(handle);
+
+    // Measure the font again if it has changed (e.g., because it has
+    // finished loading). Browser font metrics scale linearly with the font
+    // size, so they're measured once, at a size large enough to be precise.
+    uint32_t const generation
+        = alia_typeface_resolve(alia_ctx_system(ctx), typeface.id).generation;
+    if (!typeface.has_metrics || typeface.metrics_generation != generation)
+    {
+        float const reference_size = 100.f;
+        alia_dom_font const font = typeface.font();
+        alia_font_metrics metrics{};
+        e.measurer.font_metrics(
+            e.measurer.user, &font, reference_size, &metrics);
+        typeface.ascent_per_px = metrics.ascender / reference_size;
+        typeface.descent_per_px = -metrics.descender / reference_size;
+        typeface.metrics_generation = generation;
+        typeface.has_metrics = true;
+    }
+
+    // The run's box is the square, and the font size is its side. The host
+    // makes the line height match the box, so the browser centers the
+    // font's ascent and descent in it, and the baseline here is where that
+    // puts it.
+    float const size = box.size.y;
+    float const ascent = typeface.ascent_per_px * size;
+    float const descent = typeface.descent_per_px * size;
+    float const baseline = (size - (ascent + descent)) * 0.5f + ascent;
+
+    char utf8[4];
+    size_t const length = alia_utf8_encode(codepoint, utf8);
+    alia_text_run_desc const run = {
+        .text = utf8,
+        .length = length,
+        .typeface = typeface.id,
+        .font_size = size,
+        .color = color,
+        .direction = ALIA_TEXT_DIRECTION_LTR,
+        .baseline_origin = {box.min.x, box.min.y + baseline},
+        .advance_width = box.size.x,
+        .ascender = baseline,
+        .descender = size - baseline,
+    };
+    alia_draw_text_run(ctx, id, z_index, &run);
+}
+
 alia_text_engine_vtable const dom_text_engine_vtable = {
     .get_font_metrics = dom_get_font_metrics,
     .prepare_block = dom_prepare_block,
@@ -278,6 +346,7 @@ alia_text_engine_vtable const dom_text_engine_vtable = {
     .segment_count = dom_segment_count,
     .segment_info = dom_segment_info,
     .draw_block_range = dom_draw_block_range,
+    .draw_icon = dom_draw_icon,
 };
 
 } // namespace

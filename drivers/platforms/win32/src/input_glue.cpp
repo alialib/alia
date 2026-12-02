@@ -346,11 +346,7 @@ alia_win32_enqueue_double_click(
 
 void
 alia_win32_enqueue_wheel(
-    alia_ui_system* ui,
-    float x,
-    float y,
-    short wheel_delta,
-    bool horizontal)
+    alia_ui_system* ui, float x, float y, short wheel_delta, bool horizontal)
 {
     ALIA_ASSERT(ui);
     float const notches = float(wheel_delta) / float(WHEEL_DELTA);
