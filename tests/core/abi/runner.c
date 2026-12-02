@@ -9,6 +9,8 @@ void
 color_tests(void);
 void
 stack_tests(void);
+void
+utf8_tests(void);
 
 // base/geometry
 void
@@ -57,6 +59,7 @@ TEST_LIST = {
     {"base/memory", memory_tests},
     {"base/color", color_tests},
     {"base/stack", stack_tests},
+    {"base/utf8", utf8_tests},
     {"kernel/ids", ids_tests},
     {"kernel/instance_ids", instance_ids_tests},
     {"kernel/effect", effect_tests},

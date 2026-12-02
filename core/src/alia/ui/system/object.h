@@ -5,7 +5,6 @@
 #include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/icons.h>
 #include <alia/abi/ui/input/state.h>
-#include <alia/abi/ui/msdf.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/platform.h>
@@ -66,12 +65,9 @@ struct alia_ui_system
     // incremented when paint inputs such as the palette change
     uint64_t paint_revision = 0;
 
-    // core icons - These sepcify fonts and codepoints for icons that are
-    // referenced by core components.
-    alia_ui_icon icons[ALIA_UI_ICON_COUNT]{};
-
-    // optional MSDF text engine used by core widgets that render glyphs
-    alia_msdf_text_engine* msdf_text_engine = nullptr;
+    // glyph for each standard icon on each kind of surface
+    alia_icon
+        standard_icons[ALIA_SURFACE_KIND_COUNT][ALIA_STANDARD_ICON_COUNT]{};
 
     // typeface registry
     std::vector<alia_resolved_typeface> typefaces;

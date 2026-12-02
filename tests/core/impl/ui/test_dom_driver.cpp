@@ -9,6 +9,7 @@
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/drawing/text_runs.h>
 #include <alia/abi/ui/geometry/api.h>
+#include <alia/abi/ui/icons.h>
 #include <alia/abi/ui/input/constants.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/library.h>
@@ -746,8 +747,9 @@ TEST_CASE("DOM driver reorders stable paint nodes with PLACE ops")
             paints_after.push_back(cid);
     }
     REQUIRE(paints_after.size() == 2);
-    CHECK(std::is_permutation(
-        paints_before.begin(), paints_before.end(), paints_after.begin()));
+    CHECK(
+        std::is_permutation(
+            paints_before.begin(), paints_before.end(), paints_after.begin()));
     CHECK(paints_before != paints_after);
 
     // No CREATE/REMOVE for the reorder - only PLACE (and possibly bounds).
@@ -1296,6 +1298,66 @@ TEST_CASE("DOM text engine lays out text as text nodes")
         // character, which the measurer still measured).
         CHECK(nodes[0]->bounds.size.x == doctest::Approx(50.f));
     }
+}
+
+TEST_CASE("DOM text engine draws icons as square text nodes")
+{
+    alia_dom_text_engine* engine = alia_dom_text_engine_create(
+        {.user = nullptr,
+         .font_metrics = fake_font_metrics,
+         .measure = fake_measure});
+    struct engine_guard
+    {
+        alia_dom_text_engine* engine;
+        ~engine_guard()
+        {
+            alia_dom_text_engine_destroy(engine);
+        }
+    } const guard{engine};
+
+    alia_typeface_id icons = ALIA_TYPEFACE_ID_INVALID;
+    dom_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
+        alia_instance_id const id
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        if (alia_is_draw_pass(ctx))
+        {
+            alia_draw_icon(
+                ctx,
+                alia_draw_id_make(id, 0),
+                0,
+                alia_icon{.typeface = icons, .codepoint = 0xe5ca},
+                {{10.f, 10.f}, {24.f, 24.f}},
+                {0, 0, 0, 255});
+        }
+    });
+
+    icons = alia_dom_text_engine_add_typeface(
+        engine,
+        rig.ui,
+        alia_dom_font{.family = "Icons", .weight = 400, .italic = false});
+
+    rig.step_frame();
+    std::vector<fake_dom_node const*> nodes;
+    for (auto const& [id, node] : rig.doc.nodes)
+    {
+        if (node.kind == ALIA_DOM_NODE_TEXT)
+            nodes.push_back(&node);
+    }
+    REQUIRE(nodes.size() == 1);
+    fake_dom_node const& node = *nodes[0];
+
+    // The node is the square, with the glyph's UTF-8 as its text and the
+    // square's side as its font size.
+    CHECK(node.text == "\xee\x97\x8a");
+    CHECK(node.bounds.min.x == doctest::Approx(10.f));
+    CHECK(node.bounds.min.y == doctest::Approx(10.f));
+    CHECK(node.bounds.size.x == doctest::Approx(24.f));
+    CHECK(node.bounds.size.y == doctest::Approx(24.f));
+    CHECK(node.text_style.typeface == icons);
+    CHECK(node.text_style.font_size == doctest::Approx(24.f));
+    // The ascender and descender (80% and 20% of the font size) are centered
+    // in the square, which here means that they exactly fill it.
+    CHECK(node.text_style.baseline == doctest::Approx(24.f * 0.8f));
 }
 
 TEST_CASE("DOM driver stress: 1000-row scroll_view unchanged frame is zero-op")

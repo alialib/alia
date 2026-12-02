@@ -4,6 +4,7 @@ add_executable(test_core_c
     base/test_arena.c
     base/test_memory.c
     base/test_color.c
+    base/test_utf8.c
     base/geometry/test_affine2.c
     base/geometry/test_box.c
     base/geometry/test_edge_offsets.c

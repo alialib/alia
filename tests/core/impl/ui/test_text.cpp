@@ -3,9 +3,11 @@
 #include <alia/abi/kernel/signal.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/display/list.h>
+#include <alia/abi/ui/drawing/commands.h>
 #include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/text_runs.h>
 #include <alia/abi/ui/geometry/api.h>
+#include <alia/abi/ui/icons.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/system/api.h>
@@ -31,6 +33,14 @@ struct fake_draw
     size_t byte_end;
 };
 
+// icon draw call that a fake text engine received
+struct fake_icon_draw
+{
+    alia_draw_id id;
+    uint32_t codepoint;
+    alia_box box;
+};
+
 // A text engine whose measurements can be changed (as if a font had finished
 // loading). Every glyph is `advance` wide, and each line of a block (separated
 // by newlines) is a single segment. Like a retained engine, it uses one part
@@ -42,6 +52,7 @@ struct fake_text_engine
     float line_height = 1.2f;
     int prepare_count = 0;
     std::vector<fake_draw> draws;
+    std::vector<fake_icon_draw> icons;
     // If this is set, ranges are drawn as text runs (as an engine serving a
     // renderer with its own text rendering would). `typeface` is the
     // typeface that the runs are attributed to.
@@ -104,21 +115,23 @@ fake_prepare_block(
             continue;
         if (i != start)
         {
-            block->segments.push_back(alia_text_segment{
-                .byte_start = start,
-                .byte_end = i,
-                .advance_width = e.advance * float(i - start),
-                .kind = ALIA_TEXT_SEGMENT_CONTENT,
-                .direction = ALIA_TEXT_DIRECTION_LTR});
+            block->segments.push_back(
+                alia_text_segment{
+                    .byte_start = start,
+                    .byte_end = i,
+                    .advance_width = e.advance * float(i - start),
+                    .kind = ALIA_TEXT_SEGMENT_CONTENT,
+                    .direction = ALIA_TEXT_DIRECTION_LTR});
         }
         if (i != length)
         {
-            block->segments.push_back(alia_text_segment{
-                .byte_start = i,
-                .byte_end = i + 1,
-                .advance_width = 0.f,
-                .kind = ALIA_TEXT_SEGMENT_HARD_BREAK,
-                .direction = ALIA_TEXT_DIRECTION_LTR});
+            block->segments.push_back(
+                alia_text_segment{
+                    .byte_start = i,
+                    .byte_end = i + 1,
+                    .advance_width = 0.f,
+                    .kind = ALIA_TEXT_SEGMENT_HARD_BREAK,
+                    .direction = ALIA_TEXT_DIRECTION_LTR});
         }
         start = i + 1;
     }
@@ -182,6 +195,24 @@ fake_draw_block_range(
     return alia_draw_id_make(first_id.instance, first_id.part + 1);
 }
 
+void
+fake_draw_icon(
+    alia_text_engine* engine,
+    alia_ui_context* ctx,
+    alia_draw_id id,
+    alia_z_index z_index,
+    void*,
+    uint32_t codepoint,
+    alia_box box,
+    alia_srgba8 color)
+{
+    fake_text_engine& e = fake_engine_from(engine);
+    e.icons.push_back(fake_icon_draw{id, codepoint, box});
+    (void) ctx;
+    (void) z_index;
+    (void) color;
+}
+
 alia_text_engine_vtable const fake_text_engine_vtable = {
     .get_font_metrics = fake_get_font_metrics,
     .prepare_block = fake_prepare_block,
@@ -189,6 +220,7 @@ alia_text_engine_vtable const fake_text_engine_vtable = {
     .segment_count = fake_segment_count,
     .segment_info = fake_segment_info,
     .draw_block_range = fake_draw_block_range,
+    .draw_icon = fake_draw_icon,
 };
 
 struct text_test_rig
@@ -518,10 +550,7 @@ TEST_CASE("text: only surfaces of a different kind reset the active font")
         alia_font_push(ctx, gb);
         // A GPU surface within GPU content keeps the font.
         alia_geometry_push_surface(
-            ctx,
-            inner_id,
-            {{0.f, 0.f}, {50.f, 50.f}},
-            ALIA_SURFACE_KIND_GPU);
+            ctx, inner_id, {{0.f, 0.f}, {50.f, 50.f}}, ALIA_SURFACE_KIND_GPU);
         nested_gpu_font = active_typeface(ctx);
         alia_geometry_pop_surface(ctx);
         alia_font_pop(ctx);
@@ -551,4 +580,102 @@ TEST_CASE("text: only surfaces of a different kind reset the active font")
     CHECK(gpu_font == gpu_a);
     CHECK(nested_gpu_font == gpu_b);
     CHECK(after_font == dom_b);
+}
+
+TEST_CASE("text: standard icons use the glyph for each kind of surface")
+{
+    fake_text_engine dom_engine;
+    dom_engine.base.vtable = &fake_text_engine_vtable;
+    dom_engine.base.surface_kinds
+        = alia_surface_kind_bit(ALIA_SURFACE_KIND_NATIVE);
+    fake_text_engine gpu_engine;
+    gpu_engine.base.vtable = &fake_text_engine_vtable;
+    gpu_engine.base.surface_kinds
+        = alia_surface_kind_bit(ALIA_SURFACE_KIND_GPU);
+
+    alia_box const root_box = {{0.f, 0.f}, {16.f, 16.f}};
+    alia_box const gpu_box = {{20.f, 0.f}, {24.f, 24.f}};
+
+    text_test_rig rig([&](alia_ui_context* ctx) {
+        alia_instance_id const surface_id
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        alia_instance_id const icon_id
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        if (!alia_is_draw_pass(ctx))
+            return;
+
+        alia_draw_standard_icon(
+            ctx,
+            alia_draw_id_make(icon_id, 0),
+            0,
+            ALIA_STANDARD_ICON_CHECK,
+            root_box,
+            {0, 0, 0, 255});
+
+        alia_geometry_push_surface(
+            ctx,
+            surface_id,
+            {{0.f, 0.f}, {100.f, 100.f}},
+            ALIA_SURFACE_KIND_GPU);
+        alia_draw_standard_icon(
+            ctx,
+            alia_draw_id_make(icon_id, 1),
+            0,
+            ALIA_STANDARD_ICON_CHECK,
+            gpu_box,
+            {0, 0, 0, 255});
+        alia_geometry_pop_surface(ctx);
+    });
+
+    alia_platform_ops ops = alia_platform_ops_default();
+    ops.root_surface_kind = ALIA_SURFACE_KIND_NATIVE;
+    alia_ui_system_set_platform_ops(rig.ui, &ops);
+
+    alia_typeface_id const dom_typeface
+        = alia_register_typeface(rig.ui, &dom_engine.base, nullptr);
+    alia_typeface_id const gpu_typeface
+        = alia_register_typeface(rig.ui, &gpu_engine.base, nullptr);
+
+    auto run = [&] {
+        dom_engine.icons.clear();
+        gpu_engine.icons.clear();
+        alia_ui_mark_dirty(rig.ui);
+        alia_ui_system_update(rig.ui);
+    };
+
+    // Without any glyphs registered, nothing is drawn.
+    run();
+    CHECK(dom_engine.icons.empty());
+    CHECK(gpu_engine.icons.empty());
+
+    alia_standard_icon_set(
+        rig.ui,
+        ALIA_SURFACE_KIND_NATIVE,
+        ALIA_STANDARD_ICON_CHECK,
+        alia_icon{.typeface = dom_typeface, .codepoint = 0xe5ca});
+    alia_standard_icon_set(
+        rig.ui,
+        ALIA_SURFACE_KIND_GPU,
+        ALIA_STANDARD_ICON_CHECK,
+        alia_icon{.typeface = gpu_typeface, .codepoint = 0xe876});
+
+    // Each icon is drawn by the engine for its kind of surface, with that
+    // kind's glyph, in the given box and part.
+    run();
+    REQUIRE(dom_engine.icons.size() == 1);
+    CHECK(dom_engine.icons[0].codepoint == 0xe5ca);
+    CHECK(dom_engine.icons[0].id.part == 0);
+    CHECK(dom_engine.icons[0].box.size.x == doctest::Approx(16.f));
+    REQUIRE(gpu_engine.icons.size() == 1);
+    CHECK(gpu_engine.icons[0].codepoint == 0xe876);
+    CHECK(gpu_engine.icons[0].id.part == 1);
+    CHECK(gpu_engine.icons[0].box.min.x == doctest::Approx(20.f));
+    CHECK(gpu_engine.icons[0].box.size.x == doctest::Approx(24.f));
+
+    // Clearing a glyph only affects its own kind of surface.
+    alia_standard_icon_clear(
+        rig.ui, ALIA_SURFACE_KIND_NATIVE, ALIA_STANDARD_ICON_CHECK);
+    run();
+    CHECK(dom_engine.icons.empty());
+    CHECK(gpu_engine.icons.size() == 1);
 }

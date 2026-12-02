@@ -8,6 +8,7 @@
 #include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/events.h>
+#include <alia/abi/ui/icons.h>
 #include <alia/abi/ui/input/constants.h>
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/layout/api.h>
@@ -22,6 +23,7 @@
 #include <alia/ui/system/internal_api.h>
 #include <alia/ui/system/object.h>
 
+#include <algorithm>
 #include <vector>
 
 using namespace alia;
@@ -298,7 +300,6 @@ alia_shell_setup_text(
 
     shell->text_engine
         = alia_msdf_create_text_engine(font_descriptions, font_count);
-    alia_ui_bind_msdf_text_engine(ui, shell->text_engine);
 
     // Register every MSDF font as a core typeface, then make the requested one
     // (at a fixed size) the default font for GPU surfaces, which MSDF text
@@ -329,7 +330,23 @@ alia_shell_teardown_text(alia_shell* shell, alia_ui_system* ui)
     ALIA_ASSERT(shell);
     ALIA_ASSERT(ui);
 
-    alia_ui_unbind_msdf_text_engine(ui);
+    // Clear any standard icons that use the shell's typefaces, since they're
+    // about to go away along with the engine.
+    for (alia_standard_icon which = 0; which != ALIA_STANDARD_ICON_COUNT;
+         ++which)
+    {
+        alia_icon icon;
+        if (alia_standard_icon_get(ui, ALIA_SURFACE_KIND_GPU, which, &icon)
+            && std::find(
+                   shell->typefaces.begin(),
+                   shell->typefaces.end(),
+                   icon.typeface)
+                   != shell->typefaces.end())
+        {
+            alia_standard_icon_clear(ui, ALIA_SURFACE_KIND_GPU, which);
+        }
+    }
+
     if (shell->text_engine)
     {
         alia_msdf_destroy_text_engine(shell->text_engine);

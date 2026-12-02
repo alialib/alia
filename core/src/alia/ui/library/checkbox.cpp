@@ -9,7 +9,6 @@
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
-#include <alia/abi/ui/msdf.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/styling/paint.h>
 #include <alia/impl/events.hpp>
@@ -48,42 +47,6 @@ checkbox_box(
     return alia_box{
         alia_vec2f{center.x - side * 0.5f, center.y - side * 0.5f},
         alia_vec2f{side, side}};
-}
-
-static void
-draw_checkbox_checkmark(
-    alia_ui_context* ctx,
-    alia_draw_id id,
-    alia_box box,
-    alia_srgba8 color,
-    alia_checkbox_style const* style)
-{
-    if (style->checkmark_codepoint == 0
-        || !alia_ctx_system(ctx)->msdf_text_engine)
-        return;
-
-    float const icon_scale = alia_px(ctx, style->checkmark_size);
-    float const icon_width = alia_msdf_measure_codepoint_width(
-        alia_ctx_system(ctx)->msdf_text_engine,
-        style->checkmark_font_index,
-        style->checkmark_codepoint,
-        icon_scale);
-    alia_msdf_font_metrics const* icon_metrics = alia_msdf_get_font_metrics(
-        alia_ctx_system(ctx)->msdf_text_engine, style->checkmark_font_index);
-    float const icon_height = icon_metrics->line_height * icon_scale;
-    alia_vec2f const origin{
-        box.min.x + (box.size.x - icon_width) * 0.5f,
-        box.min.y + (box.size.y - icon_height) * 0.5f};
-    alia_msdf_draw_codepoint(
-        alia_ctx_system(ctx)->msdf_text_engine,
-        ctx,
-        id,
-        alia_z(ctx, ALIA_Z_PLANE_CONTENT),
-        style->checkmark_codepoint,
-        icon_scale,
-        origin,
-        color,
-        style->checkmark_font_index);
 }
 
 static void
@@ -147,8 +110,16 @@ render_checkbox(
             env, style->steps, &style->checkmark, interaction_status);
         checkmark_color.a
             = uint8_t(float(checkmark_color.a) * checkmark_opacity);
-        draw_checkbox_checkmark(
-            ctx, alia_draw_id_make(base_id, 1), box, checkmark_color, style);
+        float const side = alia_px(ctx, style->checkmark_size);
+        alia_box const checkmark_box
+            = {{center.x - side * 0.5f, center.y - side * 0.5f}, {side, side}};
+        alia_draw_standard_icon(
+            ctx,
+            alia_draw_id_make(base_id, 1),
+            alia_z(ctx, ALIA_Z_PLANE_CONTENT),
+            ALIA_STANDARD_ICON_CHECK,
+            checkmark_box,
+            checkmark_color);
     }
 
     if ((interaction_status
@@ -175,7 +146,6 @@ ALIA_EXTERN_C_BEGIN
 void
 alia_checkbox_style_generate(
     alia_checkbox_style* out,
-    alia_ui_system* ui,
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter)
 {
@@ -220,19 +190,10 @@ alia_checkbox_style_generate(
     out->box_corner_radius = 4.f * s.scale * s.roundness;
     out->border_width = 2.f * s.scale;
     out->checkmark_size = 14.f * s.scale;
-    out->checkmark_font_index = 0;
-    out->checkmark_codepoint = 0;
     out->highlight_radius = 21.f * s.scale;
     out->flare_radius = 21.f * s.scale;
 
     out->steps = alia_color_program_emitter_steps(emitter);
-
-    alia_ui_icon icon{};
-    if (ui && alia_ui_icon_get(ui, ALIA_UI_ICON_CHECK, &icon))
-    {
-        out->checkmark_font_index = icon.font_index;
-        out->checkmark_codepoint = icon.codepoint;
-    }
 }
 
 alia_element_id
