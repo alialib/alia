@@ -290,6 +290,8 @@ alia_dom_text_engine_create(alia_dom_text_measurer measurer)
     ALIA_ASSERT(measurer.font_metrics && measurer.measure);
     auto* engine = new alia_dom_text_engine{};
     engine->base.vtable = &dom_text_engine_vtable;
+    engine->base.surface_kinds
+        = alia_surface_kind_bit(ALIA_SURFACE_KIND_NATIVE);
     engine->measurer = measurer;
     return engine;
 }

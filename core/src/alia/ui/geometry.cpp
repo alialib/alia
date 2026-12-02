@@ -172,11 +172,24 @@ alia_geometry_push_surface(
     alia_box bounds,
     alia_surface_kind kind)
 {
-    save_scope_geometry(ctx);
     alia_geometry_context& g = *alia_ctx_geometry(ctx);
-    alia_box const geometry_bounds = alia_box_translate(bounds, g.offset);
     bool const opens = kind == ALIA_SURFACE_KIND_GPU
                     && g.surface_kind == ALIA_SURFACE_KIND_NATIVE;
+    // When content enters a different kind of surface, the active font
+    // generally can't be drawn there (since it belongs to another text
+    // engine), so content on the new surface starts out with that kind's
+    // default font. The active font is saved here (below the saved geometry)
+    // so that it can be restored when the surface is popped. Surfaces of the
+    // same kind (e.g., overlays) keep the active font.
+    if (opens)
+    {
+        alia_resolved_font const*& font = alia_ctx_style(ctx)->text.font;
+        alia::stack_push<alia_resolved_font const*>(alia_ctx_kernel(ctx))
+            = font;
+        font = alia_ui_default_font(alia_ctx_system(ctx), kind);
+    }
+    save_scope_geometry(ctx);
+    alia_box const geometry_bounds = alia_box_translate(bounds, g.offset);
     set_clip_box(ctx, geometry_bounds);
     if (alia_display_list_builder* r = alia::builder_of(ctx))
     {
@@ -190,27 +203,28 @@ alia_geometry_push_surface(
             0,
             opens);
     }
-    // Content on the new surface starts out with that kind of surface's
-    // default font. (The active font is restored when the surface is popped.)
-    alia_resolved_font const*& font = alia_ctx_style(ctx)->text.font;
-    alia::stack_push<alia_resolved_font const*>(alia_ctx_kernel(ctx)) = font;
     if (opens)
     {
         g.surface_kind = kind;
         g.surface_caps = 0;
         g.surface_box = geometry_bounds;
-        font = alia_ui_default_font(alia_ctx_system(ctx), kind);
     }
 }
 
 void
 alia_geometry_pop_surface(alia_ui_context* ctx)
 {
-    alia_ctx_style(ctx)->text.font
-        = alia::stack_pop<alia_resolved_font const*>(alia_ctx_kernel(ctx));
     if (alia_display_list_builder* r = alia::builder_of(ctx))
         alia::builder_pop(*r);
+    alia_surface_kind const inner_kind = alia_ctx_geometry(ctx)->surface_kind;
     restore_scope_geometry(ctx);
+    // If the surface changed kinds, restore the font that was active outside
+    // it. (See `alia_geometry_push_surface`.)
+    if (alia_ctx_geometry(ctx)->surface_kind != inner_kind)
+    {
+        alia_ctx_style(ctx)->text.font
+            = alia::stack_pop<alia_resolved_font const*>(alia_ctx_kernel(ctx));
+    }
 }
 
 void

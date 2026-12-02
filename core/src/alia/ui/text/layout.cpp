@@ -352,6 +352,10 @@ alia_text(
         = style != nullptr ? style->font : nullptr;
     alia_resolved_font const* font
         = style_font != nullptr ? style_font : alia_font_active(ctx);
+    // The font's engine must be able to draw on the current kind of surface.
+    ALIA_ASSERT(
+        font->typeface.engine->surface_kinds
+        & alia_surface_kind_bit(alia_ctx_geometry(ctx)->surface_kind));
     alia_srgba8 const color
         = style != nullptr ? style->color : alia_text_color_active(ctx);
     float const geometry_scale = alia_ctx_geometry(ctx)->scale;

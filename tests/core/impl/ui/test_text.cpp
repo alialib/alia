@@ -237,6 +237,7 @@ TEST_CASE("text: changing a typeface invalidates fonts and prepared text")
 {
     fake_text_engine engine;
     engine.base.vtable = &fake_text_engine_vtable;
+    engine.base.surface_kinds = alia_surface_kind_bit(ALIA_SURFACE_KIND_GPU);
 
     alia_typeface_id typeface = ALIA_TYPEFACE_ID_INVALID;
     alia_font_metrics resolved_metrics = {};
@@ -293,6 +294,7 @@ TEST_CASE("text: each range of text is drawn with its own part")
 {
     fake_text_engine engine;
     engine.base.vtable = &fake_text_engine_vtable;
+    engine.base.surface_kinds = alia_surface_kind_bit(ALIA_SURFACE_KIND_GPU);
 
     text_test_rig rig([&](alia_ui_context* ctx) {
         // Text is only split into fragments within a flow.
@@ -350,6 +352,7 @@ TEST_CASE("text: engines can draw ranges as text runs")
 {
     fake_text_engine engine;
     engine.base.vtable = &fake_text_engine_vtable;
+    engine.base.surface_kinds = alia_surface_kind_bit(ALIA_SURFACE_KIND_GPU);
     engine.emit_runs = true;
 
     text_test_rig rig([&](alia_ui_context* ctx) {
@@ -411,8 +414,12 @@ TEST_CASE("text: each kind of surface has its own default font")
 {
     fake_text_engine dom_engine;
     dom_engine.base.vtable = &fake_text_engine_vtable;
+    dom_engine.base.surface_kinds
+        = alia_surface_kind_bit(ALIA_SURFACE_KIND_NATIVE);
     fake_text_engine gpu_engine;
     gpu_engine.base.vtable = &fake_text_engine_vtable;
+    gpu_engine.base.surface_kinds
+        = alia_surface_kind_bit(ALIA_SURFACE_KIND_GPU);
 
     alia_typeface_id root_font = ALIA_TYPEFACE_ID_INVALID;
     alia_typeface_id gpu_font = ALIA_TYPEFACE_ID_INVALID;
@@ -461,4 +468,87 @@ TEST_CASE("text: each kind of surface has its own default font")
     alia_ui_system_update(rig.ui);
     CHECK(root_font == ALIA_TYPEFACE_ID_INVALID);
     CHECK(gpu_font == gpu_typeface);
+}
+
+TEST_CASE("text: only surfaces of a different kind reset the active font")
+{
+    fake_text_engine dom_engine;
+    dom_engine.base.vtable = &fake_text_engine_vtable;
+    dom_engine.base.surface_kinds
+        = alia_surface_kind_bit(ALIA_SURFACE_KIND_NATIVE);
+    fake_text_engine gpu_engine;
+    gpu_engine.base.vtable = &fake_text_engine_vtable;
+    gpu_engine.base.surface_kinds
+        = alia_surface_kind_bit(ALIA_SURFACE_KIND_GPU);
+
+    alia_typeface_id dom_a = ALIA_TYPEFACE_ID_INVALID;
+    alia_typeface_id dom_b = ALIA_TYPEFACE_ID_INVALID;
+    alia_typeface_id gpu_a = ALIA_TYPEFACE_ID_INVALID;
+    alia_typeface_id gpu_b = ALIA_TYPEFACE_ID_INVALID;
+
+    alia_typeface_id overlay_font = ALIA_TYPEFACE_ID_INVALID;
+    alia_typeface_id gpu_font = ALIA_TYPEFACE_ID_INVALID;
+    alia_typeface_id nested_gpu_font = ALIA_TYPEFACE_ID_INVALID;
+    alia_typeface_id after_font = ALIA_TYPEFACE_ID_INVALID;
+
+    text_test_rig rig([&](alia_ui_context* ctx) {
+        alia_resolved_font const* const fb
+            = alia_resolve_font(ctx, alia_font{dom_b, 14.f});
+        alia_resolved_font const* const gb
+            = alia_resolve_font(ctx, alia_font{gpu_b, 14.f});
+        alia_instance_id const outer_id
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        alia_instance_id const inner_id
+            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+
+        alia_font_push(ctx, fb);
+
+        // An overlay is on the same kind of surface, so it keeps the font.
+        alia_geometry_push_overlay(ctx);
+        overlay_font = active_typeface(ctx);
+        alia_geometry_pop_overlay(ctx);
+
+        // A GPU surface within native content starts with the GPU default.
+        alia_geometry_push_surface(
+            ctx,
+            outer_id,
+            {{0.f, 0.f}, {100.f, 100.f}},
+            ALIA_SURFACE_KIND_GPU);
+        gpu_font = active_typeface(ctx);
+        alia_font_push(ctx, gb);
+        // A GPU surface within GPU content keeps the font.
+        alia_geometry_push_surface(
+            ctx,
+            inner_id,
+            {{0.f, 0.f}, {50.f, 50.f}},
+            ALIA_SURFACE_KIND_GPU);
+        nested_gpu_font = active_typeface(ctx);
+        alia_geometry_pop_surface(ctx);
+        alia_font_pop(ctx);
+        alia_geometry_pop_surface(ctx);
+
+        // The font is restored after the surface of the other kind.
+        after_font = active_typeface(ctx);
+
+        alia_font_pop(ctx);
+    });
+
+    alia_platform_ops ops = alia_platform_ops_default();
+    ops.root_surface_kind = ALIA_SURFACE_KIND_NATIVE;
+    alia_ui_system_set_platform_ops(rig.ui, &ops);
+
+    dom_a = alia_register_typeface(rig.ui, &dom_engine.base, nullptr);
+    dom_b = alia_register_typeface(rig.ui, &dom_engine.base, nullptr);
+    gpu_a = alia_register_typeface(rig.ui, &gpu_engine.base, nullptr);
+    gpu_b = alia_register_typeface(rig.ui, &gpu_engine.base, nullptr);
+    alia_ui_set_default_font(
+        rig.ui, ALIA_SURFACE_KIND_NATIVE, alia_font{dom_a, 14.f});
+    alia_ui_set_default_font(
+        rig.ui, ALIA_SURFACE_KIND_GPU, alia_font{gpu_a, 14.f});
+
+    alia_ui_system_update(rig.ui);
+    CHECK(overlay_font == dom_b);
+    CHECK(gpu_font == gpu_a);
+    CHECK(nested_gpu_font == gpu_b);
+    CHECK(after_font == dom_b);
 }
