@@ -1,31 +1,10 @@
 # Design Principles
 
-This document records the long-term direction of Alia and the policies that
-follow from it. It is meant to change slowly. Concrete plans, TODO items and
-open questions live in [roadmap.md](roadmap.md).
-
-## Vision: an abstract machine for interactive applications
-
-C gives programmers an abstract machine that is small, specified, and
-equipped with a cost model that they can reason about. It sits low enough that
-you can think in terms of bytes and cycles, but high enough that it's portable
-and that tools can target it.
-
-Alia aims to play a similar role for interactive applications. It should give
-you a way to think about a UI in low-level terms, to see what is actually
-happening inside it, and to tune its performance. It should also provide a
-continuous implementation space that runs from high-level declarative code all
-the way down to C code, memory layouts and processor cycles, without the
-overhead of a browser engine in between.
-
-A few things follow from this framing:
-
-- The model has to be specified, not just implemented. The spec should be
-  noticeably smaller than the implementation.
-- The model has to come with a cost model. Being declarative is only useful at
-  this level if you can predict what a declaration costs.
-- Everything the machine does should be observable. Inspectability is a core
-  feature, not polish to be added later.
+This document records the policies that constrain changes to Alia's
+architecture. It is meant to change slowly, and it should be read before
+making architectural changes. Concrete plans and open questions live in
+[roadmap.md](roadmap.md), and the rules for the C ABI itself are in
+[c_abi.md](c_abi.md).
 
 ## Normative interfaces vs. built-in instances
 
@@ -82,17 +61,35 @@ The test for this is whether a third party could write a widget set, text
 engine, or material using only the public headers and have it be as capable
 as the built-in ones.
 
-## Cost model
+## Maintenance tiers
 
-Costs are part of the documentation, not an afterthought. They should be
-stated in machine terms so that they compose. For example, a widget's cost
-might be described as one substrate block of N bytes, two elements and three
-draw commands, plus the conditions under which it reruns. Machine-level
-operations (substrate usage, element output, command output, keyed
-lookups, routing) should have their own documented costs.
+Alia covers more ground than one maintainer can hold to the same standard
+everywhere. The main line is between the core and the code that connects it to
+the outside world:
 
-"What reruns when" deserves its own section in the spec. It's the first
-question that anyone using Alia will ask.
+- **the core** - the C ABI and its implementation, the C++ API and the
+  built-in instances that ship with them (the core widgets, materials, layout
+  containers, styles, etc.) - The core is written or carefully reviewed by a
+  human and held to the standards in this document.
+- **drivers and integrations** - platforms, renderers, platform text engines,
+  integrations with other libraries and applications, and bindings for other
+  languages - These connect the core to particular environments. Each one
+  has its own maintenance status. Some are maintained to the same standard as
+  the core. Others are prototypes, whose purpose is to demonstrate that the
+  architecture supports something, and which may be written and maintained
+  primarily by AI until a human volunteers to take them on. The DOM driver is
+  an example of the latter.
+
+The status of each driver and integration should be stated openly, both in
+the source tree and in any user-facing material.
+
+The rule that makes this safe is that drivers and integrations only use public
+interfaces (see "No privileged access"), and work on them never changes a
+normative interface without human review. A driver that needs a missing hook
+is useful information about the core, but the fix belongs to the core and is
+held to the core's standards. Without this rule, small changes made for the
+sake of prototypes could gradually reshape the interfaces that are meant to be
+specified.
 
 ## Memory and dependencies
 
@@ -107,51 +104,3 @@ The core (at least) is also meant to be free of the C++ standard library. It's
 implemented in C++, but it shouldn't depend on standard containers,
 algorithms or the global heap. This isn't fully true yet. Existing uses are
 being phased out, and new code shouldn't add any.
-
-## Identity validation in development builds
-
-If control flow isn't annotated correctly, nothing fails loudly. Instead,
-state silently ends up associated with the wrong component. Alia should catch
-this in development builds by tagging each substrate usage with a small
-signature (size, alignment, and a type or call site hash) and checking it
-whenever the usage is revisited. A mismatch should produce a clear error that
-names both the original and the current requester.
-
-These checks are meant to be on by default in debug and development builds
-and to be a regular part of application testing environments.
-
-## C ABI hygiene
-
-The C ABI should be usable from any language with a C FFI. The following
-rules keep it that way:
-
-- Anything with semantics must be available as an exported function. Static
-  inline functions and function-like macros are invisible to FFIs, so they
-  are only acceptable for trivial helpers that bindings can easily
-  reimplement (e.g., vector arithmetic) or as conveniences on top of an
-  exported equivalent.
-- No C++ headers (`.hpp`) live under `core/include/alia/abi/`. Interfaces that
-  need polymorphism use structs of function pointers plus a `void*` user data
-  pointer.
-- Every callback takes a user data pointer.
-- Strings cross the ABI as a pointer plus a length. NUL-terminated strings are
-  only acceptable for static labels and diagnostics.
-- Avoid bitfields. Use fixed-width integer types, and store enum values in
-  fixed-width fields rather than relying on the size of C enum types.
-- Ownership and lifetime of any memory passed across the ABI must be stated
-  explicitly.
-- Prefer X-macro lists for enumerations. They make it easy to generate tables
-  for bindings, documentation and tooling.
-
-## AI-written software
-
-Alia is meant first and foremost for people. However, the same properties
-that make it understandable to people also make it a good target for AI
-systems that write and test code.
-
-The display list is plain, machine-readable data. That means an agent can
-test a UI without a browser: build a display list, query its
-element arrays, inject
-events, and assert on the results, all deterministically and headlessly. The
-declarative API, the written spec and the cost model let an AI produce
-efficient code that people can still read and reason about.
