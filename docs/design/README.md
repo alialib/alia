@@ -41,8 +41,9 @@ When the status of a document changes, update it here.
 
 | Document                               | Status                | Summary                                                                                      |
 | -------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------- |
-| [principles.md](principles.md)         | policy                | the vision of Alia as an abstract machine for interactive applications and the policies that follow from it |
-| [roadmap.md](roadmap.md)               | living                | plans, TODO items and open questions, grouped by area                                        |
+| [principles.md](principles.md)         | policy                | the architectural policies: normative interfaces vs. built-in instances, no privileged access, maintenance tiers, and memory and dependencies |
+| [c_abi.md](c_abi.md)                   | policy                | the rules that keep the C ABI usable from any language with a C FFI |
+| [roadmap.md](roadmap.md)               | living                | the checklist of planned work, tagged by the project targets it serves (or as cleanup or probes) and triaged |
 | [display_lists.md](display_lists.md)   | partially implemented | how UI output is built as display lists and handed to renderers and platforms - Migration steps 1 through 7 are done. |
 | [glossary.md](glossary.md)             | living                | definitions of terms that have a specific meaning in Alia                                    |
 | [passes_and_effects.md](passes_and_effects.md) | partially implemented | the execution contract: frames, passes, effects, incomplete refreshes and "what reruns when" - Dirty tracking and memoized components are not implemented. |
@@ -50,10 +51,15 @@ When the status of a document changes, update it here.
 | [substrate.md](substrate.md)           | partially implemented | the block lifecycle, keyed blocks and use cases for retaining inactive content |
 | [state.md](state.md)                   | partially implemented | ephemeral and retained data, state lifetimes, persistent state, external storage and hot reloading - Transient and persistent state are not implemented. |
 | [layout.md](layout.md)                 | partially implemented | the box model, containers, sizing rules, layout resolution, layout assumptions, and detached layout and popups |
+| [gpu_images.md](gpu_images.md)         | proposal              | images that the renderer packs into shared pages, the image quad material, and how GPU text engines (including MSDF) use them without privileged hooks |
 | [virtualization.md](virtualization.md) | proposal              | virtual containers, scroll anchors, size caches, filler, pinning and staging for very large UIs |
 | [validation.md](validation.md)         | open question         | use cases and competing approaches for validating input                                     |
 | [cpp_api.md](cpp_api.md)               | partially implemented | direction and conventions of the C++ API: contexts, signals, actions, scoping and named arguments |
 | [external_integration.md](external_integration.md) | proposal  | integrating with existing applications and driving non-UI object-oriented libraries         |
+| [inspection.md](inspection.md)         | proposal              | the inspector: a code tree that follows execution, with structure and activity views of what each part holds and emits, and the shared notion of code sites |
+| [animation.md](animation.md)           | partially implemented | the animation system (transitions, flares and smoothers), its planned generalizations and animating layout changes |
+| [text.md](text.md)                     | partially implemented | goals for the text engine interface and the state of the MSDF and DOM text engines - Hit testing, carets, selection and complex text are not implemented. |
+| [shell.md](shell.md)                   | partially implemented | the shell and the plans for running it on the web (DOM host, WebGL mode, stock fonts, deferring to the browser) - The DOM host plans are not implemented. |
 
 ## Unwritten topics
 
@@ -66,16 +72,16 @@ above or in [roadmap.md](roadmap.md).
 - actions - especially long-running, async actions (partly covered in
   [passes_and_effects.md](passes_and_effects.md) and [cpp_api.md](cpp_api.md))
 - timing
-- the cost model
+- the cost model (partly covered in [inspection.md](inspection.md))
 - the drawing contract: materials, draw targets, Z ordering and draw IDs
 - input, focus and hit testing semantics (beyond what
   [display_lists.md](display_lists.md) and
   [passes_and_effects.md](passes_and_effects.md) cover)
-- the text engine interface (goals are listed in [roadmap.md](roadmap.md))
 - the style system (and color programs)
 - widget, material and style registration
-- the "shell" (and whether or not that is the right name for it)
-- tooling (ideas are listed in [roadmap.md](roadmap.md))
+- tooling beyond the inspector (the inspector is covered in
+  [inspection.md](inspection.md), and other ideas are items in
+  [roadmap.md](roadmap.md))
 - async
 - undo/redo (in text controls and in UI state)
 - contexts - extension, versioning, etc. (partly covered in

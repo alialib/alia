@@ -360,6 +360,41 @@ that surface picks the element:
 When the platform doesn't provide `hit_test`, the core does both levels
 itself, using the resolved placements in the display list.
 
+#### Custom hit testing within an element (proposal)
+
+Element parts already let each data point of a chart be its own element, but
+one box per point doesn't scale to thousands of points, and boxes can't
+express "nearest point" semantics. Custom hit testing would fix this by
+letting an element refine the answer within its box.
+
+An element would carry an optional hit test callback (a function pointer and
+a `void*` for its data). The element's box acts as a coarse bound. When the
+point is inside the box, the core calls the callback, which either returns a
+part number or reports a miss. The motivating example is a point set with a
+hit radius, where the part number is the index of the nearest point within
+the radius.
+
+- **Misses fall through.** Currently, containment in an element's box is the
+  whole answer. With custom hit testing, a miss means that the hit tester
+  continues to whatever is beneath the element (e.g., the panel behind a
+  plot). This is the main change to the hit tester itself.
+- **The core resolves the part on every platform.** On the DOM, the whole
+  element only needs a single hit node. `elementFromPoint` returns that node,
+  and the core resolves the part from there, just as it does for surfaces
+  that it hit-tests itself. Since the callback is always invoked within the
+  core's process, it never has to cross a platform boundary.
+- **The data lives in application memory.** A chart's data typically lives
+  with the application anyway, and copying thousands of points into the
+  display list on every pass would defeat the purpose. Hit testing runs in
+  `finalize_update`, after the pass that emitted the element, so the data
+  must remain valid until the next display list replaces this one.
+- **Callbacks carry a debug name.** An optional name (e.g., "nearest point")
+  lets the inspector show what an element's hit test does rather than an
+  opaque function pointer (see [inspection.md](inspection.md)).
+
+Common cases like point sets and polylines would be stock callbacks built on
+this mechanism, not separate kinds of elements.
+
 ### The update loop
 
 Producing elements and draw commands in the same pass is a scheduling
@@ -502,6 +537,9 @@ These are covered by `tests/core/impl/ui/test_display_list.cpp` and
   changes (insertions, removals, reordering).
 
 Display lists are plain data, so most of these tests can run headlessly.
+The same is true of application tests. A test (or an AI agent writing one) can
+build a display list, query its element arrays, inject events and assert on
+the results, all deterministically and without a browser or a GPU.
 
 ## Deferred
 
@@ -533,6 +571,16 @@ above:
 
 These need an answer during implementation, but there's no strong preference
 yet:
+
+- Should the DOM renderer destroy the nodes of deactivated blocks before the
+  walk, rather than dropping them when the walk reaches them? Since the
+  deactivated ranges in a display list are now exact (entries are retracted
+  when a block is reactivated), this is safe, and it would keep the walk free
+  of special cases and give slow-path containers fewer stale children to
+  reconcile. The cost is an index of nodes ordered by instance ID (since one
+  instance can own several nodes), which would have to be maintained on every
+  node creation and destruction. The current approach costs nothing unless a
+  container's children change.
 
 - How should custom materials work on DOM surfaces? Options include a
   DOM-specific material hook (used by the built-in primitive material as

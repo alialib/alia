@@ -216,10 +216,23 @@ initialized.
   site). It looks like that block and its instance ID range are never
   released. This should be confirmed with a test. Shadow discovery would fix
   it.
-- **Collecting inactive blocks** - The roadmap describes collecting inactive
-  blocks through the deactivation log, treating the log as an LRU ranking of
-  inactive blocks and its capacity as a memory budget for them. Persistent
-  state would be saved when its block is collected (see [state.md](state.md)).
+- **Collecting inactive blocks** - Inactive blocks could be collected through
+  the deactivation log. Since reactivation retracts entries, the live entries
+  are exactly the inactive blocks, ordered by when they went inactive (i.e.,
+  an LRU ranking), so a collector could simply be another reader of the log.
+  The log's cap would then become a memory budget for inactive blocks: when
+  the log is full, the oldest blocks are collected rather than their entries
+  being evicted. Persistent state would be saved when its block is collected
+  (see [state.md](state.md)). This would need:
+  - a reference from each entry to whatever owns the block (its anchor or key
+    entry), so that the collector can release it
+  - a way to mark entries for blocks that were destroyed outright, since
+    display list readers still need those entries but their owner references
+    would be dangling
+  - trimming that follows the collector's cursor as well as the display list
+    cursors
+  - for age-based policies (e.g., "inactive for N refreshes"), a timestamp in
+    each entry (which would fit in the entry's existing padding)
 - **Sole ownership of instance IDs** - Make the substrate the only source of
   instance IDs, with explicit allocation and release (logged in the
   deactivation log) for IDs that are needed outside of any traversal. See "The
@@ -251,8 +264,25 @@ initialized.
   mode for keyed blocks, and an API that doesn't expose the substrate system
   type.
 - **Identity validation** - Development builds should check that each usage
-  matches the one made on previous traversals. See
-  [principles.md](principles.md).
+  matches the one made on previous traversals. See "Identity validation"
+  below.
+
+## Identity validation
+
+Status: proposal.
+
+If control flow isn't annotated correctly, nothing fails loudly. Instead,
+state silently ends up associated with the wrong component. Alia should catch
+this in development builds by tagging each substrate usage with a small
+signature (size, alignment, and a type or call site hash) and checking it
+whenever the usage is revisited. A mismatch should produce a clear error that
+names both the original and the current requester.
+
+These checks are meant to be on by default in debug and development builds
+and to be a regular part of application testing environments.
+
+The call site hash should use the same notion of a site as the inspector and
+build-time block specs (see "Sites" in [inspection.md](inspection.md)).
 
 ## Build-time block specs
 

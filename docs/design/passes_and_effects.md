@@ -130,7 +130,7 @@ Property bits also make it possible to:
 - add new kinds of passes without rethinking a hierarchy - For example, an
   inspector probe pass would consume placements but post no effects.
 - generate tables for bindings and documentation (in keeping with the X-macro
-  policy in [principles.md](principles.md))
+  rule in [c_abi.md](c_abi.md))
 
 Properties should be layered the same way the code is. The kernel owns the
 effect log, routing and the notion of refresh, so it defines properties like
@@ -265,6 +265,49 @@ Some guidelines for event processing:
 - Timers are implemented as scheduled events. Animations request animation
   refreshes. The system tracks whether anything requires another frame
   (`alia_ui_needs_tick`, `alia_ui_next_wake_ns`).
+
+### Asynchronous work within a frame (proposal)
+
+Passes often request asynchronous work whose results the frame would ideally
+include: web fonts, images, measurements, and computations that are
+expected to finish quickly. The policy is to favor a smooth UI where results
+arrive gradually over one that stalls to stay consistent:
+
+- Waiting is only ever an optimization. Anything that depends on pending work
+  must have a fallback that's correct to show (e.g., a placeholder, stale
+  data, or fallback metrics), and the frame must be able to go out without
+  the result.
+- Waits are bounded by the frame. Each frame has a deadline, and work that
+  finishes within a few milliseconds of slack (something like 5 to 10 ms) can
+  still make it into the frame. A frame never waits past its deadline for
+  results, so the UI never freezes for more than a frame. (Holding the first
+  frame for longer might be worth offering as an opt-in.)
+- Completion invalidates only the stage that consumes the result, rather than
+  always requiring a refresh:
+  - refresh, for results that change structure or component state
+  - layout, for results that change measurements (e.g., a font's metrics)
+  - output, for results that change what's drawn but not where
+  - render, for results that a renderer or engine can use directly (e.g., a
+    freshly rasterized glyph or a decoded image), provided the display list
+    refers to the resource by handle rather than including its contents - A
+    renderer uses whatever is ready when it renders and requests another
+    render (not a refresh) if something wasn't.
+
+Within a frame, each stage would check whether work that it consumes is still
+pending and whether the deadline leaves room to wait for it, and then either
+wait briefly or fall back and move on. Pending work would be registered from
+passes with a hint about whether it's worth waiting for, and completions
+would wake the host the same way that input and timers do. Before this can
+work, two things need to change:
+
+- Building and presenting have to be separate steps. Currently, the platform
+  is synchronized inside `build_display_list`, so for the DOM, building a
+  display list is the same as presenting it.
+- Layout has to be a stage that can be invalidated on its own, which is part
+  of the plan to separate layout emission from the refresh pass. This means
+  that layout has to own (or keep alive) the inputs that it measures, like
+  prepared text blocks, which are currently only rebuilt on refresh because
+  layout nodes borrow them.
 
 ### Pointer state
 
