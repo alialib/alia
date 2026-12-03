@@ -28,7 +28,8 @@ typedef struct alia_web_dom_host_config
     // nodes are rendered in the fonts that the engine measures their text
     // with (see `alia_dom_text_engine_typeface_font`). Text in typefaces that
     // the engine doesn't serve is rendered in the browser's default
-    // sans-serif font.
+    // sans-serif font. Fonts that come from files (see `alia_dom_font`) are
+    // registered with the browser when they're first measured.
     //
     // If a font isn't loaded yet when text in it first appears, the host asks
     // the browser to load it, and when it's ready, the host reports the

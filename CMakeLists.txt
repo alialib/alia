@@ -252,8 +252,10 @@ if(ALIA_ENABLE_EXAMPLES)
 
     add_executable(alia_dom_demo
         ${ALIA_SOURCE_DIR}/examples/dom_demo/main.cpp)
+    # The demo only uses the stock font assets for their icon codepoints and
+    # web fonts, so none of the atlas data is linked in.
     target_link_libraries(alia_dom_demo PRIVATE
-        alia_cpp alia_dom_platform)
+        alia_cpp alia_dom_platform alia_font_assets)
     if(EMSCRIPTEN)
         target_link_libraries(alia_dom_demo PRIVATE
             alia_web_platform alia_gl_renderer)
@@ -297,6 +299,15 @@ if(ALIA_ENABLE_EXAMPLES)
             "--shell-file" "${ALIA_SOURCE_DIR}/shell/shell_dom.html"
         )
         set_target_properties(alia_dom_demo PROPERTIES SUFFIX ".html")
+
+        # The demo loads its icon font from a file next to the page. It's the
+        # web font that's generated along with the stock atlas.
+        add_custom_command(TARGET alia_dom_demo POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory
+                "$<TARGET_FILE_DIR:alia_dom_demo>/fonts"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_PROPERTY:alia_font_assets,ALIA_WEB_FONT_DIR>/material_symbols_outlined.ttf"
+                "$<TARGET_FILE_DIR:alia_dom_demo>/fonts/material_symbols_outlined.ttf")
     endif()
 endif()
 

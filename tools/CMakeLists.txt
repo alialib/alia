@@ -71,6 +71,26 @@ FetchContent_Declare(msdf-atlas-gen
 )
 FetchContent_MakeAvailable(msdf-atlas-gen)
 
+# HarfBuzz's subsetter writes the web fonts (with variable axes pinned and
+# only the glyphs that the atlas has). It's built from HarfBuzz's single-file
+# source for the subsetter (which includes the rest of HarfBuzz), so its own
+# build system isn't needed.
+FetchContent_Declare(harfbuzz
+    URL https://github.com/harfbuzz/harfbuzz/archive/refs/tags/10.1.0.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_GetProperties(harfbuzz)
+if(NOT harfbuzz_POPULATED)
+    FetchContent_Populate(harfbuzz)
+endif()
+add_library(alia_harfbuzz STATIC
+    "${harfbuzz_SOURCE_DIR}/src/harfbuzz-subset.cc")
+target_include_directories(alia_harfbuzz PUBLIC "${harfbuzz_SOURCE_DIR}/src")
+target_compile_features(alia_harfbuzz PRIVATE cxx_std_17)
+if(MSVC)
+    target_compile_options(alia_harfbuzz PRIVATE /bigobj)
+endif()
+
 find_package(CURL REQUIRED)
 find_package(yaml-cpp REQUIRED)
 
@@ -79,6 +99,7 @@ target_link_libraries(alia_asset_builder PRIVATE
     msdfgen::msdfgen
     msdf-atlas-gen::msdf-atlas-gen
     Freetype::Freetype
+    alia_harfbuzz
     CURL::libcurl
     yaml-cpp::yaml-cpp)
 target_compile_features(alia_asset_builder PRIVATE cxx_std_17)

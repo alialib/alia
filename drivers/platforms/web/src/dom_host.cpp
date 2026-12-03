@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <new>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 ALIA_EXTERN_C_BEGIN
@@ -550,6 +551,23 @@ EM_JS(void, alia_js_dom_set_typeface_font, (
     if (display === 0) setTimeout(unblock, block_ms > 0 ? block_ms : 3000);
 });
 
+// Register the font file at `src_utf8` as a face of `family_utf8` with the
+// given weight and style (like a CSS `@font-face` rule). The browser loads it
+// when it's first needed.
+EM_JS(void, alia_js_add_font_face, (
+    char const* family_utf8,
+    char const* src_utf8,
+    int weight,
+    int italic), {
+    if (!document.fonts || typeof FontFace === "undefined") return;
+    var src = UTF8ToString(src_utf8);
+    var face = new FontFace(
+        UTF8ToString(family_utf8),
+        "url(" + JSON.stringify(src) + ")",
+        {weight: String(weight), style: italic ? "italic" : "normal"});
+    document.fonts.add(face);
+});
+
 // Get the 2D canvas context that text is measured with.
 EM_JS(void, alia_js_text_init, (), {
     if (Module._aliaTextContext) return;
@@ -924,6 +942,23 @@ dom_key_callback(
     return true;
 }
 
+// Make sure that the browser knows about the font file of `font` (if it has
+// one). Each file is registered once per weight and style.
+void
+add_font_face(alia_dom_font const* font)
+{
+    if (!font->src)
+        return;
+    static std::unordered_set<std::string> added;
+    char style[32];
+    std::snprintf(
+        style, sizeof(style), "%d %d ", font->weight, font->italic ? 1 : 0);
+    if (!added.insert(style + std::string(font->src)).second)
+        return;
+    alia_js_add_font_face(
+        font->family, font->src, font->weight, font->italic ? 1 : 0);
+}
+
 // Make sure that JS knows the font of `typeface` (as the text engine
 // describes it), so that text nodes in it can be styled.
 void
@@ -942,6 +977,7 @@ send_typeface_font(alia_web_dom_host* host, alia_typeface_id typeface)
     {
         return;
     }
+    add_font_face(&font);
     alia_js_dom_set_typeface_font(
         host->js_mount_id,
         int(typeface),
@@ -1255,6 +1291,7 @@ web_font_metrics(
     void*, alia_dom_font const* font, float size, alia_font_metrics* out)
 {
     alia_js_text_init();
+    add_font_face(font);
     float measured[3] = {0.f, 0.f, 0.f};
     alia_js_text_font_metrics(css_font(font, size).c_str(), measured);
     float const ascent = measured[0];
@@ -1282,6 +1319,7 @@ web_measure(
     float* widths)
 {
     alia_js_text_init();
+    add_font_face(font);
     alia_js_text_measure(
         css_font(font, size).c_str(), text, starts, ends, int(count), widths);
 }

@@ -11,8 +11,14 @@
  * `codepoints_path` or `codepoints_url`) bake only listed glyphs from a Google
  * `.codepoints` file and emit Unicode constants per icon.
  *
+ * With `--web-font-dir`, it also writes `<id>.ttf` for each font into that
+ * directory, for renderers that draw text with the font itself (e.g., the
+ * browser, through `@font-face`). Each web font has the same glyphs as the
+ * atlas, and its variable axes are pinned to the manifest's values (or to
+ * their defaults), so text looks the same either way.
+ *
  * Usage: alia_asset_builder <manifest.yaml>... <output.h> <output.cpp>
- * [--cache-dir <dir>]
+ * [--cache-dir <dir>] [--web-font-dir <dir>]
  */
 
 #include <cstdint>
@@ -40,6 +46,9 @@
 
 #include <curl/curl.h>
 #include <yaml-cpp/yaml.h>
+
+#include <hb-subset.h>
+#include <hb.h>
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -475,7 +484,7 @@ usage(const char* prog)
     fprintf(
         stderr,
         "Usage: %s <manifest.yaml>... <output.h> <output.cpp>"
-        " [--cache-dir <dir>]\n",
+        " [--cache-dir <dir>] [--web-font-dir <dir>]\n",
         prog);
 }
 
@@ -794,6 +803,92 @@ load_manifest_fonts(
     return 0;
 }
 
+// Write the web font for `entry` to `out_path`: the font with only the glyphs
+// for `codepoints` and with all of its variable axes pinned (to the values in
+// the manifest, or else to their defaults). Return 0 on success.
+static int
+write_web_font(
+    FontEntry const& entry,
+    std::vector<uint32_t> const& codepoints,
+    std::string const& out_path)
+{
+    hb_blob_t* blob = hb_blob_create_from_file_or_fail(entry.path.c_str());
+    if (!blob)
+    {
+        fprintf(stderr, "Failed to read font: %s\n", entry.path.c_str());
+        return 1;
+    }
+    hb_face_t* face = hb_face_create(blob, 0);
+    hb_blob_destroy(blob);
+
+    hb_subset_input_t* input = hb_subset_input_create_or_fail();
+    if (!input)
+    {
+        hb_face_destroy(face);
+        fprintf(stderr, "Failed to create subset input\n");
+        return 1;
+    }
+    hb_set_t* unicodes = hb_subset_input_unicode_set(input);
+    for (uint32_t cp : codepoints)
+        hb_set_add(unicodes, cp);
+
+    // Every axis is pinned, so the result isn't a variable font at all.
+    // (Browsers can't apply most axes to canvas text, so a variable web font
+    // could be measured differently than it's drawn.)
+    bool pinned = true;
+    if (hb_ot_var_has_data(face))
+    {
+        pinned = hb_subset_input_pin_all_axes_to_default(input, face);
+        for (auto const& axis : entry.variation_axes)
+        {
+            pinned = pinned
+                && hb_subset_input_pin_axis_location(
+                    input,
+                    face,
+                    hb_tag_from_string(axis.first.c_str(), -1),
+                    static_cast<float>(axis.second));
+        }
+    }
+    if (!pinned)
+    {
+        hb_subset_input_destroy(input);
+        hb_face_destroy(face);
+        fprintf(
+            stderr,
+            "Font '%s': failed to pin variable axes for the web font\n",
+            entry.id.c_str());
+        return 1;
+    }
+
+    hb_face_t* subset = hb_subset_or_fail(face, input);
+    hb_subset_input_destroy(input);
+    hb_face_destroy(face);
+    if (!subset)
+    {
+        fprintf(
+            stderr,
+            "Font '%s': failed to subset the web font\n",
+            entry.id.c_str());
+        return 1;
+    }
+    hb_blob_t* result = hb_face_reference_blob(subset);
+    hb_face_destroy(subset);
+    unsigned length = 0;
+    char const* data = hb_blob_get_data(result, &length);
+
+    std::ofstream out(out_path, std::ios::binary);
+    out.write(data, length);
+    hb_blob_destroy(result);
+    if (!out)
+    {
+        fprintf(stderr, "Cannot write %s\n", out_path.c_str());
+        return 1;
+    }
+    fprintf(
+        stderr, "Wrote web font %s (%u bytes)\n", out_path.c_str(), length);
+    return 0;
+}
+
 // libcurl write callback to append to a file
 static size_t
 curl_write_file(void* ptr, size_t size, size_t nmemb, void* userdata)
@@ -886,12 +981,18 @@ main(int argc, char const* const* argv)
 {
     std::vector<char const*> positionals;
     char const* cache_dir = nullptr;
+    char const* web_font_dir = nullptr;
 
     for (int i = 1; i < argc; ++i)
     {
         if (strcmp(argv[i], "--cache-dir") == 0 && i + 1 < argc)
         {
             cache_dir = argv[++i];
+            continue;
+        }
+        if (strcmp(argv[i], "--web-font-dir") == 0 && i + 1 < argc)
+        {
+            web_font_dir = argv[++i];
             continue;
         }
         positionals.push_back(argv[i]);
@@ -1013,6 +1114,25 @@ main(int argc, char const* const* argv)
         cap_heights.push_back(cap_height_em);
 
         fprintf(stderr, "Loaded %d glyphs from %s\n", loaded, path);
+
+        if (web_font_dir)
+        {
+            // The web font gets the codepoints of the glyphs in the atlas.
+            std::vector<uint32_t> codepoints;
+            for (GlyphGeometry const& g : font_geometry.getGlyphs())
+                codepoints.push_back(static_cast<uint32_t>(g.getCodepoint()));
+            fs::create_directories(web_font_dir);
+            std::string const out_path
+                = (fs::path(web_font_dir) / (font_entries[f].id + ".ttf"))
+                      .string();
+            if (write_web_font(font_entries[f], codepoints, out_path) != 0)
+            {
+                msdfgen::destroyFont(font);
+                msdfgen::deinitializeFreetype(ft);
+                return 1;
+            }
+        }
+
         fonts.push_back(std::move(font_geometry));
         msdfgen::destroyFont(font);
     }

@@ -375,13 +375,16 @@ then be retired. Getting there involves:
   icons. The core only has one active font (which resets to the default when
   content enters a surface of a different kind), so the shell's theme would
   hold a variant of each stock font for each kind of surface, and widgets
-  would pick the one for the current kind. Ideally, the MSDF and DOM variants
-  come from the same font files (with the web build serving them through
-  `@font-face`), so text looks the same everywhere.
-- Icons drawn as text in an icon typeface, through whichever text engine
-  serves the current surface, rather than through MSDF-specific calls (like
-  `alia_msdf_draw_codepoint` in the checkbox and the UI icons). On the DOM,
-  the icon font would use `ALIA_DOM_FONT_DISPLAY_BLOCK`.
+  would pick the one for the current kind. The shell would also register the
+  standard icons (e.g., `ALIA_STANDARD_ICON_CHECK`) for both kinds. The asset
+  builder already writes a web font for each font in the manifests, with the
+  same glyphs as the MSDF atlas and its variable axes pinned to the same
+  values (since browsers can't apply most axes to canvas text, which is what
+  DOM text is measured with). The DOM variants would load those files (through
+  `alia_dom_font::src`), so text and icons look the same everywhere. The icon
+  font would use `ALIA_DOM_FONT_DISPLAY_BLOCK`.
+  - The web fonts are TTF files. WOFF2 would make them smaller still, but it
+    requires another library (and Brotli).
 - Deferring to the browser. Much of what the shell does on desktop (zoom,
   scrolling, touch panning, text selection) imitates the browser, so on the
   web the browser should just do it. What remains is input within GPU

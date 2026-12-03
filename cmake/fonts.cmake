@@ -67,7 +67,9 @@ function(alia_resolve_asset_builder out_cmd out_dep)
 endfunction()
 
 # Emit a custom command that writes alia_fonts.h / alia_fonts.cpp from the
-# given YAML manifests (merged in order).
+# given YAML manifests (merged in order). It also writes a web font for each
+# manifest entry (`<id>.ttf`, with the same glyphs as the atlas) into the
+# `web_fonts` directory next to the outputs.
 function(alia_generate_font_assets out_h out_cpp)
     set(_manifests ${ARGN})
     if(NOT _manifests)
@@ -85,6 +87,7 @@ function(alia_generate_font_assets out_h out_cpp)
             ${_manifests}
             "${out_h}" "${out_cpp}"
             --cache-dir "${ALIA_FONT_CACHE_DIR}"
+            --web-font-dir "${_out_dir}/web_fonts"
         DEPENDS ${_builder_dep} ${_manifests}
         COMMENT "Generating font assets (${out_h})"
         VERBATIM)
@@ -97,6 +100,10 @@ endfunction()
 #   alia_add_font_assets(<target>
 #     MANIFESTS <yaml> [<yaml>...]
 #     [GEN_DIR <dir>])   # default: ${CMAKE_CURRENT_BINARY_DIR}/gen/<target>
+#
+# The target's ALIA_WEB_FONT_DIR property is the directory that holds the web
+# fonts (`<id>.ttf` for each manifest entry). They're written along with the
+# atlas, so anything that uses them should depend on `<target>_gen`.
 #
 # Consumers typically pass stock manifests first, then app overrides:
 #   alia_add_font_assets(my_fonts
@@ -130,6 +137,8 @@ function(alia_add_font_assets target_name)
         "${ARG_GEN_DIR}"
         "${ALIA_SOURCE_DIR}/core/include")
     target_link_libraries(${target_name} PUBLIC alia_core)
+    set_target_properties(${target_name} PROPERTIES
+        ALIA_WEB_FONT_DIR "${ARG_GEN_DIR}/web_fonts")
 
     if(NOT TARGET ${target_name}_gen)
         add_custom_target(${target_name}_gen DEPENDS "${_out_h}" "${_out_cpp}")
