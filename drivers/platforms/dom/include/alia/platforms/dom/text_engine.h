@@ -51,6 +51,12 @@ typedef struct alia_dom_font
 {
     // CSS font family list (e.g., "Roboto, sans-serif")
     char const* family;
+    // URL of the font file, or null for a font that's available by name
+    // (e.g., a system font) - If this is set, the file is registered under
+    // `family` (like a CSS `@font-face` rule), along with this weight and
+    // style, so `family` must be a single family name. Several typefaces can
+    // share a family, each with the file for its own weight and style.
+    char const* src;
     // CSS font weight (e.g., 400)
     int weight;
     bool italic;

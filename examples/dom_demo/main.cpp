@@ -4,6 +4,7 @@
 #include <alia/abi/base/object.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
+#include <alia/abi/ui/icons.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/styling/palette_generation.h>
 #include <alia/abi/ui/styling/style_catalog.h>
@@ -23,6 +24,8 @@
 #include <alia/ui/library.hpp>
 #include <alia/ui/system/object.h>
 #include <alia/ui/text.hpp>
+
+#include <alia_fonts.h>
 
 #ifdef __EMSCRIPTEN__
 #include <alia/platforms/web/dom_host.h>
@@ -239,6 +242,8 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
     auto expanded = use_state(ctx, true);
     auto toggle_a = use_state(ctx, true);
     auto toggle_b = use_state(ctx, false);
+    auto check_a = use_state(ctx, true);
+    auto check_b = use_state(ctx, false);
     auto radio_sel = use_state(ctx, 0);
     auto bar_level = use_state(ctx, 65.0);
     auto hue_sig = use_state(ctx, 215.0);
@@ -324,6 +329,8 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                         radio_button(ctx, radio_sel, 0, CENTER_Y);
                         radio_button(ctx, radio_sel, 1, CENTER_Y);
                         radio_button(ctx, radio_sel, 2, CENTER_Y);
+                        checkbox(ctx, check_a, CENTER_Y);
+                        checkbox(ctx, check_b, CENTER_Y);
                     });
 
                     collapsible(ctx, expanded, FILL_X, [&] {
@@ -477,8 +484,8 @@ native_measure(
 #endif
 
 // Create the text engine for the DOM surface (measuring with `measurer`),
-// register the demo's typefaces, and make the regular one the default font for
-// DOM surfaces.
+// register the demo's typefaces, make the regular one the default font for
+// DOM surfaces, and set up the checkmark icon.
 void
 set_up_text(dom_demo_app& app, alia_dom_text_measurer measurer)
 {
@@ -496,6 +503,28 @@ set_up_text(dom_demo_app& app, alia_dom_text_measurer measurer)
         alia_dom_font{.family = family, .weight = 600, .italic = false});
     alia_ui_set_default_font(
         app.ui, ALIA_SURFACE_KIND_NATIVE, alia_font{body, 14.f});
+
+    // The icon font is served alongside the demo. It's the web font that's
+    // generated along with the stock MSDF atlas, so its variable axes are
+    // already pinned to the atlas's values (see `shell/assets/ui_icons.yaml`),
+    // and the weight here just describes it. Its fallback glyphs would be
+    // meaningless, so icons stay hidden until it loads.
+    alia_typeface_id const icons = alia_dom_text_engine_add_typeface(
+        app.text_engine,
+        app.ui,
+        alia_dom_font{
+            .family = "Material Symbols Outlined",
+            .src = "fonts/material_symbols_outlined.ttf",
+            .weight = 700,
+            .italic = false,
+            .display = ALIA_DOM_FONT_DISPLAY_BLOCK});
+    alia_standard_icon_set(
+        app.ui,
+        ALIA_SURFACE_KIND_NATIVE,
+        ALIA_STANDARD_ICON_CHECK,
+        alia_icon{
+            .typeface = icons,
+            .codepoint = alia_font_material_symbols_outlined_icon_check});
 }
 
 bool

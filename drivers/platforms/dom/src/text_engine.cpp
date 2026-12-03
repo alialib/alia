@@ -14,6 +14,8 @@ struct dom_typeface
 {
     alia_typeface_id id = ALIA_TYPEFACE_ID_INVALID;
     std::string family;
+    // URL of the font file (or empty if there isn't one)
+    std::string src;
     int weight = 400;
     bool italic = false;
     alia_dom_font_display display = ALIA_DOM_FONT_DISPLAY_AUTO;
@@ -33,6 +35,7 @@ struct dom_typeface
     {
         return alia_dom_font{
             .family = family.c_str(),
+            .src = src.empty() ? nullptr : src.c_str(),
             .weight = weight,
             .italic = italic,
             .display = display,
@@ -385,6 +388,8 @@ alia_dom_text_engine_add_typeface(
     ALIA_ASSERT(engine && ui && font.family);
     auto typeface = std::make_unique<dom_typeface>();
     typeface->family = font.family;
+    if (font.src)
+        typeface->src = font.src;
     typeface->weight = font.weight;
     typeface->italic = font.italic;
     typeface->display = font.display;

@@ -1223,23 +1223,27 @@ TEST_CASE("DOM text engine lays out text as text nodes")
     alia_dom_font font{};
     REQUIRE(alia_dom_text_engine_typeface_font(engine, typeface, &font));
     CHECK(std::string(font.family) == "Test, serif");
+    CHECK(font.src == nullptr);
     CHECK(font.weight == 400);
     CHECK(!font.italic);
     CHECK(font.display == ALIA_DOM_FONT_DISPLAY_AUTO);
     CHECK(!alia_dom_text_engine_typeface_font(
         engine, alia_typeface_id(typeface + 100), &font));
 
-    // The display policy comes along with the rest of the font.
+    // The font file and display policy come along with the rest of the font.
     alia_typeface_id const icons = alia_dom_text_engine_add_typeface(
         engine,
         rig.ui,
         alia_dom_font{
             .family = "Icons",
+            .src = "fonts/icons.ttf",
             .weight = 400,
             .italic = false,
             .display = ALIA_DOM_FONT_DISPLAY_BLOCK,
             .block_ms = 0});
     REQUIRE(alia_dom_text_engine_typeface_font(engine, icons, &font));
+    REQUIRE(font.src);
+    CHECK(std::string(font.src) == "fonts/icons.ttf");
     CHECK(font.display == ALIA_DOM_FONT_DISPLAY_BLOCK);
 
     auto text_nodes = [&] {
