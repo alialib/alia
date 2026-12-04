@@ -85,7 +85,7 @@ namespace {
 void
 apply_var_descs(
     alia_style_environment* out,
-    bool dark,
+    alia_ui_lightness_mode mode,
     alia_style_float_desc const* descs,
     size_t count)
 {
@@ -97,7 +97,8 @@ apply_var_descs(
         alia_style_float_desc const& d = descs[i];
         if (d.index >= ALIA_STYLE_VAR_COUNT)
             continue;
-        out->vars[d.index] = dark ? d.default_dark : d.default_light;
+        out->vars[d.index]
+            = mode == ALIA_UI_DARK_MODE ? d.default_dark : d.default_light;
     }
 }
 
@@ -106,17 +107,18 @@ apply_var_descs(
 namespace alia {
 
 void
-style_vars_apply_core_defaults(alia_style_environment* out, bool dark)
+style_vars_apply_core_defaults(
+    alia_style_environment* out, alia_ui_lightness_mode mode)
 {
     apply_var_descs(
         out,
-        dark,
+        mode,
         core_var_descs,
         sizeof(core_var_descs) / sizeof(core_var_descs[0]));
 }
 
 void
-style_descriptors_init(style_system& styling, bool dark)
+style_descriptors_init(style_system& styling, alia_ui_lightness_mode mode)
 {
     static_assert(
         sizeof(core_var_descs) / sizeof(core_var_descs[0])
@@ -135,7 +137,7 @@ style_descriptors_init(style_system& styling, bool dark)
     styling.color_desc_count = ALIA_STYLE_COLOR_CORE_COUNT;
 
     apply_var_descs(
-        &styling.environment, dark, styling.var_descs, styling.var_desc_count);
+        &styling.environment, mode, styling.var_descs, styling.var_desc_count);
 }
 
 } // namespace alia

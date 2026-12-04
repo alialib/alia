@@ -305,8 +305,8 @@ alia_button_begin(
 
     // Default LEFT/TOP so content-sized buttons do not stretch in columns
     // (containers fill when no alignment is set). Callers can still pass FILL.
-    // Alignment and GROW live on an outer override; edge_offsets stay pure
-    // insets (margin = leaf spacing, padding = chrome, PROVIDE_BOX on
+    // Alignment and GROW live on an outer override, so the insets are pure
+    // insets (margin = leaf spacing, padding = chrome, REPORT_BOX on
     // padding).
     ALIA_ASSERT((layout_flags & ALIA_DEFAULT_X_ALIGNMENT_MASK) == 0);
     ALIA_ASSERT((layout_flags & ALIA_DEFAULT_Y_ALIGNMENT_MASK) == 0);
@@ -319,10 +319,10 @@ alia_button_begin(
         = alia_edge_offsets_make_xy(style->padding_x, style->padding_y);
 
     alia_layout_alignment_override_begin(ctx, layout_flags);
-    alia_layout_edge_offsets_begin(ctx, margin, 0);
-    alia_layout_edge_offsets_begin(ctx, padding, ALIA_PROVIDE_BOX);
-    // Row keeps label/content as one flow fragment so PROVIDE_BOX is a single
-    // box (edge_offsets alone pass children through to the outer flow).
+    alia_layout_inset_begin(ctx, margin, 0);
+    alia_layout_inset_begin(ctx, padding, ALIA_REPORT_BOX);
+    // Row keeps label/content as one flow fragment so REPORT_BOX is a single
+    // box (insets alone pass children through to the outer flow).
     alia_layout_row_begin(ctx, 0, 0.f);
 
     if (!is_refresh_event(*ctx))
@@ -391,8 +391,8 @@ void
 alia_button_end(alia_ui_context* ctx)
 {
     alia_layout_row_end(ctx);
-    alia_layout_edge_offsets_end(ctx);
-    alia_layout_edge_offsets_end(ctx);
+    alia_layout_inset_end(ctx);
+    alia_layout_inset_end(ctx);
     alia_layout_alignment_override_end(ctx);
 
     if (!is_refresh_event(*ctx))

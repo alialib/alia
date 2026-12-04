@@ -1,11 +1,21 @@
+:: This script builds a web app (or any other target) with Emscripten in
+:: build\Emscripten, configuring that build first if necessary. The web build
+:: runs native tools (the asset and shader builders) from the desktop build in
+:: build\Release, so this builds them first if they're missing.
+::
+:: Each web app is written as a self-contained directory (its page, script,
+:: WebAssembly module and fonts) in build\Emscripten\web\<target>.
+
+:: Usage: build-emscripten.bat [target]
+:: Default target: alia_widgets_sandbox
+
 @echo off
 setlocal EnableDelayedExpansion
 
-:: Usage: build-emscripten.bat [target]
-:: Default target: alia_widget_gallery
-
 set "TARGET=%~1"
-if "%TARGET%"=="" set "TARGET=alia_widget_gallery"
+if "%TARGET%"=="" set "TARGET=alia_widgets_sandbox"
+
+set "SCRIPT_DIR=%~dp0"
 
 set "EMSDK_ROOT=c:\dev\emsdk"
 if not "%EMSDK%"=="" set "EMSDK_ROOT=%EMSDK%"
@@ -21,13 +31,19 @@ if errorlevel 1 (
     exit /b 1
 )
 
-set "BUILD_DIR=build\Emscripten"
-set "HOST_BUILDER=build\Release\tools\alia_asset_builder.exe"
-if not exist "%HOST_BUILDER%" (
-    echo Error: Native asset builder not found at %HOST_BUILDER%
-    echo Build the host tool first: scripts\build.bat alia_asset_builder
-    exit /b 1
+:: BUILD THE NATIVE TOOLS
+
+for %%T in (alia_asset_builder alia_shader_builder) do (
+    if not exist "build\Release\tools\%%T.exe" (
+        echo Building the native %%T...
+        call "%SCRIPT_DIR%build.bat" %%T
+        if errorlevel 1 exit /b 1
+    )
 )
+
+:: CONFIGURE AND BUILD
+
+set "BUILD_DIR=build\Emscripten"
 
 call "%EMSDK_ROOT%\emsdk_env.bat"
 if not exist "%BUILD_DIR%" mkdir "%BUILD_DIR%"
@@ -44,4 +60,9 @@ if not exist "%BUILD_DIR%\build.ninja" (
 )
 
 cmake --build "%BUILD_DIR%" --target %TARGET%
-exit /b %errorlevel%
+if errorlevel 1 exit /b 1
+
+if exist "%BUILD_DIR%\web\%TARGET%\index.html" (
+    echo Built %BUILD_DIR%\web\%TARGET%
+)
+exit /b 0

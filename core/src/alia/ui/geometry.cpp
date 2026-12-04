@@ -4,15 +4,15 @@
 #include <alia/abi/ui/text.h>
 #include <alia/impl/context.hpp>
 #include <alia/ui/display/builder.h>
+#include <alia/ui/geometry_internal.h>
 
 #include <alia/impl/base/arena.hpp>
 #include <alia/impl/base/stack.hpp>
 
 using namespace alia::operators;
 
-namespace {
+namespace alia {
 
-// Replace the current clip state with `box` (in geometry space).
 void
 set_clip_box(alia_ui_context* ctx, alia_box box)
 {
@@ -27,7 +27,11 @@ set_clip_box(alia_ui_context* ctx, alia_box box)
     ++alia_ctx_geometry(ctx)->next_clip_id;
 }
 
-// geometry state saved by the scroll, overlay and surface scopes
+} // namespace alia
+
+namespace {
+
+// geometry state saved by the overlay and surface scopes
 struct saved_scope_geometry
 {
     alia_vec2f offset;
@@ -74,7 +78,7 @@ alia_geometry_push_clip_box(
     alia_clip_state& saved_clip
         = alia::stack_push<alia_clip_state>(alia_ctx_kernel(ctx));
     saved_clip = alia_ctx_geometry(ctx)->clip;
-    set_clip_box(ctx, box);
+    alia::set_clip_box(ctx, box);
     if (alia_display_list_builder* r = alia::builder_of(ctx))
         alia::builder_push_clip(*r, id, box);
 }
@@ -110,48 +114,12 @@ alia_geometry_pop_translation(alia_ui_context* ctx)
     alia_ctx_geometry(ctx)->offset = saved_offset;
 }
 
-void
-alia_geometry_push_scroll(
-    alia_ui_context* ctx,
-    alia_element_id id,
-    alia_box viewport,
-    alia_vec2f content_size,
-    alia_vec2f offset,
-    uint8_t scrollable_axes,
-    bool native)
-{
-    save_scope_geometry(ctx);
-    alia_geometry_context& g = *alia_ctx_geometry(ctx);
-    set_clip_box(ctx, alia_box_translate(viewport, g.offset));
-    if (alia_display_list_builder* r = alia::builder_of(ctx))
-    {
-        alia::builder_push_scroll(
-            *r,
-            g.offset,
-            id,
-            viewport,
-            content_size,
-            offset,
-            scrollable_axes,
-            native);
-    }
-    g.offset += viewport.min - offset;
-}
-
-void
-alia_geometry_pop_scroll(alia_ui_context* ctx)
-{
-    if (alia_display_list_builder* r = alia::builder_of(ctx))
-        alia::builder_pop(*r);
-    restore_scope_geometry(ctx);
-}
-
 alia_box
 alia_geometry_push_overlay(alia_ui_context* ctx)
 {
     save_scope_geometry(ctx);
     alia_geometry_context& g = *alia_ctx_geometry(ctx);
-    set_clip_box(ctx, g.surface_box);
+    alia::set_clip_box(ctx, g.surface_box);
     if (alia_display_list_builder* r = alia::builder_of(ctx))
         alia::builder_push_overlay(*r, g.offset);
     return {g.surface_box.min - g.offset, g.surface_box.size};
@@ -190,7 +158,7 @@ alia_geometry_push_surface(
     }
     save_scope_geometry(ctx);
     alia_box const geometry_bounds = alia_box_translate(bounds, g.offset);
-    set_clip_box(ctx, geometry_bounds);
+    alia::set_clip_box(ctx, geometry_bounds);
     if (alia_display_list_builder* r = alia::builder_of(ctx))
     {
         alia::builder_push_surface(

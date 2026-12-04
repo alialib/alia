@@ -21,7 +21,7 @@ add_executable(test_apis_cpp
     ui/layout/test_layout_components.cpp
     ui/layout/test_layout_wrappers.cpp
     ui/layout/test_layout_flow.cpp
-    ui/layout/test_layout_provide_box.cpp
+    ui/layout/test_layout_report_box.cpp
     ui/layout/test_layout_baseline.cpp
     ui/layout/test_layout_options.cpp
     ui/layout/test_container_options.cpp

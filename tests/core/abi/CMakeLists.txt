@@ -1,4 +1,4 @@
-add_executable(test_core_c
+add_executable(test_core_abi
     runner.c
     base/test_stack.c
     base/test_arena.c
@@ -20,10 +20,11 @@ add_executable(test_core_c
     ui/layout/test_placement.c
     ui/layout/test_line.c
     ui/layout/test_popup.c
-    ui/layout/test_layout_detached.c)
-target_link_libraries(test_core_c PRIVATE
+    ui/layout/test_layout_detached.c
+    ui/styling/test_environment.c)
+target_link_libraries(test_core_abi PRIVATE
     alia_core alia_layout_fixture alia_substrate_fixture)
-target_include_directories(test_core_c PRIVATE
+target_include_directories(test_core_abi PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/support)
-set_property(TARGET test_core_c PROPERTY C_STANDARD 11)
-set_property(TARGET test_core_c PROPERTY C_STANDARD_REQUIRED ON)
+set_property(TARGET test_core_abi PROPERTY C_STANDARD 11)
+set_property(TARGET test_core_abi PROPERTY C_STANDARD_REQUIRED ON)

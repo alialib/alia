@@ -7,6 +7,7 @@
 #include <alia/impl/events.hpp>
 #include <alia/kernel/flow/traversal.h>
 #include <alia/kernel/object.h>
+#include <alia/kernel/timing.h>
 
 #include <cstring>
 
@@ -17,7 +18,7 @@ get_current_timer_cycle(alia_kernel* kernel)
 {
     // Component code uses this as a "do not dispatch in the same cycle"
     // token.
-    return kernel ? kernel->timer_event_cycle : 0u;
+    return kernel ? kernel->timer_cycle : 0u;
 }
 
 void
@@ -36,6 +37,36 @@ enqueue_timer(
 }
 
 } // namespace
+
+namespace alia {
+
+void
+begin_timer_cycle(alia_kernel& kernel)
+{
+    ++kernel.timer_cycle;
+}
+
+bool
+has_due_timers(alia_kernel const& kernel)
+{
+    if (kernel.timer_requests.empty())
+        return false;
+    // This is a wrap-safe version of `tick_count >= fire_time`.
+    return static_cast<int64_t>(
+               kernel.tick_count - kernel.timer_requests.top().fire_time)
+        >= 0;
+}
+
+bool
+next_timer_fire_time(alia_kernel const& kernel, alia_nanosecond_count* out)
+{
+    if (kernel.timer_requests.empty())
+        return false;
+    *out = kernel.timer_requests.top().fire_time;
+    return true;
+}
+
+} // namespace alia
 
 extern "C" {
 

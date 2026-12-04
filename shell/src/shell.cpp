@@ -8,6 +8,7 @@
 #include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/events.h>
+#include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/icons.h>
 #include <alia/abi/ui/input/constants.h>
 #include <alia/abi/ui/input/keyboard.h>
@@ -32,11 +33,14 @@ struct alia_shell
 {
     alia_ui_controller inner{};
     alia_shell_config config{};
-    alia_msdf_text_engine* text_engine = nullptr;
-    std::vector<std::uint8_t> atlas_rgb;
+    // MSDF text engine for GPU surfaces (if MSDF text has been set up)
+    alia_msdf_text_engine* msdf_engine = nullptr;
     // core typeface IDs for each MSDF font registered at setup (index-aligned
     // with the MSDF font table)
-    std::vector<alia_typeface_id> typefaces;
+    std::vector<alia_typeface_id> msdf_typefaces;
+    // stock typefaces for each kind of surface, indexed by role
+    alia_typeface_id
+        typefaces[ALIA_SURFACE_KIND_COUNT][ALIA_SHELL_TYPEFACE_ROLE_COUNT]{};
     // keyboard / smooth zoom target
     float zoom_target = 1.f;
     // last magnification written by the shell (detects external sets)
@@ -48,6 +52,9 @@ namespace {
 
 alia_animated_transition const k_zoom_transition
     = {alia_default_curve, alia_milliseconds(200)};
+
+// size of the stock default font, in logical pixels
+float const k_default_font_size = 15.f;
 
 bool
 edge_offsets_is_zero(alia_edge_offsets offsets)
@@ -180,6 +187,23 @@ shell_controller(void* user_data, alia_ui_context* ctx)
 
     shell_advance_smooth_zoom(shell, ctx);
 
+    // In GPU content mode on a native root surface, the content goes on a GPU
+    // surface that fills the root. (Entering it activates the default font for
+    // GPU surfaces.)
+    alia_instance_id const content_surface_id
+        = alia_substrate_use_id(alia_ctx_kernel(ctx));
+    bool const wrap_content
+        = shell->config.gpu_content
+       && alia_ctx_geometry(ctx)->surface_kind != ALIA_SURFACE_KIND_GPU;
+    if (wrap_content)
+    {
+        alia_ui_system* ui = alia_ctx_system(ctx);
+        alia_box const root_box
+            = {{0.f, 0.f}, alia_vec2i_to_vec2f(ui->surface_size)};
+        alia_geometry_push_surface(
+            ctx, content_surface_id, root_box, ALIA_SURFACE_KIND_GPU);
+    }
+
     alia_instance_id const foundation_id
         = alia_substrate_use_id(alia_ctx_kernel(ctx));
     if (alia_is_draw_pass(ctx) && shell->config.draw_foundation_underlay)
@@ -187,8 +211,9 @@ shell_controller(void* user_data, alia_ui_context* ctx)
         shell_draw_foundation_underlay(ctx, foundation_id);
     }
 
-    // Note that the root font is the UI system's default font for GPU
-    // surfaces (set up in `alia_shell_setup_text`), so it's already active.
+    // Note that the root font is the default font for the kind of surface
+    // that the content is on (set up through `alia_shell_set_typefaces`), so
+    // it's already active.
 
     if (edge_offsets_is_zero(shell->config.surface_padding))
     {
@@ -196,10 +221,13 @@ shell_controller(void* user_data, alia_ui_context* ctx)
     }
     else
     {
-        alia_layout_edge_offsets_begin(ctx, shell->config.surface_padding, 0);
+        alia_layout_inset_begin(ctx, shell->config.surface_padding, 0);
         shell->inner.fn(shell->inner.user_data, ctx);
-        alia_layout_edge_offsets_end(ctx);
+        alia_layout_inset_end(ctx);
     }
+
+    if (wrap_content)
+        alia_geometry_pop_surface(ctx);
 }
 
 } // namespace
@@ -218,12 +246,11 @@ void
 alia_shell_destroy(alia_shell* shell)
 {
     ALIA_ASSERT(shell);
-    if (shell->text_engine)
+    if (shell->msdf_engine)
     {
-        alia_msdf_destroy_text_engine(shell->text_engine);
-        shell->text_engine = nullptr;
+        alia_msdf_destroy_text_engine(shell->msdf_engine);
+        shell->msdf_engine = nullptr;
     }
-    shell->atlas_rgb.clear();
     delete shell;
 }
 
@@ -244,84 +271,117 @@ alia_shell_ui_controller(alia_shell* shell)
     return alia_ui_controller{shell_controller, shell};
 }
 
-alia_msdf_text_engine*
-alia_shell_text_engine(alia_shell* shell)
+void
+alia_shell_set_typefaces(
+    alia_shell* shell,
+    alia_ui_system* ui,
+    alia_surface_kind kind,
+    alia_typeface_id const* typefaces)
 {
     ALIA_ASSERT(shell);
-    return shell->text_engine;
-}
-
-size_t
-alia_shell_typeface_count(alia_shell* shell)
-{
-    ALIA_ASSERT(shell);
-    return shell->typefaces.size();
+    ALIA_ASSERT(ui);
+    ALIA_ASSERT(kind < ALIA_SURFACE_KIND_COUNT);
+    ALIA_ASSERT(typefaces);
+    std::copy(
+        typefaces,
+        typefaces + ALIA_SHELL_TYPEFACE_ROLE_COUNT,
+        shell->typefaces[kind]);
+    alia_ui_set_default_font(
+        ui,
+        kind,
+        alia_font{
+            .typeface = typefaces[ALIA_SHELL_TYPEFACE_SANS],
+            .size = k_default_font_size});
 }
 
 alia_typeface_id
-alia_shell_typeface(alia_shell* shell, size_t index)
+alia_shell_typeface(
+    alia_shell const* shell,
+    alia_surface_kind kind,
+    alia_shell_typeface_role role)
 {
     ALIA_ASSERT(shell);
-    ALIA_ASSERT(index < shell->typefaces.size());
-    return shell->typefaces[index];
+    ALIA_ASSERT(kind < ALIA_SURFACE_KIND_COUNT);
+    ALIA_ASSERT(role < ALIA_SHELL_TYPEFACE_ROLE_COUNT);
+    return shell->typefaces[kind][role];
+}
+
+alia_typeface_id
+alia_shell_current_typeface(
+    alia_shell const* shell,
+    alia_ui_context* ctx,
+    alia_shell_typeface_role role)
+{
+    ALIA_ASSERT(ctx);
+    return alia_shell_typeface(
+        shell, alia_ctx_geometry(ctx)->surface_kind, role);
 }
 
 bool
-alia_shell_setup_text(
+alia_shell_setup_msdf_text(
     alia_shell* shell,
     alia_ui_system* ui,
     alia_msdf_atlas_rle const* atlas_rle,
     alia_msdf_font_description const* font_descriptions,
-    size_t font_count,
-    size_t default_font_index)
+    size_t font_count)
 {
     ALIA_ASSERT(shell);
     ALIA_ASSERT(ui);
     ALIA_ASSERT(atlas_rle);
     ALIA_ASSERT(font_descriptions);
     ALIA_ASSERT(font_count > 0);
-    ALIA_ASSERT(default_font_index < font_count);
     alia_renderer_ops const* gpu
         = alia_ui_system_get_renderer(ui, ALIA_SURFACE_KIND_GPU);
-    ALIA_ASSERT(gpu->upload_msdf_atlas);
+    if (!gpu->upload_msdf_atlas)
+        return false;
 
-    alia_shell_teardown_text(shell, ui);
+    ALIA_ASSERT(!shell->msdf_engine);
 
-    shell->atlas_rgb.resize(atlas_rle->decompressed_size);
+    // The renderer copies the atlas, so it's only needed for the upload.
+    std::vector<std::uint8_t> atlas_rgb(atlas_rle->decompressed_size);
     alia_msdf_decompress_atlas_rle(
-        atlas_rle, shell->atlas_rgb.data(), shell->atlas_rgb.size());
-
+        atlas_rle, atlas_rgb.data(), atlas_rgb.size());
     alia_msdf_atlas_image const atlas_image = {
-        .rgb = shell->atlas_rgb.data(),
+        .rgb = atlas_rgb.data(),
         .width = atlas_rle->width,
         .height = atlas_rle->height,
     };
     gpu->upload_msdf_atlas(gpu->user, &atlas_image);
 
-    shell->text_engine
+    shell->msdf_engine
         = alia_msdf_create_text_engine(font_descriptions, font_count);
+    if (!shell->msdf_engine)
+        return false;
 
-    // Register every MSDF font as a core typeface, then make the requested one
-    // (at a fixed size) the default font for GPU surfaces, which MSDF text
-    // serves.
-    if (shell->text_engine)
+    shell->msdf_typefaces.reserve(font_count);
+    for (size_t i = 0; i < font_count; ++i)
     {
-        shell->typefaces.reserve(font_count);
-        for (size_t i = 0; i < font_count; ++i)
-        {
-            shell->typefaces.push_back(
-                alia_msdf_register_typeface(ui, shell->text_engine, i));
-        }
-
-        alia_ui_set_default_font(
-            ui,
-            ALIA_SURFACE_KIND_GPU,
-            alia_font{
-                .typeface = shell->typefaces[default_font_index],
-                .size = 15.f});
+        shell->msdf_typefaces.push_back(
+            alia_msdf_register_typeface(ui, shell->msdf_engine, i));
     }
+    return true;
+}
 
-    return shell->text_engine != nullptr;
+alia_msdf_text_engine*
+alia_shell_msdf_text_engine(alia_shell* shell)
+{
+    ALIA_ASSERT(shell);
+    return shell->msdf_engine;
+}
+
+size_t
+alia_shell_msdf_typeface_count(alia_shell* shell)
+{
+    ALIA_ASSERT(shell);
+    return shell->msdf_typefaces.size();
+}
+
+alia_typeface_id
+alia_shell_msdf_typeface(alia_shell* shell, size_t index)
+{
+    ALIA_ASSERT(shell);
+    ALIA_ASSERT(index < shell->msdf_typefaces.size());
+    return shell->msdf_typefaces[index];
 }
 
 void
@@ -330,34 +390,45 @@ alia_shell_teardown_text(alia_shell* shell, alia_ui_system* ui)
     ALIA_ASSERT(shell);
     ALIA_ASSERT(ui);
 
-    // Clear any standard icons that use the shell's typefaces, since they're
-    // about to go away along with the engine.
-    for (alia_standard_icon which = 0; which != ALIA_STANDARD_ICON_COUNT;
-         ++which)
+    for (alia_surface_kind kind = 0; kind != ALIA_SURFACE_KIND_COUNT; ++kind)
     {
-        alia_icon icon;
-        if (alia_standard_icon_get(ui, ALIA_SURFACE_KIND_GPU, which, &icon)
-            && std::find(
-                   shell->typefaces.begin(),
-                   shell->typefaces.end(),
-                   icon.typeface)
-                   != shell->typefaces.end())
+        // Clear any standard icons that use the shell's typefaces, since
+        // they're about to go away.
+        alia_typeface_id const* const stock = shell->typefaces[kind];
+        alia_typeface_id const* const stock_end
+            = stock + ALIA_SHELL_TYPEFACE_ROLE_COUNT;
+        for (alia_standard_icon which = 0; which != ALIA_STANDARD_ICON_COUNT;
+             ++which)
         {
-            alia_standard_icon_clear(ui, ALIA_SURFACE_KIND_GPU, which);
+            alia_icon icon;
+            if (alia_standard_icon_get(ui, kind, which, &icon)
+                && (std::find(stock, stock_end, icon.typeface) != stock_end
+                    || std::find(
+                           shell->msdf_typefaces.begin(),
+                           shell->msdf_typefaces.end(),
+                           icon.typeface)
+                           != shell->msdf_typefaces.end()))
+            {
+                alia_standard_icon_clear(ui, kind, which);
+            }
         }
+
+        std::fill(
+            shell->typefaces[kind],
+            shell->typefaces[kind] + ALIA_SHELL_TYPEFACE_ROLE_COUNT,
+            ALIA_TYPEFACE_ID_INVALID);
+        alia_ui_set_default_font(
+            ui,
+            kind,
+            alia_font{.typeface = ALIA_TYPEFACE_ID_INVALID, .size = 0.f});
     }
 
-    if (shell->text_engine)
+    if (shell->msdf_engine)
     {
-        alia_msdf_destroy_text_engine(shell->text_engine);
-        shell->text_engine = nullptr;
+        alia_msdf_destroy_text_engine(shell->msdf_engine);
+        shell->msdf_engine = nullptr;
     }
-    shell->typefaces.clear();
-    alia_ui_set_default_font(
-        ui,
-        ALIA_SURFACE_KIND_GPU,
-        alia_font{.typeface = ALIA_TYPEFACE_ID_INVALID, .size = 0.f});
-    shell->atlas_rgb.clear();
+    shell->msdf_typefaces.clear();
 }
 
 void

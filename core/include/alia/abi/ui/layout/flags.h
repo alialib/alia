@@ -93,10 +93,10 @@ typedef uint32_t alia_layout_flags_t;
 #define ALIA_LAYOUT_FLAGS(X)                                                  \
     ALIA_LAYOUT_PLACEMENT_FLAGS(X)                                            \
     ALIA_LAYOUT_CONTAINER_FLAGS(X)                                            \
-    /* For nodes that wouldn't normally do so, the PROVIDE_BOX flag tells */  \
-    /* the container to provide its box back to the component code for */     \
+    /* For nodes that wouldn't normally do so, the REPORT_BOX flag tells */   \
+    /* the container to report its box back to the component code for */      \
     /* consumption. */                                                        \
-    X(0b0100000000000000000000000000, PROVIDE_BOX)
+    X(0b0100000000000000000000000000, REPORT_BOX)
 
 enum
 {

@@ -108,6 +108,11 @@ builder_push_translation(alia_display_list_builder& builder, alia_vec2f delta);
 
 // Push a SCROLL scope. `viewport` is in the current local coordinates. Call
 // this before the geometry offset is shifted into the content frame.
+// `native` says whether the platform scrolls the container (i.e., whether the
+// current surface has `ALIA_SURFACE_CAP_NATIVE_SCROLL`). In that case,
+// `platform_scrollbars` gives the colors for the platform's own scrollbars, or
+// it's NULL to hide them (e.g., because the app draws its own). Otherwise,
+// it's ignored.
 void
 builder_push_scroll(
     alia_display_list_builder& builder,
@@ -117,7 +122,8 @@ builder_push_scroll(
     alia_vec2f content_size,
     alia_vec2f offset,
     uint8_t scrollable_axes,
-    bool native);
+    bool native,
+    alia_scrollbar_colors const* platform_scrollbars);
 
 // Push an OVERLAY scope for the current surface.
 void

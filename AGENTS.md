@@ -38,15 +38,44 @@ The documentation in `legacy/docs/` describes the API of previous generations
 of Alia. Don't treat it as a description of the current code. It's only a
 reference for concepts, writing style and example code.
 
+# AI Tiers
+
+The "AI Usage" section of the README describes tiers of AI involvement. "Source
+Layout" explains what parts of the code fall under each tier. Check the tier of
+anything you edit, since it determines how much care and review the change
+needs. The tiers are ordered by how much of the work a human does, not by
+quality:
+
+- **handwritten** - written by a human - Don't write original content here. You
+  act as an editor here. You should check them for consistency and are allowed
+  to make minor corrections (e.g., to fix typos) or add brief notes that
+  suggest improvements. These will be reviewed and acted on if appropriate.
+- **owned** - A human owns every line and every design decision. You may
+  write code here, but it will be reviewed carefully and must meet human
+  standards. Discuss design decisions rather than making them.
+- **monitored** - AI-driven, with a human watching the direction and
+  checking the results
+- **delegated** - AI-maintained, according to contraints and specifications -
+  This never extends to changing an interface in a higher tier (e.g., a core
+  API that a driver uses). Raise the need for such a change instead.
+- **vibe** - You have free rein here. It is an experimental probe. You are free
+  to make what internal decisions are best to explore the space. Quality
+  matters only to the extent that it could someday be elevated to a higher
+  tier. Your primary focus is on producing visible results (demos) and
+  reporting findings that are relevant to the design of the main library.
+
+`legacy/` doesn't have a tier, but you are encouraged to suggest
+deletions/moves where they are appopriate.
+
 # Build Environment and Execution
 
 A build directory is already set up in `build/Release`. To build it, use
 `scripts/build.bat` from a normal Windows command prompt. It will take care of
 setting up the Visual Studio environment and invoking CMake. It takes a target
 as its own argument. Right now most development is done around the
-`alia_widget_gallery` demo/sandbox target, e.g.:
+`alia_widgets_sandbox` target, e.g.:
 
-`c:\dev\alialib\alia\scripts\build.bat alia_widget_gallery`
+`c:\dev\alialib\alia\scripts\build.bat alia_widgets_sandbox`
 
 # Comments
 
@@ -107,3 +136,14 @@ commit your work myself. In extraordinary circumstances where you feel that
 non-read-only Git activity is called for on your part, please make the request
 very explicit and obvious. Even then, the work should still be on the local
 repo. NEVER PUSH!
+
+The one standing exception is moving files, so that moves show up as renames:
+
+- If you move a file and also edit it, use `git mv`. The rename is staged and
+  your edits aren't, so they can be reviewed separately.
+- If you move a file without editing it, use a plain move followed by
+  `git add -N <new path>`. This records the new path without staging any
+  content, so `git status` shows an unstaged rename. (It also works for files
+  that already have staged changes, which stay staged under the old path.)
+
+Don't stage anything else.

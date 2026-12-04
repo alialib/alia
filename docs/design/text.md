@@ -48,6 +48,19 @@ Known issues:
 - **Rounded metrics** - The canvas reports font bounding box metrics in whole
   pixels, while CSS lays text out with the unrounded metrics, so baselines can
   be off by a fraction of a pixel.
-- **Embedded GPU surfaces** - Text inside GPU surfaces embedded in a DOM
-  surface needs a separate (MSDF) engine and default font for GPU surfaces.
-  (See "Stock fonts" in [shell.md](shell.md).)
+
+## Text on more than one kind of surface
+
+Each kind of surface is generally served by a different text engine (e.g., on
+the web, the DOM text engine for DOM surfaces and the MSDF engine for embedded
+GPU surfaces), so a typeface can only be used on the kinds of surface that its
+engine serves. When content enters a surface of a different kind, the active
+font is reset to that kind's default font. The shell provides its stock
+typefaces for each kind of surface (see "Stock fonts" in
+[platform.md](platform.md)).
+
+Since text is measured on refresh passes and drawn on later passes, content
+has to see the same kind of surface on every pass. That's why surfaces must be
+pushed on every pass, including refresh passes, where their bounds aren't
+known yet (see `alia_geometry_push_surface`). Otherwise, text would be
+measured with one engine and drawn with another.

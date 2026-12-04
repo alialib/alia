@@ -187,7 +187,7 @@ typedef struct alia_flow_fragment_emitter
         run_stack[ALIA_FLOW_EMITTER_RUN_STACK_CAPACITY];
     int run_stack_depth;
     // child gap from the enclosing flow; used when emitting siblings inside
-    // pass-through wrappers such as edge_offsets.
+    // pass-through wrappers such as insets.
     float child_gap;
 } alia_flow_fragment_emitter;
 

@@ -30,7 +30,7 @@ TEST_CASE("layout edge offsets")
 {
     alia_box box;
     run_layout_case(alia_vec2f_make(100.f, 100.f), [&](ui_context ctx) {
-        edge_offsets(
+        inset(
             ctx, alia_edge_offsets_make_trbl(10.f, 10.f, 10.f, 10.f), [&]() {
                 test_leaf(ctx, alia_vec2f_make(50.f, 50.f), FILL, &box);
             });
@@ -73,7 +73,7 @@ TEST_CASE("layout edge offsets with flags")
 {
     alia_box box;
     run_layout_case(alia_vec2f_make(100.f, 100.f), [&](ui_context ctx) {
-        edge_offsets(
+        inset(
             ctx,
             alia_edge_offsets_make_trbl(10.f, 10.f, 10.f, 10.f),
             ALIGN_LEFT,
@@ -148,6 +148,26 @@ TEST_CASE("layout apply_layout length opens min_axis_size")
     });
     CHECK(check_box_eq(
         after, alia_vec2f_make(30.f, 0.f), alia_vec2f_make(10.f, 10.f)));
+}
+
+TEST_CASE("layout apply_layout length combines with flags")
+{
+    alia_box after;
+    layout_flag_set inner_flags = NO_FLAGS;
+    run_layout_case(alia_vec2f_make(100.f, 50.f), [&](ui_context ctx) {
+        row(ctx, [&]() {
+            apply_layout(
+                ctx, ALIGN_TOP | length(30.f), [&](layout_flag_set flags) {
+                    inner_flags = flags;
+                    test_leaf(ctx, alia_vec2f_make(5.f, 5.f), flags | FLUSH);
+                });
+            test_leaf(ctx, alia_vec2f_make(10.f, 10.f), FLUSH, &after);
+        });
+    });
+    CHECK(check_box_eq(
+        after, alia_vec2f_make(30.f, 0.f), alia_vec2f_make(10.f, 10.f)));
+    // The size lives on the wrapper, so AXIS_RELATIVE_SIZE isn't passed in.
+    CHECK(raw_code(inner_flags) == raw_code(ALIGN_TOP));
 }
 
 TEST_CASE("layout separator content size is axis-relative")

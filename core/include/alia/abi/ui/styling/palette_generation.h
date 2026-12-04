@@ -7,15 +7,6 @@
 
 ALIA_EXTERN_C_BEGIN
 
-// UI lightness mode (light or dark surface)
-enum alia_ui_lightness_mode
-{
-    // dark text on light background
-    ALIA_UI_LIGHT_MODE = 0,
-    // light text on dark background
-    ALIA_UI_DARK_MODE = 1
-};
-
 // recipe fields - Mode-symmetric generative knobs. Light/dark is chosen at
 // `alia_palette_generate` time. The same recipe flips to an analogous palette.
 //
@@ -75,11 +66,14 @@ alia_palette_recipe_seed_hue(alia_palette_recipe* recipe, float hue_degrees);
 void
 alia_palette_recipe_seed_color(alia_palette_recipe* recipe, alia_srgb8 color);
 
-// Fill `out` colors from `recipe` and `dark`. `recipe` may be null to use
-// `alia_palette_recipe_default()`. Does not touch vars or seeds.
+// Fill the colors of `out` from `recipe` in the lightness mode `mode`.
+// `recipe` may be null to use `alia_palette_recipe_default()`. This doesn't
+// touch vars or seeds.
 void
 alia_palette_generate(
-    alia_palette* out, alia_palette_recipe const* recipe, bool dark);
+    alia_palette* out,
+    alia_palette_recipe const* recipe,
+    alia_ui_lightness_mode mode);
 
 // Return the default swatch recipe.
 alia_swatch_recipe
@@ -91,7 +85,7 @@ alia_palette_from_swatches(
     alia_palette* out,
     alia_srgb8 const* colors,
     int count,
-    bool dark,
+    alia_ui_lightness_mode mode,
     alia_swatch_recipe const* recipe);
 
 // Shift SURFACE toward TEXT by `delta_l` (positive raises the surface). WELL

@@ -6,6 +6,7 @@
 #include <alia/abi/ui/system/work.h>
 #include <alia/impl/events.hpp>
 #include <alia/kernel/flow/dispatch.h>
+#include <alia/kernel/timing.h>
 #include <alia/ui/system/internal_api.h>
 #include <alia/ui/system/work_internal.h>
 #include <alia/ui/trace_internal.h>
@@ -69,15 +70,6 @@ apply_pointer_state_from_event(alia_ui_system& ui, alia_event const& ev)
 }
 
 } // namespace
-
-bool
-timer_is_due(ui_system const& ui)
-{
-    if (ui.kernel.timer_requests.empty())
-        return false;
-    auto const& top = ui.kernel.timer_requests.top();
-    return static_cast<int64_t>(ui.kernel.tick_count - top.fire_time) >= 0;
-}
 
 bool
 evaluate_refresh_hook_policy(ui_system& ui, alia_ui_refresh_hook_policy mode)
@@ -295,8 +287,7 @@ alia_ui_system_begin_update(alia_ui_system* ui)
 
     alia_ui_system_poll_clock(ui);
 
-    ++ui->kernel.timer_event_cycle;
-    ui->kernel.update_timer_cycle = ui->kernel.timer_event_cycle;
+    alia::begin_timer_cycle(ui->kernel);
 
     // TODO: This really doesn't belong here.
     if (ui->event_queue.empty())
@@ -311,12 +302,12 @@ alia_ui_work_step(alia_ui_system* ui)
     if (alia::drain_one_queued_event(*ui))
         return ALIA_UI_WORK_STEP_INPUT;
 
-    if (alia::timer_is_due(*ui))
-    {
-        alia::process_due_timers(
-            *ui, ui->kernel.tick_count, ui->kernel.update_timer_cycle);
+    // Timers that were started during this update can't fire until the next
+    // one (even if they're already due), so if those are the only ones that
+    // are due, there's no work left to do now. (Otherwise, this would report
+    // timer work forever.)
+    if (alia::has_due_timers(ui->kernel) && alia::deliver_due_timers(*ui))
         return ALIA_UI_WORK_STEP_TIMER;
-    }
 
     return ALIA_UI_WORK_STEP_IDLE;
 }
@@ -334,7 +325,7 @@ alia_ui_needs_tick(alia_ui_system* ui)
     ALIA_ASSERT(ui);
     if (!ui->event_queue.empty())
         return true;
-    if (alia::timer_is_due(*ui))
+    if (alia::has_due_timers(ui->kernel))
         return true;
     if (ui->kernel.dirty)
         return true;
@@ -353,11 +344,8 @@ alia_ui_next_wake_ns(alia_ui_system* ui, alia_nanosecond_count* out_wake_ns)
         return true;
     }
 
-    if (!ui->kernel.timer_requests.empty())
-    {
-        *out_wake_ns = ui->kernel.timer_requests.top().fire_time;
+    if (alia::next_timer_fire_time(ui->kernel, out_wake_ns))
         return true;
-    }
 
     return false;
 }

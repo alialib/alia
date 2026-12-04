@@ -23,7 +23,7 @@ static_assert(sizeof(alia::scope_build_state) % ALIA_MIN_ALIGN == 0);
 static_assert(sizeof(alia_display_scope) == 48);
 static_assert(sizeof(alia_display_scope_item) == 24);
 static_assert(sizeof(alia_display_clip) == 24);
-static_assert(sizeof(alia_display_scroll) == 56);
+static_assert(sizeof(alia_display_scroll) == 64);
 static_assert(sizeof(alia_display_surface) == 72);
 static_assert(sizeof(alia_element_id) == 16);
 static_assert(sizeof(alia_display_element) == 40);
@@ -428,7 +428,8 @@ builder_push_scroll(
     alia_vec2f content_size,
     alia_vec2f offset,
     uint8_t scrollable_axes,
-    bool native)
+    bool native,
+    alia_scrollbar_colors const* platform_scrollbars)
 {
     alia_display_scope& scope = append_scope(r, ALIA_SCOPE_KIND_SCROLL);
     alia_scope_index const index = r.current_scope;
@@ -444,7 +445,12 @@ builder_push_scroll(
             .offset = offset,
             .scope = index,
             .scrollable_axes = scrollable_axes,
-            .native = static_cast<uint16_t>(native ? 1 : 0),
+            .native = static_cast<uint8_t>(native ? 1 : 0),
+            .platform_scrollbars
+            = static_cast<uint8_t>(native && platform_scrollbars ? 1 : 0),
+            .scrollbar_colors = native && platform_scrollbars
+                                  ? *platform_scrollbars
+                                  : alia_scrollbar_colors{},
         });
 
     scope.detail = r.scroll_count;

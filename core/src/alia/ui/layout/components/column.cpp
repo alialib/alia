@@ -107,11 +107,11 @@ column_assign_boxes(
         baseline,
         {scratch.max_width, scratch.total_height},
         scratch.baseline);
-    if ((column.flags & ALIA_PROVIDE_BOX) != 0)
+    if ((column.flags & ALIA_REPORT_BOX) != 0)
     {
-        alia_box* provided_box = arena_alloc<alia_box>(ctx->arena);
-        provided_box->min = box.min + assignment.min;
-        provided_box->size = assignment.size;
+        alia_box* reported_box = arena_alloc<alia_box>(ctx->arena);
+        reported_box->min = box.min + assignment.min;
+        reported_box->size = assignment.size;
     }
     float const total_extra_space
         = (std::max) (0.f, assignment.size.y - scratch.total_height);

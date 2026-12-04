@@ -25,19 +25,19 @@ labeled_bool_control(
     alia_element_id id{};
     float const spacing = alia_spacing_active(ctx);
     row(ctx,
-        provide_box(row_box),
+        report_box(row_box),
         add_default_x_alignment(layout, ALIGN_LEFT),
         [&]() {
             id = std::forward<Control>(control)();
 
-            alia_layout_edge_offsets_begin(
+            alia_layout_inset_begin(
                 ctx, alia_edge_offsets{0, spacing, spacing, spacing}, 0);
             alia_text(
                 ctx,
                 raw_code(FLUSH | CENTER_Y),
                 alia_text_literal(label),
                 nullptr);
-            alia_layout_edge_offsets_end(ctx);
+            alia_layout_inset_end(ctx);
 
             alia_element_box_region(
                 ctx, id, &row_box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);

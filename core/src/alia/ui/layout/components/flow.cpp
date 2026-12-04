@@ -595,11 +595,11 @@ flow_assign_boxes(
         = {{x_placement.offset, y_placement.offset},
            {x_placement.size, y_placement.size}};
 
-    if ((flow.flags & ALIA_PROVIDE_BOX) != 0)
+    if ((flow.flags & ALIA_REPORT_BOX) != 0)
     {
-        alia_box* provided_box = arena_alloc<alia_box>(ctx->arena);
-        provided_box->min = box.min + placement.min;
-        provided_box->size = placement.size;
+        alia_box* reported_box = arena_alloc<alia_box>(ctx->arena);
+        reported_box->min = box.min + placement.min;
+        reported_box->size = placement.size;
     }
 
     int const fragment_count = scratch.fragment_count;

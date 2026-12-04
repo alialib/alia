@@ -44,17 +44,68 @@ honest and leaves the door open for using Alia in other low-level languages.
 **Documentation/Tooling** - Support visual illustration and inspection of
 layout results, component trees, internal state, signal data flow, etc.
 
-## Future Goals
+### Non-Goals for Now
 
 **i18n, l10n, a11y, IME, etc.** - While there might be a prototype or two to
 demonstrate what's possible, these aren't early requirements for Alia.
 
+## AI Usage
+
+This project has a broad scope and is currently a single-person effort. It has
+decades of human insight and experience behind it, but the current vision is
+too ambitious for one person to implement alone. As such, it makes intentional
+use of AI, where the core architecture and code stay human-authored while AI is
+allowed to maintain auxiliary pieces.
+
+The following tiers of AI usage are defined. The "Source Layout" section below
+gives the current breakdown of the code into these tiers. This is all meant to
+transparently capture the current compromises rather than to prescribe what is
+correct. Ideally, many things would move up the ladder.
+
+* **[handwritten]** - *purely human-written*: This applies to anything
+  non-mechanical that is meant for human eyes: this README and (eventually)
+  guides, introductions, and illustrative code samples - The idea here is that
+  if you are writing something for humans to read, you should take the time to
+  write it yourself. You can consult AI to help improve your work, but once the
+  AI starts doing this work itself, it's hard to recover the human feel.
+
+* **[owned]** - *intentional, human-quality*: This applies to anything that
+  defines the actual mechanics of the library and how it feels to use it: the
+  core code/architecture/APIs, the C++ API, examples, reference documentation,
+  etc. AI is allowed to write things here, but when it does, humans must review
+  it carefully and maintain it at human levels of quality. Design decisions can
+  be discussed but should always be made by humans. AI use here should
+  essentially be a faster way of arriving at the same (or better) code.
+
+* **[monitored]** - *largely AI-written but closely monitored*: This is
+  essentially a weaker form of "owned" that is accepted as a compromise for
+  now. It applies to support infrastructure or anything that is highly in-flux
+  (e.g., internal design documents). These are important but secondary to the
+  actual core code and architecture. Maintaining human-level quality in these
+  areas is less important than building the larger vision.
+
+* **[delegated]** - *AI-maintained, with constraints and specifications*: This
+  largely describes the platform drivers and renderers. There is little human
+  oversight of the code, but AI is implementing prescribed interfaces and
+  specifications (from higher tiers) using well-known platform APIs. This is
+  the area where AI performs the strongest compared with a single human
+  developer, and risk is mitigated by encapsulation. Delegated code only
+  communicates with the core through well-defined public APIs in the core. When
+  work by an AI exposes the need for a change to a core API, that change is
+  naturally pushed up the ladder.
+
+* **[vibe]** - *AI-maintained, with no human oversight* - These are experiments
+  or probes where AI has free rein. They are meant to explore what is possible
+  with Alia and foster design discussions or prototypes that might later move
+  up the ladder.
+
 ## Source Layout
 
-- `core/` - the C ABI and its C++ implementation
-- `apis/cpp/` - idiomatic C++ API
-- `drivers/` - platform hosts (including the DOM driver) and GPU renderers
-- `examples/` - desktop and web demos
+### The Actual Library
+
+- `core/` *[owned]* - the C ABI and its C++ implementation
+- `apis/cpp/` *[owned]* - idiomatic C++ API
+- `examples/` *[owned]* - stand-alone examples
 
 The core and C++ API share the same internal organization:
 
@@ -64,5 +115,59 @@ The core and C++ API share the same internal organization:
 - `base/` - foundational code, independent of the Alia model: geometry, color,
   arenas, stacks, flag sets, etc.
 
-Note that `legacy/` holds code from previous generations of Alia that is still
-waiting to be ported. It's not part of the build.
+#### The Platform
+
+- `shell/` *[owned]* - a lightweight application framework built around the
+  core that aims to provide a cross-platform, browser-like feel - It is
+  designed for cases where you aren't bringing your own windowing code or event
+  loops and you just want somewhere for your Alia component code to run. It
+  provides stock fonts and icons. On the desktop, it uses native APIs and can
+  mimic many familar browser behaviors and shortcuts. On the web, it can do
+  both DOM rendering and GPU rendering and defers. This is what Alia uses to
+  build most of its examples.
+
+#### Documentation
+
+- `README.md` *[handwritten]* - This is the only external-facing documentation
+  that exists so far for this generation of Alia.
+
+### Development Aids
+
+- `docs/design/` *[monitored]* - rapidly-evolving documents guiding the design
+  and development of Alia
+- `sandboxes/` *[monitored]* - low-stakes playgrounds for testing and observing
+  active development work
+
+### Infrastructure
+
+- `tests/`
+  - `core/abi/` *[monitored]* - actual C code that tests the ABI
+  - `core/impl/` *[monitored]* - C++ tests of the core, with internal access
+  - `apis/cpp/` *[monitored]* - tests of the C++ API
+  - `drivers/platforms/dom/` *[delegated]* - driver tests
+  - `support/` *[monitored]* - supporting test rigs
+
+- `tools/` *[delegated]* - largely experimental asset pipelines for supporting
+  the examples - These run as part of the build process for non-core parts of
+  Alia. Their quality is judged on their output rather than their code.
+
+- `benchmarks/` *[monitored]* - very preliminary benchmarks against the core
+- `cmake/` *[monitored]* - CMake utilities
+- `scripts/` *[monitored]* - various utility scripts
+
+### Experimental
+
+- `labs/` *[vibe]* - vibe-coded experiments to see how well the core
+  architecture can accommodate new features or integrations with new
+  technologies (e.g., the "non-goals for now"). They aren't meant to be used by
+  anyone. They provide visible demos of what is possible and feedback about
+  what needs to change in the core to better accommodate the feature.
+
+### Other
+
+`legacy/` - This is code from the previous generation of Alia that doesn't yet
+have a replacemnt in the current generation and is kept for reference. It
+doesn't have a tier because it is delete-only.
+
+Anything else that is not specifically mentioned above is considered to be in
+the *[owned]* tier by default.

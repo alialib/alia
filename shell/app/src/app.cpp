@@ -8,6 +8,11 @@
 #include <alia/shell/shell.h>
 
 #include <cstring>
+#include <string>
+
+#ifdef __EMSCRIPTEN__
+#include <alia/platforms/dom/text_engine.h>
+#endif
 
 #if defined(ALIA_SHELL_BACKEND_D3D11)
 #include <alia/platforms/win32/host.h>
@@ -20,6 +25,10 @@
 #endif
 
 namespace {
+
+// directory (relative to the page) that web fonts are loaded from - This is
+// where `alia_configure_web_app` puts them.
+char const* const k_web_font_prefix = "fonts/";
 
 struct alia_app_state
 {
@@ -60,14 +69,11 @@ bootstrap_host(alia_app_config const& config, alia_app_state* state)
         return false;
 
     alia_host_open_config const open_config = {
+        .ui = state->ui,
         .title = config.title,
         .window_state = config.window_state,
         .window_options = config.window_options,
-#if defined(ALIA_SHELL_BACKEND_GL)
-        .canvas_selector = config.canvas_selector,
-#else
-        .canvas_selector = nullptr,
-#endif
+        .root_selector = config.root_selector,
     };
     if (!alia_host_open(state->host, &open_config))
     {
@@ -104,6 +110,11 @@ attach_renderer(alia_app_state* state)
         alia_win32_host_device(win32),
         alia_win32_host_context(win32));
 #else
+    // Without a GPU (i.e., on the web without WebGL 2), there's no renderer,
+    // and GPU surfaces are left blank.
+    if (!alia_host_has_gpu(state->host))
+        return true;
+
     alia_struct_spec const renderer_spec = alia_gl_renderer_object_spec();
     state->renderer_storage = alia_object_alloc(renderer_spec);
     if (!state->renderer_storage)
@@ -263,29 +274,61 @@ alia_app_ui(alia_app* app)
     return as_state(app)->ui;
 }
 
+alia_shell*
+alia_app_shell(alia_app* app)
+{
+    return as_state(app)->shell;
+}
+
 bool
 alia_app_setup_stock_text(alia_app* app)
 {
     alia_app_state* state = as_state(app);
-    return alia_shell_setup_stock_text(state->shell, state->ui);
-}
-
-alia_msdf_text_engine*
-alia_app_text_engine(alia_app* app)
-{
-    return alia_shell_text_engine(as_state(app)->shell);
-}
-
-size_t
-alia_app_typeface_count(alia_app* app)
-{
-    return alia_shell_typeface_count(as_state(app)->shell);
+    bool ok = true;
+    if (state->renderer)
+        ok = alia_shell_setup_stock_gpu_text(state->shell, state->ui);
+#ifdef __EMSCRIPTEN__
+    alia_shell_setup_stock_dom_text(
+        state->shell,
+        state->ui,
+        alia_host_dom_text_engine(state->host),
+        k_web_font_prefix);
+#endif
+    return ok;
 }
 
 alia_typeface_id
-alia_app_typeface(alia_app* app, size_t index)
+alia_app_add_web_font(
+    alia_app* app, char const* family, char const* font_id, int weight)
 {
-    return alia_shell_typeface(as_state(app)->shell, index);
+#ifdef __EMSCRIPTEN__
+    alia_app_state* state = as_state(app);
+    std::string const src = std::string(k_web_font_prefix) + font_id + ".ttf";
+    // The DOM text engine takes the family in CSS syntax, where some names
+    // (e.g., ones with words that start with digits) must be quoted.
+    std::string const css_family = std::string("\"") + family + "\"";
+    return alia_dom_text_engine_add_typeface(
+        alia_host_dom_text_engine(state->host),
+        state->ui,
+        alia_dom_font{
+            .family = css_family.c_str(),
+            .src = src.c_str(),
+            .weight = weight,
+            .italic = false,
+            .display = ALIA_DOM_FONT_DISPLAY_AUTO});
+#else
+    (void) app;
+    (void) family;
+    (void) font_id;
+    (void) weight;
+    return ALIA_TYPEFACE_ID_INVALID;
+#endif
+}
+
+alia_typeface_id
+alia_app_msdf_typeface(alia_app* app, size_t index)
+{
+    return alia_shell_msdf_typeface(as_state(app)->shell, index);
 }
 
 void

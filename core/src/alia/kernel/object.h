@@ -66,12 +66,9 @@ struct alia_kernel
         std::vector<alia_kernel_timer_request>,
         alia_kernel_timer_request_compare>
         timer_requests;
-    // timer event cycle counter - This prevents timer requests from being
-    // serviced in the same frame that they're requested (which could throw
-    // the event handler into a loop).
-    uint64_t timer_event_cycle = 0;
-    // timer dispatch cycle for the current update frame
-    uint64_t update_timer_cycle = 0;
+    // timer cycle counter - Timers can't fire in the cycle that they're
+    // started in. (See `alia/kernel/timing.h`.)
+    uint64_t timer_cycle = 0;
 
     // set when component state changes and cleared when a refresh completes
     bool dirty = true;

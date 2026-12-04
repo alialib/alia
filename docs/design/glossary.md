@@ -269,6 +269,20 @@ clipboard)
 state, an application's own data) - Systems and contexts have parallel
 structures, but the system is persistent while the context is pass-local.
 
+## The platform (provisional)
+
+**platform** - the portable environment that an Alia application runs in (its
+window or page, its loop, stock assets and services) - It plays the role for
+an Alia app that the browser plays for a web app. Note that the core's
+platform interface (`alia_platform_ops`) currently uses the word in a narrower
+sense. See [platform.md](platform.md).
+
+**host** - a driver that provides a window (or a page) and a loop through the
+platform's host interface
+
+**shell** - the chrome that the platform wraps around an application's
+content (e.g., the underlay, padding and zoom)
+
 ## Writing conventions
 
 - "Alia" is capitalized in prose. (It's still stylized in lowercase in its

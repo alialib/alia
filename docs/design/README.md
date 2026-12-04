@@ -57,9 +57,12 @@ When the status of a document changes, update it here.
 | [cpp_api.md](cpp_api.md)               | partially implemented | direction and conventions of the C++ API: contexts, signals, actions, scoping and named arguments |
 | [external_integration.md](external_integration.md) | proposal  | integrating with existing applications and driving non-UI object-oriented libraries         |
 | [inspection.md](inspection.md)         | proposal              | the inspector: a code tree that follows execution, with structure and activity views of what each part holds and emits, and the shared notion of code sites |
+| [docs_app.md](docs_app.md)             | proposal              | the documentation and demonstration app: samples, the sample shell, galleries and pages, widget pages with style structures and measured costs, and the TODO apps |
 | [animation.md](animation.md)           | partially implemented | the animation system (transitions, flares and smoothers), its planned generalizations and animating layout changes |
 | [text.md](text.md)                     | partially implemented | goals for the text engine interface and the state of the MSDF and DOM text engines - Hit testing, carets, selection and complex text are not implemented. |
-| [shell.md](shell.md)                   | partially implemented | the shell and the plans for running it on the web (DOM host, WebGL mode, stock fonts, deferring to the browser) - The DOM host plans are not implemented. |
+| [platform.md](platform.md)             | partially implemented | the platform, the portable environment that an app runs in: its names, its scope, its structure (the host interface, services, pairings and the shell), the web and stock fonts - Running on the desktop and the web is implemented. The names, scope and structure are proposals, and switching modes live, deferring to the browser and the primary GPU surface hint are not implemented. |
+| [assets.md](assets.md)                 | partially implemented | where assets come from, the lines between what the core requires, what the shell prescribes and what the demos use, and where those lines currently leak |
+| [style_environment.md](style_environment.md) | proposal       | setting the style environment (palette, vars and seeds) for the whole UI between passes, and pushing scoped palettes within a pass |
 
 ## Unwritten topics
 
@@ -77,7 +80,8 @@ above or in [roadmap.md](roadmap.md).
 - input, focus and hit testing semantics (beyond what
   [display_lists.md](display_lists.md) and
   [passes_and_effects.md](passes_and_effects.md) cover)
-- the style system (and color programs)
+- the style system and color programs (the style environment is covered in
+  [style_environment.md](style_environment.md))
 - widget, material and style registration
 - tooling beyond the inspector (the inspector is covered in
   [inspection.md](inspection.md), and other ideas are items in

@@ -4,3 +4,5 @@ fonts:
     url: "https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Regular.ttf"
   - id: roboto_bold
     url: "https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Bold.ttf"
+  - id: roboto_mono
+    url: "https://raw.githubusercontent.com/googlefonts/RobotoMono/main/fonts/ttf/RobotoMono-Regular.ttf"

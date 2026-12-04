@@ -5,6 +5,7 @@
 #include <alia/abi/base/memory.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
+#include <alia/abi/ui/styling/environment.h>
 
 ALIA_EXTERN_C_BEGIN
 
@@ -78,6 +79,14 @@ alia_ui_metrics_changed(alia_ui_system* ui);
 // The next pass will see a new paint ID.
 void
 alia_ui_paint_changed(alia_ui_system* ui);
+
+// Get the style environment of `ui` (its palette, style variables and seeds).
+// TODO: Not this!
+// It can be modified directly, but after changing it, call
+// `alia_ui_paint_changed` so that the next pass sees the change. Note that the
+// environment is owned by `ui` and lives as long as it does.
+alia_style_environment*
+alia_ui_style_environment(alia_ui_system* ui);
 
 ALIA_EXTERN_C_END
 

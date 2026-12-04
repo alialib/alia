@@ -553,7 +553,7 @@ EM_JS(void, alia_js_dom_set_typeface_font, (
 
 // Register the font file at `src_utf8` as a face of `family_utf8` with the
 // given weight and style (like a CSS `@font-face` rule). The browser loads it
-// when it's first needed.
+// when it's first needed. The family is in CSS syntax, so it may be quoted.
 EM_JS(void, alia_js_add_font_face, (
     char const* family_utf8,
     char const* src_utf8,
@@ -561,8 +561,16 @@ EM_JS(void, alia_js_add_font_face, (
     int italic), {
     if (!document.fonts || typeof FontFace === "undefined") return;
     var src = UTF8ToString(src_utf8);
+    // `FontFace` takes the family name as plain text, so remove any quotes.
+    var family = UTF8ToString(family_utf8).trim();
+    // (Quotes are matched by code, since this is preprocessed as C.)
+    var first = family.charCodeAt(0);
+    if (family.length >= 2 && (first === 34 || first === 39)
+        && family.charCodeAt(family.length - 1) === first) {
+        family = family.slice(1, -1);
+    }
     var face = new FontFace(
-        UTF8ToString(family_utf8),
+        family,
         "url(" + JSON.stringify(src) + ")",
         {weight: String(weight), style: italic ? "italic" : "normal"});
     document.fonts.add(face);
@@ -665,8 +673,8 @@ EM_JS(void, alia_js_dom_set_paint_style, (
     }
 
     if (shape === 1) {
-        // Equilateral triangle pointing right at 0 deg (matching GPU shader).
-        el._aliaShapeClip = "polygon(15% 6.7%, 95% 50%, 15% 93.3%)";
+        // Equilateral triangle pointing up at 0 deg (matching GPU shader).
+        el._aliaShapeClip = "polygon(50% 5%, 93.3% 85%, 6.7% 85%)";
         s.clipPath = el._aliaShapeClip;
         s.border = "none";
         s.borderRadius = "0px";
@@ -703,12 +711,38 @@ EM_JS(void, alia_js_dom_set_hit_region, (int mount_id, uint32_t node_id, int fla
     el.style.pointerEvents = (flags & 1) ? "auto" : "none";
 });
 
-EM_JS(void, alia_js_dom_set_scroll_config, (int mount_id, uint32_t node_id, int axes), {
+// Configure a scroll container. Its scrollbars are hidden unless `show` is
+// set, in which case they get the given colors, packed as RGBA (with R in the
+// high byte).
+EM_JS(void, alia_js_dom_set_scroll_config, (
+    int mount_id,
+    uint32_t node_id,
+    int axes,
+    int show,
+    uint32_t thumb,
+    uint32_t track), {
     var m = Module._aliaDomMounts.get(mount_id);
     var el = m.nodes.get(node_id);
     if (!el) return;
     el.style.overflowX = (axes & 1) ? "auto" : "hidden";
     el.style.overflowY = (axes & 2) ? "auto" : "hidden";
+    function css(c) {
+        return "rgba(" + (c >>> 24) + "," + ((c >>> 16) & 255) + ","
+            + ((c >>> 8) & 255) + "," + ((c & 255) / 255) + ")";
+    }
+    el.style.scrollbarWidth = show ? "" : "none";
+    // Older versions of Safari only support hiding scrollbars through the
+    // `::-webkit-scrollbar` pseudo-element, which needs a style sheet rule.
+    if (!Module._aliaHiddenScrollbarRule) {
+        var sheet = document.createElement("style");
+        sheet.textContent
+            = "[data-alia-hide-scrollbars]::-webkit-scrollbar{display:none}";
+        document.head.appendChild(sheet);
+        Module._aliaHiddenScrollbarRule = true;
+    }
+    if (show) delete el.dataset.aliaHideScrollbars;
+    else el.dataset.aliaHideScrollbars = "";
+    el.style.scrollbarColor = show ? css(thumb) + " " + css(track) : "";
 });
 
 EM_JS(void, alia_js_dom_set_scroll_offset, (int mount_id, uint32_t node_id, float sx, float sy), {
@@ -990,6 +1024,71 @@ send_typeface_font(alia_web_dom_host* host, alia_typeface_id typeface)
 
 } // namespace
 
+namespace {
+
+// Pack `c` into a single integer for JS (with R in the high byte).
+uint32_t
+pack_rgba(alia_srgba8 c)
+{
+    return (uint32_t(c.r) << 24) | (uint32_t(c.g) << 16) | (uint32_t(c.b) << 8)
+         | uint32_t(c.a);
+}
+
+// Format `font` at `size` as a CSS font shorthand.
+std::string
+css_font(alia_dom_font const* font, float size)
+{
+    char prefix[64];
+    std::snprintf(
+        prefix,
+        sizeof(prefix),
+        "%s%d %gpx ",
+        font->italic ? "italic " : "",
+        font->weight,
+        double(size));
+    return std::string(prefix) + font->family;
+}
+
+void
+web_font_metrics(
+    void*, alia_dom_font const* font, float size, alia_font_metrics* out)
+{
+    alia_js_text_init();
+    add_font_face(font);
+    float measured[3] = {0.f, 0.f, 0.f};
+    alia_js_text_font_metrics(css_font(font, size).c_str(), measured);
+    float const ascent = measured[0];
+    float const descent = measured[1];
+    *out = alia_font_metrics{
+        .em_size = size,
+        .line_height = ascent + descent,
+        .ascender = ascent,
+        .descender = -descent,
+        .underline_y = -std::fmax(1.f, size * 0.08f),
+        .underline_thickness = std::fmax(1.f, size / 16.f),
+        .cap_height = measured[2],
+    };
+}
+
+void
+web_measure(
+    void*,
+    alia_dom_font const* font,
+    float size,
+    char const* text,
+    uint32_t const* starts,
+    uint32_t const* ends,
+    size_t count,
+    float* widths)
+{
+    alia_js_text_init();
+    add_font_face(font);
+    alia_js_text_measure(
+        css_font(font, size).c_str(), text, starts, ends, int(count), widths);
+}
+
+} // namespace
+
 extern "C" {
 
 EMSCRIPTEN_KEEPALIVE void
@@ -1230,7 +1329,12 @@ alia_web_dom_host_flush_ops(alia_web_dom_host* host)
                 break;
             case ALIA_DOM_OP_SET_SCROLL_CONFIG:
                 alia_js_dom_set_scroll_config(
-                    m, op.node, op.scroll_config.scrollable_axes);
+                    m,
+                    op.node,
+                    op.scroll_config.scrollable_axes,
+                    op.scroll_config.show_scrollbars ? 1 : 0,
+                    pack_rgba(op.scroll_config.scrollbar_colors.thumb),
+                    pack_rgba(op.scroll_config.scrollbar_colors.track));
                 break;
             case ALIA_DOM_OP_SET_SCROLL_OFFSET:
                 alia_js_dom_set_scroll_offset(
@@ -1268,63 +1372,6 @@ alia_web_dom_host_request_frame(alia_web_dom_host* host)
 {
     dom_host_schedule_frame(host);
 }
-
-namespace {
-
-// Format `font` at `size` as a CSS font shorthand.
-std::string
-css_font(alia_dom_font const* font, float size)
-{
-    char prefix[64];
-    std::snprintf(
-        prefix,
-        sizeof(prefix),
-        "%s%d %gpx ",
-        font->italic ? "italic " : "",
-        font->weight,
-        double(size));
-    return std::string(prefix) + font->family;
-}
-
-void
-web_font_metrics(
-    void*, alia_dom_font const* font, float size, alia_font_metrics* out)
-{
-    alia_js_text_init();
-    add_font_face(font);
-    float measured[3] = {0.f, 0.f, 0.f};
-    alia_js_text_font_metrics(css_font(font, size).c_str(), measured);
-    float const ascent = measured[0];
-    float const descent = measured[1];
-    *out = alia_font_metrics{
-        .em_size = size,
-        .line_height = ascent + descent,
-        .ascender = ascent,
-        .descender = -descent,
-        .underline_y = -std::fmax(1.f, size * 0.08f),
-        .underline_thickness = std::fmax(1.f, size / 16.f),
-        .cap_height = measured[2],
-    };
-}
-
-void
-web_measure(
-    void*,
-    alia_dom_font const* font,
-    float size,
-    char const* text,
-    uint32_t const* starts,
-    uint32_t const* ends,
-    size_t count,
-    float* widths)
-{
-    alia_js_text_init();
-    add_font_face(font);
-    alia_js_text_measure(
-        css_font(font, size).c_str(), text, starts, ends, int(count), widths);
-}
-
-} // namespace
 
 alia_dom_text_measurer
 alia_web_text_measurer(void)
