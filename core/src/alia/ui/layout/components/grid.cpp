@@ -72,6 +72,10 @@ grid_measure_horizontal(
     grid.scratch->column_count = count_columns(&grid);
     grid.scratch->columns = arena_alloc_array<alia_horizontal_requirements>(
         ctx->scratch, grid.scratch->column_count);
+    // Initialize the column requirements to zero.
+    // (Each row's requirements will be folded in using `max`.)
+    for (int i = 0; i < grid.scratch->column_count; ++i)
+        grid.scratch->columns[i] = alia_horizontal_requirements{0, 0};
     // All the work of actually measuring the horizontal requirements of the
     // grid rows is done up-front, here. The grid rows will be contained within
     // the nested column below, and they will simply report these results back
