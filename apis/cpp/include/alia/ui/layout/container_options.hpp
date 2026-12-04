@@ -3,613 +3,372 @@
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/ui/layout/flags.hpp>
 
-#include <cstdint>
+#include <concepts>
 #include <type_traits>
-#include <utility>
 
 // This file provides the container version of the layout options pattern,
-// e.g. `gap(8) | JUSTIFY_CENTER`.
+// e.g. `gap(8) | JUSTIFY_CENTER`. It follows the same structure as
+// `options.hpp`: each option is a typed pack, packs combine with `|`, and
+// containers take the type-erased `container_options`.
 
 namespace alia {
 
-// gap between children, in logical pixels
-struct gap_spec
+// bits identifying the slots that a container options pack can fill
+namespace container_slot {
+
+// gap between children
+inline constexpr unsigned gap = 1 << 0;
+// gap between flow lines
+inline constexpr unsigned line_gap = 1 << 1;
+// minimum flow line height
+inline constexpr unsigned minimum_line_height = 1 << 2;
+// destination for the container's assigned box
+inline constexpr unsigned report_box = 1 << 3;
+// container flags marker - Flags can be combined freely, so this isn't a slot
+// that can only be filled once. It records whether a typed pack has flags so
+// that grids can reject packs that carry them.
+inline constexpr unsigned flags = 1 << 4;
+
+} // namespace container_slot
+
+// values shared by typed container packs and `container_options` - Values for
+// slots that aren't filled are always zero/NULL.
+struct container_fields
 {
-    float value;
+    // container-policy flags
+    container_layout_flag_set flags = NO_FLAGS;
+    // gap between children, in logical pixels
+    float gap = 0.f;
+    // gap between flow lines, in logical pixels
+    float line_gap = 0.f;
+    // minimum flow line height, in logical pixels
+    float minimum_line_height = 0.f;
+    // destination for the container's assigned box
+    alia_box* box = nullptr;
 };
 
-// gap between flow lines, in logical pixels
-struct line_gap_spec
+// typed container options pack - `Slots` records which slots are filled (see
+// `container_slot`). Every container option other than a bare flag set (e.g.,
+// `gap(8)`) is also a pack.
+template<unsigned Slots>
+struct container_spec : container_fields
 {
-    float value;
-};
-
-// minimum flow line height, in logical pixels
-struct minimum_line_height_spec
-{
-    float value;
-};
-
-// request that the container provide its assigned box for consumption
-struct provide_box_spec
-{
-    alia_box* box;
 };
 
 // Specify a gap between children, in logical pixels.
-inline gap_spec
+inline container_spec<container_slot::gap>
 gap(float value)
 {
-    return gap_spec{value};
+    container_spec<container_slot::gap> spec;
+    spec.gap = value;
+    return spec;
 }
 
 // Specify a gap between flow lines, in logical pixels.
-inline line_gap_spec
+inline container_spec<container_slot::line_gap>
 line_gap(float value)
 {
-    return line_gap_spec{value};
+    container_spec<container_slot::line_gap> spec;
+    spec.line_gap = value;
+    return spec;
 }
 
 // Specify a minimum flow line height, in logical pixels.
-inline minimum_line_height_spec
+inline container_spec<container_slot::minimum_line_height>
 minimum_line_height(float value)
 {
-    return minimum_line_height_spec{value};
+    container_spec<container_slot::minimum_line_height> spec;
+    spec.minimum_line_height = value;
+    return spec;
 }
 
-// Request that the container provide its assigned box into `box`.
-inline provide_box_spec
-provide_box(alia_box& box)
+// Request that the container report its assigned box into `box`.
+inline container_spec<container_slot::report_box>
+report_box(alia_box* box)
 {
-    return provide_box_spec{&box};
+    container_spec<container_slot::report_box> spec;
+    spec.box = box;
+    return spec;
 }
 
-inline provide_box_spec
-provide_box(alia_box* box)
+inline container_spec<container_slot::report_box>
+report_box(alia_box& box)
 {
-    return provide_box_spec{box};
+    return report_box(&box);
 }
 
 // type-erased container-policy options
-struct container_options
+struct container_options : container_fields
 {
-    enum present_bits : std::uint8_t
-    {
-        gap_bit = 1 << 0,
-        line_gap_bit = 1 << 1,
-        minimum_line_height_bit = 1 << 2,
-        provide_box_bit = 1 << 3,
-    };
-
-    // container-policy flags
-    container_layout_flag_set flags = NO_FLAGS;
-    // presence mask for optional fields
-    std::uint8_t present = 0;
-    // gap between children, in logical pixels
-    float gap_value = 0.f;
-    // gap between flow lines, in logical pixels
-    float line_gap_value = 0.f;
-    // minimum flow line height, in logical pixels
-    float minimum_line_height_value = 0.f;
-    // destination for the container's assigned box
-    alia_box* box = nullptr;
+    // which slots are filled (a combination of `container_slot` bits,
+    // excluding `container_slot::flags`)
+    unsigned present = 0;
 
     container_options() = default;
 
-    container_options(null_flag_set) : flags(NO_FLAGS)
+    container_options(null_flag_set)
     {
     }
 
-    container_options(container_layout_flag_set flags) : flags(flags)
+    container_options(container_layout_flag_set flags)
+        : container_fields{flags}
+    {
+    }
+
+    template<unsigned Slots>
+    container_options(container_spec<Slots> const& spec)
+        : container_fields(spec), present(Slots & ~container_slot::flags)
     {
     }
 
     bool
     has_gap() const
     {
-        return (present & gap_bit) != 0;
+        return (present & container_slot::gap) != 0;
     }
 
     bool
     has_line_gap() const
     {
-        return (present & line_gap_bit) != 0;
+        return (present & container_slot::line_gap) != 0;
     }
 
     bool
     has_minimum_line_height() const
     {
-        return (present & minimum_line_height_bit) != 0;
+        return (present & container_slot::minimum_line_height) != 0;
     }
 
     bool
-    has_provide_box() const
+    has_report_box() const
     {
-        return (present & provide_box_bit) != 0;
+        return (present & container_slot::report_box) != 0;
     }
 };
 
 // empty container options
 inline container_options const default_container{};
 
-inline container_options
-as_container_options(container_options const& options)
-{
-    return options;
-}
+namespace detail {
 
-inline container_options
-as_container_options(container_layout_flag_set flags)
-{
-    return container_options{flags};
-}
-
-inline container_options
-as_container_options(gap_spec const& g)
-{
-    container_options options;
-    options.present = container_options::gap_bit;
-    options.gap_value = g.value;
-    return options;
-}
-
-inline container_options
-as_container_options(line_gap_spec const& g)
-{
-    container_options options;
-    options.present = container_options::line_gap_bit;
-    options.line_gap_value = g.value;
-    return options;
-}
-
-inline container_options
-as_container_options(minimum_line_height_spec const& h)
-{
-    container_options options;
-    options.present = container_options::minimum_line_height_bit;
-    options.minimum_line_height_value = h.value;
-    return options;
-}
-
-inline container_options
-as_container_options(provide_box_spec const& p)
-{
-    container_options options;
-    options.present = container_options::provide_box_bit;
-    options.box = p.box;
-    return options;
-}
-
-// concept for types that can be converted to `container_options`
 template<class T>
-concept container_like = requires(T const& t) {
-    { as_container_options(t) } -> std::same_as<container_options>;
-};
+inline constexpr bool is_container_spec_v = false;
 
-inline container_options&
-operator|=(container_options& options, container_layout_flag_set flags)
+template<unsigned Slots>
+inline constexpr bool is_container_spec_v<container_spec<Slots>> = true;
+
+} // namespace detail
+
+// concept for types that can be passed as container options
+template<class T>
+concept container_like
+    = std::same_as<std::decay_t<T>, container_options>
+   || std::same_as<std::decay_t<T>, container_layout_flag_set>
+   || detail::is_container_spec_v<std::decay_t<T>>;
+
+// Convert `container` to erased container options.
+template<container_like Container>
+container_options
+as_container_options(Container const& container)
 {
-    options.flags |= flags;
-    return options;
+    return container_options(container);
 }
 
-inline container_options&
-operator|=(container_options& options, gap_spec const& g)
+// Combine two typed container packs. Flags combine, but each of the other
+// slots can only be filled once.
+template<unsigned A, unsigned B>
+container_spec<A | B>
+operator|(container_spec<A> const& a, container_spec<B> const& b)
 {
-    options.present |= container_options::gap_bit;
-    options.gap_value = g.value;
-    return options;
+    static_assert(
+        (A & B & ~container_slot::flags) == 0,
+        "a container options pack can only specify each of gap(), "
+        "line_gap(), minimum_line_height() and report_box() once");
+    // Since empty slots are zero, adding the values merges them.
+    container_spec<A | B> spec;
+    spec.flags = a.flags | b.flags;
+    spec.gap = a.gap + b.gap;
+    spec.line_gap = a.line_gap + b.line_gap;
+    spec.minimum_line_height = a.minimum_line_height + b.minimum_line_height;
+    spec.box = a.box ? a.box : b.box;
+    return spec;
 }
 
-inline container_options&
-operator|=(container_options& options, line_gap_spec const& g)
+// Add flags to a typed container pack.
+template<unsigned Slots>
+container_spec<Slots | container_slot::flags>
+operator|(container_layout_flag_set flags, container_spec<Slots> const& spec)
 {
-    options.present |= container_options::line_gap_bit;
-    options.line_gap_value = g.value;
-    return options;
+    container_spec<Slots | container_slot::flags> out;
+    static_cast<container_fields&>(out) = spec;
+    out.flags = flags | spec.flags;
+    return out;
 }
 
-inline container_options&
-operator|=(container_options& options, minimum_line_height_spec const& h)
+template<unsigned Slots>
+container_spec<Slots | container_slot::flags>
+operator|(container_spec<Slots> const& spec, container_layout_flag_set flags)
 {
-    options.present |= container_options::minimum_line_height_bit;
-    options.minimum_line_height_value = h.value;
-    return options;
+    container_spec<Slots | container_slot::flags> out;
+    static_cast<container_fields&>(out) = spec;
+    out.flags = spec.flags | flags;
+    return out;
 }
 
-inline container_options&
-operator|=(container_options& options, provide_box_spec const& p)
-{
-    options.present |= container_options::provide_box_bit;
-    options.box = p.box;
-    return options;
-}
-
+// Merge `other` into `options`. Flags combine, and the other slots in `other`
+// replace those in `options`. (Packs convert to `container_options`
+// implicitly, so this also accepts them.)
 inline container_options&
 operator|=(container_options& options, container_options const& other)
 {
-    options.flags |= other.flags;
+    options.flags = options.flags | other.flags;
     if (other.has_gap())
-    {
-        options.present |= container_options::gap_bit;
-        options.gap_value = other.gap_value;
-    }
+        options.gap = other.gap;
     if (other.has_line_gap())
-    {
-        options.present |= container_options::line_gap_bit;
-        options.line_gap_value = other.line_gap_value;
-    }
+        options.line_gap = other.line_gap;
     if (other.has_minimum_line_height())
-    {
-        options.present |= container_options::minimum_line_height_bit;
-        options.minimum_line_height_value = other.minimum_line_height_value;
-    }
-    if (other.has_provide_box())
-    {
-        options.present |= container_options::provide_box_bit;
+        options.minimum_line_height = other.minimum_line_height;
+    if (other.has_report_box())
         options.box = other.box;
-    }
+    options.present |= other.present;
     return options;
 }
 
-inline container_options
-operator|(container_options options, container_layout_flag_set flags)
+// Combine container options when either side is type-erased. The result is
+// type-erased.
+template<container_like A, container_like B>
+    requires(
+        std::same_as<A, container_options>
+        || std::same_as<B, container_options>)
+container_options
+operator|(A const& a, B const& b)
 {
-    return options |= flags;
+    container_options options(a);
+    options |= container_options(b);
+    return options;
 }
-
-inline container_options
-operator|(container_options options, gap_spec const& g)
-{
-    return options |= g;
-}
-
-inline container_options
-operator|(container_options options, line_gap_spec const& g)
-{
-    return options |= g;
-}
-
-inline container_options
-operator|(container_options options, minimum_line_height_spec const& h)
-{
-    return options |= h;
-}
-
-inline container_options
-operator|(container_options options, provide_box_spec const& p)
-{
-    return options |= p;
-}
-
-inline container_options
-operator|(container_options options, container_options const& other)
-{
-    return options |= other;
-}
-
-inline container_options
-operator|(container_layout_flag_set flags, container_options const& options)
-{
-    return as_container_options(flags) | options;
-}
-
-inline container_options
-operator|(gap_spec const& g, container_options const& options)
-{
-    return as_container_options(g) | options;
-}
-
-inline container_options
-operator|(line_gap_spec const& g, container_options const& options)
-{
-    return as_container_options(g) | options;
-}
-
-inline container_options
-operator|(minimum_line_height_spec const& h, container_options const& options)
-{
-    return as_container_options(h) | options;
-}
-
-inline container_options
-operator|(provide_box_spec const& p, container_options const& options)
-{
-    return as_container_options(p) | options;
-}
-
-inline container_options
-operator|(container_layout_flag_set flags, gap_spec const& g)
-{
-    return as_container_options(flags) | g;
-}
-
-inline container_options
-operator|(gap_spec const& g, container_layout_flag_set flags)
-{
-    return as_container_options(g) | flags;
-}
-
-inline container_options
-operator|(container_layout_flag_set flags, line_gap_spec const& g)
-{
-    return as_container_options(flags) | g;
-}
-
-inline container_options
-operator|(line_gap_spec const& g, container_layout_flag_set flags)
-{
-    return as_container_options(g) | flags;
-}
-
-inline container_options
-operator|(container_layout_flag_set flags, minimum_line_height_spec const& h)
-{
-    return as_container_options(flags) | h;
-}
-
-inline container_options
-operator|(minimum_line_height_spec const& h, container_layout_flag_set flags)
-{
-    return as_container_options(h) | flags;
-}
-
-inline container_options
-operator|(container_layout_flag_set flags, provide_box_spec const& p)
-{
-    return as_container_options(flags) | p;
-}
-
-inline container_options
-operator|(provide_box_spec const& p, container_layout_flag_set flags)
-{
-    return as_container_options(p) | flags;
-}
-
-inline container_options
-operator|(gap_spec const& g, line_gap_spec const& lg)
-{
-    return as_container_options(g) | lg;
-}
-
-inline container_options
-operator|(line_gap_spec const& lg, gap_spec const& g)
-{
-    return as_container_options(lg) | g;
-}
-
-inline container_options
-operator|(gap_spec const& g, minimum_line_height_spec const& h)
-{
-    return as_container_options(g) | h;
-}
-
-inline container_options
-operator|(minimum_line_height_spec const& h, gap_spec const& g)
-{
-    return as_container_options(h) | g;
-}
-
-inline container_options
-operator|(gap_spec const& g, provide_box_spec const& p)
-{
-    return as_container_options(g) | p;
-}
-
-inline container_options
-operator|(provide_box_spec const& p, gap_spec const& g)
-{
-    return as_container_options(p) | g;
-}
-
-inline container_options
-operator|(line_gap_spec const& lg, minimum_line_height_spec const& h)
-{
-    return as_container_options(lg) | h;
-}
-
-inline container_options
-operator|(minimum_line_height_spec const& h, line_gap_spec const& lg)
-{
-    return as_container_options(h) | lg;
-}
-
-inline container_options
-operator|(line_gap_spec const& lg, provide_box_spec const& p)
-{
-    return as_container_options(lg) | p;
-}
-
-inline container_options
-operator|(provide_box_spec const& p, line_gap_spec const& lg)
-{
-    return as_container_options(p) | lg;
-}
-
-inline container_options
-operator|(minimum_line_height_spec const& h, provide_box_spec const& p)
-{
-    return as_container_options(h) | p;
-}
-
-inline container_options
-operator|(provide_box_spec const& p, minimum_line_height_spec const& h)
-{
-    return as_container_options(p) | h;
-}
-
-gap_spec
-operator|(gap_spec, gap_spec) = delete;
-
-line_gap_spec
-operator|(line_gap_spec, line_gap_spec) = delete;
-
-minimum_line_height_spec
-operator|(minimum_line_height_spec, minimum_line_height_spec) = delete;
-
-provide_box_spec
-operator|(provide_box_spec, provide_box_spec) = delete;
 
 // container-policy options for a grid - Column and row gaps will land here.
 struct grid_options
 {
-    enum present_bits : std::uint8_t
-    {
-        provide_box_bit = 1 << 0,
-    };
-
-    // presence mask for optional fields
-    std::uint8_t present = 0;
+    // which slots are filled (only `container_slot::report_box` so far)
+    unsigned present = 0;
     // destination for the grid's assigned box
     alia_box* box = nullptr;
 
-    bool
-    has_provide_box() const
+    grid_options() = default;
+
+    grid_options(container_spec<container_slot::report_box> const& spec)
+        : present(container_slot::report_box), box(spec.box)
     {
-        return (present & provide_box_bit) != 0;
+    }
+
+    bool
+    has_report_box() const
+    {
+        return (present & container_slot::report_box) != 0;
     }
 };
 
 // empty grid container options
 inline grid_options const default_grid{};
 
-inline grid_options
-as_grid_options(grid_options const& options)
-{
-    return options;
-}
-
-inline grid_options
-as_grid_options(provide_box_spec const& p)
-{
-    grid_options options;
-    options.present = grid_options::provide_box_bit;
-    options.box = p.box;
-    return options;
-}
-
-// concept for types that can be converted to `grid_options`
+// concept for types that can be passed as grid options
 template<class T>
-concept grid_container_like = requires(T const& t) {
-    { as_grid_options(t) } -> std::same_as<grid_options>;
-};
+concept grid_container_like
+    = std::same_as<std::decay_t<T>, grid_options>
+   || std::
+          same_as<std::decay_t<T>, container_spec<container_slot::report_box>>;
 
-inline grid_options&
-operator|=(grid_options& options, provide_box_spec const& p)
+// Convert `container` to grid options.
+template<grid_container_like Container>
+grid_options
+as_grid_options(Container const& container)
 {
-    options.present |= grid_options::provide_box_bit;
-    options.box = p.box;
-    return options;
+    return grid_options(container);
 }
 
+// Merge `other` into `options`.
 inline grid_options&
 operator|=(grid_options& options, grid_options const& other)
 {
-    if (other.has_provide_box())
-    {
-        options.present |= grid_options::provide_box_bit;
+    if (other.has_report_box())
         options.box = other.box;
-    }
+    options.present |= other.present;
     return options;
 }
 
-inline grid_options
-operator|(grid_options options, grid_options const& other)
+// Combine grid options when either side is already `grid_options`.
+template<grid_container_like A, grid_container_like B>
+    requires(std::same_as<A, grid_options> || std::same_as<B, grid_options>)
+grid_options
+operator|(A const& a, B const& b)
 {
-    return options |= other;
-}
-
-inline grid_options
-operator|(grid_options options, provide_box_spec const& p)
-{
-    return options |= p;
-}
-
-inline grid_options
-operator|(provide_box_spec const& p, grid_options const& options)
-{
-    return as_grid_options(p) | options;
+    grid_options options(a);
+    options |= grid_options(b);
+    return options;
 }
 
 // container-policy options for a grid row
 struct grid_row_options
 {
-    enum present_bits : std::uint8_t
-    {
-        provide_box_bit = 1 << 0,
-    };
-
-    // presence mask for optional fields
-    std::uint8_t present = 0;
+    // which slots are filled (only `container_slot::report_box` so far)
+    unsigned present = 0;
     // destination for the row's assigned box
     alia_box* box = nullptr;
 
-    bool
-    has_provide_box() const
+    grid_row_options() = default;
+
+    grid_row_options(container_spec<container_slot::report_box> const& spec)
+        : present(container_slot::report_box), box(spec.box)
     {
-        return (present & provide_box_bit) != 0;
+    }
+
+    bool
+    has_report_box() const
+    {
+        return (present & container_slot::report_box) != 0;
     }
 };
 
 // empty grid-row container options
 inline grid_row_options const default_grid_row{};
 
-inline grid_row_options
-as_grid_row_options(grid_row_options const& options)
-{
-    return options;
-}
-
-inline grid_row_options
-as_grid_row_options(provide_box_spec const& p)
-{
-    grid_row_options options;
-    options.present = grid_row_options::provide_box_bit;
-    options.box = p.box;
-    return options;
-}
-
-// concept for types that can be converted to `grid_row_options`
+// concept for types that can be passed as grid row options
 template<class T>
-concept grid_row_container_like = requires(T const& t) {
-    { as_grid_row_options(t) } -> std::same_as<grid_row_options>;
-};
+concept grid_row_container_like
+    = std::same_as<std::decay_t<T>, grid_row_options>
+   || std::
+          same_as<std::decay_t<T>, container_spec<container_slot::report_box>>;
 
-inline grid_row_options&
-operator|=(grid_row_options& options, provide_box_spec const& p)
+// Convert `container` to grid row options.
+template<grid_row_container_like Container>
+grid_row_options
+as_grid_row_options(Container const& container)
 {
-    options.present |= grid_row_options::provide_box_bit;
-    options.box = p.box;
-    return options;
+    return grid_row_options(container);
 }
 
+// Merge `other` into `options`.
 inline grid_row_options&
 operator|=(grid_row_options& options, grid_row_options const& other)
 {
-    if (other.has_provide_box())
-    {
-        options.present |= grid_row_options::provide_box_bit;
+    if (other.has_report_box())
         options.box = other.box;
-    }
+    options.present |= other.present;
     return options;
 }
 
-inline grid_row_options
-operator|(grid_row_options options, grid_row_options const& other)
+// Combine grid row options when either side is already `grid_row_options`.
+template<grid_row_container_like A, grid_row_container_like B>
+    requires(
+        std::same_as<A, grid_row_options> || std::same_as<B, grid_row_options>)
+grid_row_options
+operator|(A const& a, B const& b)
 {
-    return options |= other;
-}
-
-inline grid_row_options
-operator|(grid_row_options options, provide_box_spec const& p)
-{
-    return options |= p;
-}
-
-inline grid_row_options
-operator|(provide_box_spec const& p, grid_row_options const& options)
-{
-    return as_grid_row_options(p) | options;
+    grid_row_options options(a);
+    options |= grid_row_options(b);
+    return options;
 }
 
 // Build the ABI flag word for a container begin from placement flags and
@@ -619,19 +378,19 @@ container_begin_flags(
     layout_flag_set placement, container_options const& options)
 {
     alia_layout_flags_t code = raw_code(placement) | raw_code(options.flags);
-    if (options.has_provide_box())
-        code |= ALIA_PROVIDE_BOX;
+    if (options.has_report_box())
+        code |= ALIA_REPORT_BOX;
     return code;
 }
 
 // Build the ABI flag word for a grid or grid row from placement flags and
-// `provide_box`.
+// `report_box`.
 inline alia_layout_flags_t
 grid_begin_flags(layout_flag_set placement, grid_options const& options)
 {
     alia_layout_flags_t code = raw_code(placement);
-    if (options.has_provide_box())
-        code |= ALIA_PROVIDE_BOX;
+    if (options.has_report_box())
+        code |= ALIA_REPORT_BOX;
     return code;
 }
 
@@ -640,8 +399,8 @@ grid_row_begin_flags(
     layout_flag_set placement, grid_row_options const& options)
 {
     alia_layout_flags_t code = raw_code(placement);
-    if (options.has_provide_box())
-        code |= ALIA_PROVIDE_BOX;
+    if (options.has_report_box())
+        code |= ALIA_REPORT_BOX;
     return code;
 }
 

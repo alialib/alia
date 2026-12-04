@@ -43,11 +43,56 @@ space:
   final distance between two children is the sum of their spacing plus the gap.
   Negative gaps are allowed, which can be used to reduce the ambient spacing
   between children.
-- **margin** - Extra space on specific sides of a node, added by wrapping it
-  (e.g., `alia_layout_edge_offsets_begin`, `inset`). It expands the node's
-  layout footprint.
-- **padding** - Space inside a node's boundary. It's part of the hit-testing
-  area, and backgrounds and borders are drawn around it.
+- **margin** - Extra space outside a component's box (the box it draws in and
+  hit-tests against). It's a layout option chosen by the caller (`margin(...)`
+  in C++), since it's about where the component sits among its neighbors. It
+  adds to the spacing.
+- **padding** - Extra space inside a component's box, between its border and
+  its content. It's part of the hit-testing area, and backgrounds and borders
+  are drawn around it. It's chosen by the component itself, usually from its
+  style (e.g., a button's `padding_x` and `padding_y`), since it's part of how
+  the component looks.
+
+Both are implemented with the same wrapper, an *inset* node
+(`alia_layout_inset_begin`). The only difference is where the component reads
+its box back (with `ALIA_REPORT_BOX` or a box reader). Insets outside that box
+act as margin, and insets inside it act as padding. A panel, for example, is a
+box reader around an inset that holds its padding.
+
+### Padding as a container option (proposal)
+
+Margin can go on anything, since it's just an inset wrapped around the call.
+Padding is different: it only means something where the box is visible. On a
+plain row or column, which neither draws nor hit-tests its box, space just
+inside the box looks exactly like space just outside it, so padding would be a
+second way to write a margin. So padding is offered only by **box
+containers**: containers that draw or hit-test their box (e.g., panels, cards
+and probably scroll regions).
+
+In the C++ API, a box container takes a `padding(...)` option (in the same
+style as `gap(...)`) that's **additive** to the padding that its style gives
+it. This mirrors margin, which adds to the ambient spacing. The style keeps the
+baseline, and the caller adjusts it relative to that, so an adjustment like
+"a little roomier" keeps its meaning when the theme changes. Padding can be
+negative, which eats into the style's padding. The content box is clamped at
+zero size, but content may overlap the container's border if the caller asks
+for that. A caller that wants an exact value is overriding the style, which is
+a separate request.
+
+The typed option packs enforce where padding is allowed, in the same way that
+grids reject packs that carry flags: a box container accepts the padding slot,
+and passing padding to a row or column fails to compile.
+
+Box containers already make an inset for their style's padding, so they add
+the caller's padding into it. This needs no change to the C ABI and no extra
+layout nodes.
+
+Code that reads a container's box back (with `report_box`) is usually
+building its own drawn container. Rather than give plain containers padding
+for that case, the library offers a minimal box container: it reports its box
+and takes padding, but draws nothing. Panels and other box containers are
+built on the same primitive, so reading a box back and drawing in it always
+goes through something that knows about padding.
 
 ## Containers
 
@@ -108,6 +153,13 @@ See "Detached layout and popups" below.
   leaf.
 - **Minimum sizes** can be imposed by wrappers (`min_size`, `min_axis_size`,
   `clamped`).
+- **Boxes can be reported back** to component code, which needs them to act
+  on a region before emitting its content (e.g., to draw a background, to
+  clip, or to push a nested surface). Containers do this when given
+  `REPORT_BOX` (`report_box` in C++). The box reader wrapper
+  (`alia_layout_box_reader_begin`) does it for any content without changing
+  its layout, and it always reports exactly one box, even in a flow (where
+  other nodes that report their boxes may report one per line).
 - **Justification** of leftover space (start, end, center, space between)
   applies to flow and block flow lines. Justification changes where children
   start, but not their sizes.
@@ -258,8 +310,8 @@ subject to a minimum size. The C++ `popup` helper
 (`alia/ui/library/popup.hpp`) combines a detached tree, `alia_popup_place`,
 an overlay (so that the popup escapes enclosing clips and scroll containers)
 and a raised Z layer. A dropdown is a `popup` that's anchored to the box of
-its trigger (captured with `provide_box`) and emitted while the dropdown is
-open. See the popup demo in the widget gallery.
+its trigger (captured with `report_box`) and emitted while the dropdown is
+open. See the popup demo in the widgets sandbox.
 
 The plan for letting the platform position overlays (e.g., through CSS anchor
 positioning on the DOM) would move most of the placement work out of `popup`.
@@ -378,8 +430,8 @@ animations) are listed under "Animation" in [roadmap.md](roadmap.md).
 Layout nodes are designed to capture the common case: flags (including
 `GROW`, alignment and spacing), content metrics, and a container's gap.
 Less common properties are expressed as wrapper nodes, each with its own
-begin/end pair: edge offsets (padding), custom growth factors, alignment
-overrides, minimum sizes and clamping. The intent is that these are
+begin/end pair: insets, custom growth factors, alignment overrides, minimum
+sizes and clamping. The intent is that these are
 exceptional, so their cost (an extra node and dispatch each, and extra
 begin/end calls for C callers and language bindings) is rarely paid, while
 ordinary nodes stay small and simple.
@@ -388,8 +440,8 @@ The alternative would be to fold these properties into every node (e.g., a
 layout spec with presence bits and optional trailing fields, passed to every
 begin and emit call). That would make each container a single begin/end pair
 again, but it would make nodes bigger and more complex. Some wrappers would
-stay regardless, since they're genuinely structural (e.g., edge offsets inside
-a flow, which wrap with their content and can produce multiple boxes).
+stay regardless, since they're genuinely structural (e.g., insets inside a
+flow, which wrap with their content and can produce multiple boxes).
 
 Before changing anything, it's worth measuring:
 

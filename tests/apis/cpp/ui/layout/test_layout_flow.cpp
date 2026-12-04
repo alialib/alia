@@ -332,7 +332,7 @@ TEST_CASE("layout flow edge offsets single leaf")
     alia_box leaf;
     run_layout_case(alia_vec2f_make(100.f, 50.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
-            edge_offsets(
+            inset(
                 ctx, alia_edge_offsets_make_trbl(2.f, 5.f, 2.f, 5.f), [&]() {
                     test_leaf(
                         ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf);
@@ -351,7 +351,7 @@ TEST_CASE("layout flow edge offsets between plain leaves")
     run_layout_case(alia_vec2f_make(100.f, 30.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
             test_leaf(ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &leaf_a);
-            edge_offsets(
+            inset(
                 ctx, alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f), [&]() {
                     test_leaf(
                         ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf_b);
@@ -374,7 +374,7 @@ TEST_CASE("layout flow edge offsets line wrap")
     run_layout_case(alia_vec2f_make(35.f, 50.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
             test_leaf(ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &leaf_a);
-            edge_offsets(
+            inset(
                 ctx, alia_edge_offsets_make_trbl(0.f, 8.f, 0.f, 8.f), [&]() {
                     test_leaf(
                         ctx, alia_vec2f_make(15.f, 10.f), NO_FLAGS, &leaf_b);
@@ -393,7 +393,7 @@ TEST_CASE("layout flow edge offsets groups multiple children")
     alia_box leaf2;
     run_layout_case(alia_vec2f_make(100.f, 30.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
-            edge_offsets(
+            inset(
                 ctx, alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f), [&]() {
                     test_leaf(
                         ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &leaf1);
@@ -408,7 +408,7 @@ TEST_CASE("layout flow edge offsets groups multiple children")
         leaf2, alia_vec2f_make(15.f, 0.f), alia_vec2f_make(15.f, 10.f)));
 }
 
-TEST_CASE("layout flow edge offsets provide box single line")
+TEST_CASE("layout flow edge offsets report box single line")
 {
     alia_box leaf;
     run_layout_case(alia_vec2f_make(100.f, 30.f), [&](ui_context ctx) {
@@ -416,12 +416,12 @@ TEST_CASE("layout flow edge offsets provide box single line")
             test_leaf(ctx, alia_vec2f_make(10.f, 10.f));
             if (is_refresh_event(ctx))
             {
-                alia_layout_edge_offsets_begin(
+                alia_layout_inset_begin(
                     ctx,
                     alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f),
-                    ALIA_PROVIDE_BOX);
+                    ALIA_REPORT_BOX);
                 test_leaf(ctx, alia_vec2f_make(20.f, 10.f));
-                alia_layout_edge_offsets_end(ctx);
+                alia_layout_inset_end(ctx);
             }
             else
             {
@@ -440,19 +440,19 @@ TEST_CASE("layout flow edge offsets provide box single line")
         leaf, alia_vec2f_make(15.f, 0.f), alia_vec2f_make(20.f, 10.f)));
 }
 
-TEST_CASE("layout flow edge offsets provide box wrapped lines")
+TEST_CASE("layout flow edge offsets report box wrapped lines")
 {
     run_layout_case(alia_vec2f_make(40.f, 50.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
             if (is_refresh_event(ctx))
             {
-                alia_layout_edge_offsets_begin(
+                alia_layout_inset_begin(
                     ctx,
                     alia_edge_offsets_make_trbl(0.f, 4.f, 0.f, 4.f),
-                    ALIA_PROVIDE_BOX);
+                    ALIA_REPORT_BOX);
                 test_leaf(ctx, alia_vec2f_make(20.f, 10.f));
                 test_leaf(ctx, alia_vec2f_make(20.f, 10.f));
-                alia_layout_edge_offsets_end(ctx);
+                alia_layout_inset_end(ctx);
             }
             else
             {

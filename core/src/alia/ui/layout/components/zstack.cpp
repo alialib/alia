@@ -89,11 +89,11 @@ zstack_assign_boxes(
         baseline,
         {scratch.max_width, scratch.max_height},
         0.f);
-    if ((zstack.flags & ALIA_PROVIDE_BOX) != 0)
+    if ((zstack.flags & ALIA_REPORT_BOX) != 0)
     {
-        alia_box* provided_box = arena_alloc<alia_box>(ctx->arena);
-        provided_box->min = box.min + placement.min;
-        provided_box->size = placement.size;
+        alia_box* reported_box = arena_alloc<alia_box>(ctx->arena);
+        reported_box->min = box.min + placement.min;
+        reported_box->size = placement.size;
     }
 
     alia_box const child_box

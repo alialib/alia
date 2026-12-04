@@ -16,9 +16,9 @@ namespace impl {
 
 template<class Options, class Content>
 void
-consume_provided_box(ui_context ctx, Options const& options, Content&& content)
+consume_reported_box(ui_context ctx, Options const& options, Content&& content)
 {
-    if (options.has_provide_box() && !is_refresh_event(ctx))
+    if (options.has_report_box() && !is_refresh_event(ctx))
         *options.box = alia_layout_consume_box(ctx);
     std::forward<Content>(content)();
 }
@@ -34,8 +34,8 @@ gapped_layout_container(
     Content&& content)
 {
     std::forward<Begin>(begin)(
-        ctx, container_begin_flags(flags, options), options.gap_value);
-    consume_provided_box(ctx, options, std::forward<Content>(content));
+        ctx, container_begin_flags(flags, options), options.gap);
+    consume_reported_box(ctx, options, std::forward<Content>(content));
     std::forward<End>(end)(ctx);
 }
 
@@ -52,10 +52,10 @@ flow_layout_container(
     std::forward<Begin>(begin)(
         ctx,
         container_begin_flags(flags, options),
-        options.gap_value,
-        options.line_gap_value,
-        options.minimum_line_height_value);
-    consume_provided_box(ctx, options, std::forward<Content>(content));
+        options.gap,
+        options.line_gap,
+        options.minimum_line_height);
+    consume_reported_box(ctx, options, std::forward<Content>(content));
     std::forward<End>(end)(ctx);
 }
 
@@ -70,7 +70,7 @@ simple_layout_container(
     Content&& content)
 {
     std::forward<Begin>(begin)(ctx, container_begin_flags(flags, options));
-    consume_provided_box(ctx, options, std::forward<Content>(content));
+    consume_reported_box(ctx, options, std::forward<Content>(content));
     std::forward<End>(end)(ctx);
 }
 
@@ -324,7 +324,7 @@ grid(ui_context ctx, Container container, Layout layout, Content&& content)
     apply_layout(ctx, layout, [&](layout_flag_set flags) {
         alia_layout_grid_handle handle
             = alia_layout_grid_begin(ctx, grid_begin_flags(flags, options));
-        impl::consume_provided_box(
+        impl::consume_reported_box(
             ctx, options, [&] { std::forward<Content>(content)(handle); });
         alia_layout_grid_end(ctx);
     });
@@ -369,7 +369,7 @@ grid_row(
     apply_layout(ctx, layout, [&](layout_flag_set flags) {
         alia_layout_grid_row_begin(
             ctx, grid, grid_row_begin_flags(flags, options));
-        impl::consume_provided_box(
+        impl::consume_reported_box(
             ctx, options, [&] { std::forward<Content>(content)(); });
         alia_layout_grid_row_end(ctx);
     });
@@ -436,24 +436,24 @@ growth_override(ui_context ctx, float growth, Content&& content)
 
 template<class Content>
 void
-edge_offsets(ui_context ctx, alia_edge_offsets offsets, Content&& content)
+inset(ui_context ctx, alia_edge_offsets offsets, Content&& content)
 {
-    alia_layout_edge_offsets_begin(ctx, offsets, 0);
+    alia_layout_inset_begin(ctx, offsets, 0);
     std::forward<Content>(content)();
-    alia_layout_edge_offsets_end(ctx);
+    alia_layout_inset_end(ctx);
 }
 
 template<class Content>
 void
-edge_offsets(
+inset(
     ui_context ctx,
     alia_edge_offsets offsets,
     layout_flag_set flags,
     Content&& content)
 {
-    alia_layout_edge_offsets_begin(ctx, offsets, raw_code(flags));
+    alia_layout_inset_begin(ctx, offsets, raw_code(flags));
     std::forward<Content>(content)();
-    alia_layout_edge_offsets_end(ctx);
+    alia_layout_inset_end(ctx);
 }
 
 template<class Content>

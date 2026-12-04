@@ -4,7 +4,7 @@
 #include <alia/abi/ui/events.h>
 #include <alia/impl/events.hpp>
 #include <alia/kernel/object.h>
-#include <alia/ui/system/timer_internal.h>
+#include <alia/kernel/timing.h>
 
 #include <cstdint>
 #include <vector>
@@ -42,7 +42,7 @@ TEST_CASE("timer request queue emits in fire_time order")
         timer_request{.target = t1, .fire_time = 20, .queued_in_cycle = 0});
 
     std::vector<alia_nanosecond_count> emitted;
-    alia::process_due_timers_internal(
+    alia::take_due_timers(
         pq,
         /*now*/ 100,
         /*cycle*/ 1,
@@ -70,7 +70,7 @@ TEST_CASE("timer requests queued in current cycle are deferred")
             .target = t2, .fire_time = 7, .queued_in_cycle = cycle - 1});
 
     std::vector<alia_nanosecond_count> emitted;
-    alia::process_due_timers_internal(
+    size_t dispatched = alia::take_due_timers(
         pq,
         /*now*/ 10,
         /*cycle*/ cycle,
@@ -78,16 +78,28 @@ TEST_CASE("timer requests queued in current cycle are deferred")
 
     REQUIRE(emitted.size() == 1);
     CHECK(emitted[0] == 7);
+    CHECK(dispatched == 1);
+
+    // If only the deferred one is left, nothing is dispatched in this cycle,
+    // even though it's due.
+    dispatched = alia::take_due_timers(
+        pq,
+        /*now*/ 10,
+        /*cycle*/ cycle,
+        [&](timer_request const& req) { emitted.push_back(req.fire_time); });
+    CHECK(dispatched == 0);
+    CHECK(emitted.size() == 1);
 
     // On the next cycle, the deferred one should fire.
     emitted.clear();
-    alia::process_due_timers_internal(
+    dispatched = alia::take_due_timers(
         pq,
         /*now*/ 10,
         /*cycle*/ cycle + 1,
         [&](timer_request const& req) { emitted.push_back(req.fire_time); });
     REQUIRE(emitted.size() == 1);
     CHECK(emitted[0] == 5);
+    CHECK(dispatched == 1);
 }
 
 TEST_CASE("alia_timer_handle_event ignores stale fire_time / target")

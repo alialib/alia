@@ -1,0 +1,333 @@
+#include <alia/abi/base/object.h>
+#include <alia/abi/kernel/routing.h>
+#include <alia/abi/kernel/substrate.h>
+#include <alia/abi/ui/display/list.h>
+#include <alia/abi/ui/layout/api.h>
+#include <alia/abi/ui/library.h>
+#include <alia/abi/ui/system/api.h>
+#include <alia/abi/ui/system/input_processing.h>
+#include <alia/impl/events.hpp>
+#include <alia/ui/system/object.h>
+
+#include <alia/test/ui/ui_system_rig.hpp>
+
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <functional>
+#include <thread>
+
+namespace {
+
+// A test rig for scroll views on a GPU surface. It doesn't render anything.
+// By default, it only builds element display lists, which is enough for input
+// to be routed and for scroll offsets to be observed. Tests that need to see
+// what scrollbars would paint can ask for draw commands too.
+struct scroll_test_rig : alia::test::ui_system_rig
+{
+    alia_output_flags_t outputs = ALIA_OUTPUT_ELEMENTS;
+
+    scroll_test_rig(
+        alia_vec2i size, std::function<void(alia_ui_context*)> controller_fn)
+        : ui_system_rig(size, std::move(controller_fn))
+    {
+        frame();
+    }
+
+    void
+    frame()
+    {
+        alia_ui_system_update(ui);
+        alia_ui_build_display_list(ui, outputs);
+    }
+
+    // Get the scroll offset of the only scroll container.
+    alia_vec2f
+    offset() const
+    {
+        alia_display_list const* list
+            = alia_ui_latest_display_list(ui, ALIA_OUTPUT_ELEMENTS);
+        REQUIRE(list != nullptr);
+        REQUIRE(list->scroll_count == 1);
+        return list->scrolls[0].offset;
+    }
+
+    // Click at (`x`, `y`) and run a frame.
+    void
+    click(float x, float y)
+    {
+        pointer_down(x, y);
+        pointer_up(x, y);
+        frame();
+    }
+
+    // Drag from (`x0`, `y0`) to (`x1`, `y1`), running a frame at each step.
+    void
+    drag(float x0, float y0, float x1, float y1)
+    {
+        pointer_down(x0, y0);
+        frame();
+        pointer_move(x1, y1);
+        frame();
+        pointer_up(x1, y1);
+        frame();
+    }
+};
+
+// Emit a leaf of the given size.
+void
+fixed_leaf(alia_ui_context* ctx, alia_vec2f size)
+{
+    alia_element_use_id(alia_ctx_kernel(ctx));
+    if (alia::is_refresh_event(*ctx))
+    {
+        alia_layout_leaf_emit(
+            ctx, alia_layout_content_metrics_make(size), ALIA_FILL_X);
+        return;
+    }
+    alia_layout_consume_box(ctx);
+}
+
+// The views in these tests are 300x200 with a 1000-pixel leaf, which has the
+// default margin of 10 pixels on each side, so there are 1020 pixels of
+// content. With the default style, the vertical scrollbar is in a 12-pixel
+// gutter on the right, the content can scroll by 820 pixels, and the thumb is
+// about 39.2 pixels long with about 160.8 pixels of travel.
+void
+tall_view(alia_ui_context* ctx)
+{
+    alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y);
+    fixed_leaf(ctx, {100.f, 1000.f});
+    alia_scroll_view_end(ctx);
+}
+
+} // namespace
+
+TEST_CASE("scroll view: scroll input moves the content")
+{
+    scroll_test_rig rig({300, 200}, tall_view);
+    CHECK(rig.offset().y == doctest::Approx(0.f));
+
+    alia_ui_enqueue_mouse_motion(rig.ui, {100.f, 100.f});
+    alia_ui_enqueue_scroll(rig.ui, {100.f, 100.f}, {0.f, 50.f});
+    rig.frame();
+    CHECK(rig.offset().y == doctest::Approx(50.f));
+
+    // The offset is clamped to the content.
+    alia_ui_enqueue_scroll(rig.ui, {100.f, 100.f}, {0.f, 5000.f});
+    rig.frame();
+    CHECK(rig.offset().y == doctest::Approx(820.f));
+}
+
+TEST_CASE("scroll view: clicking the track pages")
+{
+    scroll_test_rig rig({300, 200}, tall_view);
+
+    // Below the thumb, so it pages down by the height of the view.
+    rig.click(292.f, 150.f);
+    CHECK(rig.offset().y == doctest::Approx(200.f));
+
+    // The thumb is now at 40-80, so clicking above it pages back up.
+    rig.click(292.f, 20.f);
+    CHECK(rig.offset().y == doctest::Approx(0.f));
+}
+
+TEST_CASE("scroll view: dragging the thumb scrolls proportionally")
+{
+    scroll_test_rig rig({300, 200}, tall_view);
+
+    // Moving the thumb by 80 pixels scrolls by 80 pixels' share of its travel.
+    float const travel = 200.f - 200.f * 200.f / 1020.f;
+    rig.drag(292.f, 10.f, 292.f, 90.f);
+    CHECK(rig.offset().y == doctest::Approx(80.f * 820.f / travel));
+
+    // The thumb stops at the end of its travel.
+    rig.drag(292.f, 100.f, 292.f, 500.f);
+    CHECK(rig.offset().y == doctest::Approx(820.f));
+}
+
+TEST_CASE("scroll view: a scrollbar can come before its region")
+{
+    // The app owns the scroll state, so a scrollbar along the left edge can
+    // come before the region that it scrolls.
+    alia_scrollbar_config const config = {
+        .button_length = 0.f, .minimum_thumb_length = 20.f, .line_size = 40.f};
+    scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
+        alia_scroll_state* state = alia_use_scroll_state(ctx);
+        alia_scrollbar scrollbar;
+        alia_scrollbar_do(
+            ctx, state, 1, {{0.f, 0.f}, {15.f, 200.f}}, &config, &scrollbar);
+        alia_scroll_region_config const region
+            = {.flags = ALIA_SCROLL_VIEW_Y,
+               .gutter = 0.f,
+               .minimum_length = 20.f,
+               .line_size = 40.f,
+               .scroll_sensitivity = 1.f,
+               .platform_scrollbars = nullptr};
+        alia_scroll_region_begin(ctx, ALIA_GROW, &region, state);
+        fixed_leaf(ctx, {100.f, 1000.f});
+        alia_scroll_region_end(ctx);
+    });
+    // The scrollbar only knows the content once the region has been placed.
+    rig.frame();
+
+    // There's no gutter, so the view is 200 pixels tall with the same thumb
+    // as in the other tests.
+    float const travel = 200.f - 200.f * 200.f / 1020.f;
+    rig.drag(7.f, 10.f, 7.f, 90.f);
+    CHECK(rig.offset().y == doctest::Approx(80.f * 820.f / travel));
+}
+
+TEST_CASE("scroll view: arrow buttons scroll by lines")
+{
+    // This uses the separate parts so that it can turn on the buttons, which
+    // are 15 pixels long at each end of the gutter.
+    alia_scrollbar_config const config
+        = {.button_length = 15.f,
+           .minimum_thumb_length = 20.f,
+           .line_size = 40.f};
+    scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
+        alia_scroll_region_config const region
+            = {.flags = ALIA_SCROLL_VIEW_Y,
+               .gutter = 15.f,
+               .minimum_length = 20.f,
+               .line_size = 40.f,
+               .scroll_sensitivity = 1.f,
+               .platform_scrollbars = nullptr};
+        alia_scroll_state* state
+            = alia_scroll_region_begin(ctx, ALIA_GROW, &region, nullptr);
+        fixed_leaf(ctx, {100.f, 1000.f});
+        alia_scroll_region_end(ctx);
+        alia_scrollbar scrollbar;
+        alia_scrollbar_do(
+            ctx,
+            state,
+            1,
+            alia_scroll_gutter_box(state, 1),
+            &config,
+            &scrollbar);
+    });
+
+    rig.click(292.f, 192.f);
+    CHECK(rig.offset().y == doctest::Approx(40.f));
+    rig.click(292.f, 192.f);
+    CHECK(rig.offset().y == doctest::Approx(80.f));
+    rig.click(292.f, 7.f);
+    CHECK(rig.offset().y == doctest::Approx(40.f));
+
+    // The buttons take their room from the track, so the thumb (which is now
+    // at the top of its travel) starts below the top button.
+    rig.click(292.f, 7.f);
+    rig.drag(292.f, 20.f, 292.f, 60.f);
+    float const track = 200.f - 2 * 15.f;
+    float const travel = track - 200.f * track / 1020.f;
+    CHECK(rig.offset().y == doctest::Approx(40.f * 820.f / travel));
+}
+
+TEST_CASE("scroll view: overlay scrollbars cover the content")
+{
+    scroll_test_rig rig({300, 200}, tall_view);
+    alia_scrollbar_style* style = alia_scrollbar_style_default(rig.ui);
+    style->overlay = true;
+    rig.frame();
+
+    // The scrollbar is over the right edge of the view and takes input ahead
+    // of the content.
+    rig.click(295.f, 150.f);
+    CHECK(rig.offset().y == doctest::Approx(200.f));
+
+    // There's no gutter, so the content is as wide as the view.
+    alia_display_list const* list
+        = alia_ui_latest_display_list(rig.ui, ALIA_OUTPUT_ELEMENTS);
+    CHECK(list->scrolls[0].viewport.size.x == doctest::Approx(300.f));
+}
+
+TEST_CASE("scroll view: scrollbars can hide while idle")
+{
+    // The scrollbar hides after it's been idle for 100 ms, with no
+    // transitions. (Note that a smoothed value still lags its target by one
+    // pass.)
+    auto const idle_delay = std::chrono::milliseconds(100);
+    alia_scrollbar_config const config
+        = {.button_length = 0.f,
+           .minimum_thumb_length = 20.f,
+           .line_size = 40.f,
+           .overlay = true,
+           .auto_hide = true,
+           .idle_delay = std::chrono::nanoseconds(idle_delay).count(),
+           .transition = {alia_linear_curve, 0}};
+    alia_scrollbar latest = {};
+    scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
+        alia_scroll_region_config const region
+            = {.flags = ALIA_SCROLL_VIEW_Y,
+               .gutter = 0.f,
+               .minimum_length = 20.f,
+               .line_size = 40.f,
+               .scroll_sensitivity = 1.f,
+               .platform_scrollbars = nullptr};
+        alia_scroll_state* state
+            = alia_scroll_region_begin(ctx, ALIA_GROW, &region, nullptr);
+        fixed_leaf(ctx, {100.f, 1000.f});
+        alia_scroll_region_end(ctx);
+        alia_scrollbar scrollbar;
+        if (alia_scrollbar_do(
+                ctx,
+                state,
+                1,
+                alia_scroll_overlay_box(state, 1, 12.f),
+                &config,
+                &scrollbar))
+        {
+            latest = scrollbar;
+        }
+    });
+    rig.outputs = ALIA_OUTPUT_DRAW;
+    auto settle = [&] {
+        rig.frame();
+        rig.frame();
+    };
+    // Process any pending input, then wait for the scrollbar to go idle.
+    auto wait_until_idle = [&] {
+        settle();
+        std::this_thread::sleep_for(idle_delay * 2);
+        settle();
+    };
+    settle();
+    CHECK(latest.visibility == doctest::Approx(0.f));
+
+    // While it's hidden, hovering it doesn't show it, and clicking it doesn't
+    // page.
+    alia_ui_enqueue_mouse_motion(rig.ui, {295.f, 150.f});
+    wait_until_idle();
+    CHECK(latest.status == 0);
+    CHECK(latest.visibility == doctest::Approx(0.f));
+    rig.click(295.f, 150.f);
+    settle();
+    CHECK(rig.offset().y == doctest::Approx(0.f));
+    CHECK(latest.visibility == doctest::Approx(0.f));
+
+    // Scrolling shows it, and it hides again once it's idle.
+    alia_ui_enqueue_mouse_motion(rig.ui, {100.f, 100.f});
+    alia_ui_enqueue_scroll(rig.ui, {100.f, 100.f}, {0.f, 50.f});
+    rig.frame();
+    rig.frame();
+    CHECK(latest.visibility == doctest::Approx(1.f));
+    wait_until_idle();
+    CHECK(latest.visibility == doctest::Approx(0.f));
+
+    // Once it's showing, hovering it expands it and keeps it showing. (After
+    // scrolling by 60 pixels, the thumb is at about 12-51.)
+    alia_ui_enqueue_scroll(rig.ui, {100.f, 100.f}, {0.f, 10.f});
+    settle();
+    alia_ui_enqueue_mouse_motion(rig.ui, {295.f, 30.f});
+    wait_until_idle();
+    CHECK(latest.status == ALIA_INTERACTION_STATUS_HOVERED);
+    CHECK(latest.visibility == doctest::Approx(1.f));
+    CHECK(latest.expansion == doctest::Approx(1.f));
+
+    alia_ui_enqueue_mouse_motion(rig.ui, {100.f, 100.f});
+    wait_until_idle();
+    CHECK(latest.status == 0);
+    CHECK(latest.visibility == doctest::Approx(0.f));
+    CHECK(latest.expansion == doctest::Approx(0.f));
+}

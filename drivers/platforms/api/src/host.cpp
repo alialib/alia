@@ -7,7 +7,10 @@
 #include <alia/platforms/win32/host.h>
 #endif
 #else
-#include <alia/platforms/web/host.h>
+#include <alia/abi/base/object.h>
+#include <alia/platforms/dom/driver.h>
+#include <alia/platforms/dom/text_engine.h>
+#include <alia/platforms/web/dom_host.h>
 #endif
 
 #include <new>
@@ -19,8 +22,15 @@ struct alia_host
     alia_win32_host* win32 = nullptr;
 #endif
 #else
-    alia_web_host* web = nullptr;
-    char const* canvas_selector = nullptr;
+    alia_web_dom_host* dom = nullptr;
+    void* driver_storage = nullptr;
+    alia_dom_driver* driver = nullptr;
+    // text engine for DOM surfaces
+    alia_dom_text_engine* text_engine = nullptr;
+    // CSS selector for the mount element (or null for the default)
+    char const* root_selector = nullptr;
+    // whether the shared WebGL 2 context for GPU surfaces exists
+    bool gpu = false;
 #endif
 };
 
@@ -80,10 +90,25 @@ alia_host_destroy(alia_host* host)
     }
 #endif
 #else
-    if (host->web)
+    if (host->dom)
     {
-        alia_web_host_destroy(host->web);
-        host->web = nullptr;
+        alia_web_dom_host_destroy(host->dom);
+        host->dom = nullptr;
+    }
+    if (host->driver)
+    {
+        alia_dom_driver_destroy(host->driver);
+        host->driver = nullptr;
+    }
+    if (host->driver_storage)
+    {
+        alia_object_free(host->driver_storage);
+        host->driver_storage = nullptr;
+    }
+    if (host->text_engine)
+    {
+        alia_dom_text_engine_destroy(host->text_engine);
+        host->text_engine = nullptr;
     }
 #endif
 
@@ -105,17 +130,37 @@ alia_host_open(alia_host* host, alia_host_open_config const* config)
     return false;
 #endif
 #else
-    host->web = alia_web_host_create();
-    if (!host->web)
+    ALIA_ASSERT(config->ui);
+    host->root_selector = config->root_selector;
+
+    host->dom = alia_web_dom_host_create();
+    if (!host->dom)
         return false;
 
-    host->canvas_selector = config->canvas_selector;
-    if (!alia_web_host_init_webgl(host->web, config->canvas_selector))
-    {
-        alia_web_host_destroy(host->web);
-        host->web = nullptr;
+    // The driver is attached right away (rather than when the host runs) so
+    // that the UI knows that its root surface is native before its first
+    // refresh.
+    host->driver_storage = alia_object_alloc(alia_dom_driver_object_spec());
+    if (!host->driver_storage)
         return false;
-    }
+    host->driver = alia_dom_driver_init(host->driver_storage);
+    alia_dom_driver_attach(host->driver, config->ui);
+
+    host->text_engine = alia_dom_text_engine_create(alia_web_text_measurer());
+
+    // Without WebGL 2, GPU surfaces are simply left blank.
+    host->gpu = alia_web_dom_host_init_gpu(host->dom);
+    return true;
+#endif
+}
+
+bool
+alia_host_has_gpu(alia_host* host)
+{
+    ALIA_ASSERT(host);
+#ifdef __EMSCRIPTEN__
+    return host->gpu;
+#else
     return true;
 #endif
 }
@@ -132,8 +177,8 @@ alia_host_sync_surface(alia_host* host, alia_ui_system* ui)
     alia_win32_host_sync_surface(host->win32, ui);
 #endif
 #else
-    ALIA_ASSERT(host->web);
-    alia_web_host_sync_surface(host->web, ui, host->canvas_selector);
+    ALIA_ASSERT(host->dom);
+    alia_web_dom_host_sync_surface(host->dom, ui, host->root_selector);
 #endif
 }
 
@@ -158,18 +203,21 @@ alia_host_run(alia_host* host, alia_host_run_config const* config)
     alia_win32_host_run(host->win32, &win32_config);
 #endif
 #else
-    ALIA_ASSERT(host->web);
-    alia_web_host_config const web_config = {
+    ALIA_ASSERT(host->dom);
+    alia_web_dom_host_config const web_config = {
         .ui = config->ui,
-        .canvas_selector = host->canvas_selector,
+        .driver = host->driver,
+        .text_engine = host->text_engine,
+        .root_selector = host->root_selector,
         .frame = config->frame,
         .continuous = config->continuous,
     };
-    // Schedules requestAnimationFrame and returns. Do not tear down the app
-    // afterward — the Emscripten runtime stays alive for async callbacks
-    // (EXIT_RUNTIME=0). Avoid emscripten_exit_with_live_runtime here; it
-    // throws an unwind that fights -fwasm-exceptions.
-    alia_web_host_run(host->web, &web_config);
+    // This schedules an animation frame and returns. The app must not be torn
+    // down afterward, since the Emscripten runtime stays alive for async
+    // callbacks (EXIT_RUNTIME=0). (Note that
+    // `emscripten_exit_with_live_runtime` can't be used here, since it throws
+    // an unwind that fights -fwasm-exceptions.)
+    alia_web_dom_host_run(host->dom, &web_config);
 #endif
 }
 
@@ -179,6 +227,15 @@ alia_host_as_win32(alia_host* host)
 {
     ALIA_ASSERT(host);
     return host->win32;
+}
+#endif
+
+#if defined(__EMSCRIPTEN__)
+alia_dom_text_engine*
+alia_host_dom_text_engine(alia_host* host)
+{
+    ALIA_ASSERT(host);
+    return host->text_engine;
 }
 #endif
 

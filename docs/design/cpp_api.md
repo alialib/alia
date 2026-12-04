@@ -166,13 +166,13 @@ following the substrate's own split between `alia_substrate_use_anchor` and
 ### Layout options and scope objects
 
 A container's layout options may expand into several nested wrapper scopes
-(e.g., `pad(8) | width(100)` opens an edge offsets wrapper and a minimum size
+(e.g., `margin(8) | width(100)` opens an inset wrapper and a minimum size
 wrapper around the container), so a `scoped_` form has to close whatever its
 options opened. One way to handle this is to have factory functions return
 the scope object:
 
 ```cpp
-auto my_row = scoped_row(ctx, pad(8) | width(100));
+auto my_row = scoped_row(ctx, margin(8) | width(100));
 ```
 
 - Since C++17, returning a prvalue is guaranteed to be elided, so the scope
@@ -283,7 +283,7 @@ Open questions (with current leanings):
 Tag-style named arguments are contained within individual bundles rather than
 being allowed everywhere. Layout options are the main example: all
 layout-related options are combined into a single parameter, e.g.,
-`GROW | pad(8)`. A function can declare that parameter either as a templated
+`GROW | margin(8)`. A function can declare that parameter either as a templated
 pack constrained by a concept (`layout_like`) or as a concrete, type-erased
 `layout_options` object. Grouping options this way keeps signatures sane and
 lets the bundles be turned into concrete structures.

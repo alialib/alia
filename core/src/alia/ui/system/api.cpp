@@ -14,7 +14,7 @@
 #include <alia/kernel/flow/dispatch.h>
 #include <alia/ui/styling/descriptors_internal.h>
 #include <alia/ui/system/object.h>
-#include <alia/ui/system/timer_internal.h>
+#include <alia/kernel/timing.h>
 
 #include <chrono>
 
@@ -41,16 +41,11 @@ steady_clock_now_ns()
 void
 refresh_system(ui_system& sys);
 
-void
-process_due_timers(ui_system& ui, alia_nanosecond_count now, uint64_t cycle)
+bool
+deliver_due_timers(ui_system& ui)
 {
-    // Dispatch all timers that are due as of `now`, except those that were
-    // queued in the current update cycle (same-cycle suppression).
-    alia::process_due_timers_internal(
-        ui.kernel.timer_requests,
-        now,
-        cycle,
-        [&](alia_kernel_timer_request const& req) {
+    size_t const delivered = alia::take_due_timers(
+        ui.kernel, [&](alia_kernel_timer_request const& req) {
             alia_timer payload{
                 .target = req.target, .fire_time = req.fire_time};
             alia_event event = alia_make_timer_event(payload);
@@ -65,6 +60,7 @@ process_due_timers(ui_system& ui, alia_nanosecond_count now, uint64_t cycle)
             }
             refresh_system(ui);
         });
+    return delivered != 0;
 }
 
 } // namespace alia
@@ -108,7 +104,7 @@ alia_ui_system_init(
     ui->typefaces.push_back(
         alia_resolved_typeface{ALIA_TYPEFACE_ID_INVALID, 0, nullptr, nullptr});
 
-    alia::style_descriptors_init(ui->styling, true);
+    alia::style_descriptors_init(ui->styling, ALIA_UI_DARK_MODE);
     alia::style_catalog_init(ui->styling.styles, ui);
     alia_style_generate_defaults(ui, nullptr);
 
@@ -245,6 +241,13 @@ alia_ui_paint_changed(alia_ui_system* ui)
 {
     ALIA_ASSERT(ui);
     ++ui->paint_revision;
+}
+
+alia_style_environment*
+alia_ui_style_environment(alia_ui_system* ui)
+{
+    ALIA_ASSERT(ui);
+    return &ui->styling.environment;
 }
 
 alia_platform_ops

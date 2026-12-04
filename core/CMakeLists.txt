@@ -40,9 +40,10 @@ add_library(alia_core STATIC
     src/alia/ui/layout/components/alignment_override.cpp
     src/alia/ui/layout/components/growth_override.cpp
     src/alia/ui/layout/components/min_size.cpp
+    src/alia/ui/layout/components/box_reader.cpp
     src/alia/ui/layout/components/min_axis_size.cpp
     src/alia/ui/layout/components/clamped.cpp
-    src/alia/ui/layout/components/edge_offsets.cpp
+    src/alia/ui/layout/components/inset.cpp
     src/alia/ui/layout/components/leaf.cpp
     src/alia/ui/layout/components/flow_spring.cpp
     src/alia/ui/layout/components/placement.cpp
@@ -59,8 +60,9 @@ add_library(alia_core STATIC
     src/alia/ui/library/slider.cpp
     src/alia/ui/library/toggle_switch.cpp
     src/alia/ui/library/node_expander.cpp
-    src/alia/ui/library/scroll_view.cpp
+    src/alia/ui/library/scrolling.cpp
     src/alia/ui/library/collapsible.cpp
+    src/alia/ui/library/nested_surface.cpp
     src/alia/ui/library/button.cpp
     src/alia/ui/library/separator.cpp
     src/alia/ui/viewport.cpp

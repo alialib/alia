@@ -32,23 +32,6 @@ alia_geometry_push_translation(alia_ui_context* ctx, alia_vec2f offset);
 void
 alia_geometry_pop_translation(alia_ui_context* ctx);
 
-// Begin the content of a scroll container. `viewport` is in the current local
-// coordinates. This clips to the viewport and shifts local coordinates so that
-// `(0, 0)` is the top-left corner of the content, scrolled by `offset`.
-// `native` indicates that the platform scrolls the container itself.
-void
-alia_geometry_push_scroll(
-    alia_ui_context* ctx,
-    alia_element_id id,
-    alia_box viewport,
-    alia_vec2f content_size,
-    alia_vec2f offset,
-    uint8_t scrollable_axes,
-    bool native);
-
-void
-alia_geometry_pop_scroll(alia_ui_context* ctx);
-
 // Begin an overlay. An overlay escapes all enclosing clip and scroll
 // containers and is positioned relative to the current surface. Local
 // coordinates are unchanged. (This is likely against your intuition of how it
@@ -67,6 +50,12 @@ alia_geometry_pop_overlay(alia_ui_context* ctx);
 // If the current surface can't host a nested surface of `kind`, the content
 // is emitted inline instead (clipped to `bounds`), and it stays on the current
 // surface. Currently, only native surfaces can host nested GPU surfaces.
+//
+// The surface must be pushed on every pass, including refresh passes (where
+// its bounds generally aren't known yet, so `bounds` can be empty). Content
+// depends on the kind of surface that it's on (e.g., for its default font), so
+// it has to see the same kind on every pass. Otherwise, text inside the
+// surface would be measured with one text engine and drawn with another.
 void
 alia_geometry_push_surface(
     alia_ui_context* ctx,

@@ -5,6 +5,7 @@
 #include <alia/abi/kernel/signal.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
+#include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/input/elements.h>
 #include <alia/abi/ui/layout/flags.h>
 #include <alia/abi/ui/styling/color_program.h>
@@ -301,26 +302,59 @@ alia_node_expander_style_active(alia_ui_context* ctx)
         ctx, ALIA_STYLE_NODE_EXPANDER);
 }
 
-// scrollbar style (catalog slot ALIA_STYLE_SCROLLBAR)
+// scrollbar style (catalog slot ALIA_STYLE_SCROLLBAR) - This is the style of
+// standard scroll views and the stock scrollbar painter. (See "SCROLLING"
+// below.)
 typedef struct alia_scrollbar_style
 {
     // step array for this style's color programs
     alia_color_program_step const* steps;
 
-    alia_color_program_ref track_color;
-    alia_color_program_ref thumb_color;
-    alia_color_program_ref button_color;
-    alia_color_program_ref glyph_color;
-    alia_color_program_ref highlight;
+    // whether to leave the scrollbars to the platform where it scrolls
+    // natively - If this is set, the platform draws them (with the rest
+    // colors of `thumb` and `track`), and the rest of this style only applies
+    // on surfaces that don't scroll natively.
+    bool platform_scrollbars;
+    // whether scrollbars are drawn over the edges of the content rather than
+    // in gutters beside it
+    bool overlay;
+    // whether scrollbars fade out while idle - A scrollbar is idle when it
+    // hasn't scrolled or been hovered for `idle_delay`. Hidden scrollbars
+    // don't take input, and only scrolling brings them back.
+    bool auto_hide;
+
+    // color programs for the parts - Except for `track`, each part responds
+    // to its own interaction status. `track` responds to that of the
+    // scrollbar as a whole (so overlay tracks can appear on hover).
+    alia_responsive_color_program track;
+    alia_responsive_color_program thumb;
+    alia_responsive_color_program button;
+    alia_responsive_color_program arrow;
 
     // geometry, logical px
-    float width;
+    // thickness of the scrollbar (and of its gutter, if it has one)
+    float thickness;
+    // inset of the visible thumb within its box (which covers the breadth of
+    // the track) - The thumb is still hittable over its whole box.
+    float thumb_inset;
+    // inset of the thumb while the scrollbar is hovered or in use - Making
+    // this smaller than `thumb_inset` widens the thumb on hover.
+    float thumb_hover_inset;
+    // corner radius of the thumb, as a fraction of its breadth (so 0.5 gives
+    // a pill shape)
+    float thumb_corner_radius_fraction;
+    // length of each arrow button (or 0 for no buttons)
     float button_length;
     float minimum_thumb_length;
-    float thumb_corner_radius;
+    // distance to scroll for each arrow button press or arrow key press
     float line_size;
     // multiplier applied to canonical scroll deltas - The default is 1.
     float scroll_sensitivity;
+
+    // time that a scrollbar must be idle before it hides (with `auto_hide`)
+    alia_nanosecond_count idle_delay;
+    // transition for showing, hiding, widening and narrowing
+    alia_animated_transition transition;
 } alia_scrollbar_style;
 
 // Fill `out` with the scrollbar style for `seeds`.
@@ -537,7 +571,64 @@ alia_separator(
     alia_layout_flags_t layout_flags,
     alia_vec2f content_size);
 
-// scrollable view flags
+// SCROLLING
+//
+// A scroll view is made of three parts, which apps can also use separately
+// (e.g., to paint their own scrollbars, or to put a scrollbar somewhere other
+// than the edge of its view):
+//
+// - A scroll region (`alia_scroll_region_begin`) is the container. It lays
+//   out its content, clips it to its viewport and scrolls it. It also handles
+//   scroll input (e.g., from a mouse wheel), keyboard scrolling and requests
+//   to scroll things into view. It doesn't draw anything.
+//
+// - A scrollbar (`alia_scrollbar_do`) implements the behavior of one
+//   scrollbar: the geometry of its parts (the thumb, the track and the
+//   optional arrow buttons) and the interactions with them. It doesn't draw
+//   anything either. Instead, it describes what should be drawn
+//   (`alia_scrollbar`).
+//
+// - A painter draws a scrollbar from that description. The stock painter
+//   (`alia_scrollbar_paint`) draws it according to the scrollbar style. Apps
+//   that want a look that the style can't express can paint it themselves.
+//
+// The parts communicate through a scroll state (`alia_scroll_state`). A region
+// normally keeps its own, but an app can declare one at a place of its
+// choosing (`alia_use_scroll_state`) and pass it to the region. Then anything
+// that has the state can scroll the region, even if it comes before the
+// region in the component tree.
+//
+// On surfaces where the platform scrolls natively (e.g., the DOM), the
+// platform owns the scroll offset and handles scroll input. Scrollbars can
+// either be left to the platform (in which case the app only chooses their
+// colors) or drawn by the app, as they are on other surfaces.
+//
+// The scrollbar style (`alia_scrollbar_style`) decides between those. If it
+// leaves scrollbars to the platform where it can, the platform also decides
+// whether they take room beside the content or float over it. Otherwise, the
+// style decides that too:
+//
+// - Gutter scrollbars sit beside the content, in room that the region sets
+//   aside for them (`alia_scroll_gutter_box`), in the background plane.
+//
+// - Overlay scrollbars sit over the edges of the content
+//   (`alia_scroll_overlay_box`), in the accent plane, so that they're above
+//   the content for input as well as drawing.
+//
+// Either kind can hide while idle and widen while it's hovered or in use.
+// Those are behaviors, so the scrollbar implements them, but it only reports
+// how visible and how expanded the scrollbar is (`alia_scrollbar`). It's up to
+// the painter what those look like. (The stock painter fades the scrollbar and
+// shrinks the thumb's inset.) Arrow buttons are supported but off by default.
+//
+// Hiding follows the macOS model: a hidden scrollbar is gone for input as well
+// as drawing, so the content under it can be used, and hovering where it would
+// be doesn't bring it back. Only scrolling does. Once it's showing, it takes
+// input, and hovering it keeps it from hiding. The alternative is to have the
+// edge of the content always belong to the scrollbar (so that hovering it can
+// reveal the scrollbar), but then the content under it can never be used.
+
+// scroll region flags
 typedef uint32_t alia_scroll_view_flags_t;
 #define ALIA_SCROLL_VIEW_FLAGS(X)                                             \
     /* which axes are scrollable */                                           \
@@ -553,7 +644,241 @@ enum
 #undef ALIA_DEFINE_SCROLL_VIEW_FLAG
 };
 
-// Begin a scrollable view container.
+// state of a scroll region - Sizes and positions are in physical pixels.
+// Everything except the offset is updated by the region on each pass (other
+// than refresh passes), so it describes the region as of its last placement.
+// Use `alia_scroll_to` to change the offset.
+typedef struct alia_scroll_state
+{
+    // scroll offset - This is the position of the viewport within the
+    // content.
+    alia_vec2f offset;
+    // size of the content - This is at least as large as the viewport.
+    alia_vec2f content_size;
+    // the viewport, in the coordinates that the region was placed in
+    alia_box viewport;
+    // thickness of the gutter that the region sets aside for the scrollbar of
+    // each axis (along the bottom for X and along the right for Y) when that
+    // scrollbar is showing
+    float gutter[2];
+    // which axes can scroll (bit 0 = X, bit 1 = Y) - An axis can scroll when
+    // scrolling is enabled along it and the content overflows the viewport.
+    uint8_t scrollable;
+    // whether the platform scrolls the region natively (and so owns the
+    // offset)
+    bool native;
+    // whether the platform shows its own scrollbars for the region
+    bool platform_scrollbars;
+    // element ID of the region
+    alia_element_id id;
+} alia_scroll_state;
+
+// Get the maximum scroll offset of `state` along `axis`.
+static inline float
+alia_scroll_max_offset(alia_scroll_state const* state, unsigned axis)
+{
+    float const content
+        = axis == 0 ? state->content_size.x : state->content_size.y;
+    float const view
+        = axis == 0 ? state->viewport.size.x : state->viewport.size.y;
+    return content > view ? content - view : 0.f;
+}
+
+// Get the box of the gutter that the region of `state` sets aside for the
+// scrollbar of `axis`, in the coordinates that the region was placed in. This
+// is where the region's own scrollbars go (when they're showing).
+static inline alia_box
+alia_scroll_gutter_box(alia_scroll_state const* state, unsigned axis)
+{
+    alia_box const v = state->viewport;
+    alia_box box;
+    if (axis == 0)
+    {
+        box.min.x = v.min.x;
+        box.min.y = v.min.y + v.size.y;
+        box.size.x = v.size.x;
+        box.size.y = state->gutter[0];
+    }
+    else
+    {
+        box.min.x = v.min.x + v.size.x;
+        box.min.y = v.min.y;
+        box.size.x = state->gutter[1];
+        box.size.y = v.size.y;
+    }
+    return box;
+}
+
+// Use scroll state from the substrate (for passing to
+// `alia_scroll_region_begin`).
+alia_scroll_state*
+alia_use_scroll_state(alia_ui_context* ctx);
+
+// Scroll the region of `state` along `axis` so that its offset is `offset`
+// (clamped to the content). If the platform scrolls the region natively, this
+// asks the platform to scroll it.
+void
+alia_scroll_to(
+    alia_ui_context* ctx,
+    alia_scroll_state* state,
+    unsigned axis,
+    float offset);
+
+// configuration of a scroll region - Lengths are in logical pixels.
+typedef struct alia_scroll_region_config
+{
+    // which axes are scrollable and which have reserved space for a scrollbar
+    // - If neither `SCROLL_VIEW_X` nor `SCROLL_VIEW_Y` is set, both axes are
+    // scrollable.
+    alia_scroll_view_flags_t flags;
+    // thickness of the gutter to set aside for each of the app's own
+    // scrollbars - This is 0 for scrollbars that are drawn over the content
+    // or placed elsewhere. It's ignored when the platform shows its own
+    // scrollbars, since the platform decides their thickness.
+    float gutter;
+    // minimum length of the viewport along a scrollable axis
+    float minimum_length;
+    // distance to scroll for each press of an arrow key
+    float line_size;
+    // multiplier applied to scroll input - The default is 1.
+    float scroll_sensitivity;
+    // colors for the platform's own scrollbars - If this is set and the
+    // platform scrolls the region natively, the platform shows its own
+    // scrollbars with these colors. Otherwise, the platform's scrollbars are
+    // hidden, and the app is expected to draw its own.
+    alia_scrollbar_colors const* platform_scrollbars;
+} alia_scroll_region_config;
+
+// Begin a scroll region. `state` is the region's scroll state, or NULL for
+// the region to keep its own. Either way, return the state.
+alia_scroll_state*
+alia_scroll_region_begin(
+    alia_ui_context* ctx,
+    alia_layout_flags_t layout_flags,
+    alia_scroll_region_config const* config,
+    alia_scroll_state* state);
+
+// End a scroll region.
+void
+alia_scroll_region_end(alia_ui_context* ctx);
+
+// Get the box for an overlay scrollbar of `thickness` (in physical pixels)
+// along `axis` of the region of `state`. This is the strip along the inside of
+// the viewport edge where the region's gutter would be (along the bottom for X
+// and along the right for Y). If the other axis can also scroll, the strip
+// stops short of the corner, where the other scrollbar would cross it.
+static inline alia_box
+alia_scroll_overlay_box(
+    alia_scroll_state const* state, unsigned axis, float thickness)
+{
+    alia_box const v = state->viewport;
+    float const corner = (state->scrollable & (1u << (1 - axis))) != 0
+                           && !state->platform_scrollbars
+                             ? thickness
+                             : 0.f;
+    alia_box box;
+    if (axis == 0)
+    {
+        box.min.x = v.min.x;
+        box.min.y = v.min.y + v.size.y - thickness;
+        box.size.x = v.size.x - corner;
+        box.size.y = thickness;
+    }
+    else
+    {
+        box.min.x = v.min.x + v.size.x - thickness;
+        box.min.y = v.min.y;
+        box.size.x = thickness;
+        box.size.y = v.size.y - corner;
+    }
+    return box;
+}
+
+// configuration of a scrollbar - Lengths are in logical pixels.
+typedef struct alia_scrollbar_config
+{
+    // length of each arrow button (or 0 for no buttons)
+    float button_length;
+    // minimum length of the thumb
+    float minimum_thumb_length;
+    // distance to scroll for each press of an arrow button
+    float line_size;
+    // whether the scrollbar is drawn over content - This puts it in the
+    // accent plane (so it takes input ahead of the content) rather than the
+    // background plane.
+    bool overlay;
+    // whether the scrollbar hides while idle - While it's hidden, it doesn't
+    // take input.
+    bool auto_hide;
+    // time that the scrollbar must be idle before it hides
+    alia_nanosecond_count idle_delay;
+    // transition for `visibility` and `expansion` (see `alia_scrollbar`)
+    alia_animated_transition transition;
+} alia_scrollbar_config;
+
+// a scrollbar, as its painter sees it - Boxes are in physical pixels, in the
+// coordinates that the scrollbar was placed in.
+typedef struct alia_scrollbar
+{
+    // instance ID of the scrollbar - Painters can use this for the IDs of
+    // their draw commands.
+    alia_instance_id id;
+    // axis that the scrollbar scrolls (0 = X, 1 = Y)
+    uint8_t axis;
+    // whether the scrollbar is drawn over content (as configured)
+    bool overlay;
+    // the whole scrollbar
+    alia_box box;
+    // the track (the part of the scrollbar that the thumb travels along)
+    alia_box track;
+    // the thumb - This is the thumb's whole hittable box. Painters can draw
+    // it smaller.
+    alia_box thumb;
+    // the arrow buttons (toward the start and toward the end) - These are
+    // empty if there are no buttons.
+    alia_box buttons[2];
+    // interaction status of the scrollbar as a whole - It's hovered if any
+    // part is hovered and active if any part is in use.
+    alia_interaction_status_t status;
+    // interaction status of the thumb - Note that it stays active while it's
+    // being dragged, even if the pointer leaves it.
+    alia_interaction_status_t thumb_status;
+    // interaction status of each arrow button
+    alia_interaction_status_t button_status[2];
+    // how visible the scrollbar is, from 0 (hidden) to 1 - This is always 1
+    // unless the scrollbar hides while idle. It changes smoothly.
+    float visibility;
+    // how far the scrollbar is expanded, from 0 to 1 - It expands while it's
+    // hovered or in use, and it changes smoothly. Painters can use this to
+    // widen the thumb.
+    float expansion;
+} alia_scrollbar;
+
+// Do a scrollbar that scrolls the region of `state` along `axis`, occupying
+// `box` (e.g., `alia_scroll_gutter_box(state, axis)` or
+// `alia_scroll_overlay_box(state, axis, thickness)`). Call this on every
+// pass. Return true if the scrollbar should be painted now (i.e., it's
+// showing and this is a draw pass), in which case `out` describes it. A
+// scrollbar is showing when its axis can scroll and the platform isn't showing
+// its own scrollbars.
+bool
+alia_scrollbar_do(
+    alia_ui_context* ctx,
+    alia_scroll_state* state,
+    unsigned axis,
+    alia_box box,
+    alia_scrollbar_config const* config,
+    alia_scrollbar* out);
+
+// Paint `scrollbar` according to `style`.
+void
+alia_scrollbar_paint(
+    alia_ui_context* ctx,
+    alia_scrollbar const* scrollbar,
+    alia_scrollbar_style const* style);
+
+// Begin a scroll view, which is a scroll region with scrollbars along its
+// edges, configured and painted according to the active scrollbar style.
 // Note that if neither `SCROLL_VIEW_X` nor `SCROLL_VIEW_Y` is set in `flags`,
 // both axes are scrollable.
 void
@@ -562,7 +887,7 @@ alia_scroll_view_begin(
     alia_layout_flags_t layout_flags,
     alia_scroll_view_flags_t flags);
 
-// End a scrollable view container.
+// End a scroll view.
 void
 alia_scroll_view_end(alia_ui_context* ctx);
 
@@ -577,6 +902,32 @@ alia_collapsible_begin(
     alia_animated_transition const* transition);
 void
 alia_collapsible_end(alia_ui_context* ctx);
+
+// NESTED SURFACES
+//
+// A nested surface puts its content on a surface of a different kind, e.g., a
+// GPU surface (for custom shaders) inside a native one. On the web, a nested
+// GPU surface is a `<canvas>` inside the DOM.
+//
+// It's a layout wrapper (like `alia_layout_inset_begin`): it takes a single
+// child, which is laid out just as it would be without the surface, and the
+// surface covers that child's box. To lay out several things on a nested
+// surface, put them in a container, and to give the surface a background, have
+// the child draw it.
+//
+// If the current surface can't host a nested surface of the requested kind,
+// the content stays on the current surface. (See
+// `alia_geometry_push_surface`.) In particular, content that asks for a GPU
+// surface is already on one when the root surface is a GPU surface (e.g., on
+// the desktop).
+
+// Begin a nested surface of `kind`.
+void
+alia_nested_surface_begin(alia_ui_context* ctx, alia_surface_kind kind);
+
+// End a nested surface.
+void
+alia_nested_surface_end(alia_ui_context* ctx);
 
 ALIA_EXTERN_C_END
 

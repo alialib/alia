@@ -238,6 +238,8 @@ struct retained_dom_node
     bool has_scroll_config = false;
     uint8_t scrollable_axes = 0;
     alia_vec2f scroll_content_size = {0.f, 0.f};
+    bool show_scrollbars = false;
+    alia_scrollbar_colors scrollbar_colors = {};
 
     // for SCROLL_VIEW nodes: inner content wrapper node ID
     alia_dom_node_id scroll_content_node = 0;
@@ -555,20 +557,31 @@ void
 sync_scroll_config(
     alia_dom_driver& p,
     retained_dom_node& node,
-    uint8_t scrollable_axes,
-    alia_vec2f const& content_size)
+    alia_display_scroll const& scroll)
 {
+    uint8_t const scrollable_axes
+        = static_cast<uint8_t>(scroll.scrollable_axes);
+    bool const show_scrollbars = scroll.platform_scrollbars != 0;
     if (!node.has_scroll_config || node.scrollable_axes != scrollable_axes
-        || !vec2f_equal(node.scroll_content_size, content_size))
+        || !vec2f_equal(node.scroll_content_size, scroll.content_size)
+        || node.show_scrollbars != show_scrollbars
+        || !srgba8_equal(
+            node.scrollbar_colors.thumb, scroll.scrollbar_colors.thumb)
+        || !srgba8_equal(
+            node.scrollbar_colors.track, scroll.scrollbar_colors.track))
     {
         node.has_scroll_config = true;
         node.scrollable_axes = scrollable_axes;
-        node.scroll_content_size = content_size;
+        node.scroll_content_size = scroll.content_size;
+        node.show_scrollbars = show_scrollbars;
+        node.scrollbar_colors = scroll.scrollbar_colors;
         alia_dom_op op{};
         op.kind = ALIA_DOM_OP_SET_SCROLL_CONFIG;
         op.node = node.id;
         op.scroll_config.scrollable_axes = scrollable_axes;
-        op.scroll_config.content_size = content_size;
+        op.scroll_config.show_scrollbars = show_scrollbars;
+        op.scroll_config.content_size = scroll.content_size;
+        op.scroll_config.scrollbar_colors = scroll.scrollbar_colors;
         emit_op(p, op);
     }
 }
@@ -1173,6 +1186,26 @@ present_scroll_scope(
     alia_box const viewport_in_container
         = {.min = alia_vec2f_sub(scroll.viewport.min, container.origin),
            .size = scroll.viewport.size};
+    // The browser draws a container's scrollbars inside of it, but the
+    // viewport excludes them (since layout has already set aside their
+    // gutters), so the container extends past the viewport by the gutter of
+    // each of the browser's scrollbars that's showing. (A scrollbar shows
+    // along a scrollable axis whenever the content overflows the viewport
+    // along it.)
+    alia_box scroll_box = viewport_in_container;
+    if (scroll.platform_scrollbars != 0)
+    {
+        if ((scroll.scrollable_axes & 2) != 0
+            && scroll.content_size.y > scroll.viewport.size.y)
+        {
+            scroll_box.size.x += p.scrollbar_gutter[1];
+        }
+        if ((scroll.scrollable_axes & 1) != 0
+            && scroll.content_size.x > scroll.viewport.size.x)
+        {
+            scroll_box.size.y += p.scrollbar_gutter[0];
+        }
+    }
 
     alia_dom_node_id const scroll_id = present_keyed_child(
         p,
@@ -1180,12 +1213,8 @@ present_scroll_scope(
         scroll_item_key(scroll.id),
         ALIA_DOM_NODE_SCROLL_VIEW,
         scroll.id);
-    sync_bounds(p, node_at(p, scroll_id), viewport_in_container);
-    sync_scroll_config(
-        p,
-        node_at(p, scroll_id),
-        static_cast<uint8_t>(scroll.scrollable_axes),
-        scroll.content_size);
+    sync_bounds(p, node_at(p, scroll_id), scroll_box);
+    sync_scroll_config(p, node_at(p, scroll_id), scroll);
 
     // The content spacer is the scroll container's only structural child.
     // (Note that creating it can reallocate the node table, so references to

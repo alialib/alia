@@ -31,7 +31,7 @@ endif()
 
 option(
     ALIA_ENABLE_EXAMPLES
-    "Build examples"
+    "Build the examples, sandboxes and labs"
     ${ALIA_IS_MAIN_PROJECT})
 
 option(
@@ -105,8 +105,6 @@ if((EMSCRIPTEN AND ALIA_ENABLE_OPENGL)
         OR (WIN32 AND NOT EMSCRIPTEN AND TARGET alia_win32_platform))
     alia_add_host_library()
     add_subdirectory(shell)
-    set(ALIA_EMSCRIPTEN_SHELL_FILE
-        "${ALIA_SOURCE_DIR}/shell/shell_minimal.html")
     add_subdirectory(shell/app)
 endif()
 
@@ -120,6 +118,9 @@ set(ALIA_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen"
     CACHE PATH "directory containing generated alia font sources")
 
 include(cmake/fonts.cmake)
+if(EMSCRIPTEN)
+    include(cmake/web.cmake)
+endif()
 
 if(ALIA_ENABLE_STOCK_FONTS)
     if(NOT ALIA_ENABLE_ASSET_PIPELINE AND NOT EMSCRIPTEN)
@@ -153,36 +154,41 @@ if(ALIA_ENABLE_EXAMPLES)
     endif()
 
     set(ALIA_DEMO_COMMON_SOURCES
-        ${ALIA_SOURCE_DIR}/examples/common/demo_text.cpp)
+        ${ALIA_SOURCE_DIR}/sandboxes/common/demo_text.cpp)
     set(ALIA_DEMO_COMMON_INCLUDE
-        ${ALIA_SOURCE_DIR}/examples)
+        ${ALIA_SOURCE_DIR}/sandboxes)
 
-    alia_add_font_assets(alia_widget_gallery_fonts
+    alia_add_font_assets(alia_widgets_sandbox_fonts
         MANIFESTS
             "${ALIA_FONT_MANIFEST_UI_ICONS}"
             "${ALIA_FONT_MANIFEST_TYPOGRAPHY}"
-            "${ALIA_SOURCE_DIR}/examples/widget_gallery/fonts.yaml"
-        GEN_DIR "${ALIA_GEN_DIR}/widget_gallery")
+            "${ALIA_SOURCE_DIR}/sandboxes/widgets/fonts.yaml"
+        GEN_DIR "${ALIA_GEN_DIR}/widgets_sandbox")
 
-    add_executable(alia_widget_gallery
-        ${ALIA_SOURCE_DIR}/examples/widget_gallery/main.cpp
+    add_executable(alia_widgets_sandbox
+        ${ALIA_SOURCE_DIR}/sandboxes/widgets/main.cpp
         ${ALIA_DEMO_COMMON_SOURCES})
-    target_link_libraries(alia_widget_gallery PRIVATE
-        alia_cpp alia_shell_app alia_widget_gallery_fonts)
-    target_include_directories(alia_widget_gallery PRIVATE
+    target_link_libraries(alia_widgets_sandbox PRIVATE
+        alia_cpp alia_shell_app alia_widgets_sandbox_fonts)
+    target_include_directories(alia_widgets_sandbox PRIVATE
         ${ALIA_DEMO_COMMON_INCLUDE})
 
-    add_executable(alia_layout_lab
-        ${ALIA_SOURCE_DIR}/examples/layout_lab/main.cpp
-        ${ALIA_DEMO_COMMON_SOURCES})
-    target_link_libraries(alia_layout_lab PRIVATE
+    add_executable(alia_hello_world
+        ${ALIA_SOURCE_DIR}/examples/hello_world/main.cpp)
+    target_link_libraries(alia_hello_world PRIVATE
         alia_cpp alia_shell_app alia_font_assets)
-    target_include_directories(alia_layout_lab PRIVATE
+
+    add_executable(alia_layout_sandbox
+        ${ALIA_SOURCE_DIR}/sandboxes/layout/main.cpp
+        ${ALIA_DEMO_COMMON_SOURCES})
+    target_link_libraries(alia_layout_sandbox PRIVATE
+        alia_cpp alia_shell_app alia_font_assets)
+    target_include_directories(alia_layout_sandbox PRIVATE
         ${ALIA_DEMO_COMMON_INCLUDE})
 
-    set(ALIA_GALLERY_SHADER_DIR
-        "${ALIA_SOURCE_DIR}/examples/shader_gallery")
-    set(ALIA_NOTARGS_SLANG "${ALIA_GALLERY_SHADER_DIR}/notargs.slang")
+    set(ALIA_SANDBOX_SHADER_DIR
+        "${ALIA_SOURCE_DIR}/sandboxes/shaders")
+    set(ALIA_NOTARGS_SLANG "${ALIA_SANDBOX_SHADER_DIR}/notargs.slang")
     set(ALIA_NOTARGS_GEN_H "${ALIA_GEN_DIR}/alia_notargs_shader.h")
     set(ALIA_NOTARGS_GEN_CPP "${ALIA_GEN_DIR}/alia_notargs_shader.cpp")
 
@@ -209,11 +215,11 @@ if(ALIA_ENABLE_EXAMPLES)
                 "Native alia_shader_builder not found at:\n"
                 "  ${ALIA_SHADER_BUILDER_CMD}\n"
                 "Build the desktop Release tree first "
-                "(scripts/build.bat alia_shader_gallery).")
+                "(scripts/build.bat alia_shaders_sandbox).")
         endif()
     else()
         message(FATAL_ERROR
-            "alia_shader_gallery requires alia_shader_builder "
+            "alia_shaders_sandbox requires alia_shader_builder "
             "(enable ALIA_ENABLE_ASSET_PIPELINE on desktop).")
     endif()
 
@@ -228,43 +234,37 @@ if(ALIA_ENABLE_EXAMPLES)
             --entry ps_main
             --symbol alia_notargs_shader
             --slangc "${ALIA_SLANGC_FOR_BUILD}"
-            --include-dir "${ALIA_GALLERY_SHADER_DIR}"
+            --include-dir "${ALIA_SANDBOX_SHADER_DIR}"
         DEPENDS
             ${ALIA_SHADER_BUILDER_DEP}
             "${ALIA_NOTARGS_SLANG}"
-            "${ALIA_GALLERY_SHADER_DIR}/alia_shader_frame.slang"
-            "${ALIA_GALLERY_SHADER_DIR}/notargs_params.h"
+            "${ALIA_SANDBOX_SHADER_DIR}/alia_shader_frame.slang"
+            "${ALIA_SANDBOX_SHADER_DIR}/notargs_params.h"
         COMMENT "Baking notargs shader (${ALIA_NOTARGS_FORMAT})"
     )
     set_source_files_properties("${ALIA_NOTARGS_GEN_CPP}" PROPERTIES
         GENERATED TRUE)
 
-    add_executable(alia_shader_gallery
-        ${ALIA_SOURCE_DIR}/examples/shader_gallery/main.cpp
+    add_executable(alia_shaders_sandbox
+        ${ALIA_SOURCE_DIR}/sandboxes/shaders/main.cpp
         ${ALIA_DEMO_COMMON_SOURCES}
         "${ALIA_NOTARGS_GEN_CPP}")
-    target_link_libraries(alia_shader_gallery PRIVATE
+    target_link_libraries(alia_shaders_sandbox PRIVATE
         alia_cpp alia_shell_app alia_font_assets)
-    target_include_directories(alia_shader_gallery PRIVATE
+    target_include_directories(alia_shaders_sandbox PRIVATE
         ${ALIA_DEMO_COMMON_INCLUDE}
         "${ALIA_GEN_DIR}"
-        "${ALIA_GALLERY_SHADER_DIR}")
+        "${ALIA_SANDBOX_SHADER_DIR}")
 
-    add_executable(alia_dom_demo
-        ${ALIA_SOURCE_DIR}/examples/dom_demo/main.cpp)
-    # The demo only uses the stock font assets for their icon codepoints and
-    # web fonts, so none of the atlas data is linked in.
-    target_link_libraries(alia_dom_demo PRIVATE
-        alia_cpp alia_dom_platform alia_font_assets)
-    if(EMSCRIPTEN)
-        target_link_libraries(alia_dom_demo PRIVATE
-            alia_web_platform alia_gl_renderer)
-    endif()
+    add_executable(alia_surfaces_lab
+        ${ALIA_SOURCE_DIR}/labs/surfaces/main.cpp)
+    target_link_libraries(alia_surfaces_lab PRIVATE
+        alia_cpp alia_shell_app alia_font_assets)
 
     if(ALIA_ENABLE_GLFW AND ALIA_ENABLE_OPENGL AND NOT EMSCRIPTEN
             AND TARGET alia_glfw)
         add_executable(alia_glfw_gl_embed
-            ${ALIA_SOURCE_DIR}/examples/glfw_gl_embed/main.cpp)
+            ${ALIA_SOURCE_DIR}/labs/glfw_gl_embed/main.cpp)
         target_link_libraries(alia_glfw_gl_embed PRIVATE
             alia_glfw
             alia_gl_renderer
@@ -274,40 +274,15 @@ if(ALIA_ENABLE_EXAMPLES)
     endif()
 
     if(EMSCRIPTEN)
+        # The widgets sandbox has its own font assets (the stock fonts plus
+        # its alternate typography), so it serves its own web fonts.
+        alia_configure_web_app(alia_widgets_sandbox
+            FONT_ASSETS alia_widgets_sandbox_fonts)
         foreach(_alia_web_target
-                alia_widget_gallery alia_layout_lab alia_shader_gallery)
-            target_compile_options(${_alia_web_target} PRIVATE
-                "-fwasm-exceptions")
-            target_link_options(${_alia_web_target} PRIVATE
-                "-sUSE_WEBGL2=1"
-                "-sFULL_ES3=1"
-                "-sWASM=1"
-                "-fwasm-exceptions"
-                "-sALLOW_MEMORY_GROWTH=1"
-                "--shell-file" "${ALIA_EMSCRIPTEN_SHELL_FILE}"
-            )
-            set_target_properties(${_alia_web_target} PROPERTIES SUFFIX ".html")
+                alia_hello_world alia_layout_sandbox alia_shaders_sandbox
+                alia_surfaces_lab)
+            alia_configure_web_app(${_alia_web_target})
         endforeach()
-
-        target_compile_options(alia_dom_demo PRIVATE "-fwasm-exceptions")
-        target_link_options(alia_dom_demo PRIVATE
-            "-sUSE_WEBGL2=1"
-            "-sFULL_ES3=1"
-            "-sWASM=1"
-            "-fwasm-exceptions"
-            "-sALLOW_MEMORY_GROWTH=1"
-            "--shell-file" "${ALIA_SOURCE_DIR}/shell/shell_dom.html"
-        )
-        set_target_properties(alia_dom_demo PROPERTIES SUFFIX ".html")
-
-        # The demo loads its icon font from a file next to the page. It's the
-        # web font that's generated along with the stock atlas.
-        add_custom_command(TARGET alia_dom_demo POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory
-                "$<TARGET_FILE_DIR:alia_dom_demo>/fonts"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_PROPERTY:alia_font_assets,ALIA_WEB_FONT_DIR>/material_symbols_outlined.ttf"
-                "$<TARGET_FILE_DIR:alia_dom_demo>/fonts/material_symbols_outlined.ttf")
     endif()
 endif()
 
@@ -319,9 +294,11 @@ if(ALIA_ENABLE_TESTING)
     enable_testing()
     add_subdirectory(tests/core)
     add_subdirectory(tests/apis)
+    add_subdirectory(tests/drivers)
+    add_test(NAME test_core_abi COMMAND test_core_abi)
     add_test(NAME test_core_impl COMMAND test_core_impl)
-    add_test(NAME test_core_c COMMAND test_core_c)
     add_test(NAME test_apis_cpp COMMAND test_apis_cpp)
+    add_test(NAME test_dom_platform COMMAND test_dom_platform)
 endif()
 
 if(ALIA_ENABLE_BENCHMARKS)

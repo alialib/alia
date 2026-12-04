@@ -10,8 +10,10 @@ namespace alia {
 alia_nanosecond_count
 steady_clock_now_ns();
 
-void
-process_due_timers(ui_system& ui, alia_nanosecond_count now, uint64_t cycle);
+// Deliver an event for each timer that can fire now. Return true if any
+// were delivered.
+bool
+deliver_due_timers(ui_system& ui);
 
 bool
 evaluate_refresh_hook_policy(ui_system& ui, alia_ui_refresh_hook_policy mode);
@@ -32,9 +34,6 @@ update_hot_from_pointer(ui_system& ui);
 
 void
 deliver_queued_event(ui_system& ui, alia_event& event);
-
-bool
-timer_is_due(ui_system const& ui);
 
 bool
 drain_one_queued_event(ui_system& ui);

@@ -216,6 +216,29 @@ alia_palette_color_srgba(alia_palette const* p, uint8_t slot)
     return alia_srgba8_from_srgb8(alia_palette_color_srgb(p, slot));
 }
 
+// lightness mode of a palette (ALIA_UI_*_MODE)
+typedef uint8_t alia_ui_lightness_mode;
+enum
+{
+    // dark text on a light background
+    ALIA_UI_LIGHT_MODE = 0,
+    // light text on a dark background
+    ALIA_UI_DARK_MODE = 1
+};
+
+// Get the lightness mode of `p`. It's dark if the TEXT color is lighter than
+// the SURFACE color. Note that this comes from the colors themselves rather
+// than from how the palette was made, so it's right for any palette (e.g.,
+// one made from swatches, or one that's been patched for an inverse section).
+static inline alia_ui_lightness_mode
+alia_palette_lightness_mode(alia_palette const* p)
+{
+    return alia_palette_color_oklch(p, ALIA_STYLE_COLOR_TEXT).l
+                 > alia_palette_color_oklch(p, ALIA_STYLE_COLOR_SURFACE).l
+             ? ALIA_UI_DARK_MODE
+             : ALIA_UI_LIGHT_MODE;
+}
+
 static inline alia_oklch
 alia_style_color_oklch(alia_style_environment const* env, uint8_t slot)
 {
@@ -232,6 +255,13 @@ static inline alia_srgba8
 alia_style_color_srgba(alia_style_environment const* env, uint8_t slot)
 {
     return alia_palette_color_srgba(&env->palette, slot);
+}
+
+// Get the lightness mode of `env` (i.e., of its palette).
+static inline alia_ui_lightness_mode
+alia_style_lightness_mode(alia_style_environment const* env)
+{
+    return alia_palette_lightness_mode(&env->palette);
 }
 
 // Return soft overlay coverage for `fg_slot` over SURFACE using `l_step`.

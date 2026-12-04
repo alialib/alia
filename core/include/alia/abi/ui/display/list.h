@@ -1,6 +1,7 @@
 #ifndef ALIA_ABI_UI_DISPLAY_LIST_H
 #define ALIA_ABI_UI_DISPLAY_LIST_H
 
+#include <alia/abi/base/color.h>
 #include <alia/abi/base/geometry.h>
 #include <alia/abi/kernel/instance_ids.h>
 #include <alia/abi/kernel/routing.h>
@@ -162,6 +163,14 @@ typedef struct alia_display_clip
     alia_scope_index scope;
 } alia_display_clip;
 
+// colors that the platform should give the scrollbars of a native scroll
+// container
+typedef struct alia_scrollbar_colors
+{
+    alia_srgba8 thumb;
+    alia_srgba8 track;
+} alia_scrollbar_colors;
+
 // scroll container details for a SCROLL scope
 typedef struct alia_display_scroll
 {
@@ -176,9 +185,14 @@ typedef struct alia_display_scroll
     // the SCROLL scope that these details belong to
     alia_scope_index scope;
     // bit 0 = X scrollable, bit 1 = Y scrollable
-    uint16_t scrollable_axes;
+    uint8_t scrollable_axes;
     // whether the platform scrolls this container natively
-    uint16_t native;
+    uint8_t native;
+    // whether the platform shows its own scrollbars for this container (which
+    // is only possible for native containers) - If not, they're hidden.
+    uint8_t platform_scrollbars;
+    // colors for the platform's scrollbars (if it shows them)
+    alia_scrollbar_colors scrollbar_colors;
 } alia_display_scroll;
 
 // surface details for a SURFACE scope

@@ -2,7 +2,6 @@
 #define ALIA_SHELL_APP_H
 
 #include <alia/abi/prelude.h>
-#include <alia/abi/ui/msdf.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/host/frame.h>
 #include <alia/host/host.h>
@@ -16,6 +15,14 @@ ALIA_EXTERN_C_BEGIN
 
 // Product bootstrap: host + renderer + shell + UI.
 // Link `alia_shell_app` (CMake selects D3D11 or GL).
+//
+// On the desktop, the app runs in a window whose root surface is a GPU
+// surface. On the web, it runs on the DOM host, so its root surface is native
+// (the DOM), and GPU surfaces embedded in it are drawn with WebGL. Content
+// that has to be on a GPU surface (e.g., because it draws with custom shaders)
+// can go on a nested GPU surface (`alia_nested_surface_begin`). An app that
+// wants all of its content on a GPU surface can set `shell.gpu_content` in its
+// config.
 
 enum
 {
@@ -38,8 +45,9 @@ typedef struct alia_app_config
     char const* title;
     alia_window_state window_state;
     alia_host_window_options const* window_options;
-    // Web: CSS selector for the canvas (e.g. "#canvas"). Ignored on desktop.
-    char const* canvas_selector;
+    // Web: CSS selector for the element that the UI is mounted in (or null for
+    // "#app"). Ignored on desktop.
+    char const* root_selector;
 } alia_app_config;
 
 // Bootstrap shell, UI, platform host, renderer, and initial layout refresh.
@@ -63,17 +71,31 @@ alia_app_run(alia_app_config const* config, alia_app* app);
 alia_ui_system*
 alia_app_ui(alia_app* app);
 
+alia_shell*
+alia_app_shell(alia_app* app);
+
+// Set up the shell's stock fonts for every kind of surface that the app can
+// show. (On the web, the DOM fonts are loaded from the "fonts/" directory next
+// to the page.)
 bool
 alia_app_setup_stock_text(alia_app* app);
 
-alia_msdf_text_engine*
-alia_app_text_engine(alia_app* app);
-
-size_t
-alia_app_typeface_count(alia_app* app);
-
+// Get the typeface ID for the MSDF engine's font `index` (see
+// `alia_shell_msdf_typeface`). This is only valid on GPU surfaces.
 alia_typeface_id
-alia_app_typeface(alia_app* app, size_t index);
+alia_app_msdf_typeface(alia_app* app, size_t index);
+
+// Register one of the app's web fonts as a typeface for native (DOM) surfaces
+// and return its ID. `font_id` is the font's ID in the app's font manifest,
+// and the file is loaded from the "fonts/" directory next to the page (where
+// `alia_configure_web_app` puts the web fonts of the app's font assets).
+// `family` is the font family name to register it under (as plain text, not
+// CSS), and `weight` is the CSS weight of the file. On the desktop, where
+// there are no native surfaces, this does nothing and returns
+// `ALIA_TYPEFACE_ID_INVALID`.
+alia_typeface_id
+alia_app_add_web_font(
+    alia_app* app, char const* family, char const* font_id, int weight);
 
 // Update and draw/render one frame. (Call this from the host frame handler.)
 void

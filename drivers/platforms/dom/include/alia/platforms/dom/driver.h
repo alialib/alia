@@ -86,7 +86,8 @@ enum
     ALIA_DOM_OP_SET_PAINT_STYLE = 7,
     // Configure an `ALIA_DOM_NODE_HIT_REGION` node's interactive flags.
     ALIA_DOM_OP_SET_HIT_REGION = 8,
-    // Configure an `ALIA_DOM_NODE_SCROLL_VIEW` node's scrollable axes.
+    // Configure an `ALIA_DOM_NODE_SCROLL_VIEW` node's scrollable axes and
+    // scrollbars.
     ALIA_DOM_OP_SET_SCROLL_CONFIG = 9,
     // Programmatically set `(scrollLeft, scrollTop)` on a scroll container.
     ALIA_DOM_OP_SET_SCROLL_OFFSET = 10,
@@ -182,7 +183,11 @@ typedef struct alia_dom_op
         {
             // bit 0 = X scrollable, bit 1 = Y scrollable
             uint8_t scrollable_axes;
+            // whether the browser shows its own scrollbars (or hides them)
+            bool show_scrollbars;
             alia_vec2f content_size;
+            // colors for the browser's scrollbars (if it shows them)
+            alia_scrollbar_colors scrollbar_colors;
         } scroll_config;
 
         // ALIA_DOM_OP_SET_SCROLL_OFFSET

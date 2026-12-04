@@ -115,19 +115,66 @@ separate codebase that uses Alia as a dependency.
 
 Work on the applications and examples themselves.
 
-- [ ] Choose the first shared example for `demo:sandbox` (e.g., a cut-down
+- [x] Choose the first shared example for `demo:sandbox` (e.g., a cut-down
       widget gallery, or the settings panel planned for `demo:inspector`).
-      [demo:sandbox] {discuss}
-- [ ] Write the example and make it build for both platforms from one source.
+      [demo:sandbox] {discuss} - It's the widget gallery, which runs on both
+      kinds of surface (DOM on the web). The former DOM demo is kept as a test
+      bed for mixing surfaces (now `labs/surfaces`).
+- [x] Write the example and make it build for both platforms from one source.
       [demo:sandbox]
-- [ ] Remove the examples' dependencies on internal headers (e.g.,
-      `alia/impl/context.hpp` and `ui/styling/descriptors_internal.h`), or add
-      what's missing to the public API. [demo:sandbox]
+- [ ] Fix the sliders inside the surfaces lab's embedded GPU surface, which
+      are much narrower than their rows (on the web, where the surface is
+      embedded in the DOM). [demo:sandbox]
+- [x] Separate the examples, sandboxes and labs (see "Kinds of programs" in
+      [docs_app.md](docs_app.md)). - The widget gallery, layout lab and
+      shader gallery are now sandboxes (`sandboxes/widgets`, `layout` and
+      `shaders`). The surfaces demo, the GLFW embedding and the external
+      build are labs. `examples/` holds only programs in the "owned" tier.
+- [x] Write a hello world example. [demo:sandbox]
+- [ ] Make hello world need nothing beyond its UI function and a call to run
+      it. [demo:sandbox]
+  - [ ] Give the shell a default palette, so that text is visible without
+        generating one. (Without one, text is drawn in a zero color.) An app
+        that wants its own palette should be able to give it in the config
+        rather than writing it into the UI system after init (see
+        [style_environment.md](style_environment.md)).
+  - [ ] Make the shell's frame function the default frame handler.
+  - [ ] Let the stock text be requested in the app config, so that
+        `alia_app_run` covers the whole lifecycle (including the web, where
+        the app outlives `main`).
+  - [ ] Provide a C++ way to pass a component function as the app's
+        controller, instead of a lambda that wraps the raw context.
+  - [ ] Decide how the app's lifetime should look in user code. On the web,
+        the app has to outlive `main`, which is why hello world declares it
+        `static` (with no comment saying so). Either the shell should own the
+        app's storage, or the requirement should be explained where it
+        appears.
+- [ ] Clean up the widgets sandbox to human quality, so that it can seed the
+      widget gallery. [demo:sandbox]
+  - [ ] Remove its dependencies on internal headers (e.g.,
+        `alia/impl/context.hpp` and `ui/styling/descriptors_internal.h`), or
+        add what's missing to the public API.
+  - [ ] Remove its dependence on `demo_text`, which mostly works around
+        missing shell defaults.
+  - [ ] Decide whether `panel.h` (shared with the layout and shaders
+        sandboxes) is a missing library container or a sandbox helper.
+        {discuss}
+  - [ ] Split its sections into separate component functions that could
+        become samples.
+- [ ] Rewrite the GLFW embedding lab and the external build lab as
+      examples (e.g., `examples/embedding` and
+      `examples/external_project`). [cleanup]
+- [ ] Write a lab that renders the same UI to DOM surfaces and to a GPU
+      surface side by side, along with the elements and draw commands that
+      each received. This prototypes the work for the renderer switch.
+      [probe]
 - [ ] Write the settings panel example that introduces the inspector.
       [demo:inspector]
 - [ ] Write the example for each remaining demo target. Each one gets a
       subtask when its target becomes the focus.
-- [ ] Turn `shader_gallery` into a template for art pieces. [art:r1]
+- [ ] Turn the shaders sandbox into a template for art pieces. [art:r1]
+  - [x] Put only the shader on a GPU surface (a nested one), so that the
+        controls are native on the web.
   - [ ] Bind shader parameters to signals, so that controls can drive them.
   - [ ] Expose the active palette to shaders.
   - [ ] Make continuous animation (a time input) part of the template.
@@ -147,79 +194,152 @@ Work on the applications and examples themselves.
       elevation colors), layout demos (with parameter sliders, debug overlays
       and recalculation timings), a layout and layering inspector (e.g., a
       slice through the UI that separates its layers), a component gallery, a
-      switch customizer, a draw command explorer, a viewer for very long
-      Markdown documents, and a TODO app with arena-based data structures
-      (with an "add a million entries" button). [probe]
+      switch customizer, a draw command explorer and a viewer for very long
+      Markdown documents. [probe]
+- [ ] Write the TODO apps (see "The TODO apps" in
+      [docs_app.md](docs_app.md)). They depend on text editing.
+  - [ ] Port the legacy TodoMVC example as the basic version. [cleanup]
+  - [ ] Write the arena version, with an "add a million entries" button.
+        [demo:zero-alloc, demo:virtualization]
+  - [ ] Write the immutable version, using persistent data structures (e.g.,
+        immer), with undo and redo. [demo:memoization] {discuss}
+  - [ ] Compare their measured costs side by side. [probe]
+- [ ] Build the docs app (see [docs_app.md](docs_app.md)).
+  - [ ] Define how samples are written and registered (a component function
+        plus its name, what it belongs to and its source location), and
+        generate the registry at build time. [demo:sandbox] {discuss}
+  - [ ] Write the first samples, starting with hello world. [demo:sandbox]
+  - [ ] Build the widget gallery as an overview page of the widget samples.
+  - [ ] Build widget pages with states side by side, the editable style
+        structure, the color program's outputs and inline costs.
+  - [ ] Decide whether pages become Markdown with embedded samples.
+        [probe] {discuss}
+- [ ] Rename the `demo:sandbox` target, now that "sandbox" names a kind of
+      program (e.g., `demo:samples`). [cleanup] {discuss}
 
-## The shell and the web
+## The platform and the web
 
-The design is described in [shell.md](shell.md).
+The design is described in [platform.md](platform.md).
 
-- [ ] Run the shell on the DOM host. [demo:sandbox]
-  - [ ] Decide how `alia_shell_app` selects the DOM host on the web (a config
-        option, a separate library, or a build setting). {discuss}
-  - [ ] Move the host, driver and text engine setup from `alia_dom_demo` into
+- [x] Run the shell on the DOM host. [demo:sandbox]
+  - [x] Decide how `alia_shell_app` selects the DOM host on the web (a config
+        option, a separate library, or a build setting). {discuss} - The
+        shell app always uses the DOM host on the web.
+  - [x] Move the host, driver and text engine setup from `alia_dom_demo` into
         the shell app, so that an app can run on the DOM host through
         `alia_app_init`.
-  - [ ] Port `alia_dom_demo` to the shell app, or retire it.
-- [ ] Give the shell's theme a variant of each stock font for each kind of
+  - [x] Port `alia_dom_demo` to the shell app, or retire it.
+- [x] Give the shell's theme a variant of each stock font for each kind of
       surface, and have widgets pick the one for the current kind. Load the
       asset builder's web fonts for the DOM variants. [demo:sandbox]
-- [ ] Add a monospace font to the stock fonts. [demo:sandbox] {atomic}
+- [x] Add a monospace font to the stock fonts. [demo:sandbox] {atomic}
 - [ ] Build and deploy web examples. [demo:sandbox]
-  - [ ] Make `scripts/build-emscripten.bat` work for any example target
+  - [x] Make `scripts/build-emscripten.bat` work for any example target
         without special cases, including the DOM page template
         (`shell_dom.html`).
-  - [ ] Remove the requirement to build the native asset tools before the
+  - [x] Remove the requirement to build the native asset tools before the
         Emscripten build, or make the script do it automatically.
-  - [ ] Produce a self-contained output directory (HTML, JS, Wasm and assets)
+  - [x] Produce a self-contained output directory (HTML, JS, Wasm and assets)
         for each web example.
   - [ ] Choose where the demos are hosted (e.g., GitHub Pages). {discuss}
   - [ ] Deploy the first example and check it in the major browsers.
-- [ ] Build the sandbox. [demo:sandbox, art:r1]
+- [ ] Build the sample shell (see "The sample shell" in
+      [docs_app.md](docs_app.md)). [demo:sandbox, art:r1]
   - [ ] Sketch its layout: the example, its source, the controls and (later)
         the inspector. {discuss}
   - [ ] Add the shared controls (theme, light/dark and, once it exists, the
         renderer).
-  - [ ] Let it host several examples, with a way to switch between them.
+  - [ ] Let it host several samples, with a way to switch between them.
   - [ ] Make it responsive at the shell level: switch between a side panel
         and a bottom sheet based on the viewport width. (This doesn't need
         layout assumptions.)
-- [ ] Show each example's source alongside it. [demo:sandbox]
-  - [ ] Embed each example's source in the build.
+- [ ] Show each sample's source alongside it. [demo:sandbox]
+  - [ ] Embed each sample's source in the build.
   - [ ] Display source code with line numbers.
   - [ ] Add syntax highlighting for C++ (a small hand-written tokenizer is
         probably enough).
-  - [ ] Mark regions of the source (e.g., with comments) so that the sandbox
-        can show only the interesting part of an example.
+  - [ ] Mark regions of the source (e.g., with comments) so that the sample
+        shell can show only the interesting part of a sample.
 - [ ] Make web pages behave well on phones (viewport settings, no unwanted
       page zooming or scrolling, and safe areas). [art:r1]
 - [ ] Add the renderer switch. [demo:renderer-switch, art:r1]
-  - [ ] Let the shell wrap the app's content in a GPU surface that fills the
-        root (WebGL mode).
+  - [x] Let the shell wrap the app's content in a GPU surface that fills the
+        root (WebGL mode). - This is `alia_shell_config::gpu_content`.
   - [ ] Make the mode switchable at runtime.
   - [ ] Verify that widget state survives the switch, and add a test for it.
-  - [ ] Make text work in both modes (MSDF inside the GPU surface, DOM text
+  - [x] Make text work in both modes (MSDF inside the GPU surface, DOM text
         outside it).
-- [ ] Decide whether the canvas-only web host can be retired, and retire it
-      if so. [cleanup] {discuss}
+- [ ] Retire the canvas-only web host (`alia_web_host`). The shell app no
+      longer uses it. [cleanup] {atomic}
 - [ ] Defer to the browser on the web for zoom, scrolling, touch panning and
       text selection (see "Deferring to the browser" in
-      [shell.md](shell.md)). [probe] {discuss}
+      [platform.md](platform.md)). [probe] {discuss}
 - [ ] Add a "primary" hint for large, long-lived GPU surfaces (see "A primary
-      GPU surface" in [shell.md](shell.md)). This may become critical for
+      GPU surface" in [platform.md](platform.md)). This may become critical for
       `art` if the per-frame copy is noticeable on phones. [probe]
 - [ ] Add icons for the web build and the desktop window. [cleanup] {atomic}
+- [x] Settle what platforms, hosts and the shell are, who uses each and how
+      they depend on each other. [cleanup] {discuss} - See "Names" and
+      "Structure" in [platform.md](platform.md).
+- [x] Define the scope of the platform. {discuss} - See "Scope" in
+      [platform.md](platform.md).
+- [ ] Rename the core's platform interface (`alia_platform_ops`) to reflect
+      that it's about native integration (e.g., `alia_native_ops`), and update
+      [display_lists.md](display_lists.md) to match. [cleanup] {discuss}
+- [ ] Restructure the platform so that it defines the host interface and its
+      dependencies run in one direction (see "Structure" in
+      [platform.md](platform.md)). [cleanup]
+  - [ ] Decide whether `shell/` becomes `platform/` (with the shell as one
+        part of it) and what the composition (`alia_app`) is called.
+        {discuss}
+  - [ ] Define the host interface as a C ABI in the platform (absorbing
+        `alia/host/frame.h` and `window_state.h`), with capability queries
+        for the root surface kind, GPU availability, a native text engine and
+        the run model.
+  - [ ] Port the Win32 and DOM hosts to implement it, and move their
+        platform-specific accessors (e.g., `alia_host_as_win32`) into their
+        own drivers' APIs.
+  - [ ] Add pairing drivers that provide each platform's default host and
+        renderer, chosen by CMake (with an option to name another pairing or
+        none), and retire the portable host (`drivers/platforms/api/`).
+  - [ ] Remove the platform conditionals from `alia_app`, and let an app opt
+        out of the default renderer at runtime.
+  - [ ] Let `alia_app` handle teardown for hosts that own the loop, so that
+        apps don't need `#ifdef`s around their cleanup.
+  - [ ] Decide how the stock fonts are loaded into a host's native text
+        engine (by the host or by the pairing). {discuss}
+  - [ ] Decide where the hosts, pairings and services live. {discuss}
+  - [ ] Decide whether host-specific open options stay as ignored fields or
+        become per-host extensions. {discuss}
+  - [ ] Make the platform owned as a whole in the AI tiers (in `AGENTS.md`
+        and the README), with its hosts, pairings and services delegated.
+        {discuss}
+- [ ] Add platform services (see "Scope" in [platform.md](platform.md)).
+  - [ ] Add persistent key-value storage, and make persisting the window's
+        state a user of it (replacing `on_window_state_changed`).
+  - [ ] Let outside libraries (e.g., for networking) wake the UI and deliver
+        results on the loop's thread.
+  - [ ] Add file dialogs with the web's semantics (files that the user picks,
+        not paths). [probe]
+  - [ ] Add opening URLs. {atomic}
+  - [ ] Decide where the clipboard's interface lives (the core or the
+        platform). {discuss}
 
 ## Assets
 
-- [ ] Write down the asset story: what kinds of assets exist (fonts, icons,
+- [x] Write down the asset story: what kinds of assets exist (fonts, icons,
       images), how an app declares them, and when they're processed (build
-      time vs. load time). [demo:sandbox, art:r1] {discuss}
+      time vs. load time). [demo:sandbox, art:r1] {discuss} - See
+      [assets.md](assets.md).
 - [ ] Let an app declare its assets in a modular way (e.g., one manifest per
       library or feature, merged by the build), replacing the ad hoc
       `alia_add_font_assets` manifest lists. [demo:sandbox]
 - [ ] Make builds work offline by caching downloaded fonts. [cleanup]
+- [ ] Pin downloaded fonts (e.g., by a hash of their contents), so that an
+      upstream change can't silently change them. [cleanup] {discuss}
+- [ ] Let the shell take its stock fonts as data, so that it can be built
+      without the asset pipeline (see "Where the lines currently leak" in
+      [assets.md](assets.md)). [cleanup]
 - [ ] Produce WOFF2 web fonts. [probe]
 
 ## Kernel
@@ -274,6 +394,13 @@ The design is described in [shell.md](shell.md).
 - [ ] Include asynchronous results in frames, within a deadline (see
       "Asynchronous work within a frame" in
       [passes_and_effects.md](passes_and_effects.md)). [probe]
+- [ ] Give the kernel a pass runner, so that it can deliver events (e.g.,
+      timer events) itself. The dispatch code in `kernel/flow/` actually
+      depends on the UI system (`invoke_controller` sets up layout, output
+      and styling), so the kernel can only decide when timers fire (see
+      `alia/kernel/timing.h`) and has to leave delivery to the UI system. The
+      layer above would supply a hook that sets up its own context around
+      each pass. [cleanup] {discuss}
 
 ## Component traversal
 
@@ -347,6 +474,13 @@ The layout model and its planned work are described in [layout.md](layout.md).
 - [ ] Measure how often layout wrapper nodes occur in realistic UIs and what
       it would cost to fold the common ones into ordinary nodes (see "Wrapper
       frequency" in [layout.md](layout.md)). [probe]
+- [ ] Add padding to box containers (see "Padding as a container option" in
+      [layout.md](layout.md)). [art:r1]
+  - [ ] Add a minimal box container that reports its box and takes padding.
+  - [ ] Add a `padding(...)` slot that only box containers accept, additive
+        to their style's padding (and allowed to be negative).
+  - [ ] Build panels on the box container (see "Make panels real
+        containers").
 - [ ] Decide whether to offer `scoped_` RAII forms of containers in C++
       alongside the lambda forms (see "Scoping" in [cpp_api.md](cpp_api.md)).
       [cleanup] {discuss}
@@ -403,6 +537,18 @@ The design is described in [display_lists.md](display_lists.md).
       platform is synchronized inside `build_display_list`.) [probe]
 - [ ] Hand keyboard focus between embedded GPU surfaces and the platform's tab
       order. [cleanup]
+- [ ] Make native scrollbars suit the theme where CSS `scrollbar-color`
+      doesn't apply. That's mainly Safari (which may not support it) and
+      possibly overlay scrollbars on macOS and iOS. Test on a Mac to see which
+      of these is needed. [demo:sandbox]
+  - [ ] Set CSS `color-scheme` from whether the theme is dark
+        (`alia_style_lightness_mode`), so that the browser at least picks
+        light or dark scrollbars. (This is per element, so scroll containers
+        in inverse sections can get the other scheme.)
+  - [ ] Style the scrollbars with `::-webkit-scrollbar` rules that read the
+        colors from CSS variables. Note that those rules change the
+        scrollbar's thickness, so the gutter must be measured with them in
+        place.
 - [ ] Decide whether the DOM renderer should destroy the nodes of
       deactivated blocks before the walk (see "Open questions" in
       [display_lists.md](display_lists.md)). [cleanup] {discuss}
@@ -423,7 +569,7 @@ The design is described in [display_lists.md](display_lists.md).
   - [ ] Draw the checkbox glyph through the text engine, and look it up once
         rather than every frame.
   - [ ] Draw the remaining UI icons through the text engine.
-  - [ ] Use `ALIA_DOM_FONT_DISPLAY_BLOCK` for the icon font on the DOM.
+  - [x] Use `ALIA_DOM_FONT_DISPLAY_BLOCK` for the icon font on the DOM.
         {atomic}
 - [ ] Make panels real containers. [art:r1]
 - [ ] List the widgets that the examples need, and add an item for each one
@@ -431,8 +577,25 @@ The design is described in [display_lists.md](display_lists.md).
 - [ ] Finish the dropdown prototype.
 - [ ] Add tabs.
 - [ ] Add bordered buttons.
-- [ ] Improve scrollbar styling.
-- [ ] Review the default light and dark themes in the sandbox, on both
+- [x] Overhaul scrollbars (see "SCROLLING" in `alia/abi/ui/library.h`).
+  - [x] Split the scroll view into a scroll region, scrollbar behavior and a
+        painter, so that apps can paint their own scrollbars or place them
+        elsewhere.
+  - [x] Let apps own the scroll state, so that things that come before a
+        region can scroll it.
+  - [x] Make arrow buttons work (with repeating), and leave them off by
+        default.
+  - [x] Rework the scrollbar style: colors for each state of the thumb
+        (instead of a highlight drawn over it), thumb insets, overlay
+        scrollbars (with no gutter), hiding scrollbars when idle, and
+        widening them on hover.
+  - [x] Let the style choose between the platform's scrollbars and drawn
+        ones on surfaces with native scrolling, and check drawn ones on the
+        DOM. (The scroll region already supports hiding the platform's
+        scrollbars.)
+  - [x] Decide whether hidden overlay scrollbars should still take input.
+        (They don't. Only scrolling reveals them, as on macOS.)
+- [ ] Review the default light and dark themes in the sample shell, on both
       renderers, and fix what looks off. [demo:sandbox]
 - [ ] Add a frame time overlay. [cleanup]
 - [ ] Consider a checkbox on a transparent background (essentially an inverted
@@ -455,13 +618,24 @@ The theme system derives colors in stages: seed colors, then a palette, then
 swatches, then per-widget colors. Much of this exists (style seeds, palette
 generation, color programs and the style catalog).
 
-- [ ] Add palette switching to the sandbox's controls. [art:r1]
-- [ ] Have palettes store more of their basis (e.g., the OKLCH page color and a
-      light/dark flag). [cleanup]
+- [ ] Add palette switching to the sample shell's controls. [art:r1]
+- [ ] Replace direct writes to the style environment with a setter that does
+      its own invalidation, and move the sandboxes' in-pass theme changes into
+      actions (see [style_environment.md](style_environment.md)). [cleanup]
+      {discuss}
+- [ ] Add scoped palettes (`alia_palette_push` and `alia_palette_pop`), and
+      make the context's environment pointer const (see
+      [style_environment.md](style_environment.md)). [cleanup] {discuss}
+- [ ] Let the style system describe itself (the names, types and defaults of
+      a style's fields and which color program each comes from), for the
+      widget pages of the docs app. {discuss}
+- [ ] Have palettes store more of their basis (e.g., the OKLCH page color).
+      (The lightness mode doesn't need to be stored, since
+      `alia_palette_lightness_mode` derives it from the colors.) [cleanup]
 - [ ] Cache the output of color programs. [cleanup]
 - [ ] Exercise the color program system more, and build better debugging tools
-      for it. (The accent lightness slider in the gallery is worth revisiting
-      with those tools.) [probe]
+      for it. (The accent lightness slider in the widgets sandbox is worth
+      revisiting with those tools.) [probe]
 - [ ] Add support for OKHSL hybrid programs. [probe]
 - [ ] Prototype gradient effects (linear, radial, conic, repeating and
       angled). [probe]
@@ -489,7 +663,7 @@ The design is described in [animation.md](animation.md).
 The inspector is described in [inspection.md](inspection.md).
 
 - [ ] Write a text dump of the substrate tree and the display list, as the
-      most basic tooling, and use it on the gallery. Anything it can't
+      most basic tooling, and use it on the widgets sandbox. Anything it can't
       explain cleanly is a sign that the model isn't clean yet. [demo:sandbox]
 - [ ] Settle the representation of code sites, shared by the inspector,
       identity validation, build-time block specs and binding debug
@@ -515,7 +689,7 @@ The inspector is described in [inspection.md](inspection.md).
         [demo:inspector, demo:retention]
   - [ ] Add drilling into a single instance.
   - [ ] Show source code next to the selected node.
-  - [ ] Add the inspector to the sandbox.
+  - [ ] Add the inspector to the sample shell.
 - [ ] Add memory introspection with labeled and grouped pools (see "Memory" in
       [inspection.md](inspection.md)). [demo:inspector, demo:zero-alloc]
 - [ ] Show the ABI calls made by each node (see "ABI calls" in
@@ -547,6 +721,9 @@ The inspector is described in [inspection.md](inspection.md).
 - [ ] Add tests that verify that a UI in a steady state doesn't allocate
       (e.g., by instrumenting the memory system or hooking the global
       allocator). [demo:zero-alloc]
+- [ ] Add tests that record the measured costs of samples (memory, elements
+      and draw commands), so that cost changes show up as diffs (see
+      "Measured costs" in [docs_app.md](docs_app.md)).
 - [ ] Improve test coverage. [cleanup]
 - [ ] Flesh out the benchmarks and keep them separate from the tests.
       [cleanup]

@@ -103,7 +103,11 @@ The structure of the display list never depends on who consumes it. Scope
 kinds, coordinate frames and clips are the same whether a surface is rendered
 by a GPU or by the DOM, and whether a scroll container scrolls natively or is
 emulated. A GPU renderer resolves scroll offsets itself, in one pass over the
-scopes. A DOM renderer maps each `SCROLL` scope to a native scroller.
+scopes. A DOM renderer maps each `SCROLL` scope to a native scroller. A native
+container's scope also says whether the platform should show its own
+scrollbars and, if so, what colors to give them (resolved from the scrollbar
+style, as drawn scrollbars would be). Otherwise, the platform's scrollbars are
+hidden, and the app draws its own.
 
 Widget content is allowed to depend on the capabilities of the surface it's
 emitted into. For example, a scroll view on a surface with native scrolling
@@ -200,11 +204,18 @@ public functions that feed it (the geometry and element functions) check for
 an output pass once and only then call it.
 
 Scopes are pushed through the geometry API: `alia_geometry_push_clip_box`,
-`alia_geometry_push_translation`, `alia_geometry_push_scroll`,
-`alia_geometry_push_overlay` and `alia_geometry_push_surface`. These keep the
-geometry context (which input handling uses in every pass) and the display
-list consistent. They can be called during any pass, and they only open scopes
-during output passes.
+`alia_geometry_push_translation`, `alia_geometry_push_overlay` and
+`alia_geometry_push_surface`. These keep the geometry context (which input
+handling uses in every pass) and the display list consistent. They can be
+called during any pass, and they only open scopes during output passes.
+
+Scroll scopes are the exception. Only the scroll region opens them (since
+their job is to describe a scroll container to the platform), and apps that
+want their own scroll containers use the scroll region instead. The scroll
+region keeps the geometry context consistent itself: it pushes the SCROLL
+scope through the builder and updates the geometry clip directly (through
+`alia::set_clip_box`), rather than going through the public clip and
+translation scopes, since the SCROLL scope does both.
 
 ## Surfaces
 
@@ -520,8 +531,8 @@ through 7 are done.
 
 ## Testing
 
-These are covered by `tests/core/impl/ui/test_display_list.cpp` and
-`test_dom_driver.cpp`:
+These are covered by `tests/core/impl/ui/display/test_display_list.cpp` and
+`tests/drivers/platforms/dom/test_driver.cpp`:
 
 - Element-only and full output passes produce identical scopes and elements.
 - Elements nested under translations and clips inside scroll containers

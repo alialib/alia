@@ -109,8 +109,11 @@ alia_palette_recipe_seed_color(alia_palette_recipe* recipe, alia_srgb8 color)
 
 void
 alia_palette_generate(
-    alia_palette* out, alia_palette_recipe const* recipe, bool dark)
+    alia_palette* out,
+    alia_palette_recipe const* recipe,
+    alia_ui_lightness_mode mode)
 {
+    bool const dark = mode == ALIA_UI_DARK_MODE;
     ALIA_ASSERT(out);
     alia_palette_recipe const r
         = recipe ? *recipe : alia_palette_recipe_default();
@@ -172,9 +175,10 @@ alia_palette_from_swatches(
     alia_palette* out,
     alia_srgb8 const* colors,
     int count,
-    bool dark,
+    alia_ui_lightness_mode mode,
     alia_swatch_recipe const* recipe)
 {
+    bool const dark = mode == ALIA_UI_DARK_MODE;
     ALIA_ASSERT(out);
     ALIA_ASSERT(colors || count == 0);
     alia_swatch_recipe const sr
@@ -184,7 +188,7 @@ alia_palette_from_swatches(
     if (count <= 0)
     {
         alia_palette_recipe_seed_hue(&pr, 250.f);
-        alia_palette_generate(out, &pr, dark);
+        alia_palette_generate(out, &pr, mode);
         return;
     }
 
@@ -254,7 +258,7 @@ alia_palette_from_swatches(
 
     alia_palette_recipe_seed_color(
         &pr, alia_srgb8_from_unclamped_oklch(accents[0]));
-    alia_palette_generate(out, &pr, dark);
+    alia_palette_generate(out, &pr, mode);
 
     // Derive structural roles from neutrals when provided.
     if (n_neutral >= 2)
