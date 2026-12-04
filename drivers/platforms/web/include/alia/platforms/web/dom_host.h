@@ -59,8 +59,10 @@ alia_web_dom_host_destroy(alia_web_dom_host* host);
 bool
 alia_web_dom_host_init_gpu(alia_web_dom_host* host);
 
-// Measure `root_selector` in CSS pixels and update the surface size of `ui`
-// (with `dpi = 96` so that Alia logical pixels map 1:1 to CSS pixels).
+// Measure `root_selector` and update the surface size and DPI of `ui`. The UI
+// is laid out and rendered in device pixels (with `dpi = 96 *
+// devicePixelRatio`), so that GPU surfaces are drawn at the display's full
+// resolution. The host converts to and from CSS pixels at the DOM boundary.
 void
 alia_web_dom_host_sync_surface(
     alia_web_dom_host* host, alia_ui_system* ui, char const* root_selector);

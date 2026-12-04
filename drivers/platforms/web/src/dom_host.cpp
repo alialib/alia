@@ -37,6 +37,11 @@ struct alia_web_dom_host
     long animation_frame_handle = 0;
     int js_mount_id = 0;
 
+    // device pixels per CSS pixel (the browser's `devicePixelRatio`) - The UI
+    // is laid out and rendered in device pixels, so everything that crosses
+    // into or out of the DOM is converted by this factor.
+    float scale = 1;
+
     // shared WebGL context for GPU surfaces (0 if there isn't one)
     EMSCRIPTEN_WEBGL_CONTEXT_HANDLE gpu_context = 0;
     // JS-side ID of the offscreen canvas that owns `gpu_context`
@@ -277,6 +282,24 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
     root.addEventListener("dblclick", onDblClick);
     root.addEventListener("wheel", onWheel, { passive: false });
 
+    // Report changes in the device pixel ratio (e.g., from browser zoom or
+    // from moving the window to another monitor). A media query only matches
+    // one ratio, so it's replaced each time it fires.
+    var resolutionQuery = null;
+    function onResolutionChange() {
+        watchResolution();
+        _alia_web_dom_on_resolution_change(host_ptr);
+    }
+    function watchResolution() {
+        if (resolutionQuery) {
+            resolutionQuery.removeEventListener("change", onResolutionChange);
+        }
+        resolutionQuery = window.matchMedia(
+            "(resolution: " + window.devicePixelRatio + "dppx)");
+        resolutionQuery.addEventListener("change", onResolutionChange);
+    }
+    watchResolution();
+
     // Measure native scrollbar thickness once via a hidden probe div.
     var probe = document.createElement("div");
     probe.style.cssText = "position:absolute;top:-9999px;width:100px;height:100px;overflow:scroll;visibility:hidden;";
@@ -301,6 +324,7 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
             root.removeEventListener("pointerleave", onPointerLeave);
             root.removeEventListener("dblclick", onDblClick);
             root.removeEventListener("wheel", onWheel);
+            resolutionQuery.removeEventListener("change", onResolutionChange);
         }
     });
     return mountId;
@@ -823,8 +847,11 @@ dom_host_hit_test(void* user, alia_vec2f point, alia_platform_hit* out)
     alia_web_dom_host_flush_ops(host);
 
     js_hit_result result{};
-    int const kind
-        = alia_js_dom_hit_test(host->js_mount_id, point.x, point.y, &result);
+    int const kind = alia_js_dom_hit_test(
+        host->js_mount_id,
+        point.x / host->scale,
+        point.y / host->scale,
+        &result);
     alia_dom_node_id const node = static_cast<alia_dom_node_id>(result.node);
     if (kind == 1)
     {
@@ -837,7 +864,8 @@ dom_host_hit_test(void* user, alia_vec2f point, alia_platform_hit* out)
         out->kind = ALIA_PLATFORM_HIT_SURFACE;
         out->surface
             = alia_dom_driver_surface_for_node(host->config.driver, node);
-        out->surface_point = {result.x, result.y};
+        out->surface_point
+            = {result.x * host->scale, result.y * host->scale};
     }
 }
 
@@ -1097,7 +1125,8 @@ alia_web_dom_on_pointer_move(void* host_ptr, float x, float y)
     auto* host = static_cast<alia_web_dom_host*>(host_ptr);
     if (!host || !host->config.ui)
         return;
-    alia_ui_enqueue_mouse_motion(host->config.ui, {x, y});
+    alia_ui_enqueue_mouse_motion(
+        host->config.ui, {x * host->scale, y * host->scale});
     dom_host_schedule_frame(host);
 }
 
@@ -1109,6 +1138,8 @@ alia_web_dom_on_pointer_button(
     if (!host || !host->config.ui)
         return;
 
+    x *= host->scale;
+    y *= host->scale;
     alia_ui_enqueue_mouse_motion(host->config.ui, {x, y});
 
     alia_kmods_t const mods = mods_from_flags(mod_mask);
@@ -1141,10 +1172,12 @@ alia_web_dom_on_wheel(
     if (!host || !host->config.ui)
         return;
     unsigned const mode = static_cast<unsigned>(delta_mode);
+    float const k = host->scale;
     alia_ui_enqueue_scroll(
         host->config.ui,
-        {x, y},
-        {normalize_wheel_axis(dx, mode), normalize_wheel_axis(dy, mode)});
+        {x * k, y * k},
+        {normalize_wheel_axis(dx, mode) * k,
+         normalize_wheel_axis(dy, mode) * k});
     dom_host_schedule_frame(host);
 }
 
@@ -1156,10 +1189,23 @@ alia_web_dom_on_scroll(
     if (!host || !host->config.driver)
         return;
     alia_dom_driver_notify_scroll(
-        host->config.driver, scroll_node_id, {scroll_x, scroll_y});
+        host->config.driver,
+        scroll_node_id,
+        {scroll_x * host->scale, scroll_y * host->scale});
     // Content moved under the pointer, so the hot element may have changed.
     if (host->config.ui)
         alia_ui_mark_dirty(host->config.ui);
+    dom_host_schedule_frame(host);
+}
+
+EMSCRIPTEN_KEEPALIVE void
+alia_web_dom_on_resolution_change(void* host_ptr)
+{
+    auto* host = static_cast<alia_web_dom_host*>(host_ptr);
+    if (!host || !host->config.ui)
+        return;
+    alia_web_dom_host_sync_surface(
+        host, host->config.ui, host->config.root_selector);
     dom_host_schedule_frame(host);
 }
 
@@ -1244,13 +1290,28 @@ alia_web_dom_host_sync_surface(
     ALIA_ASSERT(host);
     ALIA_ASSERT(ui);
     char const* const selector = root_selector_or_default(root_selector);
+    double const ratio = emscripten_get_device_pixel_ratio();
+    host->scale = ratio > 0 ? static_cast<float>(ratio) : 1.f;
     double css_w = 0.0;
     double css_h = 0.0;
     emscripten_get_element_css_size(selector, &css_w, &css_h);
-    int const w = static_cast<int>(std::lround(css_w));
-    int const h = static_cast<int>(std::lround(css_h));
+    int const w = static_cast<int>(std::lround(css_w * host->scale));
+    int const h = static_cast<int>(std::lround(css_h * host->scale));
     alia_ui_surface_set_size(ui, {w, h});
-    alia_ui_surface_set_dpi(ui, 96.f);
+    alia_ui_surface_set_dpi(ui, 96.f * host->scale);
+    // The scrollbar gutters are measured in CSS pixels, so they change with
+    // the scale.
+    if (host->js_mount_id != 0 && host->config.driver)
+    {
+        for (unsigned axis = 0; axis != 2; ++axis)
+        {
+            alia_dom_driver_set_scrollbar_gutter(
+                host->config.driver,
+                axis,
+                alia_js_dom_mount_gutter(host->js_mount_id, int(axis))
+                    * host->scale);
+        }
+    }
     alia_ui_mark_dirty(ui);
 }
 
@@ -1262,6 +1323,8 @@ alia_web_dom_host_flush_ops(alia_web_dom_host* host)
         return;
 
     int const m = host->js_mount_id;
+    // Convert from device pixels to CSS pixels.
+    float const k = 1.f / host->scale;
     size_t count = 0;
     alia_dom_op const* ops = alia_dom_driver_ops(host->config.driver, &count);
     for (size_t i = 0; i < count; ++i)
@@ -1283,10 +1346,10 @@ alia_web_dom_host_flush_ops(alia_web_dom_host* host)
                 alia_js_dom_set_bounds(
                     m,
                     op.node,
-                    op.bounds.min.x,
-                    op.bounds.min.y,
-                    op.bounds.size.x,
-                    op.bounds.size.y);
+                    op.bounds.min.x * k,
+                    op.bounds.min.y * k,
+                    op.bounds.size.x * k,
+                    op.bounds.size.y * k);
                 break;
             case ALIA_DOM_OP_SET_Z_INDEX:
                 alia_js_dom_set_z_index(m, op.node, op.z_index);
@@ -1296,10 +1359,10 @@ alia_web_dom_host_flush_ops(alia_web_dom_host* host)
                     m,
                     op.node,
                     op.clip.has_clip ? 1 : 0,
-                    op.clip.clip.min.x,
-                    op.clip.clip.min.y,
-                    op.clip.clip.size.x,
-                    op.clip.clip.size.y);
+                    op.clip.clip.min.x * k,
+                    op.clip.clip.min.y * k,
+                    op.clip.clip.size.x * k,
+                    op.clip.clip.size.y * k);
                 break;
             case ALIA_DOM_OP_SET_PAINT_STYLE:
                 alia_js_dom_set_paint_style(
@@ -1319,8 +1382,8 @@ alia_web_dom_host_flush_ops(alia_web_dom_host* host)
                     op.paint.border_color.g,
                     op.paint.border_color.b,
                     op.paint.border_color.a,
-                    op.paint.corner_radius,
-                    op.paint.border_width,
+                    op.paint.corner_radius * k,
+                    op.paint.border_width * k,
                     op.paint.gradient_angle,
                     op.paint.rotation_degrees);
                 break;
@@ -1338,7 +1401,10 @@ alia_web_dom_host_flush_ops(alia_web_dom_host* host)
                 break;
             case ALIA_DOM_OP_SET_SCROLL_OFFSET:
                 alia_js_dom_set_scroll_offset(
-                    m, op.node, op.scroll_offset.x, op.scroll_offset.y);
+                    m,
+                    op.node,
+                    op.scroll_offset.x * k,
+                    op.scroll_offset.y * k);
                 break;
             case ALIA_DOM_OP_SET_TEXT: {
                 size_t length = 0;
@@ -1353,7 +1419,7 @@ alia_web_dom_host_flush_ops(alia_web_dom_host* host)
                     m,
                     op.node,
                     int(op.text_style.typeface),
-                    op.text_style.font_size,
+                    op.text_style.font_size * k,
                     op.text_style.color.r,
                     op.text_style.color.g,
                     op.text_style.color.b,
@@ -1401,11 +1467,6 @@ alia_web_dom_host_run(
     {
         host->js_mount_id = alia_js_dom_mount_init(selector, host);
         ALIA_ASSERT(host->js_mount_id != 0);
-
-        alia_dom_driver_set_scrollbar_gutter(
-            config->driver, 0, alia_js_dom_mount_gutter(host->js_mount_id, 0));
-        alia_dom_driver_set_scrollbar_gutter(
-            config->driver, 1, alia_js_dom_mount_gutter(host->js_mount_id, 1));
 
         alia_dom_driver_attach(config->driver, config->ui);
 

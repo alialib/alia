@@ -213,9 +213,6 @@ surfaces (`alia_nested_surface_begin`, or `gpu_surface` in C++) and leave the
 rest native. The shaders sandbox does this: its controls are DOM elements, and
 its shader is drawn in a `<canvas>` beside them.
 
-The canvas-only web host (`alia_web_host`) is no longer used by `alia_app`. It
-can be retired once nothing else depends on it.
-
 Each web app is built as a self-contained directory (see
 `alia_configure_web_app` in `cmake/web.cmake`) that holds its page, script,
 WebAssembly module and the stock web fonts, so it can be served as is.
@@ -225,7 +222,10 @@ WebAssembly module and the stock web fonts, so it can be served as is.
 Much of what the shell does on the desktop (zoom, scrolling, touch panning,
 text selection) imitates the browser, so on the web the browser should just do
 it. What remains is input within GPU surfaces (which Alia already handles) and
-keeping canvases sharp when the device pixel ratio changes.
+keeping canvases sharp. The DOM host handles the latter by laying out and
+rendering in device pixels (with `dpi = 96 * devicePixelRatio`) and converting
+to CSS pixels at the DOM boundary, so GPU surfaces are drawn at the display's
+full resolution, even as the ratio changes.
 
 ### A primary GPU surface
 
