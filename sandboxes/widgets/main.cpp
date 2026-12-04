@@ -896,18 +896,6 @@ do_button_demo(ui_context ctx)
     });
 }
 
-// Temporarily elevate the active palette toward TEXT for `content`.
-template<class Content>
-void
-with_elevated_palette(ui_context ctx, float delta_l, Content&& content)
-{
-    alia_palette* palette = &alia_ctx_style(ctx)->environment->palette;
-    alia_palette const base = *palette;
-    alia_palette_elevate(palette, &base, delta_l);
-    std::forward<Content>(content)();
-    *palette = base;
-}
-
 void
 do_elevation_demo(ui_context ctx)
 {
@@ -1154,7 +1142,7 @@ template<class Content>
 void
 with_spacing(ui_context ctx, float spacing, Content&& content)
 {
-    alia_spacing_push(ctx, spacing * alia_ctx_geometry(ctx)->scale);
+    alia_spacing_push(ctx, spacing);
     content();
     alia_spacing_pop(ctx);
 }
@@ -1176,7 +1164,7 @@ the_demo(ui_context ctx)
     with_spacing(ctx, 0, [&] {
         row(ctx, [&]() {
             column(ctx, width(340), [&] {
-                concrete_panel(ctx, 0, demo_raised(ctx), GROW | FILL, [&]() {
+                raised_panel(ctx, GROW | FILL, [&]() {
                     scroll_view(ctx, GROW | FILL, [&]() {
                         with_spacing(ctx, 6, [&] {
                             column(ctx, margin(20), [&]() {

@@ -141,7 +141,7 @@ template<class Content>
 void
 with_spacing(ui_context ctx, float spacing, Content&& content)
 {
-    alia_spacing_push(ctx, spacing * alia_ctx_geometry(ctx)->scale);
+    alia_spacing_push(ctx, spacing);
     content();
     alia_spacing_pop(ctx);
 }
@@ -209,7 +209,7 @@ control_checkbox_b(ui_context ctx, char const* label, bool* value)
 void
 do_theme_controls(ui_context ctx)
 {
-    concrete_panel(ctx, 0, demo_raised(ctx), FILL, [&]() {
+    raised_panel(ctx, FILL, [&]() {
         inset(
             ctx, {.left = 12, .right = 12, .top = 12, .bottom = 12}, [&]() {
                 row(ctx, [&]() {

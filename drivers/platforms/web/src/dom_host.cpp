@@ -300,22 +300,12 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
     }
     watchResolution();
 
-    // Measure native scrollbar thickness once via a hidden probe div.
-    var probe = document.createElement("div");
-    probe.style.cssText = "position:absolute;top:-9999px;width:100px;height:100px;overflow:scroll;visibility:hidden;";
-    document.body.appendChild(probe);
-    var gutterW = probe.offsetWidth - probe.clientWidth;
-    var gutterH = probe.offsetHeight - probe.clientHeight;
-    document.body.removeChild(probe);
-
     Module._aliaDomMounts.set(mountId, {
         root: root,
         nodes: nodes,
         // CSS fonts by typeface ID
         fonts: new Map(),
         hostPtr: host_ptr,
-        gutterW: gutterW,
-        gutterH: gutterH,
         cleanup: function() {
             root.removeEventListener("pointermove", onPointerMove);
             root.removeEventListener("pointerdown", onPointerDown);
@@ -339,10 +329,22 @@ EM_JS(void, alia_js_dom_mount_destroy, (int mount_id), {
     Module._aliaDomMounts.delete(mount_id);
 });
 
-EM_JS(float, alia_js_dom_mount_gutter, (int mount_id, int axis), {
-    var m = Module._aliaDomMounts && Module._aliaDomMounts.get(mount_id);
-    if (!m) return 0;
-    return axis === 0 ? m.gutterH : m.gutterW;
+// Measure the thickness (in CSS pixels) of the browser's scrollbar for `axis`
+// (0 for the horizontal scrollbar, 1 for the vertical one). The thickness is
+// fixed in device pixels, so it's fractional in CSS pixels at most device
+// pixel ratios, and it changes with browser zoom. It's measured with a child
+// that fills the probe's content box, since `clientWidth` and `clientHeight`
+// are rounded to whole CSS pixels.
+EM_JS(float, alia_js_dom_measure_gutter, (int axis), {
+    var probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;top:-9999px;width:100px;height:100px;overflow:scroll;visibility:hidden;";
+    var inner = document.createElement("div");
+    inner.style.cssText = "width:100%;height:100%;";
+    probe.appendChild(inner);
+    document.body.appendChild(probe);
+    var r = inner.getBoundingClientRect();
+    document.body.removeChild(probe);
+    return axis === 0 ? 100 - r.height : 100 - r.width;
 });
 
 EM_JS(void, alia_js_dom_set_cursor, (int mount_id, char const* cursor_utf8), {
@@ -1299,17 +1301,20 @@ alia_web_dom_host_sync_surface(
     int const h = static_cast<int>(std::lround(css_h * host->scale));
     alia_ui_surface_set_size(ui, {w, h});
     alia_ui_surface_set_dpi(ui, 96.f * host->scale);
-    // The scrollbar gutters are measured in CSS pixels, so they change with
-    // the scale.
-    if (host->js_mount_id != 0 && host->config.driver)
+    // Measure the scrollbar gutters again, since their thickness in CSS
+    // pixels changes with the scale. The thickness is rounded up to whole
+    // device pixels, so that the space set aside for a scrollbar is never
+    // narrower than the scrollbar itself. (If it were, the content would
+    // overflow the viewport by a fraction of a pixel, and the browser would
+    // show a scrollbar along the other axis.)
+    if (host->config.driver)
     {
         for (unsigned axis = 0; axis != 2; ++axis)
         {
+            float const device_px
+                = alia_js_dom_measure_gutter(int(axis)) * host->scale;
             alia_dom_driver_set_scrollbar_gutter(
-                host->config.driver,
-                axis,
-                alia_js_dom_mount_gutter(host->js_mount_id, int(axis))
-                    * host->scale);
+                host->config.driver, axis, std::ceil(device_px - 0.01f));
         }
     }
     alia_ui_mark_dirty(ui);

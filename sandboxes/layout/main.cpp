@@ -68,7 +68,7 @@ template<class Content>
 void
 with_spacing(ui_context ctx, float spacing, Content&& content)
 {
-    alia_spacing_push(ctx, spacing * alia_ctx_geometry(ctx)->scale);
+    alia_spacing_push(ctx, spacing);
     content();
     alia_spacing_pop(ctx);
 }
@@ -271,7 +271,7 @@ the_demo(ui_context ctx)
 {
     with_spacing(ctx, 0, [&] {
         row(ctx, [&]() {
-            concrete_panel(ctx, 0, demo_raised(ctx), FILL, [&]() {
+            raised_panel(ctx, FILL, [&]() {
                 with_spacing(ctx, 6, [&] {
                     column(ctx, margin(40), [&]() { do_controls(ctx); });
                 });
