@@ -4,7 +4,6 @@ endif()
 
 add_library(alia_web_platform STATIC
     src/dom_host.cpp
-    src/host.cpp
     src/input_glue.cpp)
 target_include_directories(alia_web_platform PUBLIC
     include)

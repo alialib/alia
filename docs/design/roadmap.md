@@ -269,7 +269,7 @@ The design is described in [platform.md](platform.md).
   - [ ] Verify that widget state survives the switch, and add a test for it.
   - [x] Make text work in both modes (MSDF inside the GPU surface, DOM text
         outside it).
-- [ ] Retire the canvas-only web host (`alia_web_host`). The shell app no
+- [x] Retire the canvas-only web host (`alia_web_host`). The shell app no
       longer uses it. [cleanup] {atomic}
 - [ ] Defer to the browser on the web for zoom, scrolling, touch panning and
       text selection (see "Deferring to the browser" in
@@ -522,8 +522,19 @@ The text engines and the goals for their interface are described in
 
 The design is described in [display_lists.md](display_lists.md).
 
-- [ ] Size the backing stores of web canvases for `devicePixelRatio`. (The web
-      DOM host currently renders at 96 DPI.) [demo:sandbox, art:r1]
+- [x] Size the backing stores of web canvases for `devicePixelRatio`.
+      [demo:sandbox, art:r1] - The web DOM host now lays out and renders in
+      device pixels (`dpi = 96 * devicePixelRatio`) and converts to CSS pixels
+      at the DOM boundary. It follows changes in the ratio (e.g., from browser
+      zoom).
+- [ ] Check that scroll positions survive a change in `devicePixelRatio` on
+      the web. The DOM driver keeps the offsets that the browser last reported
+      in device pixels, so they're stale until the next scroll event.
+      [cleanup]
+- [ ] Decide whether shaders should see their surface size in device pixels or
+      logical pixels. Since the web now renders GPU surfaces at the device
+      resolution, a shader that works in pixels looks different at different
+      ratios. [art:r1] {discuss}
 - [ ] Add custom hit testing within elements, with a stock point set callback
       (see "Custom hit testing within an element" in
       [display_lists.md](display_lists.md)). [viz:r2]
