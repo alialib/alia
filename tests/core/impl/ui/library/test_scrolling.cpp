@@ -96,7 +96,7 @@ fixed_leaf(alia_ui_context* ctx, alia_vec2f size)
 void
 tall_view(alia_ui_context* ctx)
 {
-    alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y);
+    alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y, nullptr);
     fixed_leaf(ctx, {100.f, 1000.f});
     alia_scroll_view_end(ctx);
 }
@@ -227,8 +227,9 @@ TEST_CASE("scroll view: arrow buttons scroll by lines")
 TEST_CASE("scroll view: overlay scrollbars cover the content")
 {
     scroll_test_rig rig({300, 200}, tall_view);
-    alia_scrollbar_style* style = alia_scrollbar_style_default(rig.ui);
-    style->overlay = true;
+    alia_scrollbar_style style = *alia_scrollbar_style_default(rig.ui);
+    style.overlay = true;
+    alia_style_set_default(rig.ui, ALIA_STYLE_SCROLLBAR, &style);
     rig.frame();
 
     // The scrollbar is over the right edge of the view and takes input ahead

@@ -41,7 +41,9 @@ checkbox_center(alia_box placement)
 
 static inline alia_box
 checkbox_box(
-    alia_ui_context* ctx, alia_box placement, alia_checkbox_style const* style)
+    alia_ui_context* ctx,
+    alia_box placement,
+    alia_checkbox_resolved_style const* style)
 {
     alia_vec2f const center = checkbox_center(placement);
     float const side = alia_px(ctx, style->box_size);
@@ -57,7 +59,7 @@ render_checkbox(
     checkbox_data& data,
     bool checked,
     alia_interaction_status_t interaction_status,
-    alia_checkbox_style const* style,
+    alia_checkbox_resolved_style const* style,
     alia_instance_id base_id)
 {
     alia_vec2f const center = checkbox_center(placement);
@@ -65,12 +67,12 @@ render_checkbox(
 
     bool const disabled
         = (interaction_status & ALIA_INTERACTION_STATUS_DISABLED) != 0;
-    alia_checkbox_state_style const* state_style
+    alia_checkbox_resolved_state_style const* state_style
         = checked ? &style->checked : &style->unchecked;
-    alia_srgba8 const outline = alia_responsive_color_program_resolve_active(
-        ctx, style->steps, &state_style->outline, interaction_status);
-    alia_srgba8 const fill = alia_responsive_color_program_resolve_active(
-        ctx, style->steps, &state_style->fill, interaction_status);
+    alia_srgba8 const outline = alia_resolved_responsive_color_pick(
+        &state_style->outline, interaction_status);
+    alia_srgba8 const fill = alia_resolved_responsive_color_pick(
+        &state_style->fill, interaction_status);
 
     alia_draw_box(
         ctx,
@@ -84,8 +86,7 @@ render_checkbox(
 
     if (!disabled)
     {
-        alia_srgba8 flare_rgba = alia_color_program_resolve_active(
-            ctx, style->steps, style->highlight);
+        alia_srgba8 flare_rgba = style->highlight;
         flare_rgba.a = 255;
         alia_srgb8 const flare_srgb
             = alia_srgb8_make(flare_rgba.r, flare_rgba.g, flare_rgba.b);
@@ -106,9 +107,8 @@ render_checkbox(
 
     if (checkmark_opacity > 0.f)
     {
-        alia_srgba8 checkmark_color
-            = alia_responsive_color_program_resolve_active(
-                ctx, style->steps, &style->checkmark, interaction_status);
+        alia_srgba8 checkmark_color = alia_resolved_responsive_color_pick(
+            &style->checkmark, interaction_status);
         checkmark_color.a
             = uint8_t(float(checkmark_color.a) * checkmark_opacity);
         float const side = alia_px(ctx, style->checkmark_size);
@@ -133,8 +133,7 @@ render_checkbox(
             alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
             center,
             alia_px(ctx, style->highlight_radius),
-            alia_color_program_resolve_active(
-                ctx, style->steps, style->highlight));
+            style->highlight);
     }
 }
 
@@ -198,11 +197,41 @@ alia_checkbox_style_generate(
     out->steps = alia_color_program_emitter_steps(emitter);
 }
 
+void
+alia_checkbox_style_resolve(
+    alia_checkbox_resolved_style* out,
+    alia_checkbox_style const* style,
+    alia_palette const* palette,
+    float const* vars)
+{
+    ALIA_ASSERT(out && style);
+    auto resolve = [&](alia_responsive_color_program const& color) {
+        return alia_responsive_color_program_resolve_states(
+            palette, vars, style->steps, &color);
+    };
+    out->unchecked.outline = resolve(style->unchecked.outline);
+    out->unchecked.fill = resolve(style->unchecked.fill);
+    out->checked.outline = resolve(style->checked.outline);
+    out->checked.fill = resolve(style->checked.fill);
+    out->checkmark = resolve(style->checkmark);
+    out->highlight = alia_color_program_resolve(
+        palette, vars, style->steps, style->highlight);
+    out->layout_width = style->layout_width;
+    out->layout_height = style->layout_height;
+    out->box_size = style->box_size;
+    out->box_corner_radius = style->box_corner_radius;
+    out->border_width = style->border_width;
+    out->checkmark_size = style->checkmark_size;
+    out->highlight_radius = style->highlight_radius;
+    out->flare_radius = style->flare_radius;
+}
+
 alia_element_id
 alia_checkbox(
     alia_ui_context* ctx,
     alia_bool_signal* value,
-    alia_layout_flags_t layout_flags)
+    alia_layout_flags_t layout_flags,
+    alia_checkbox_resolved_style const* style)
 {
     alia_substrate_usage_result result = alia_substrate_use_memory(
         alia_ctx_kernel(ctx), sizeof(checkbox_data), alignof(checkbox_data));
@@ -216,7 +245,8 @@ alia_checkbox(
     }
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
 
-    alia_checkbox_style const* const style = alia_checkbox_style_active(ctx);
+    if (!style)
+        style = alia_checkbox_style_resolved_active(ctx);
 
     alia_event_category const category = get_event_category(*ctx);
     if (category == ALIA_CATEGORY_REFRESH)

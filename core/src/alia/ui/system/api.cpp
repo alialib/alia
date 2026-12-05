@@ -245,7 +245,8 @@ alia_ui_set_palette(alia_ui_system* ui, alia_palette const* palette)
     if (std::memcmp(&root, palette, sizeof(alia_palette)) == 0)
         return;
     root = *palette;
-    ui->styling.palette_serial = alia::new_palette_serial(ui->styling);
+    ui->styling.palette_serial = alia::new_style_serial(ui->styling);
+    ui->styling.environment_serial = alia::new_style_serial(ui->styling);
     ++ui->paint_revision;
     alia_kernel_mark_dirty(&ui->kernel);
 }
@@ -260,6 +261,7 @@ alia_ui_set_style_var(alia_ui_system* ui, uint8_t index, float value)
     if (var == value)
         return;
     var = value;
+    ui->styling.environment_serial = alia::new_style_serial(ui->styling);
     ++ui->paint_revision;
     alia_kernel_mark_dirty(&ui->kernel);
 }

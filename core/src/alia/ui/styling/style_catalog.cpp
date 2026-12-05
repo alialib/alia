@@ -1,9 +1,12 @@
 #include <alia/ui/styling/style_catalog.h>
 
 #include <alia/abi/kernel/memory.h>
+#include <alia/abi/kernel/object.h>
+#include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/library.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/memory.h>
+#include <alia/impl/base/stack.hpp>
 #include <alia/ui/system/object.h>
 
 #include <algorithm>
@@ -39,6 +42,67 @@ bind_slot(
     slot.generator = generator;
     slot.user_data = user_data;
     slot.bound = 1;
+}
+
+void
+bind_resolver(
+    alia::style_catalog& catalog,
+    uint32_t id,
+    size_t size,
+    size_t align,
+    alia_style_resolver_fn resolver,
+    void* user_data)
+{
+    ALIA_ASSERT(id < ALIA_STYLE_SLOT_MAX);
+    ALIA_ASSERT(resolver);
+    ALIA_ASSERT(size > 0 && size <= UINT16_MAX);
+    size_t const a = align > 0 ? align : 1;
+    ALIA_ASSERT(a <= UINT8_MAX);
+    auto& slot = catalog.slots[id];
+    slot.resolved_size = static_cast<uint16_t>(size);
+    slot.resolved_align = static_cast<uint8_t>(a);
+    slot.resolver = resolver;
+    slot.resolver_user_data = user_data;
+}
+
+// Adapt the typed resolver `Resolve` to `alia_style_resolver_fn`.
+template<
+    class Style,
+    class Resolved,
+    void (*Resolve)(
+        Resolved*, Style const*, alia_palette const*, float const*)>
+void
+resolve_builtin_style(
+    void* user_data,
+    void* out,
+    void const* style,
+    alia_palette const* palette,
+    float const* vars)
+{
+    (void) user_data;
+    Resolve(
+        static_cast<Resolved*>(out),
+        static_cast<Style const*>(style),
+        palette,
+        vars);
+}
+
+// Bind the resolver for the built-in `slot`.
+template<
+    class Style,
+    class Resolved,
+    void (*Resolve)(
+        Resolved*, Style const*, alia_palette const*, float const*)>
+void
+bind_builtin_resolver(alia::style_catalog& catalog, uint32_t slot)
+{
+    bind_resolver(
+        catalog,
+        slot,
+        sizeof(Resolved),
+        alignof(Resolved),
+        resolve_builtin_style<Style, Resolved, Resolve>,
+        nullptr);
 }
 
 void
@@ -219,6 +283,39 @@ style_catalog_init(style_catalog& catalog, alia_ui_system* ui)
         alignof(alia_separator_style),
         generate_separator_style,
         nullptr);
+
+    bind_builtin_resolver<
+        alia_toggle_switch_style,
+        alia_toggle_switch_resolved_style,
+        alia_toggle_switch_style_resolve>(catalog, ALIA_STYLE_TOGGLE_SWITCH);
+    bind_builtin_resolver<
+        alia_slider_style,
+        alia_slider_resolved_style,
+        alia_slider_style_resolve>(catalog, ALIA_STYLE_SLIDER);
+    bind_builtin_resolver<
+        alia_radio_button_style,
+        alia_radio_button_resolved_style,
+        alia_radio_button_style_resolve>(catalog, ALIA_STYLE_RADIO_BUTTON);
+    bind_builtin_resolver<
+        alia_checkbox_style,
+        alia_checkbox_resolved_style,
+        alia_checkbox_style_resolve>(catalog, ALIA_STYLE_CHECKBOX);
+    bind_builtin_resolver<
+        alia_node_expander_style,
+        alia_node_expander_resolved_style,
+        alia_node_expander_style_resolve>(catalog, ALIA_STYLE_NODE_EXPANDER);
+    bind_builtin_resolver<
+        alia_scrollbar_style,
+        alia_scrollbar_resolved_style,
+        alia_scrollbar_style_resolve>(catalog, ALIA_STYLE_SCROLLBAR);
+    bind_builtin_resolver<
+        alia_button_style,
+        alia_button_resolved_style,
+        alia_button_style_resolve>(catalog, ALIA_STYLE_BUTTON);
+    bind_builtin_resolver<
+        alia_separator_style,
+        alia_separator_resolved_style,
+        alia_separator_style_resolve>(catalog, ALIA_STYLE_SEPARATOR);
 }
 
 void
@@ -245,6 +342,22 @@ style_catalog_release(style_catalog& catalog)
     }
     catalog.steps = nullptr;
     catalog.steps_count = 0;
+    resolved_style_table_release(catalog.root_table, catalog.allocator);
+}
+
+void
+resolved_style_table_release(
+    alia_resolved_style_table& table, alia_general_allocator const& allocator)
+{
+    if (table.storage && allocator.free)
+    {
+        allocator.free(
+            allocator.user_data,
+            table.storage,
+            table.capacity,
+            ALIA_MIN_ALIGN);
+    }
+    table = alia_resolved_style_table{};
 }
 
 void
@@ -272,6 +385,23 @@ style_catalog_generate_defaults(
     ALIA_ASSERT(offset <= UINT32_MAX);
     size_t const blob_size
         = align_up(offset, (std::max) (max_align, size_t{ALIA_MIN_ALIGN}));
+
+    // Lay out the resolved styles (for slots that have resolvers) within a
+    // resolved style table. Tables are allocated with `ALIA_MIN_ALIGN`, so
+    // resolved styles can't require more than that.
+    size_t resolved_offset = 0;
+    for (uint32_t i = 0; i < catalog.slot_count; ++i)
+    {
+        auto& slot = catalog.slots[i];
+        if (!slot.bound || !slot.resolver)
+            continue;
+        ALIA_ASSERT(slot.resolved_align <= ALIA_MIN_ALIGN);
+        resolved_offset = align_up(resolved_offset, slot.resolved_align);
+        ALIA_ASSERT(resolved_offset <= UINT32_MAX);
+        slot.resolved_offset = static_cast<uint32_t>(resolved_offset);
+        resolved_offset += slot.resolved_size;
+    }
+    catalog.resolved_table_size = align_up(resolved_offset, ALIA_MIN_ALIGN);
 
     if (blob_size > catalog.defaults_capacity)
     {
@@ -466,35 +596,390 @@ alia_style_slot_set_generator(
 }
 
 void
+alia_style_slot_set_resolver(
+    alia_ui_system* ui,
+    alia_style_slot_id slot,
+    size_t resolved_size,
+    size_t resolved_align,
+    alia_style_resolver_fn resolver,
+    void* user_data)
+{
+    ALIA_ASSERT(ui);
+    ALIA_ASSERT(slot < ui->styling.styles.slot_count);
+    ALIA_ASSERT(ui->styling.styles.slots[slot].bound);
+    bind_resolver(
+        ui->styling.styles,
+        slot,
+        resolved_size,
+        resolved_align,
+        resolver,
+        user_data);
+}
+
+void
 alia_style_generate_defaults(alia_ui_system* ui, alia_style_seeds const* seeds)
 {
     ALIA_ASSERT(ui);
+    ALIA_ASSERT(!ui->in_pass);
     alia::style_catalog_generate_defaults(ui->styling.styles, seeds);
+    ui->styling.environment_serial = alia::new_style_serial(ui->styling);
     ++ui->metrics_revision;
 }
 
-void*
-alia_style_default(alia_ui_system* ui, alia_style_slot_id slot)
+void const*
+alia_style_default(alia_ui_system const* ui, alia_style_slot_id slot)
 {
     ALIA_ASSERT(ui);
     ALIA_ASSERT(slot < ui->styling.styles.slot_count);
     ALIA_ASSERT(ui->styling.styles.slots[slot].bound);
     ALIA_ASSERT(ui->styling.styles.defaults);
-    return static_cast<char*>(ui->styling.styles.defaults)
+    return static_cast<char const*>(ui->styling.styles.defaults)
          + ui->styling.styles.slots[slot].offset;
 }
 
-void*
+void
+alia_style_set_default(
+    alia_ui_system* ui, alia_style_slot_id slot, void const* style)
+{
+    ALIA_ASSERT(ui && style);
+    ALIA_ASSERT(!ui->in_pass);
+    auto& catalog = ui->styling.styles;
+    ALIA_ASSERT(slot < catalog.slot_count);
+    ALIA_ASSERT(catalog.slots[slot].bound);
+    ALIA_ASSERT(catalog.defaults);
+    void* dst
+        = static_cast<char*>(catalog.defaults) + catalog.slots[slot].offset;
+    size_t const size = catalog.slots[slot].size;
+    if (std::memcmp(dst, style, size) == 0)
+        return;
+    std::memmove(dst, style, size);
+    // The style can affect both layout and appearance, and anything resolved
+    // from the old style is stale.
+    ui->styling.environment_serial = alia::new_style_serial(ui->styling);
+    ++ui->metrics_revision;
+    ++ui->paint_revision;
+    alia_kernel_mark_dirty(&ui->kernel);
+}
+
+void const*
 alia_style_active(alia_ui_context* ctx, alia_style_slot_id slot)
 {
     ALIA_ASSERT(ctx);
-    ALIA_ASSERT(alia_ctx_system(ctx));
-    ALIA_ASSERT(alia_ctx_style(ctx)->active_styles);
+    alia_style_override const* overrides = alia_ctx_style(ctx)->overrides;
+    if (overrides && overrides[slot].style)
+        return overrides[slot].style;
+    return alia_style_default(alia_ctx_system(ctx), slot);
+}
+
+} // extern "C"
+
+// substrate record for a style override - This keeps the override's
+// environment serial number (along with what it was taken for) and caches the
+// resolution of its style. (See
+// "Style overrides" in docs/design/resolved_styles.md.)
+struct alia_style_override_record
+{
+    // slot that `environment_serial` was taken for
+    alia_style_slot_id slot;
+    // parent environment serial number that `environment_serial` was taken
+    // for
+    uint64_t parent_environment_serial;
+    // value ID of the style that `environment_serial` was taken for - An ID
+    // that fits inline lives in `style_id`. A larger one lives in
+    // `style_id_slab`, which is allocated with `allocator`.
+    alia_captured_id style_id;
+    void* style_id_slab;
+    // environment serial number of the override (0 until it's first taken)
+    uint64_t environment_serial;
+    // environment serial number that `storage` holds a resolution for (0 if
+    // none)
+    uint64_t resolved_serial;
+    // storage for the resolved style - This is allocated from the styles pool
+    // the first time the style is resolved.
+    void* storage;
+    size_t capacity;
+    // allocator for `storage` and `style_id_slab` - Cleanup functions only
+    // receive the substrate system, so the record carries this.
+    alia_general_allocator allocator;
+};
+
+namespace {
+
+// Free the storage for `record` (if any) and forget its resolution.
+void
+release_override_storage(alia_style_override_record& record)
+{
+    if (record.storage)
+    {
+        record.allocator.free(
+            record.allocator.user_data,
+            record.storage,
+            record.capacity,
+            ALIA_MIN_ALIGN);
+    }
+    record.storage = nullptr;
+    record.capacity = 0;
+    record.resolved_serial = 0;
+}
+
+// Return the style ID that `record` has captured.
+alia_captured_id const*
+captured_style_id(alia_style_override_record const& record)
+{
+    return record.style_id_slab
+             ? static_cast<alia_captured_id const*>(record.style_id_slab)
+             : &record.style_id;
+}
+
+// Release the style ID that `record` has captured (if any).
+void
+release_style_id(alia_style_override_record& record)
+{
+    if (record.style_id_slab)
+    {
+        alia_struct_spec const spec = alia_captured_id_spec(
+            static_cast<alia_captured_id*>(record.style_id_slab)->view);
+        alia_captured_id_release(record.style_id_slab);
+        record.allocator.free(
+            record.allocator.user_data,
+            record.style_id_slab,
+            spec.size,
+            spec.align);
+        record.style_id_slab = nullptr;
+    }
+    else
+    {
+        alia_captured_id_release(&record.style_id);
+    }
+    record.style_id = alia_captured_id_null();
+}
+
+// Capture `id` as the style ID of `record`, replacing any earlier one.
+void
+capture_style_id(alia_style_override_record& record, alia_id_view id)
+{
+    release_style_id(record);
+    alia_struct_spec const spec = alia_captured_id_spec(id);
+    if (spec.size <= sizeof(alia_captured_id)
+        && spec.align <= alignof(alia_captured_id))
+    {
+        alia_captured_id_capture_into(
+            id, &record.style_id, sizeof(record.style_id));
+        return;
+    }
+    record.style_id_slab = record.allocator.alloc(
+        record.allocator.user_data, spec.size, spec.align);
+    ALIA_ASSERT(record.style_id_slab);
+    alia_captured_id_capture_into(id, record.style_id_slab, spec.size);
+}
+
+void
+style_override_record_cleanup(
+    alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
+{
+    (void) system;
+    auto& record = *static_cast<alia_style_override_record*>(ptr);
+    // The storage is released in either mode. (On `CLEAR_CACHE`, the style is
+    // resolved again if the override comes back.) The rest of the record
+    // stays valid until it's destroyed.
+    release_override_storage(record);
+    if (mode == ALIA_SUBSTRATE_DESTROY)
+        release_style_id(record);
+}
+
+// Return the resolution of the override `o` (of `slot`), which must have been
+// pushed in the active palette scope. The record caches it, so this only
+// resolves the style when the override's environment serial number changes.
+void const*
+resolve_override(
+    alia_ui_context* ctx,
+    alia_style_slot_id slot,
+    alia_style_override const& o)
+{
+    auto const& info = alia_ctx_system(ctx)->styling.styles.slots[slot];
+    alia_style_override_record& record = *o.record;
+    if (record.resolved_serial != record.environment_serial)
+    {
+        if (record.capacity < info.resolved_size)
+        {
+            release_override_storage(record);
+            record.storage = record.allocator.alloc(
+                record.allocator.user_data,
+                info.resolved_size,
+                ALIA_MIN_ALIGN);
+            ALIA_ASSERT(record.storage);
+            record.capacity = info.resolved_size;
+        }
+        alia_style_context const* active = alia_ctx_style(ctx);
+        info.resolver(
+            info.resolver_user_data,
+            record.storage,
+            o.style,
+            active->palette,
+            active->environment->vars);
+        record.resolved_serial = record.environment_serial;
+    }
+    return record.storage;
+}
+
+} // namespace
+
+extern "C" {
+
+void const*
+alia_style_resolved_active(alia_ui_context* ctx, alia_style_slot_id slot)
+{
+    ALIA_ASSERT(ctx);
+    alia_ui_system* ui = alia_ctx_system(ctx);
+    auto& catalog = ui->styling.styles;
+    ALIA_ASSERT(slot < catalog.slot_count);
+    auto const& info = catalog.slots[slot];
+    ALIA_ASSERT(info.bound && info.resolver);
+    alia_style_context const* active = alia_ctx_style(ctx);
+
+    // In the palette scope that it was pushed in, an override is served from
+    // its own record rather than written into that scope's table. The table
+    // holds the resolutions for the scope's environment, which the parts of
+    // the scope outside the override still use. Overwriting the entry and
+    // restoring it at the pop would cost two copies of the resolved style on
+    // each pass, and pointers that the table had already handed out would
+    // change underneath their holders.
+    if (active->overrides)
+    {
+        alia_style_override const& o = active->overrides[slot];
+        if (o.style && o.table == active->resolved_styles)
+            return resolve_override(ctx, slot, o);
+    }
+
+    // Otherwise, the active style (which might still be an override from an
+    // enclosing palette scope) is cached in the active table. The table's
+    // environment serial number changes whenever the overrides around its
+    // scope do, so its entries can't outlive them.
+    alia_resolved_style_table* table = active->resolved_styles;
+    ALIA_ASSERT(table);
+    uint64_t const bit = uint64_t(1) << slot;
+    if ((table->resolved & bit) == 0)
+    {
+        // The catalog can grow (when slots are added and the defaults are
+        // regenerated), so a table's storage is reallocated if it's too small.
+        // That only happens with a new environment serial number, so the table
+        // has no valid entries to preserve.
+        if (table->capacity < catalog.resolved_table_size)
+        {
+            uint64_t const serial = table->environment_serial;
+            alia::resolved_style_table_release(*table, catalog.allocator);
+            table->storage = catalog.allocator.alloc(
+                catalog.allocator.user_data,
+                catalog.resolved_table_size,
+                ALIA_MIN_ALIGN);
+            ALIA_ASSERT(table->storage);
+            table->capacity = catalog.resolved_table_size;
+            table->environment_serial = serial;
+        }
+        info.resolver(
+            info.resolver_user_data,
+            static_cast<char*>(table->storage) + info.resolved_offset,
+            alia_style_active(ctx, slot),
+            active->palette,
+            active->environment->vars);
+        table->resolved |= bit;
+    }
+    return static_cast<char const*>(table->storage) + info.resolved_offset;
+}
+
+} // extern "C"
+
+namespace {
+
+// the override state that `alia_style_override_push` replaces
+struct style_override_scope
+{
+    alia_style_slot_id slot;
+    alia_style_override parent;
+    uint64_t parent_environment_serial;
+};
+
+} // namespace
+
+extern "C" {
+
+alia_style_override_record*
+alia_style_override_use(alia_ui_context* ctx)
+{
+    ALIA_ASSERT(ctx);
+    alia_substrate_usage_result const r = alia_substrate_use_object(
+        alia_ctx_kernel(ctx),
+        sizeof(alia_style_override_record),
+        alignof(alia_style_override_record),
+        style_override_record_cleanup);
+    auto* record = static_cast<alia_style_override_record*>(r.ptr);
+    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    {
+        std::memset(record, 0, sizeof(*record));
+        record->style_id = alia_captured_id_null();
+        record->allocator = alia_ctx_system(ctx)->styling.styles.allocator;
+    }
+    return record;
+}
+
+void
+alia_style_override_push(
+    alia_ui_context* ctx,
+    alia_style_override_record* record,
+    alia_style_slot_id slot,
+    void const* style,
+    alia_id_view style_id)
+{
+    ALIA_ASSERT(ctx && record && style);
     auto const& catalog = alia_ctx_system(ctx)->styling.styles;
     ALIA_ASSERT(slot < catalog.slot_count);
     ALIA_ASSERT(catalog.slots[slot].bound);
-    return static_cast<char*>(alia_ctx_style(ctx)->active_styles)
-         + catalog.slots[slot].offset;
+    alia_style_context* active = alia_ctx_style(ctx);
+
+    // Reuse the override's environment serial number unless its inputs have
+    // changed. They can't change within a frame, so this can happen on any
+    // pass.
+    if (record->environment_serial == 0 || record->slot != slot
+        || record->parent_environment_serial != active->environment_serial
+        || !alia_captured_id_matches_view(
+            captured_style_id(*record), style_id))
+    {
+        record->slot = slot;
+        record->parent_environment_serial = active->environment_serial;
+        capture_style_id(*record, style_id);
+        record->environment_serial
+            = alia::new_style_serial(alia_ctx_system(ctx)->styling);
+    }
+
+    // The override table is allocated (in scratch) by the first override of
+    // the pass.
+    if (!active->overrides)
+    {
+        alia_bump_allocator* scratch = alia_ctx_scratch(alia_ctx_kernel(ctx));
+        size_t const bytes = align_up(
+            sizeof(alia_style_override) * ALIA_STYLE_SLOT_MAX, ALIA_MIN_ALIGN);
+        active->overrides = static_cast<alia_style_override*>(
+            alia_arena_ptr(scratch, alia_arena_alloc(scratch, bytes)));
+        std::memset(active->overrides, 0, bytes);
+    }
+
+    auto& scope = alia::stack_push<style_override_scope>(alia_ctx_kernel(ctx));
+    scope.slot = slot;
+    scope.parent = active->overrides[slot];
+    scope.parent_environment_serial = active->environment_serial;
+    active->overrides[slot] = alia_style_override{
+        .style = style, .record = record, .table = active->resolved_styles};
+    active->environment_serial = record->environment_serial;
+}
+
+void
+alia_style_override_pop(alia_ui_context* ctx)
+{
+    ALIA_ASSERT(ctx);
+    alia_style_context* active = alia_ctx_style(ctx);
+    auto& scope = alia::stack_pop<style_override_scope>(alia_ctx_kernel(ctx));
+    active->overrides[scope.slot] = scope.parent;
+    active->environment_serial = scope.parent_environment_serial;
 }
 
 } // extern "C"

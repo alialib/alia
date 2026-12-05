@@ -31,10 +31,24 @@ alia_separator_style_generate(
 }
 
 void
+alia_separator_style_resolve(
+    alia_separator_resolved_style* out,
+    alia_separator_style const* style,
+    alia_palette const* palette,
+    float const* vars)
+{
+    ALIA_ASSERT(out && style);
+    out->color = alia_color_program_resolve(
+        palette, vars, style->steps, style->color);
+    out->thickness = style->thickness;
+}
+
+void
 alia_separator(
     alia_ui_context* ctx,
     alia_layout_flags_t layout_flags,
-    alia_vec2f content_size)
+    alia_vec2f content_size,
+    alia_separator_resolved_style const* style)
 {
     ALIA_ASSERT((layout_flags & ALIA_DEFAULT_CROSS_ALIGNMENT_MASK) == 0);
     layout_flags |= ALIA_DEFAULT_FILL_CROSS;
@@ -43,7 +57,9 @@ alia_separator(
 
     if (content_size.x <= 0.f || content_size.y <= 0.f)
     {
-        float const thickness = alia_separator_style_active(ctx)->thickness;
+        if (!style)
+            style = alia_separator_style_resolved_active(ctx);
+        float const thickness = style->thickness;
         if (content_size.x <= 0.f)
             content_size.x = thickness;
         if (content_size.y <= 0.f)
@@ -62,10 +78,9 @@ alia_separator(
 
     if (alia_is_draw_pass(ctx))
     {
-        alia_separator_style const* const style
-            = alia_separator_style_active(ctx);
-        alia_srgba8 const color = alia_color_program_resolve_active(
-            ctx, style->steps, style->color);
+        if (!style)
+            style = alia_separator_style_resolved_active(ctx);
+        alia_srgba8 const color = style->color;
         alia_draw_box(
             ctx,
             {id, 0},

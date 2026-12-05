@@ -75,7 +75,7 @@ render_radio_button(
     radio_button_data& data,
     bool selected,
     alia_interaction_status_t interaction_status,
-    alia_radio_button_style const* style,
+    alia_radio_button_resolved_style const* style,
     alia_instance_id base_id)
 {
 
@@ -97,11 +97,10 @@ render_radio_button(
         1.f,
         0.f);
 
-    alia_srgba8 const outline_rgba
-        = alia_responsive_color_program_resolve_active(
-            ctx, style->steps, &style->outline, interaction_status);
-    alia_srgba8 const dot_rgba = alia_responsive_color_program_resolve_active(
-        ctx, style->steps, &style->dot, interaction_status);
+    alia_srgba8 const outline_rgba = alia_resolved_responsive_color_pick(
+        &style->outline, interaction_status);
+    alia_srgba8 const dot_rgba
+        = alia_resolved_responsive_color_pick(&style->dot, interaction_status);
     alia_srgb8 const outline_srgb
         = alia_srgb8_make(outline_rgba.r, outline_rgba.g, outline_rgba.b);
     alia_srgb8 const dot_srgb
@@ -122,8 +121,7 @@ render_radio_button(
             alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
             center,
             alia_px(ctx, style->highlight_radius),
-            alia_color_program_resolve_active(
-                ctx, style->steps, style->highlight));
+            style->highlight);
     }
 
     if (!is_disabled)
@@ -199,11 +197,35 @@ alia_radio_button_style_generate(
     out->steps = alia_color_program_emitter_steps(emitter);
 }
 
+void
+alia_radio_button_style_resolve(
+    alia_radio_button_resolved_style* out,
+    alia_radio_button_style const* style,
+    alia_palette const* palette,
+    float const* vars)
+{
+    ALIA_ASSERT(out && style);
+    out->outline = alia_responsive_color_program_resolve_states(
+        palette, vars, style->steps, &style->outline);
+    out->dot = alia_responsive_color_program_resolve_states(
+        palette, vars, style->steps, &style->dot);
+    out->highlight = alia_color_program_resolve(
+        palette, vars, style->steps, style->highlight);
+    out->layout_width = style->layout_width;
+    out->layout_height = style->layout_height;
+    out->ring_radius = style->ring_radius;
+    out->dot_radius = style->dot_radius;
+    out->highlight_radius = style->highlight_radius;
+    out->border_width = style->border_width;
+    out->flare_radius = style->flare_radius;
+}
+
 alia_element_id
 alia_radio_button(
     alia_ui_context* ctx,
     alia_bool_signal* value,
-    alia_layout_flags_t layout_flags)
+    alia_layout_flags_t layout_flags,
+    alia_radio_button_resolved_style const* style)
 {
     alia_substrate_usage_result result = alia_substrate_use_memory(
         alia_ctx_kernel(ctx),
@@ -219,8 +241,8 @@ alia_radio_button(
     }
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
 
-    alia_radio_button_style const* const style
-        = alia_radio_button_style_active(ctx);
+    if (!style)
+        style = alia_radio_button_style_resolved_active(ctx);
 
     alia_event_category const category = get_event_category(*ctx);
     if (category == ALIA_CATEGORY_REFRESH)

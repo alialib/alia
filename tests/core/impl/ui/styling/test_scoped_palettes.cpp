@@ -132,7 +132,7 @@ TEST_CASE("elevated palettes are cached until their inputs change")
     check_contents(delta_l);
     uint64_t const first_outer = outer.back().serial;
     uint64_t const first_inner = inner.back().serial;
-    // Each palette has its own serial.
+    // Each palette has its own serial number.
     CHECK(first_outer != outer.back().root_serial);
     CHECK(first_inner != first_outer);
 
@@ -233,8 +233,8 @@ TEST_CASE("root style setters")
     alia_ui_set_palette(rig.ui, &same);
     CHECK(!alia_ui_needs_tick(rig.ui));
 
-    // Setting a different palette takes a new serial and a new paint ID, and
-    // the next refresh sees it.
+    // Setting a different palette takes a new serial number and a new paint
+    // ID, and the next refresh sees it.
     generate_root_palette(rig.ui, ALIA_UI_LIGHT_MODE);
     CHECK(alia_ui_needs_tick(rig.ui));
     seen.clear();

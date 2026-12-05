@@ -180,7 +180,8 @@ TEST_CASE("layout separator content size is axis-relative")
                 alia_separator(
                     ctx,
                     raw_code(AXIS_RELATIVE_SIZE),
-                    alia_vec2f_make(20.f, 4.f));
+                    alia_vec2f_make(20.f, 4.f),
+                    nullptr);
                 test_leaf(ctx, alia_vec2f_make(10.f, 10.f), FLUSH, &after_row);
             });
             column(ctx, [&]() {
@@ -189,7 +190,8 @@ TEST_CASE("layout separator content size is axis-relative")
                 alia_separator(
                     ctx,
                     raw_code(AXIS_RELATIVE_SIZE),
-                    alia_vec2f_make(20.f, 4.f));
+                    alia_vec2f_make(20.f, 4.f),
+                    nullptr);
                 test_leaf(
                     ctx, alia_vec2f_make(10.f, 10.f), FLUSH, &after_column);
             });

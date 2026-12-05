@@ -36,7 +36,7 @@ static inline alia_vec2f
 toggle_switch_content_origin(
     alia_ui_context* ctx,
     alia_box placement,
-    alia_toggle_switch_style const* s)
+    alia_toggle_switch_resolved_style const* s)
 {
     alia_vec2f const center = placement.min + placement.size * 0.5f;
     return center
@@ -52,11 +52,9 @@ render_toggle_switch(
     toggle_switch_data& data,
     bool state,
     alia_interaction_status_t interaction_status,
-    alia_toggle_switch_style const* style,
+    alia_toggle_switch_resolved_style const* style,
     alia_instance_id base_id)
 {
-    alia_style_environment const* env = alia_ctx_style(ctx)->environment;
-
     alia_vec2f const toggle_switch_min
         = toggle_switch_content_origin(ctx, placement, style);
     float const layout_w = alia_px(ctx, style->layout_width);
@@ -83,23 +81,19 @@ render_toggle_switch(
     float const dot_x_logical = alia_lerp(
         style->dot_center_x_off, style->dot_center_x_on, toggle_position);
 
-    alia_srgba8 const off_dot_rgba
-        = alia_responsive_color_program_resolve_active(
-            ctx, style->steps, &style->off_dot, interaction_status);
-    alia_srgba8 const on_dot_rgba
-        = alia_responsive_color_program_resolve_active(
-            ctx, style->steps, &style->on_dot, interaction_status);
+    alia_srgba8 const off_dot_rgba = alia_resolved_responsive_color_pick(
+        &style->off_dot, interaction_status);
+    alia_srgba8 const on_dot_rgba = alia_resolved_responsive_color_pick(
+        &style->on_dot, interaction_status);
     alia_srgb8 const dot_color = alia_lerp_srgb8_via_oklch(
         alia_srgb8_make(off_dot_rgba.r, off_dot_rgba.g, off_dot_rgba.b),
         alia_srgb8_make(on_dot_rgba.r, on_dot_rgba.g, on_dot_rgba.b),
         toggle_position);
 
-    alia_srgba8 const off_track_rgba
-        = alia_responsive_color_program_resolve_active(
-            ctx, style->steps, &style->off_track, interaction_status);
-    alia_srgba8 const on_track_rgba
-        = alia_responsive_color_program_resolve_active(
-            ctx, style->steps, &style->on_track, interaction_status);
+    alia_srgba8 const off_track_rgba = alia_resolved_responsive_color_pick(
+        &style->off_track, interaction_status);
+    alia_srgba8 const on_track_rgba = alia_resolved_responsive_color_pick(
+        &style->on_track, interaction_status);
     alia_srgb8 const track_color = alia_lerp_srgb8_via_oklch(
         alia_srgb8_make(off_track_rgba.r, off_track_rgba.g, off_track_rgba.b),
         alia_srgb8_make(on_track_rgba.r, on_track_rgba.g, on_track_rgba.b),
@@ -121,14 +115,8 @@ render_toggle_switch(
     alia_vec2f const dot_center{dot_center_x, dot_y};
 
     float const drop = alia_px(ctx, 1.f);
-    alia_srgba8 const shadow = alia_srgba8_from_srgb8_alpha(
-        dot_color,
-        (uint8_t) (alia_palette_overlay_alpha(
-                       alia_palette_active(ctx),
-                       ALIA_STYLE_COLOR_TEXT,
-                       alia_style_var(env, ALIA_STYLE_VAR_GLOW_L))
-                       * 255.f
-                   + 0.5f));
+    alia_srgba8 const shadow
+        = alia_srgba8_from_srgb8_alpha(dot_color, style->shadow_alpha);
     alia_draw_circle(
         ctx,
         {base_id, 1},
@@ -156,8 +144,7 @@ render_toggle_switch(
             alia_z(ctx, ALIA_Z_PLANE_ACCENT),
             dot_center,
             alia_px(ctx, style->highlight_radius),
-            alia_color_program_resolve_active(
-                ctx, style->steps, style->highlight));
+            style->highlight);
     }
 
     // The flares use the parts after the toggle switch's own (0 to 3).
@@ -224,11 +211,50 @@ alia_toggle_switch_style_generate(
     out->steps = alia_color_program_emitter_steps(emitter);
 }
 
+void
+alia_toggle_switch_style_resolve(
+    alia_toggle_switch_resolved_style* out,
+    alia_toggle_switch_style const* style,
+    alia_palette const* palette,
+    float const* vars)
+{
+    ALIA_ASSERT(out && style);
+    auto resolve = [&](alia_responsive_color_program const& color) {
+        return alia_responsive_color_program_resolve_states(
+            palette, vars, style->steps, &color);
+    };
+    out->off_track = resolve(style->off_track);
+    out->on_track = resolve(style->on_track);
+    out->off_dot = resolve(style->off_dot);
+    out->on_dot = resolve(style->on_dot);
+    out->highlight = alia_color_program_resolve(
+        palette, vars, style->steps, style->highlight);
+    out->shadow_alpha
+        = (uint8_t) (alia_palette_overlay_alpha(
+                         palette,
+                         ALIA_STYLE_COLOR_TEXT,
+                         vars[ALIA_STYLE_VAR_GLOW_L])
+                         * 255.f
+                     + 0.5f);
+    out->layout_width = style->layout_width;
+    out->layout_height = style->layout_height;
+    out->track_width = style->track_width;
+    out->track_height = style->track_height;
+    out->track_corner_radius_fraction = style->track_corner_radius_fraction;
+    out->dot_center_x_off = style->dot_center_x_off;
+    out->dot_center_x_on = style->dot_center_x_on;
+    out->dot_radius_off = style->dot_radius_off;
+    out->dot_radius_on = style->dot_radius_on;
+    out->highlight_radius = style->highlight_radius;
+    out->flare_radius = style->flare_radius;
+}
+
 alia_element_id
 alia_toggle_switch(
     alia_ui_context* ctx,
     alia_bool_signal* value,
-    alia_layout_flags_t layout_flags)
+    alia_layout_flags_t layout_flags,
+    alia_toggle_switch_resolved_style const* style)
 {
     // TODO: Use C++ API for this.
     alia_substrate_usage_result result = alia_substrate_use_memory(
@@ -245,8 +271,8 @@ alia_toggle_switch(
     }
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
 
-    alia_toggle_switch_style const* const style
-        = alia_toggle_switch_style_active(ctx);
+    if (!style)
+        style = alia_toggle_switch_style_resolved_active(ctx);
 
     alia_event_category const category = get_event_category(*ctx);
     if (category == ALIA_CATEGORY_REFRESH)

@@ -53,7 +53,8 @@ TEST_CASE(
     dom_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_layout_column_begin(ctx, ALIA_GROW, 8.f);
 
-        if (alia_button_begin(ctx, 0, 0) == ALIA_BUTTON_RESULT_ACTIVATED)
+        if (alia_button_begin(ctx, 0, 0, nullptr)
+            == ALIA_BUTTON_RESULT_ACTIVATED)
             ++clicks;
         if (alia::is_refresh_event(*ctx))
         {
@@ -170,18 +171,18 @@ TEST_CASE(
     alia_element_id bottom_slider_id = ALIA_ELEMENT_ID_NONE;
 
     dom_test_rig rig({240, 120}, [&](alia_ui_context* ctx) {
-        alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y);
+        alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y, nullptr);
         alia_layout_column_begin(ctx, ALIA_FILL_X, 0.f);
 
         // Tall spacer pushing the slider below the 120px viewport (y >= 200).
-        alia_separator(ctx, ALIA_FLUSH, {200.f, 200.f});
+        alia_separator(ctx, ALIA_FLUSH, {200.f, 200.f}, nullptr);
 
         alia_double_signal sig = {
             .flags = ALIA_SIGNAL_READABLE | ALIA_SIGNAL_WRITABLE,
             .value = slider_val,
         };
-        bottom_slider_id
-            = alia_slider(ctx, &sig, 0.0, 100.0, 1.0, ALIA_FILL_X, false);
+        bottom_slider_id = alia_slider(
+            ctx, &sig, 0.0, 100.0, 1.0, ALIA_FILL_X, false, nullptr);
         if ((sig.flags & ALIA_SIGNAL_WRITTEN) != 0)
             slider_val = sig.value;
 
@@ -745,7 +746,7 @@ TEST_CASE("DOM driver stress: 1000-row scroll_view unchanged frame is zero-op")
     constexpr int k_rows = 1000;
 
     dom_test_rig rig({240, 320}, [&](alia_ui_context* ctx) {
-        alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y);
+        alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y, nullptr);
         alia_layout_column_begin(ctx, ALIA_FILL_X, 0.f);
         for (int i = 0; i < k_rows; ++i)
         {

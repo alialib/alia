@@ -6,6 +6,7 @@
 #include <alia/impl/base/stack.hpp>
 #include <alia/ui/system/object.h>
 
+#include <cstring>
 #include <new>
 
 namespace {
@@ -76,22 +77,129 @@ struct text_style_scope
 struct palette_scope
 {
     alia_palette const* palette;
-    uint64_t serial;
+    uint64_t palette_serial;
+    uint64_t environment_serial;
+    alia_resolved_style_table* resolved_styles;
     alia_srgba8 text_color;
     alia_srgba8 focus_color;
 };
+
+// substrate record for a palette scope - This keeps the scope's environment
+// serial number (along with what it was taken for) and its resolved style
+// table. (See "Environment serial
+// numbers" in docs/design/resolved_styles.md.)
+struct palette_scope_record
+{
+    // parent environment serial number that `environment_serial` was taken
+    // for
+    uint64_t parent_environment_serial;
+    // palette serial number that `environment_serial` was taken for
+    uint64_t palette_serial;
+    // environment serial number of the scope (0 until it's first taken)
+    uint64_t environment_serial;
+    // resolved styles for the scope
+    alia_resolved_style_table resolved_styles;
+    // allocator for the storage of `resolved_styles` - Cleanup functions only
+    // receive the substrate system, so the record carries this.
+    alia_general_allocator allocator;
+};
+
+// Initialize `record` (from the substrate usage `mode`) for `ctx`.
+void
+init_palette_scope_record(
+    alia_ui_context* ctx,
+    palette_scope_record& record,
+    alia_substrate_block_traversal_mode mode)
+{
+    if (mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    {
+        std::memset(&record, 0, sizeof(record));
+        record.allocator = alia_ctx_system(ctx)->styling.styles.allocator;
+    }
+}
+
+void
+release_palette_scope_record(palette_scope_record& record)
+{
+    alia::resolved_style_table_release(
+        record.resolved_styles, record.allocator);
+}
+
+void
+palette_scope_record_cleanup(
+    alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
+{
+    (void) system;
+    (void) mode;
+    // The table is released in either mode. (On `CLEAR_CACHE`, it's rebuilt
+    // if the scope comes back.) The rest of the record stays valid.
+    release_palette_scope_record(*static_cast<palette_scope_record*>(ptr));
+}
+
+// Make `palette` the active palette, with `record` as the scope's record.
+void
+push_palette_scope(
+    alia_ui_context* ctx,
+    alia_palette const* palette,
+    uint64_t palette_serial,
+    palette_scope_record& record)
+{
+    alia_style_context* style = alia_ctx_style(ctx);
+
+    // Reuse the scope's environment serial number unless its inputs have
+    // changed. They can't change within a frame, so this can happen on any
+    // pass.
+    if (record.environment_serial == 0
+        || record.parent_environment_serial != style->environment_serial
+        || record.palette_serial != palette_serial)
+    {
+        record.parent_environment_serial = style->environment_serial;
+        record.palette_serial = palette_serial;
+        record.environment_serial
+            = alia::new_style_serial(alia_ctx_system(ctx)->styling);
+    }
+    alia::resolved_style_table_activate(
+        record.resolved_styles, record.environment_serial);
+
+    auto& scope = alia::stack_push<palette_scope>(alia_ctx_kernel(ctx));
+    scope.palette = style->palette;
+    scope.palette_serial = style->palette_serial;
+    scope.environment_serial = style->environment_serial;
+    scope.resolved_styles = style->resolved_styles;
+    scope.text_color = style->text.color;
+    scope.focus_color = style->focus.color;
+    style->palette = palette;
+    style->palette_serial = palette_serial;
+    style->environment_serial = record.environment_serial;
+    style->resolved_styles = &record.resolved_styles;
+    style->text.color
+        = alia_palette_color_srgba(palette, ALIA_STYLE_COLOR_TEXT);
+    style->focus.color
+        = alia_palette_color_srgba(palette, ALIA_STYLE_COLOR_FOCUS);
+}
 
 // elevated palette, cached in the substrate
 struct elevated_palette
 {
     alia_palette palette;
-    // serial of `palette` (0 until it's first computed)
+    // serial number of `palette` (0 until it's first computed)
     uint64_t serial;
-    // serial of the palette that `palette` was derived from
+    // serial number of the palette that `palette` was derived from
     uint64_t base_serial;
     // lightness offset that `palette` was derived with
     float delta_l;
+    // record for the scope that the palette is pushed in
+    palette_scope_record scope;
 };
+
+void
+elevated_palette_cleanup(
+    alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
+{
+    (void) system;
+    (void) mode;
+    release_palette_scope_record(static_cast<elevated_palette*>(ptr)->scope);
+}
 
 } // namespace
 
@@ -203,18 +311,14 @@ alia_palette_push(
     alia_ui_context* ctx, alia_palette const* palette, uint64_t serial)
 {
     ALIA_ASSERT(ctx && palette);
-    alia_style_context* style = alia_ctx_style(ctx);
-    auto& scope = alia::stack_push<palette_scope>(alia_ctx_kernel(ctx));
-    scope.palette = style->palette;
-    scope.serial = style->palette_serial;
-    scope.text_color = style->text.color;
-    scope.focus_color = style->focus.color;
-    style->palette = palette;
-    style->palette_serial = serial;
-    style->text.color
-        = alia_palette_color_srgba(palette, ALIA_STYLE_COLOR_TEXT);
-    style->focus.color
-        = alia_palette_color_srgba(palette, ALIA_STYLE_COLOR_FOCUS);
+    alia_substrate_usage_result const r = alia_substrate_use_object(
+        alia_ctx_kernel(ctx),
+        sizeof(palette_scope_record),
+        alignof(palette_scope_record),
+        palette_scope_record_cleanup);
+    palette_scope_record* record = static_cast<palette_scope_record*>(r.ptr);
+    init_palette_scope_record(ctx, *record, r.mode);
+    push_palette_scope(ctx, palette, serial, *record);
 }
 
 void
@@ -224,7 +328,9 @@ alia_palette_pop(alia_ui_context* ctx)
     alia_style_context* style = alia_ctx_style(ctx);
     auto& scope = alia::stack_pop<palette_scope>(alia_ctx_kernel(ctx));
     style->palette = scope.palette;
-    style->palette_serial = scope.serial;
+    style->palette_serial = scope.palette_serial;
+    style->environment_serial = scope.environment_serial;
+    style->resolved_styles = scope.resolved_styles;
     style->text.color = scope.text_color;
     style->focus.color = scope.focus_color;
 }
@@ -233,20 +339,22 @@ uint64_t
 alia_palette_new_serial(alia_ui_context* ctx)
 {
     ALIA_ASSERT(ctx && alia_ctx_system(ctx));
-    return alia::new_palette_serial(alia_ctx_system(ctx)->styling);
+    return alia::new_style_serial(alia_ctx_system(ctx)->styling);
 }
 
 void
 alia_palette_push_elevated(alia_ui_context* ctx, float delta_l)
 {
     ALIA_ASSERT(ctx);
-    alia_substrate_usage_result const r = alia_substrate_use_memory(
+    alia_substrate_usage_result const r = alia_substrate_use_object(
         alia_ctx_kernel(ctx),
         sizeof(elevated_palette),
-        alignof(elevated_palette));
+        alignof(elevated_palette),
+        elevated_palette_cleanup);
     elevated_palette* e = static_cast<elevated_palette*>(r.ptr);
     if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         e->serial = 0;
+    init_palette_scope_record(ctx, e->scope, r.mode);
 
     // Derived palettes are only updated on refresh passes (see "Derived
     // palettes" in docs/design/style_environment.md). The exception is one
@@ -264,7 +372,9 @@ alia_palette_push_elevated(alia_ui_context* ctx, float delta_l)
         e->delta_l = delta_l;
     }
 
-    alia_palette_push(ctx, &e->palette, e->serial);
+    // The scope's record is part of this one, so this doesn't go through
+    // `alia_palette_push` (which would use a record of its own).
+    push_palette_scope(ctx, &e->palette, e->serial, e->scope);
 }
 
 } // extern "C"

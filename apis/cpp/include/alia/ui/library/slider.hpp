@@ -30,7 +30,14 @@ slider(
     apply_layout(ctx, layout, [&](layout_flag_set flags) {
         auto c = to_inline_c_signal<alia_double_signal>(value);
         id = alia_slider(
-            ctx, &c, minimum, maximum, step, raw_code(flags), vertical);
+            ctx,
+            &c,
+            minimum,
+            maximum,
+            step,
+            raw_code(flags),
+            vertical,
+            nullptr);
         write_back_c_signal(ctx, value, c);
     });
     return id;

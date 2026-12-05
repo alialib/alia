@@ -774,7 +774,7 @@ TEST_CASE("display list: element-only and full display lists match")
 {
     double value = 25.0;
     display_test_rig rig({320, 160}, [&](alia_ui_context* ctx) {
-        alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y);
+        alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y, nullptr);
         alia_layout_column_begin(ctx, ALIA_FILL_X, 4.f);
         for (int i = 0; i != 12; ++i)
         {
@@ -782,7 +782,8 @@ TEST_CASE("display list: element-only and full display lists match")
                 .flags = ALIA_SIGNAL_READABLE | ALIA_SIGNAL_WRITABLE,
                 .value = value,
             };
-            alia_slider(ctx, &sig, 0.0, 100.0, 1.0, ALIA_FILL_X, false);
+            alia_slider(
+                ctx, &sig, 0.0, 100.0, 1.0, ALIA_FILL_X, false, nullptr);
         }
         alia_layout_column_end(ctx);
         alia_scroll_view_end(ctx);

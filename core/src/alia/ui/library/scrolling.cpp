@@ -954,17 +954,16 @@ void
 alia_scrollbar_paint(
     alia_ui_context* ctx,
     alia_scrollbar const* scrollbar,
-    alia_scrollbar_style const* style)
+    alia_scrollbar_resolved_style const* style)
 {
     ALIA_ASSERT(scrollbar && style);
     if (scrollbar->visibility <= 0.f)
         return;
 
     // Resolve `color` for `status`, faded by the scrollbar's visibility.
-    auto resolve = [&](alia_responsive_color_program const& color,
+    auto resolve = [&](alia_resolved_responsive_color const& color,
                        alia_interaction_status_t status) {
-        alia_srgba8 c = alia_responsive_color_program_resolve_active(
-            ctx, style->steps, &color, status);
+        alia_srgba8 c = alia_resolved_responsive_color_pick(&color, status);
         c.a = static_cast<uint8_t>(c.a * scrollbar->visibility + 0.5f);
         return c;
     };
@@ -1075,14 +1074,47 @@ alia_scrollbar_style_generate(
     out->steps = alia_color_program_emitter_steps(emitter);
 }
 
-// The standard scroll view is a scroll region with the active scrollbar style
-// applied to it and to its scrollbars, which go in the region's gutters.
+void
+alia_scrollbar_style_resolve(
+    alia_scrollbar_resolved_style* out,
+    alia_scrollbar_style const* style,
+    alia_palette const* palette,
+    float const* vars)
+{
+    ALIA_ASSERT(out && style);
+    auto resolve = [&](alia_responsive_color_program const& color) {
+        return alia_responsive_color_program_resolve_states(
+            palette, vars, style->steps, &color);
+    };
+    out->platform_scrollbars = style->platform_scrollbars;
+    out->overlay = style->overlay;
+    out->auto_hide = style->auto_hide;
+    out->track = resolve(style->track);
+    out->thumb = resolve(style->thumb);
+    out->button = resolve(style->button);
+    out->arrow = resolve(style->arrow);
+    out->thickness = style->thickness;
+    out->thumb_inset = style->thumb_inset;
+    out->thumb_hover_inset = style->thumb_hover_inset;
+    out->thumb_corner_radius_fraction = style->thumb_corner_radius_fraction;
+    out->button_length = style->button_length;
+    out->minimum_thumb_length = style->minimum_thumb_length;
+    out->line_size = style->line_size;
+    out->scroll_sensitivity = style->scroll_sensitivity;
+    out->idle_delay = style->idle_delay;
+    out->transition = style->transition;
+}
+
+// The standard scroll view is a scroll region with a scrollbar style (normally
+// the active one) applied to it and to its scrollbars, which go in the
+// region's gutters.
 
 namespace {
 
 struct scroll_view_scope
 {
     alia_scroll_state* state = nullptr;
+    alia_scrollbar_resolved_style const* style = nullptr;
 };
 
 } // namespace
@@ -1091,9 +1123,11 @@ void
 alia_scroll_view_begin(
     alia_ui_context* ctx,
     alia_layout_flags_t layout_flags,
-    alia_scroll_view_flags_t flags)
+    alia_scroll_view_flags_t flags,
+    alia_scrollbar_resolved_style const* style)
 {
-    alia_scrollbar_style const* style = alia_scrollbar_style_active(ctx);
+    if (!style)
+        style = alia_scrollbar_style_resolved_active(ctx);
 
     // If the style leaves scrollbars to the platform (and the platform
     // scrolls natively), they get the rest colors that drawn ones would have.
@@ -1105,10 +1139,8 @@ alia_scroll_view_begin(
               != 0;
     if (use_platform_scrollbars)
     {
-        platform_scrollbars.thumb = alia_color_program_resolve_active(
-            ctx, style->steps, style->thumb.rest);
-        platform_scrollbars.track = alia_color_program_resolve_active(
-            ctx, style->steps, style->track.rest);
+        platform_scrollbars.thumb = style->thumb.rest;
+        platform_scrollbars.track = style->track.rest;
     }
 
     alia_scroll_region_config const config = {
@@ -1122,17 +1154,19 @@ alia_scroll_view_begin(
     };
     alia_scroll_state* state
         = alia_scroll_region_begin(ctx, layout_flags, &config, nullptr);
-    stack_push<scroll_view_scope>(alia_ctx_kernel(ctx)).state = state;
+    auto& scope = stack_push<scroll_view_scope>(alia_ctx_kernel(ctx));
+    scope.state = state;
+    scope.style = style;
 }
 
 void
 alia_scroll_view_end(alia_ui_context* ctx)
 {
-    alia_scroll_state* state
-        = stack_pop<scroll_view_scope>(alia_ctx_kernel(ctx)).state;
+    auto const scope = stack_pop<scroll_view_scope>(alia_ctx_kernel(ctx));
+    alia_scroll_state* state = scope.state;
+    alia_scrollbar_resolved_style const* style = scope.style;
     alia_scroll_region_end(ctx);
 
-    alia_scrollbar_style const* style = alia_scrollbar_style_active(ctx);
     alia_scrollbar_config const config = {
         .button_length = style->button_length,
         .minimum_thumb_length = style->minimum_thumb_length,

@@ -42,7 +42,7 @@ static inline alia_box
 node_expander_triangle_box(
     alia_ui_context* ctx,
     alia_box placement,
-    alia_node_expander_style const* style)
+    alia_node_expander_resolved_style const* style)
 {
     float const side = alia_px(ctx, style->triangle_side);
     alia_vec2f const center = node_expander_center(placement);
@@ -58,7 +58,7 @@ render_node_expander(
     node_expander_data& data,
     bool expanded,
     alia_interaction_status_t interaction_status,
-    alia_node_expander_style const* style,
+    alia_node_expander_resolved_style const* style,
     alia_instance_id base_id)
 {
 
@@ -79,9 +79,8 @@ render_node_expander(
         = node_expander_triangle_box(ctx, placement, style);
     alia_vec2f const center = node_expander_center(placement);
 
-    alia_srgba8 const triangle_rgba
-        = alia_responsive_color_program_resolve_active(
-            ctx, style->steps, &style->triangle, interaction_status);
+    alia_srgba8 const triangle_rgba = alia_resolved_responsive_color_pick(
+        &style->triangle, interaction_status);
 
     alia_draw_equilateral_triangle(
         ctx,
@@ -105,12 +104,10 @@ render_node_expander(
             alia_z(ctx, ALIA_Z_PLANE_ACCENT),
             center,
             alia_px(ctx, style->highlight_radius),
-            alia_color_program_resolve_active(
-                ctx, style->steps, style->highlight));
+            style->highlight);
     }
 
-    alia_srgba8 flare_rgba = alia_color_program_resolve_active(
-        ctx, style->steps, style->highlight);
+    alia_srgba8 flare_rgba = style->highlight;
     flare_rgba.a = 255;
     alia_srgb8 const flare_srgb
         = alia_srgb8_make(flare_rgba.r, flare_rgba.g, flare_rgba.b);
@@ -164,11 +161,33 @@ alia_node_expander_style_generate(
     out->steps = alia_color_program_emitter_steps(emitter);
 }
 
+void
+alia_node_expander_style_resolve(
+    alia_node_expander_resolved_style* out,
+    alia_node_expander_style const* style,
+    alia_palette const* palette,
+    float const* vars)
+{
+    ALIA_ASSERT(out && style);
+    out->triangle = alia_responsive_color_program_resolve_states(
+        palette, vars, style->steps, &style->triangle);
+    out->highlight = alia_color_program_resolve(
+        palette, vars, style->steps, style->highlight);
+    out->layout_width = style->layout_width;
+    out->layout_height = style->layout_height;
+    out->triangle_side = style->triangle_side;
+    out->collapsed_rotation_degrees = style->collapsed_rotation_degrees;
+    out->expanded_rotation_degrees = style->expanded_rotation_degrees;
+    out->highlight_radius = style->highlight_radius;
+    out->flare_radius = style->flare_radius;
+}
+
 alia_element_id
 alia_node_expander(
     alia_ui_context* ctx,
     alia_bool_signal* expanded,
-    alia_layout_flags_t layout_flags)
+    alia_layout_flags_t layout_flags,
+    alia_node_expander_resolved_style const* style)
 {
     alia_substrate_usage_result result = alia_substrate_use_memory(
         alia_ctx_kernel(ctx),
@@ -188,8 +207,8 @@ alia_node_expander(
     bool const is_disabled = (expanded == nullptr)
                           || ((expanded->flags & ALIA_SIGNAL_WRITABLE) == 0);
 
-    alia_node_expander_style const* const style
-        = alia_node_expander_style_active(ctx);
+    if (!style)
+        style = alia_node_expander_style_resolved_active(ctx);
 
     alia_event_category const category = get_event_category(*ctx);
     if (category == ALIA_CATEGORY_REFRESH)

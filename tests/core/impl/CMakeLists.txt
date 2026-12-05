@@ -7,6 +7,7 @@ add_executable(test_core_impl
     ui/display/test_display_list.cpp
     ui/drawing/test_batching.cpp
     ui/library/test_scrolling.cpp
+    ui/styling/test_resolved_styles.cpp
     ui/styling/test_responsive_color.cpp
     ui/styling/test_scoped_palettes.cpp
     ui/system/test_timers.cpp

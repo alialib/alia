@@ -379,18 +379,32 @@ enum gallery_scrollbar_mode
     GALLERY_SCROLLBARS_OVERLAY,
 };
 
-// Apply `mode` to the default scrollbar style. This only touches the fields
-// that the modes differ in, so it's fine to do on every pass, even after the
-// style is regenerated.
+// Apply `mode` to `style`.
 void
-apply_gallery_scrollbars(int mode)
+apply_gallery_scrollbar_mode(alia_scrollbar_style& style, int mode)
 {
-    alia_scrollbar_style* style = alia_scrollbar_style_default(the_system);
-    style->platform_scrollbars = mode == GALLERY_SCROLLBARS_PLATFORM;
-    style->overlay = mode == GALLERY_SCROLLBARS_OVERLAY;
-    style->auto_hide = mode == GALLERY_SCROLLBARS_OVERLAY;
-    style->button_length
-        = mode == GALLERY_SCROLLBARS_ARROWS ? style->thickness : 0.f;
+    style.platform_scrollbars = mode == GALLERY_SCROLLBARS_PLATFORM;
+    style.overlay = mode == GALLERY_SCROLLBARS_OVERLAY;
+    style.auto_hide = mode == GALLERY_SCROLLBARS_OVERLAY;
+    style.button_length
+        = mode == GALLERY_SCROLLBARS_ARROWS ? style.thickness : 0.f;
+}
+
+// Override the active scrollbar style with one that has `mode` applied to it
+// until the matching `alia_style_override_pop`. `storage` holds the override,
+// so it must remain valid until then.
+void
+push_gallery_scrollbars(
+    ui_context ctx, int mode, alia_scrollbar_style& storage)
+{
+    storage = *alia_scrollbar_style_active(ctx);
+    apply_gallery_scrollbar_mode(storage, mode);
+    alia_style_override_push(
+        ctx,
+        alia_style_override_use(ctx),
+        ALIA_STYLE_SCROLLBAR,
+        &storage,
+        alia_id_view_make_i32(mode));
 }
 
 template<
@@ -633,7 +647,8 @@ patch_button_style_rest(
 }
 
 // Run `content` while the active button style is a copy of the current one
-// with `rest_suffix` appended to each rest program.
+// with `rest_suffix` appended to each rest program. Each call site must always
+// apply the same suffix.
 template<class Content>
 void
 with_patched_button_style(
@@ -641,15 +656,22 @@ with_patched_button_style(
     color::color_program_expr const& rest_suffix,
     Content&& content)
 {
-    alia_button_style* style = alia_button_style_active(ctx);
-    alia_button_style const saved = *style;
-    alia_color_program_step const* src = saved.steps;
+    alia_button_style style = *alia_button_style_active(ctx);
+    alia_color_program_step const* src = style.steps;
     alia_color_program_emitter emitter = alia_color_program_emitter_begin(
         alia_ctx_scratch(alia_ctx_kernel(ctx)));
-    *style = saved;
-    patch_button_style_rest(style, src, &emitter, rest_suffix);
+    patch_button_style_rest(&style, src, &emitter, rest_suffix);
+    // Since the suffix is the same on every pass, the patched style only
+    // changes along with the environment, which the override's identity
+    // already includes, so a constant ID will do.
+    alia_style_override_push(
+        ctx,
+        alia_style_override_use(ctx),
+        ALIA_STYLE_BUTTON,
+        &style,
+        alia_id_view_unit());
     std::forward<Content>(content)();
-    *alia_button_style_active(ctx) = saved;
+    alia_style_override_pop(ctx);
 }
 
 void
@@ -1143,7 +1165,8 @@ the_demo(ui_context ctx)
     auto typography = use_state(ctx, 0);
     apply_gallery_typeface(read_signal(typography));
     auto scrollbars = use_state(ctx, int(GALLERY_SCROLLBARS_PLATFORM));
-    apply_gallery_scrollbars(read_signal(scrollbars));
+    alia_scrollbar_style scrollbar_override;
+    push_gallery_scrollbars(ctx, read_signal(scrollbars), scrollbar_override);
 
     alia_font_push(ctx, &demo_get_fonts(ctx).body_14);
     with_spacing(ctx, 0, [&] {
@@ -1182,6 +1205,7 @@ the_demo(ui_context ctx)
         });
     });
     alia_font_pop(ctx);
+    alia_style_override_pop(ctx);
 }
 
 static void

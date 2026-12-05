@@ -62,26 +62,72 @@ alia_toggle_switch_style_generate(
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter);
 
-static inline alia_toggle_switch_style*
-alia_toggle_switch_style_default(alia_ui_system* ui)
+// toggle switch style, resolved for a palette scope (see
+// `alia_toggle_switch_style`)
+typedef struct alia_toggle_switch_resolved_style
 {
-    return (alia_toggle_switch_style*) alia_style_default(
+    alia_resolved_responsive_color off_track;
+    alia_resolved_responsive_color on_track;
+    alia_resolved_responsive_color off_dot;
+    alia_resolved_responsive_color on_dot;
+    // hover ring color
+    alia_srgba8 highlight;
+    // alpha of the drop shadow under the dot
+    uint8_t shadow_alpha;
+
+    // geometry, logical px (as in the style)
+    float layout_width;
+    float layout_height;
+    float track_width;
+    float track_height;
+    float track_corner_radius_fraction;
+    float dot_center_x_off;
+    float dot_center_x_on;
+    float dot_radius_off;
+    float dot_radius_on;
+    float highlight_radius;
+    float flare_radius;
+} alia_toggle_switch_resolved_style;
+// Fill `out` by resolving `style` against `palette` and `vars`.
+void
+alia_toggle_switch_style_resolve(
+    alia_toggle_switch_resolved_style* out,
+    alia_toggle_switch_style const* style,
+    alia_palette const* palette,
+    float const* vars);
+
+// Return the default toggle switch style.
+static inline alia_toggle_switch_style const*
+alia_toggle_switch_style_default(alia_ui_system const* ui)
+{
+    return (alia_toggle_switch_style const*) alia_style_default(
         ui, ALIA_STYLE_TOGGLE_SWITCH);
 }
 
-static inline alia_toggle_switch_style*
+// Return the active toggle switch style.
+static inline alia_toggle_switch_style const*
 alia_toggle_switch_style_active(alia_ui_context* ctx)
 {
-    return (alia_toggle_switch_style*) alia_style_active(
+    return (alia_toggle_switch_style const*) alia_style_active(
         ctx, ALIA_STYLE_TOGGLE_SWITCH);
 }
 
-// Emit a toggle switch bound to `value`.
+// Return the active toggle switch style, resolved for the active palette scope.
+static inline alia_toggle_switch_resolved_style const*
+alia_toggle_switch_style_resolved_active(alia_ui_context* ctx)
+{
+    return (alia_toggle_switch_resolved_style const*)
+        alia_style_resolved_active(ctx, ALIA_STYLE_TOGGLE_SWITCH);
+}
+
+// Emit a toggle switch bound to `value`, styled according to `style`. If
+// `style` is NULL, the active toggle switch style is used.
 alia_element_id
 alia_toggle_switch(
     alia_ui_context* ctx,
     alia_bool_signal* value,
-    alia_layout_flags_t layout_flags);
+    alia_layout_flags_t layout_flags,
+    alia_toggle_switch_resolved_style const* style);
 
 // slider style (catalog slot ALIA_STYLE_SLIDER)
 typedef struct alia_slider_style
@@ -120,16 +166,52 @@ alia_slider_style_generate(
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter);
 
-static inline alia_slider_style*
-alia_slider_style_default(alia_ui_system* ui)
+// slider style, resolved for a palette scope (see `alia_slider_style`)
+typedef struct alia_slider_resolved_style
 {
-    return (alia_slider_style*) alia_style_default(ui, ALIA_STYLE_SLIDER);
+    alia_resolved_responsive_color track_color;
+    alia_resolved_responsive_color track_fill;
+    alia_resolved_responsive_color thumb_color;
+    // hover ring color
+    alia_srgba8 highlight;
+    // alpha of the drop shadow under the thumb
+    uint8_t shadow_alpha;
+
+    // geometry, logical px (as in the style)
+    float layout_width;
+    float layout_height;
+    float track_thickness;
+    float thumb_radius;
+    float highlight_radius;
+} alia_slider_resolved_style;
+// Fill `out` by resolving `style` against `palette` and `vars`.
+void
+alia_slider_style_resolve(
+    alia_slider_resolved_style* out,
+    alia_slider_style const* style,
+    alia_palette const* palette,
+    float const* vars);
+
+// Return the default slider style.
+static inline alia_slider_style const*
+alia_slider_style_default(alia_ui_system const* ui)
+{
+    return (alia_slider_style const*) alia_style_default(ui, ALIA_STYLE_SLIDER);
 }
 
-static inline alia_slider_style*
+// Return the active slider style.
+static inline alia_slider_style const*
 alia_slider_style_active(alia_ui_context* ctx)
 {
-    return (alia_slider_style*) alia_style_active(ctx, ALIA_STYLE_SLIDER);
+    return (alia_slider_style const*) alia_style_active(ctx, ALIA_STYLE_SLIDER);
+}
+
+// Return the active slider style, resolved for the active palette scope.
+static inline alia_slider_resolved_style const*
+alia_slider_style_resolved_active(alia_ui_context* ctx)
+{
+    return (alia_slider_resolved_style const*) alia_style_resolved_active(
+        ctx, ALIA_STYLE_SLIDER);
 }
 
 // radio button style (catalog slot ALIA_STYLE_RADIO_BUTTON)
@@ -172,17 +254,53 @@ alia_radio_button_style_generate(
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter);
 
-static inline alia_radio_button_style*
-alia_radio_button_style_default(alia_ui_system* ui)
+// radio button style, resolved for a palette scope (see
+// `alia_radio_button_style`)
+typedef struct alia_radio_button_resolved_style
 {
-    return (alia_radio_button_style*) alia_style_default(
+    alia_resolved_responsive_color outline;
+    alia_resolved_responsive_color dot;
+    // hover ring color
+    alia_srgba8 highlight;
+
+    // geometry, logical px (as in the style)
+    float layout_width;
+    float layout_height;
+    float ring_radius;
+    float dot_radius;
+    float highlight_radius;
+    float border_width;
+    float flare_radius;
+} alia_radio_button_resolved_style;
+// Fill `out` by resolving `style` against `palette` and `vars`.
+void
+alia_radio_button_style_resolve(
+    alia_radio_button_resolved_style* out,
+    alia_radio_button_style const* style,
+    alia_palette const* palette,
+    float const* vars);
+
+// Return the default radio button style.
+static inline alia_radio_button_style const*
+alia_radio_button_style_default(alia_ui_system const* ui)
+{
+    return (alia_radio_button_style const*) alia_style_default(
         ui, ALIA_STYLE_RADIO_BUTTON);
 }
 
-static inline alia_radio_button_style*
+// Return the active radio button style.
+static inline alia_radio_button_style const*
 alia_radio_button_style_active(alia_ui_context* ctx)
 {
-    return (alia_radio_button_style*) alia_style_active(
+    return (alia_radio_button_style const*) alia_style_active(
+        ctx, ALIA_STYLE_RADIO_BUTTON);
+}
+
+// Return the active radio button style, resolved for the active palette scope.
+static inline alia_radio_button_resolved_style const*
+alia_radio_button_style_resolved_active(alia_ui_context* ctx)
+{
+    return (alia_radio_button_resolved_style const*) alia_style_resolved_active(
         ctx, ALIA_STYLE_RADIO_BUTTON);
 }
 
@@ -238,16 +356,62 @@ alia_checkbox_style_generate(
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter);
 
-static inline alia_checkbox_style*
-alia_checkbox_style_default(alia_ui_system* ui)
+// checkbox colors for one checkedness, resolved
+typedef struct alia_checkbox_resolved_state_style
 {
-    return (alia_checkbox_style*) alia_style_default(ui, ALIA_STYLE_CHECKBOX);
+    alia_resolved_responsive_color outline;
+    alia_resolved_responsive_color fill;
+} alia_checkbox_resolved_state_style;
+
+// checkbox style, resolved for a palette scope (see `alia_checkbox_style`)
+typedef struct alia_checkbox_resolved_style
+{
+    alia_checkbox_resolved_state_style unchecked;
+    alia_checkbox_resolved_state_style checked;
+    alia_resolved_responsive_color checkmark;
+    // hover ring color
+    alia_srgba8 highlight;
+
+    // geometry, logical px (as in the style)
+    float layout_width;
+    float layout_height;
+    float box_size;
+    float box_corner_radius;
+    float border_width;
+    float checkmark_size;
+    float highlight_radius;
+    float flare_radius;
+} alia_checkbox_resolved_style;
+// Fill `out` by resolving `style` against `palette` and `vars`.
+void
+alia_checkbox_style_resolve(
+    alia_checkbox_resolved_style* out,
+    alia_checkbox_style const* style,
+    alia_palette const* palette,
+    float const* vars);
+
+// Return the default checkbox style.
+static inline alia_checkbox_style const*
+alia_checkbox_style_default(alia_ui_system const* ui)
+{
+    return (alia_checkbox_style const*) alia_style_default(
+        ui, ALIA_STYLE_CHECKBOX);
 }
 
-static inline alia_checkbox_style*
+// Return the active checkbox style.
+static inline alia_checkbox_style const*
 alia_checkbox_style_active(alia_ui_context* ctx)
 {
-    return (alia_checkbox_style*) alia_style_active(ctx, ALIA_STYLE_CHECKBOX);
+    return (alia_checkbox_style const*) alia_style_active(
+        ctx, ALIA_STYLE_CHECKBOX);
+}
+
+// Return the active checkbox style, resolved for the active palette scope.
+static inline alia_checkbox_resolved_style const*
+alia_checkbox_style_resolved_active(alia_ui_context* ctx)
+{
+    return (alia_checkbox_resolved_style const*) alia_style_resolved_active(
+        ctx, ALIA_STYLE_CHECKBOX);
 }
 
 // node expander style (catalog slot ALIA_STYLE_NODE_EXPANDER)
@@ -288,18 +452,53 @@ alia_node_expander_style_generate(
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter);
 
-static inline alia_node_expander_style*
-alia_node_expander_style_default(alia_ui_system* ui)
+// node expander style, resolved for a palette scope (see
+// `alia_node_expander_style`)
+typedef struct alia_node_expander_resolved_style
 {
-    return (alia_node_expander_style*) alia_style_default(
+    alia_resolved_responsive_color triangle;
+    // hover ring color
+    alia_srgba8 highlight;
+
+    // geometry, logical px (as in the style)
+    float layout_width;
+    float layout_height;
+    float triangle_side;
+    float collapsed_rotation_degrees;
+    float expanded_rotation_degrees;
+    float highlight_radius;
+    float flare_radius;
+} alia_node_expander_resolved_style;
+// Fill `out` by resolving `style` against `palette` and `vars`.
+void
+alia_node_expander_style_resolve(
+    alia_node_expander_resolved_style* out,
+    alia_node_expander_style const* style,
+    alia_palette const* palette,
+    float const* vars);
+
+// Return the default node expander style.
+static inline alia_node_expander_style const*
+alia_node_expander_style_default(alia_ui_system const* ui)
+{
+    return (alia_node_expander_style const*) alia_style_default(
         ui, ALIA_STYLE_NODE_EXPANDER);
 }
 
-static inline alia_node_expander_style*
+// Return the active node expander style.
+static inline alia_node_expander_style const*
 alia_node_expander_style_active(alia_ui_context* ctx)
 {
-    return (alia_node_expander_style*) alia_style_active(
+    return (alia_node_expander_style const*) alia_style_active(
         ctx, ALIA_STYLE_NODE_EXPANDER);
+}
+
+// Return the active node expander style, resolved for the active palette scope.
+static inline alia_node_expander_resolved_style const*
+alia_node_expander_style_resolved_active(alia_ui_context* ctx)
+{
+    return (alia_node_expander_resolved_style const*)
+        alia_style_resolved_active(ctx, ALIA_STYLE_NODE_EXPANDER);
 }
 
 // scrollbar style (catalog slot ALIA_STYLE_SCROLLBAR) - This is the style of
@@ -367,17 +566,60 @@ alia_scrollbar_style_generate(
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter);
 
-static inline alia_scrollbar_style*
-alia_scrollbar_style_default(alia_ui_system* ui)
+// scrollbar style, resolved for a palette scope (see `alia_scrollbar_style`)
+typedef struct alia_scrollbar_resolved_style
 {
-    return (alia_scrollbar_style*) alia_style_default(
+    bool platform_scrollbars;
+    bool overlay;
+    bool auto_hide;
+
+    alia_resolved_responsive_color track;
+    alia_resolved_responsive_color thumb;
+    alia_resolved_responsive_color button;
+    alia_resolved_responsive_color arrow;
+
+    // geometry, logical px (as in the style)
+    float thickness;
+    float thumb_inset;
+    float thumb_hover_inset;
+    float thumb_corner_radius_fraction;
+    float button_length;
+    float minimum_thumb_length;
+    float line_size;
+    float scroll_sensitivity;
+
+    alia_nanosecond_count idle_delay;
+    alia_animated_transition transition;
+} alia_scrollbar_resolved_style;
+// Fill `out` by resolving `style` against `palette` and `vars`.
+void
+alia_scrollbar_style_resolve(
+    alia_scrollbar_resolved_style* out,
+    alia_scrollbar_style const* style,
+    alia_palette const* palette,
+    float const* vars);
+
+// Return the default scrollbar style.
+static inline alia_scrollbar_style const*
+alia_scrollbar_style_default(alia_ui_system const* ui)
+{
+    return (alia_scrollbar_style const*) alia_style_default(
         ui, ALIA_STYLE_SCROLLBAR);
 }
 
-static inline alia_scrollbar_style*
+// Return the active scrollbar style.
+static inline alia_scrollbar_style const*
 alia_scrollbar_style_active(alia_ui_context* ctx)
 {
-    return (alia_scrollbar_style*) alia_style_active(
+    return (alia_scrollbar_style const*) alia_style_active(
+        ctx, ALIA_STYLE_SCROLLBAR);
+}
+
+// Return the active scrollbar style, resolved for the active palette scope.
+static inline alia_scrollbar_resolved_style const*
+alia_scrollbar_style_resolved_active(alia_ui_context* ctx)
+{
+    return (alia_scrollbar_resolved_style const*) alia_style_resolved_active(
         ctx, ALIA_STYLE_SCROLLBAR);
 }
 
@@ -406,6 +648,27 @@ alia_button_style_generate(
     alia_button_style* out,
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter);
+
+// button style, resolved for a palette scope (see `alia_button_style`)
+typedef struct alia_button_resolved_style
+{
+    // fill and border paint
+    alia_resolved_responsive_box_paint paint;
+    // label color
+    alia_resolved_responsive_color label;
+
+    // geometry, logical px (as in the style)
+    float padding_x;
+    float padding_y;
+    float corner_radius;
+} alia_button_resolved_style;
+// Fill `out` by resolving `style` against `palette` and `vars`.
+void
+alia_button_style_resolve(
+    alia_button_resolved_style* out,
+    alia_button_style const* style,
+    alia_palette const* palette,
+    float const* vars);
 
 typedef uint32_t alia_button_chrome_t;
 
@@ -445,16 +708,26 @@ alia_button_style_apply_recipe(
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter);
 
-static inline alia_button_style*
-alia_button_style_default(alia_ui_system* ui)
+// Return the default button style.
+static inline alia_button_style const*
+alia_button_style_default(alia_ui_system const* ui)
 {
-    return (alia_button_style*) alia_style_default(ui, ALIA_STYLE_BUTTON);
+    return (alia_button_style const*) alia_style_default(ui, ALIA_STYLE_BUTTON);
 }
 
-static inline alia_button_style*
+// Return the active button style.
+static inline alia_button_style const*
 alia_button_style_active(alia_ui_context* ctx)
 {
-    return (alia_button_style*) alia_style_active(ctx, ALIA_STYLE_BUTTON);
+    return (alia_button_style const*) alia_style_active(ctx, ALIA_STYLE_BUTTON);
+}
+
+// Return the active button style, resolved for the active palette scope.
+static inline alia_button_resolved_style const*
+alia_button_style_resolved_active(alia_ui_context* ctx)
+{
+    return (alia_button_resolved_style const*) alia_style_resolved_active(
+        ctx, ALIA_STYLE_BUTTON);
 }
 
 // separator style (catalog slot ALIA_STYLE_SEPARATOR)
@@ -481,17 +754,42 @@ alia_separator_style_generate(
     alia_style_seeds const* seeds,
     alia_color_program_emitter* emitter);
 
-static inline alia_separator_style*
-alia_separator_style_default(alia_ui_system* ui)
+// separator style, resolved for a palette scope (see `alia_separator_style`)
+typedef struct alia_separator_resolved_style
 {
-    return (alia_separator_style*) alia_style_default(
+    alia_srgba8 color;
+    // thickness, logical px (as in the style)
+    float thickness;
+} alia_separator_resolved_style;
+// Fill `out` by resolving `style` against `palette` and `vars`.
+void
+alia_separator_style_resolve(
+    alia_separator_resolved_style* out,
+    alia_separator_style const* style,
+    alia_palette const* palette,
+    float const* vars);
+
+// Return the default separator style.
+static inline alia_separator_style const*
+alia_separator_style_default(alia_ui_system const* ui)
+{
+    return (alia_separator_style const*) alia_style_default(
         ui, ALIA_STYLE_SEPARATOR);
 }
 
-static inline alia_separator_style*
+// Return the active separator style.
+static inline alia_separator_style const*
 alia_separator_style_active(alia_ui_context* ctx)
 {
-    return (alia_separator_style*) alia_style_active(
+    return (alia_separator_style const*) alia_style_active(
+        ctx, ALIA_STYLE_SEPARATOR);
+}
+
+// Return the active separator style, resolved for the active palette scope.
+static inline alia_separator_resolved_style const*
+alia_separator_style_resolved_active(alia_ui_context* ctx)
+{
+    return (alia_separator_resolved_style const*) alia_style_resolved_active(
         ctx, ALIA_STYLE_SEPARATOR);
 }
 
@@ -516,7 +814,8 @@ enum
     ALIA_BUTTON_RESULT_CONTEXT = 2,
 };
 
-// Emit a button container. Content goes between begin and end.
+// Emit a button container, styled according to `style`. (If `style` is NULL,
+// the active button style is used.) Content goes between begin and end.
 // Return what happened on this pass. `begin` temporarily overrides the active
 // text style color to match the button label colors for the current
 // interaction state. Outer layout spacing matches leaves. Pass `ALIA_FLUSH` to
@@ -525,11 +824,13 @@ alia_button_result_t
 alia_button_begin(
     alia_ui_context* ctx,
     alia_button_flags_t flags,
-    alia_layout_flags_t layout_flags);
+    alia_layout_flags_t layout_flags,
+    alia_button_resolved_style const* style);
 void
 alia_button_end(alia_ui_context* ctx);
 
-// Emit a slider bound to `value`.
+// Emit a slider bound to `value`, styled according to `style`. If `style` is
+// NULL, the active slider style is used.
 alia_element_id
 alia_slider(
     alia_ui_context* ctx,
@@ -538,38 +839,47 @@ alia_slider(
     double maximum,
     double step,
     alia_layout_flags_t layout_flags,
-    bool vertical);
+    bool vertical,
+    alia_slider_resolved_style const* style);
 
-// Emit a radio button bound to `value`.
+// Emit a radio button bound to `value`, styled according to `style`. If
+// `style` is NULL, the active radio button style is used.
 alia_element_id
 alia_radio_button(
     alia_ui_context* ctx,
     alia_bool_signal* value,
-    alia_layout_flags_t layout_flags);
+    alia_layout_flags_t layout_flags,
+    alia_radio_button_resolved_style const* style);
 
-// Emit a checkbox bound to `value`.
+// Emit a checkbox bound to `value`, styled according to `style`. If `style`
+// is NULL, the active checkbox style is used.
 alia_element_id
 alia_checkbox(
     alia_ui_context* ctx,
     alia_bool_signal* value,
-    alia_layout_flags_t layout_flags);
+    alia_layout_flags_t layout_flags,
+    alia_checkbox_resolved_style const* style);
 
-// Emit a node expander bound to `expanded`.
+// Emit a node expander bound to `expanded`, styled according to `style`. If
+// `style` is NULL, the active node expander style is used.
 alia_element_id
 alia_node_expander(
     alia_ui_context* ctx,
     alia_bool_signal* expanded,
-    alia_layout_flags_t layout_flags);
+    alia_layout_flags_t layout_flags,
+    alia_node_expander_resolved_style const* style);
 
-// Emit a separator leaf (layout and draw only, not hittable).
-// `content_size` is in logical px. A component `<= 0` uses the active style
+// Emit a separator leaf (layout and draw only, not hittable), styled
+// according to `style`. (If `style` is NULL, the active separator style is
+// used.) `content_size` is in logical px. A component `<= 0` uses the style's
 // thickness on that axis. For axis-relative sizing, set
 // `ALIA_AXIS_RELATIVE_SIZE` and pass (length, breadth).
 void
 alia_separator(
     alia_ui_context* ctx,
     alia_layout_flags_t layout_flags,
-    alia_vec2f content_size);
+    alia_vec2f content_size,
+    alia_separator_resolved_style const* style);
 
 // SCROLLING
 //
@@ -875,17 +1185,19 @@ void
 alia_scrollbar_paint(
     alia_ui_context* ctx,
     alia_scrollbar const* scrollbar,
-    alia_scrollbar_style const* style);
+    alia_scrollbar_resolved_style const* style);
 
 // Begin a scroll view, which is a scroll region with scrollbars along its
-// edges, configured and painted according to the active scrollbar style.
-// Note that if neither `SCROLL_VIEW_X` nor `SCROLL_VIEW_Y` is set in `flags`,
-// both axes are scrollable.
+// edges, configured and painted according to `style`. If `style` is NULL, the
+// active scrollbar style is used. (Otherwise, `style` must remain valid until
+// the matching end.) Note that if neither `SCROLL_VIEW_X` nor `SCROLL_VIEW_Y`
+// is set in `flags`, both axes are scrollable.
 void
 alia_scroll_view_begin(
     alia_ui_context* ctx,
     alia_layout_flags_t layout_flags,
-    alia_scroll_view_flags_t flags);
+    alia_scroll_view_flags_t flags,
+    alia_scrollbar_resolved_style const* style);
 
 // End a scroll view.
 void

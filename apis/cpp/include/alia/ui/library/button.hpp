@@ -7,6 +7,8 @@
 #include <alia/impl/context.hpp>
 #include <alia/impl/ui/styling/color_program.hpp>
 #include <alia/kernel/actions/core.hpp>
+#include <alia/kernel/signals/basic.hpp>
+#include <alia/kernel/signals/core.hpp>
 #include <alia/ui/layout/options.hpp>
 
 #include <utility>
@@ -33,6 +35,13 @@ channel_value(float value)
     return alia_style_channel_from_value(value);
 }
 
+// Are `a` and `b` the same channel reference?
+inline bool
+same_channel_ref(alia_style_channel_ref a, alia_style_channel_ref b)
+{
+    return a.source == b.source && a.slot == b.slot && a.value == b.value;
+}
+
 // factory recipe describing a standard button chrome variant
 struct button_variant
 {
@@ -41,6 +50,14 @@ struct button_variant
     alia_style_channel_ref hue = channel_from_slot(ALIA_STYLE_COLOR_PRIMARY);
     alia_style_channel_ref chroma
         = channel_from_slot(ALIA_STYLE_COLOR_PRIMARY);
+
+    friend bool
+    operator==(button_variant const& a, button_variant const& b)
+    {
+        return a.chrome == b.chrome && a.tone == b.tone
+            && same_channel_ref(a.hue, b.hue)
+            && same_channel_ref(a.chroma, b.chroma);
+    }
 };
 
 namespace detail {
@@ -73,22 +90,42 @@ to_c_recipe(button_variant const& variant)
 
 } // namespace detail
 
+// Run `content` while the active button style matches `variant`. If
+// `variant` has no value, the active style is left as it is.
+//
+// The style for the variant is made on every pass (in scratch memory), but
+// its resolution is cached, and it's only resolved again when the variant's
+// value ID or the style environment changes.
+template<view_signal Variant, class Content>
+void
+with_button_variant(ui_context ctx, Variant const& variant, Content&& content)
+{
+    alia_style_override_record* record = alia_style_override_use(ctx);
+    if (!signal_has_value(variant))
+    {
+        std::forward<Content>(content)();
+        return;
+    }
+
+    alia_button_style style = *alia_button_style_active(ctx);
+    alia_color_program_emitter emitter = alia_color_program_emitter_begin(
+        alia_ctx_scratch(alia_ctx_kernel(ctx)));
+    alia_button_recipe const recipe
+        = detail::to_c_recipe(read_signal(variant));
+    alia_button_style_apply_recipe(
+        &style, &recipe, &alia_ctx_style(ctx)->environment->seeds, &emitter);
+    alia_style_override_push(
+        ctx, record, ALIA_STYLE_BUTTON, &style, variant.value_id_erased());
+    std::forward<Content>(content)();
+    alia_style_override_pop(ctx);
+}
+
 // Run `content` while the active button style matches `variant`.
 template<class Content>
 void
 with_button_variant(ui_context ctx, button_variant variant, Content&& content)
 {
-    alia_button_style* style = alia_button_style_active(ctx);
-    alia_button_style const saved = *style;
-    // Emit a pass-local override into the open scratch bump.
-    // (The program steps are allocated in the pass's scratch space.)
-    alia_color_program_emitter emitter = alia_color_program_emitter_begin(
-        alia_ctx_scratch(alia_ctx_kernel(ctx)));
-    alia_button_recipe const recipe = detail::to_c_recipe(variant);
-    alia_button_style_apply_recipe(
-        style, &recipe, &alia_ctx_style(ctx)->environment->seeds, &emitter);
-    std::forward<Content>(content)();
-    *alia_button_style_active(ctx) = saved;
+    with_button_variant(ctx, value(variant), std::forward<Content>(content));
 }
 
 // Emit a button container.
@@ -103,7 +140,8 @@ button(
 {
     alia_button_result_t result = ALIA_BUTTON_RESULT_NONE;
     apply_layout(ctx, layout, [&](layout_flag_set layout_flags) {
-        result = alia_button_begin(ctx, flags, raw_code(layout_flags));
+        result
+            = alia_button_begin(ctx, flags, raw_code(layout_flags), nullptr);
         std::forward<Content>(content)();
         alia_button_end(ctx);
     });

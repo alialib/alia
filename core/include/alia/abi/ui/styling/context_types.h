@@ -9,6 +9,8 @@ ALIA_EXTERN_C_BEGIN
 typedef struct alia_resolved_font alia_resolved_font;
 typedef struct alia_palette alia_palette;
 typedef struct alia_style_environment alia_style_environment;
+typedef struct alia_style_override alia_style_override;
+typedef struct alia_resolved_style_table alia_resolved_style_table;
 
 // font and color for text
 typedef struct alia_text_style
@@ -43,9 +45,9 @@ typedef struct alia_focus
 // `alia_style_context` is the pass-local style state for a UI traversal.
 typedef struct alia_style_context
 {
-    // mutable active styles for this pass - These are initialized to copies of
-    // the system defaults when the context is created.
-    void* active_styles;
+    // active style overrides, indexed by slot - This is NULL until something
+    // overrides a style in this pass. (See `alia_style_override_push`.)
+    alia_style_override* overrides;
     // active text font and color - `font` is NULL until one is pushed.
     alia_text_style text;
     // sibling gap, logical px
@@ -54,8 +56,14 @@ typedef struct alia_style_context
     alia_focus focus;
     // active palette - See `alia_palette_push`.
     alia_palette const* palette;
-    // serial of the active palette
+    // serial number of the active palette
     uint64_t palette_serial;
+    // active environment serial number - This identifies everything that
+    // resolving a style reads (the palette, the style vars, the style defaults
+    // and the active overrides). (See docs/design/resolved_styles.md.)
+    uint64_t environment_serial;
+    // resolved style cache for the active palette scope
+    alia_resolved_style_table* resolved_styles;
     // style environment for this pass - Note that its palette is the root
     // palette, which isn't necessarily the active one.
     alia_style_environment const* environment;

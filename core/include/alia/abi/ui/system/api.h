@@ -77,8 +77,8 @@ alia_style_environment const*
 alia_ui_style_environment(alia_ui_system const* ui);
 
 // Set the root palette of `ui` to a copy of `palette`. If this changes it, the
-// root palette gets a new serial, the next pass sees a new paint ID, and `ui`
-// is marked dirty (so that it's refreshed before the next input event or
+// root palette gets a new serial number, the next pass sees a new paint ID, and
+// `ui` is marked dirty (so that it's refreshed before the next input event or
 // draw). This must not be called during a pass. (Changes from inside the UI
 // belong in actions or other effects.)
 void

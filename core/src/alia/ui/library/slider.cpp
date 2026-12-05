@@ -22,13 +22,13 @@
 namespace alia {
 
 static inline float
-left_pad(alia_ui_context* ctx, alia_slider_style const* s)
+left_pad(alia_ui_context* ctx, alia_slider_resolved_style const* s)
 {
     return alia_px(ctx, s->thumb_radius);
 }
 
 static inline float
-right_pad(alia_ui_context* ctx, alia_slider_style const* s)
+right_pad(alia_ui_context* ctx, alia_slider_resolved_style const* s)
 {
     return alia_px(ctx, s->thumb_radius);
 }
@@ -54,7 +54,7 @@ get_values_per_pixel(
     alia_box const& box,
     unsigned axis,
     alia_ui_context* ctx,
-    alia_slider_style const* s,
+    alia_slider_resolved_style const* s,
     double minimum,
     double maximum)
 {
@@ -70,7 +70,7 @@ get_track_min(
     alia_box const& box,
     unsigned axis,
     alia_ui_context* ctx,
-    alia_slider_style const* s)
+    alia_slider_resolved_style const* s)
 {
     float const track_w
         = axis == 0 ? (box.size.x - left_pad(ctx, s) - right_pad(ctx, s))
@@ -97,7 +97,7 @@ get_track_size(
     alia_box const& box,
     unsigned axis,
     alia_ui_context* ctx,
-    alia_slider_style const* s)
+    alia_slider_resolved_style const* s)
 {
     float const len
         = axis == 0 ? (box.size.x - left_pad(ctx, s) - right_pad(ctx, s))
@@ -113,7 +113,7 @@ get_thumb_center(
     alia_box const& box,
     unsigned axis,
     alia_ui_context* ctx,
-    alia_slider_style const* s,
+    alia_slider_resolved_style const* s,
     double minimum,
     double maximum,
     double value)
@@ -144,7 +144,7 @@ get_thumb_region(
     alia_box const& box,
     unsigned axis,
     alia_ui_context* ctx,
-    alia_slider_style const* s,
+    alia_slider_resolved_style const* s,
     double minimum,
     double maximum,
     double value)
@@ -160,23 +160,20 @@ render_slider(
     alia_ui_context* ctx,
     alia_box box,
     unsigned axis,
-    alia_slider_style const* s,
+    alia_slider_resolved_style const* s,
     double minimum,
     double maximum,
     double value,
     alia_interaction_status_t thumb_status,
     alia_instance_id base_id)
 {
-    alia_style_environment const* env = alia_ctx_style(ctx)->environment;
-
     alia_vec2f const track_min = get_track_min(box, axis, ctx, s);
     alia_vec2f const track_size = get_track_size(box, axis, ctx, s);
     alia_box const track_box{track_min, track_size};
 
     float const track_radius = alia_px(ctx, s->track_thickness) * 0.5f;
     alia_srgba8 const track_rgba
-        = alia_responsive_color_program_resolve_active(
-            ctx, s->steps, &s->track_color, thumb_status);
+        = alia_resolved_responsive_color_pick(&s->track_color, thumb_status);
 
     alia_draw_rounded_box(
         ctx,
@@ -203,23 +200,16 @@ render_slider(
             {base_id, 1},
             alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
             fill_box,
-            alia_responsive_color_program_resolve_active(
-                ctx, s->steps, &s->track_fill, thumb_status),
+            alia_resolved_responsive_color_pick(&s->track_fill, thumb_status),
             track_radius);
     }
     alia_srgba8 const thumb_rgba
-        = alia_responsive_color_program_resolve_active(
-            ctx, s->steps, &s->thumb_color, thumb_status);
+        = alia_resolved_responsive_color_pick(&s->thumb_color, thumb_status);
 
     float const thumb_r = alia_px(ctx, s->thumb_radius);
     float const drop = alia_px(ctx, 1.f);
     alia_srgba8 shadow = thumb_rgba;
-    shadow.a = (uint8_t) (alia_palette_overlay_alpha(
-                              alia_palette_active(ctx),
-                              ALIA_STYLE_COLOR_TEXT,
-                              alia_style_var(env, ALIA_STYLE_VAR_GLOW_L))
-                              * 255.f
-                          + 0.5f);
+    shadow.a = s->shadow_alpha;
     alia_draw_circle(
         ctx,
         {base_id, 2},
@@ -247,7 +237,7 @@ render_slider(
             alia_z(ctx, ALIA_Z_PLANE_ACCENT),
             thumb_center,
             alia_px(ctx, s->highlight_radius),
-            alia_color_program_resolve_active(ctx, s->steps, s->highlight));
+            s->highlight);
     }
 
     // TODO: Draw focus
@@ -301,6 +291,37 @@ alia_slider_style_generate(
     out->steps = alia_color_program_emitter_steps(emitter);
 }
 
+void
+alia_slider_style_resolve(
+    alia_slider_resolved_style* out,
+    alia_slider_style const* style,
+    alia_palette const* palette,
+    float const* vars)
+{
+    ALIA_ASSERT(out && style);
+    auto resolve = [&](alia_responsive_color_program const& color) {
+        return alia_responsive_color_program_resolve_states(
+            palette, vars, style->steps, &color);
+    };
+    out->track_color = resolve(style->track_color);
+    out->track_fill = resolve(style->track_fill);
+    out->thumb_color = resolve(style->thumb_color);
+    out->highlight = alia_color_program_resolve(
+        palette, vars, style->steps, style->highlight);
+    out->shadow_alpha
+        = (uint8_t) (alia_palette_overlay_alpha(
+                         palette,
+                         ALIA_STYLE_COLOR_TEXT,
+                         vars[ALIA_STYLE_VAR_GLOW_L])
+                         * 255.f
+                     + 0.5f);
+    out->layout_width = style->layout_width;
+    out->layout_height = style->layout_height;
+    out->track_thickness = style->track_thickness;
+    out->thumb_radius = style->thumb_radius;
+    out->highlight_radius = style->highlight_radius;
+}
+
 alia_element_id
 alia_slider(
     alia_ui_context* ctx,
@@ -309,7 +330,8 @@ alia_slider(
     double maximum,
     double step,
     alia_layout_flags_t layout_flags,
-    bool vertical)
+    bool vertical,
+    alia_slider_resolved_style const* style)
 {
     ALIA_ASSERT(value);
 
@@ -324,7 +346,8 @@ alia_slider(
                              ? value->value
                              : minimum;
 
-    alia_slider_style const* const style = alia_slider_style_active(ctx);
+    if (!style)
+        style = alia_slider_style_resolved_active(ctx);
 
     unsigned const axis = vertical ? 1u : 0u;
 

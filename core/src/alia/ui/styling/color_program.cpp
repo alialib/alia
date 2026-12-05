@@ -5,6 +5,7 @@
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/input/elements.h>
 #include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/styling/paint.h>
 
 #include <cmath>
 #include <cstdio>
@@ -678,6 +679,61 @@ alia_responsive_color_program_resolve(
         result = eval_program(env, steps, cont.offset, cont.count, &result);
 
     return emit_srgba(result);
+}
+
+alia_resolved_responsive_color
+alia_responsive_color_program_resolve_states(
+    alia_palette const* palette,
+    float const* vars,
+    alia_color_program_step const* steps,
+    alia_responsive_color_program const* color)
+{
+    ALIA_ASSERT(palette && vars);
+    ALIA_ASSERT(color);
+    ALIA_ASSERT(steps || color->rest.count == 0);
+    program_inputs const inputs{palette, vars};
+    program_inputs const* const env = &inputs;
+    stacked_color const rest = eval_program(
+        env, steps, color->rest.offset, color->rest.count, nullptr);
+
+    // Each continuation runs with the rest result as its initial TOS, and an
+    // empty one leaves the rest color unchanged.
+    auto continue_from_rest = [&](alia_color_program_ref cont) {
+        if (cont.count == 0)
+            return emit_srgba(rest);
+        return emit_srgba(
+            eval_program(env, steps, cont.offset, cont.count, &rest));
+    };
+
+    alia_resolved_responsive_color out;
+    out.rest = emit_srgba(rest);
+    out.hovered = continue_from_rest(color->hovered);
+    out.active = continue_from_rest(color->active);
+    out.disabled = continue_from_rest(color->disabled);
+    return out;
+}
+
+alia_resolved_responsive_box_paint
+alia_responsive_box_paint_program_resolve_states(
+    alia_palette const* palette,
+    float const* vars,
+    alia_color_program_step const* steps,
+    alia_responsive_box_paint_program const* paint)
+{
+    ALIA_ASSERT(paint);
+    alia_resolved_responsive_box_paint out;
+    out.fill = alia_responsive_color_program_resolve_states(
+        palette, vars, steps, &paint->fill);
+    out.fill_end = alia_responsive_color_program_resolve_states(
+        palette, vars, steps, &paint->fill_end);
+    out.border = alia_responsive_color_program_resolve_states(
+        palette, vars, steps, &paint->border);
+    out.border_end = alia_responsive_color_program_resolve_states(
+        palette, vars, steps, &paint->border_end);
+    out.gradient = paint->gradient;
+    out.angle = paint->angle;
+    out.border_width = paint->border_width;
+    return out;
 }
 
 int

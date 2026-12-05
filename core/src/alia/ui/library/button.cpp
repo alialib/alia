@@ -285,15 +285,34 @@ alia_button_style_apply_recipe(
     button_style_apply_recipe(style, *recipe, *seeds, emitter);
 }
 
+void
+alia_button_style_resolve(
+    alia_button_resolved_style* out,
+    alia_button_style const* style,
+    alia_palette const* palette,
+    float const* vars)
+{
+    ALIA_ASSERT(out && style);
+    out->paint = alia_responsive_box_paint_program_resolve_states(
+        palette, vars, style->steps, &style->paint);
+    out->label = alia_responsive_color_program_resolve_states(
+        palette, vars, style->steps, &style->label);
+    out->padding_x = style->padding_x;
+    out->padding_y = style->padding_y;
+    out->corner_radius = style->corner_radius;
+}
+
 alia_button_result_t
 alia_button_begin(
     alia_ui_context* ctx,
     alia_button_flags_t flags,
-    alia_layout_flags_t layout_flags)
+    alia_layout_flags_t layout_flags,
+    alia_button_resolved_style const* style)
 {
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
 
-    alia_button_style const* const style = alia_button_style_active(ctx);
+    if (!style)
+        style = alia_button_style_resolved_active(ctx);
     bool const is_disabled = (flags & ALIA_BUTTON_DISABLED) != 0;
     alia_button_result_t pass_result = ALIA_BUTTON_RESULT_NONE;
 
@@ -337,8 +356,8 @@ alia_button_begin(
 
         alia_text_color_push(
             ctx,
-            alia_responsive_color_program_resolve_active(
-                ctx, style->steps, &style->label, interaction_status));
+            alia_resolved_responsive_color_pick(
+                &style->label, interaction_status));
 
         if (get_event_category(*ctx) == ALIA_CATEGORY_INPUT && !is_disabled)
         {
@@ -358,10 +377,7 @@ alia_button_begin(
             float const corner = alia_px(ctx, style->corner_radius);
             alia_z_index const z = alia_z(ctx, ALIA_Z_PLANE_BACKGROUND);
             alia_resolved_box_paint const paint
-                = alia_responsive_box_paint_program_resolve(
-                    alia_palette_active(ctx),
-                    alia_ctx_style(ctx)->environment->vars,
-                    style->steps,
+                = alia_resolved_responsive_box_paint_pick(
                     &style->paint,
                     interaction_status,
                     alia_ctx_geometry(ctx)->scale);

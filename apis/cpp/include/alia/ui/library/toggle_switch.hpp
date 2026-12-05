@@ -16,7 +16,7 @@ toggle_switch(ui_context ctx, Signal const& value, Layout layout = {})
     alia_element_id id{};
     apply_layout(ctx, layout, [&](layout_flag_set flags) {
         auto c = to_inline_c_signal<alia_bool_signal>(value);
-        id = alia_toggle_switch(ctx, &c, raw_code(flags));
+        id = alia_toggle_switch(ctx, &c, raw_code(flags), nullptr);
         write_back_c_signal(ctx, value, c);
     });
     return id;

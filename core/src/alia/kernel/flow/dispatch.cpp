@@ -88,20 +88,10 @@ invoke_controller(ui_system& sys, event_traversal& events)
         .surface_box = clip_box,
     };
 
-    ALIA_ASSERT(
-        sys.styling.styles.defaults && sys.styling.styles.defaults_size > 0);
-    size_t const actives_bytes
-        = alia::align_up(sys.styling.styles.defaults_size);
-    void* active_styles = alia_arena_ptr(
-        &ctx.kernel.scratch,
-        alia_arena_alloc(&ctx.kernel.scratch, actives_bytes));
-    std::memcpy(
-        active_styles,
-        sys.styling.styles.defaults,
-        sys.styling.styles.defaults_size);
+    ALIA_ASSERT(sys.styling.styles.defaults);
 
     ctx.system = &sys;
-    ctx.style.active_styles = active_styles;
+    ctx.style.overrides = nullptr;
     // The active font starts out as the default font for the root surface's
     // kind. If there isn't one, there's no active font until something pushes
     // one (see `alia_font_push`), and using text before then is a programming
@@ -112,6 +102,12 @@ invoke_controller(ui_system& sys, event_traversal& events)
     // initialized from its roles.
     ctx.style.palette = &sys.styling.environment.palette;
     ctx.style.palette_serial = sys.styling.palette_serial;
+    // The root resolved style table persists across passes, so it's checked
+    // against the root environment here.
+    ctx.style.environment_serial = sys.styling.environment_serial;
+    ctx.style.resolved_styles = &sys.styling.styles.root_table;
+    alia::resolved_style_table_activate(
+        sys.styling.styles.root_table, sys.styling.environment_serial);
     ctx.style.text.color
         = alia_palette_color_srgba(ctx.style.palette, ALIA_STYLE_COLOR_TEXT);
     ctx.style.focus.color

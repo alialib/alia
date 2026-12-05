@@ -127,15 +127,24 @@ alia_focus_ring_active(alia_ui_context* ctx)
 // style environment). Scoped palettes are pushed and popped like the other
 // ambient style values.
 //
-// Each palette that's made active has a serial that identifies its contents.
-// Serials come from a single counter in the UI system, so no two palettes
-// share one. Checking whether the active palette has changed is therefore a
-// single comparison. (See docs/design/style_environment.md.)
+// Each palette that's made active has a serial number that identifies its
+// contents. Serial numbers come from a single counter in the UI system, so no
+// two palettes share one. Checking whether the active palette has changed is
+// therefore a single comparison. (See docs/design/style_environment.md.)
+//
+// Each palette scope (and style override) also has an environment serial
+// number, which identifies everything that resolving a style reads (the
+// palette, the style vars, the style defaults and the active overrides).
+// Resolved styles are cached for each scope, and anything else that caches
+// resolved colors can compare the environment serial number in the same way.
+// (See docs/design/resolved_styles.md.)
 
 // Make `palette` the active palette until the matching pop. `serial`
 // identifies its contents. The palette isn't copied, so it must remain valid
 // until the pop. This also resolves the active text and focus colors from the
-// new palette.
+// new palette. Note that this uses substrate memory (for the scope's
+// environment serial number and resolved styles), so the usual substrate rules
+// apply.
 void
 alia_palette_push(
     alia_ui_context* ctx, alia_palette const* palette, uint64_t serial);
@@ -152,7 +161,7 @@ alia_palette_active(alia_ui_context* ctx)
     return alia_ctx_style(ctx)->palette;
 }
 
-// Return the serial of the active palette.
+// Return the serial number of the active palette.
 static inline uint64_t
 alia_palette_active_serial(alia_ui_context* ctx)
 {
@@ -160,9 +169,18 @@ alia_palette_active_serial(alia_ui_context* ctx)
     return alia_ctx_style(ctx)->palette_serial;
 }
 
-// Return a new palette serial. Call this whenever a palette that will be
-// pushed changes. This is normally only done on refresh passes, since that's
-// where derived palettes are updated.
+// Return the active environment serial number. This changes with each palette
+// scope and style override.
+static inline uint64_t
+alia_style_environment_active_serial(alia_ui_context* ctx)
+{
+    ALIA_ASSERT(ctx);
+    return alia_ctx_style(ctx)->environment_serial;
+}
+
+// Return a new palette serial number. Call this whenever a palette that will
+// be pushed changes. This is normally only done on refresh passes, since
+// that's where derived palettes are updated.
 uint64_t
 alia_palette_new_serial(alia_ui_context* ctx);
 
