@@ -311,12 +311,19 @@ The design is described in [platform.md](platform.md).
   - [ ] Decide where the hosts, pairings and services live. {discuss}
   - [ ] Decide whether host-specific open options stay as ignored fields or
         become per-host extensions. {discuss}
+  - [ ] Decide what units `alia_window_state` uses for the window's size and
+        position. The Win32 host treats them as physical pixels, so the same
+        requested size gives a window half as large (relative to its content)
+        on a display scaled to 200%. Logical units would make the requested
+        size mean the same thing everywhere, but saved positions would then
+        need care across monitors with different scales. {discuss}
   - [ ] Make the platform owned as a whole in the AI tiers (in `AGENTS.md`
         and the README), with its hosts, pairings and services delegated.
         {discuss}
 - [ ] Add platform services (see "Scope" in [platform.md](platform.md)).
   - [ ] Add persistent key-value storage, and make persisting the window's
-        state a user of it (replacing `on_window_state_changed`).
+        state a user of it (replacing `on_window_state_changed`, which the
+        Win32 host never calls).
   - [ ] Let outside libraries (e.g., for networking) wake the UI and deliver
         results on the loop's thread.
   - [ ] Add file dialogs with the web's semantics (files that the user picks,
@@ -552,6 +559,10 @@ The design is described in [display_lists.md](display_lists.md).
 - [ ] Add a WebGPU renderer, and keep the GL renderer as the WebGL2 fallback.
       [probe]
 - [ ] Only redraw surfaces whose content changed. [cleanup]
+- [ ] Consider creating the D3D11 device on a worker thread during startup.
+      Device creation (mostly the GPU driver loading) is the largest part of
+      desktop startup, but the work it could overlap with is small (mainly
+      stock text setup), so the gain is limited. [probe]
 - [ ] Separate building a display list from presenting it. (Currently, the
       platform is synchronized inside `build_display_list`.) [probe]
 - [ ] Hand keyboard focus between embedded GPU surfaces and the platform's tab

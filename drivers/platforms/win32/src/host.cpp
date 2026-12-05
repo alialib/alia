@@ -5,7 +5,6 @@
 #include <alia/abi/ui/system/platform.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/platforms/win32/input_glue.h>
-#include <alia/platforms/win32/ui_binding.h>
 #include <alia/ui/system/work_internal.h>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -22,25 +21,25 @@
 #include <dxgi1_5.h>
 #include <timeapi.h>
 
-#include <cmath>
 #include <cstdio>
 #include <new>
+#include <string>
 
 struct alia_win32_host
 {
-    // Overlapped window: frame, title bar, keyboard/mouse, DComp target.
-    // Client pixels come from a composition swapchain (no GDI redirection
-    // bitmap), presented in sync with WM_NCCALCSIZE during live resize.
+    // overlapped window (frame, title bar, keyboard and mouse input, and the
+    // DirectComposition target) - Its client pixels come from a composition
+    // swapchain (with no GDI redirection bitmap), which is presented in sync
+    // with WM_NCCALCSIZE during live resize.
     HWND hwnd = nullptr;
     bool class_registered = false;
     bool running = false;
     bool vsync = true;
     bool continuous = true;
-    bool probe_clear = false;
     bool fullscreen = false;
     bool tracking_mouse_leave = false;
 
-    // Windowed placement saved across fullscreen toggles.
+    // windowed placement and style, saved across fullscreen toggles
     WINDOWPLACEMENT windowed_placement{};
     LONG windowed_style = 0;
 
@@ -52,38 +51,49 @@ struct alia_win32_host
     IDCompositionDevice* dcomp = nullptr;
     IDCompositionTarget* dcomp_target = nullptr;
     IDCompositionVisual* dcomp_visual = nullptr;
-    // True when the adapter supports DXGI_FEATURE_PRESENT_ALLOW_TEARING.
+    // whether the adapter supports DXGI_FEATURE_PRESENT_ALLOW_TEARING
     bool allow_tearing = false;
-    // Full backbuffer allocation (matches drawable size for composition).
+    // size of the backbuffer allocation
     UINT buffer_width = 0;
     UINT buffer_height = 0;
-    // Active present/source size and UI drawable size.
+    // size of the drawable area (presented and reported to the UI)
     UINT width = 0;
     UINT height = 0;
-    UINT client_width = 0;
-    UINT client_height = 0;
 
+    // UI system that receives input and renders frames - This is null until
+    // the host starts running.
+    alia_ui_system* ui = nullptr;
     alia_host_frame_handler frame{};
-    alia_win32_ui_binding binding{};
     alia_window_state_handler on_window_state_changed{};
 
-    LARGE_INTEGER qpc_freq{};
-    uint64_t frame_index = 0;
+    // cursor requested by the UI - This is reapplied on WM_SETCURSOR, since
+    // Windows otherwise resets the cursor whenever the mouse moves.
+    HCURSOR cursor = nullptr;
+    // mouse buttons currently held (one bit per `alia_button_t`) - The mouse
+    // is captured while any of them are held.
+    unsigned held_buttons = 0;
 
-    // True while the Win32 size/move modal loop is active.
+    // initial show pending - The window is created hidden and only shown once
+    // its first frame has been presented. Since the composition swapchain has
+    // no content before then, showing it earlier would expose a see-through
+    // client area while the app finishes starting up.
+    bool show_pending = false;
+    // whether to maximize (rather than just show) the window when it's first
+    // shown
+    bool show_maximized = false;
+
+    // whether the Win32 size/move modal loop is active
     bool in_size_move = false;
-    // Guards against re-entrant present from SetWindowPos / WM_SIZE.
+    // guard against reentrant presents (e.g., from SetWindowPos or WM_SIZE)
     bool presenting = false;
 
-    // Live-resize: WM_NCCALCSIZE resizes the composition swapchain and
+    // During live resize, WM_NCCALCSIZE resizes the composition swapchain and
     // presents before DWM commits the new frame. A USER timer keeps
-    // animations alive during pure moves / paused resizes (do not nest a
-    // message pump inside WM_ENTERSIZEMOVE — that fights the OS modal loop).
-    uint64_t size_serial = 0;
-    uint64_t drawn_size_serial = 0;
+    // animations alive during pure moves and paused resizes. (Don't nest a
+    // message pump inside WM_ENTERSIZEMOVE. That fights the OS modal loop.)
     bool size_move_timer_armed = false;
-    // True while we have raised the system timer resolution (timeBeginPeriod)
-    // for the duration of the size/move modal loop.
+    // whether we've raised the system timer resolution (timeBeginPeriod) for
+    // the duration of the size/move modal loop
     bool timer_period_raised = false;
 };
 
@@ -110,19 +120,14 @@ host_read_client_size(alia_win32_host* host, UINT* width, UINT* height)
 }
 
 void
-host_note_size_event(alia_win32_host* host)
-{
-    ++host->size_serial;
-}
-
-void
 host_size_move_ensure_timer(alia_win32_host* host)
 {
     if (!host->hwnd || host->size_move_timer_armed)
         return;
-    // 1ms with timeBeginPeriod(1): wake often; the frame-latency waitable
-    // paces presents. Must return from WM_ENTERSIZEMOVE so the OS modal
-    // loop can keep moving the window — never nest a message pump there.
+    // Wake every millisecond (with timeBeginPeriod(1)) and let the frame
+    // latency waitable object pace the presents. This must return from
+    // WM_ENTERSIZEMOVE so that the OS modal loop can keep moving the window,
+    // so never nest a message pump there.
     SetTimer(host->hwnd, k_size_move_timer_id, 1, nullptr);
     host->size_move_timer_armed = true;
 }
@@ -388,9 +393,32 @@ host_create_swapchain(alia_win32_host* host, UINT width, UINT height)
 
     host->width = width;
     host->height = height;
-    host->client_width = width;
-    host->client_height = height;
     return host->buffer_width == width && host->buffer_height == height;
+}
+
+// Release the swapchain (and its frame latency waitable object), detaching it
+// from the composition visual first.
+void
+host_release_swapchain(alia_win32_host* host)
+{
+    host_release_rtv(host);
+    if (host->dcomp_visual)
+    {
+        host->dcomp_visual->SetContent(nullptr);
+        host->dcomp->Commit();
+    }
+    if (host->frame_latency_waitable)
+    {
+        CloseHandle(host->frame_latency_waitable);
+        host->frame_latency_waitable = nullptr;
+    }
+    if (host->swapchain)
+    {
+        host->swapchain->Release();
+        host->swapchain = nullptr;
+    }
+    host->buffer_width = 0;
+    host->buffer_height = 0;
 }
 
 // Resize the composition swapchain to an exact client size and update the
@@ -415,15 +443,7 @@ host_sync_swapchain_to_size(alia_win32_host* host, UINT width, UINT height)
     {
         if (!host_resize_buffers(host, width, height))
         {
-            if (host->dcomp_visual)
-                host->dcomp_visual->SetContent(nullptr);
-            if (host->dcomp)
-                host->dcomp->Commit();
-            host->swapchain->Release();
-            host->swapchain = nullptr;
-            host->frame_latency_waitable = nullptr;
-            host->buffer_width = 0;
-            host->buffer_height = 0;
+            host_release_swapchain(host);
             if (!host_create_swapchain(host, width, height))
                 return false;
         }
@@ -431,13 +451,11 @@ host_sync_swapchain_to_size(alia_win32_host* host, UINT width, UINT height)
 
     host->width = width;
     host->height = height;
-    host->client_width = width;
-    host->client_height = height;
     return true;
 }
 
 bool
-host_sync_swapchain_to_client(alia_win32_host* host, bool /*commit_buffers*/)
+host_sync_swapchain_to_client(alia_win32_host* host)
 {
     UINT client_w = 0;
     UINT client_h = 0;
@@ -476,21 +494,8 @@ host_create_device_and_swapchain(alia_win32_host* host)
     };
     D3D_FEATURE_LEVEL got = D3D_FEATURE_LEVEL_11_0;
 
-    HRESULT hr = D3D11CreateDevice(
-        nullptr,
-        D3D_DRIVER_TYPE_HARDWARE,
-        nullptr,
-        flags,
-        levels,
-        UINT(sizeof(levels) / sizeof(levels[0])),
-        D3D11_SDK_VERSION,
-        &host->device,
-        &got,
-        &host->context);
-    if (FAILED(hr))
-    {
-        flags &= ~D3D11_CREATE_DEVICE_DEBUG;
-        hr = D3D11CreateDevice(
+    auto create_device = [&](UINT flags) {
+        return D3D11CreateDevice(
             nullptr,
             D3D_DRIVER_TYPE_HARDWARE,
             nullptr,
@@ -501,7 +506,11 @@ host_create_device_and_swapchain(alia_win32_host* host)
             &host->device,
             &got,
             &host->context);
-    }
+    };
+    HRESULT hr = create_device(flags);
+    // The debug layer isn't always installed, so retry without it.
+    if (FAILED(hr) && (flags & D3D11_CREATE_DEVICE_DEBUG))
+        hr = create_device(flags & ~D3D11_CREATE_DEVICE_DEBUG);
     if (FAILED(hr))
     {
         std::fprintf(
@@ -520,7 +529,6 @@ host_create_device_and_swapchain(alia_win32_host* host)
     if (!host_create_swapchain(host, client_w, client_h))
         return false;
 
-    QueryPerformanceFrequency(&host->qpc_freq);
     std::fprintf(
         stderr,
         "[alia win32] D3D11 feature level 0x%x, %ux%u, dcomp swapchain ok"
@@ -535,20 +543,10 @@ host_create_device_and_swapchain(alia_win32_host* host)
 void
 host_destroy_gpu(alia_win32_host* host)
 {
-    host_release_rtv(host);
+    host_release_swapchain(host);
     host_release_dcomp(host);
-    if (host->swapchain)
-    {
-        host->swapchain->Release();
-        host->swapchain = nullptr;
-    }
-    host->frame_latency_waitable = nullptr;
-    host->buffer_width = 0;
-    host->buffer_height = 0;
     host->width = 0;
     host->height = 0;
-    host->client_width = 0;
-    host->client_height = 0;
     if (host->context)
     {
         host->context->ClearState();
@@ -625,128 +623,99 @@ host_toggle_fullscreen(alia_win32_host* host)
         host_enter_fullscreen(host);
 }
 
-// Present one frame for the normal run loop and the size/move timer pump.
-// When `nonblocking` is true, returns false if the frame-latency slot is not
-// free yet. Live resize presents go through host_present_frame_at_size
-// instead (unpaced + tearing).
-bool
-host_present_frame(alia_win32_host* host, bool nonblocking)
+// Show the window if it hasn't been shown yet. Call this after a frame has
+// been presented, so that the window never appears without content.
+void
+host_show_if_pending(alia_win32_host* host)
 {
-    if (!host || host->presenting)
+    if (!host->show_pending)
+        return;
+    host->show_pending = false;
+    // Maximizing resizes the client area, which goes through WM_NCCALCSIZE
+    // and presents a frame at the new size before DWM shows it.
+    ShowWindow(host->hwnd, host->show_maximized ? SW_MAXIMIZE : SW_SHOW);
+    UpdateWindow(host->hwnd);
+}
+
+// Render a frame into the current backbuffer and present it. The swapchain
+// must already match the drawable size.
+void
+host_render_and_present(
+    alia_win32_host* host, UINT sync_interval, UINT present_flags)
+{
+    host_set_viewport(host);
+    if (host->ui)
+        alia_win32_host_sync_surface(host, host->ui);
+    if (host->frame.fn)
+        host->frame.fn(host->frame.user_data);
+    host->swapchain->Present(sync_interval, present_flags);
+}
+
+// Present one frame for the normal run loop and the size/move timer pump.
+// When `nonblocking` is true, return false if the frame latency slot isn't
+// free yet. Live resize presents go through `host_present_frame_at_size`
+// instead (unpaced and with tearing).
+bool
+host_present_frame(alia_win32_host* host, bool nonblocking = false)
+{
+    if (host->presenting)
         return false;
     host->presenting = true;
 
-    uint64_t const serial_at_start = host->size_serial;
+    bool ready = host_sync_swapchain_to_client(host) && host->rtv;
 
-    if (!host_sync_swapchain_to_client(host, /*commit_buffers=*/true)
-        || !host->rtv)
+    // Idle vsync and the size/move timer both wait on the latency object, so
+    // animation stays tied to the flip cadence while the modal loop owns the
+    // thread (title bar moves and paused resizes).
+    if (ready && host->frame_latency_waitable
+        && (host->vsync || host->in_size_move))
     {
-        host->presenting = false;
-        return false;
+        DWORD const result = WaitForSingleObjectEx(
+            host->frame_latency_waitable, nonblocking ? 0u : 1000u, TRUE);
+        if (nonblocking && result != WAIT_OBJECT_0)
+            ready = false;
+        else
+            ready = host_sync_swapchain_to_client(host) && host->rtv;
     }
 
-    // Idle vsync and the size/move timer both wait on the latency object so
-    // animation stays tied to flip cadence while the modal loop owns the
-    // thread (title-bar moves, paused resizes).
-    bool const need_pace
-        = host->frame_latency_waitable && (host->vsync || host->in_size_move);
-    if (need_pace)
+    if (ready)
     {
-        DWORD const wait_ms = nonblocking ? 0u : 1000u;
-        DWORD const wr = WaitForSingleObjectEx(
-            host->frame_latency_waitable, wait_ms, TRUE);
-        if (nonblocking && wr != WAIT_OBJECT_0)
-        {
-            host->presenting = false;
-            return false;
-        }
-        if (!host_sync_swapchain_to_client(host, /*commit_buffers=*/true)
-            || !host->rtv)
-        {
-            host->presenting = false;
-            return false;
-        }
+        // Present(1) when idle with vsync. Timer presents during size/move
+        // use Present(0) without tearing, so they stay paced by the waitable
+        // object above.
+        UINT const sync_interval
+            = (host->vsync && !host->in_size_move) ? 1u : 0u;
+        host_render_and_present(host, sync_interval, 0);
     }
 
-    host_set_viewport(host);
-
-    if (host->binding.ui)
-        alia_win32_host_sync_surface(host, host->binding.ui);
-
-    if (host->frame.fn)
-        host->frame.fn(host->frame.user_data);
-
-    if (host->probe_clear)
-    {
-        double const t = double(host->frame_index) * (1.0 / 60.0);
-        float const pulse = float(0.5 + 0.5 * std::sin(t * 2.0));
-        float clear[4]
-            = {0.08f + 0.12f * pulse, 0.10f, 0.18f + 0.20f * pulse, 1.f};
-        host->context->ClearRenderTargetView(host->rtv, clear);
-    }
-
-    // Present(1) when idle with vsync. Timer presents during size/move use
-    // Present(0) without tearing so they stay paced by the waitable above.
-    UINT const sync_interval = (host->vsync && !host->in_size_move) ? 1u : 0u;
-    host->swapchain->Present(sync_interval, 0);
-    ++host->frame_index;
-
-    host->drawn_size_serial = serial_at_start;
     host->presenting = false;
-    return true;
+    if (ready)
+        host_show_if_pending(host);
+    return ready;
 }
 
-// Present at an explicit upcoming client size (WM_NCCALCSIZE). GetClientRect
-// is still stale in that handler, so sync must not read it. Unpaced +
-// RESTART/tearing so the new size can land in the same DWM frame as the
-// chrome — separate from the paced timer path used for window moves.
+// Present at an explicit upcoming client size (from WM_NCCALCSIZE, where
+// GetClientRect is still stale). This is unpaced and uses RESTART and tearing,
+// so that the new size can land in the same DWM frame as the window chrome.
 bool
 host_present_frame_at_size(alia_win32_host* host, UINT width, UINT height)
 {
-    if (!host || host->presenting || width == 0 || height == 0)
+    if (host->presenting || width == 0 || height == 0)
         return false;
     host->presenting = true;
 
-    uint64_t const serial_at_start = host->size_serial;
-
-    if (!host_sync_swapchain_to_size(host, width, height) || !host->rtv)
+    bool const ready
+        = host_sync_swapchain_to_size(host, width, height) && host->rtv;
+    if (ready)
     {
-        host->presenting = false;
-        return false;
+        UINT present_flags = DXGI_PRESENT_RESTART;
+        if (host->allow_tearing && !host->fullscreen)
+            present_flags |= DXGI_PRESENT_ALLOW_TEARING;
+        host_render_and_present(host, 0, present_flags);
     }
 
-    host_set_viewport(host);
-
-    if (host->binding.ui)
-        alia_win32_host_sync_surface(host, host->binding.ui);
-
-    if (host->frame.fn)
-        host->frame.fn(host->frame.user_data);
-
-    if (host->probe_clear)
-    {
-        double const t = double(host->frame_index) * (1.0 / 60.0);
-        float const pulse = float(0.5 + 0.5 * std::sin(t * 2.0));
-        float clear[4]
-            = {0.08f + 0.12f * pulse, 0.10f, 0.18f + 0.20f * pulse, 1.f};
-        host->context->ClearRenderTargetView(host->rtv, clear);
-    }
-
-    UINT present_flags = DXGI_PRESENT_RESTART;
-    if (host->allow_tearing && !host->fullscreen)
-        present_flags |= DXGI_PRESENT_ALLOW_TEARING;
-    host->swapchain->Present(0, present_flags);
-    ++host->frame_index;
-
-    host->drawn_size_serial = serial_at_start;
     host->presenting = false;
-    return true;
-}
-
-void
-host_present_frame(alia_win32_host* host)
-{
-    host_present_frame(host, /*nonblocking=*/false);
+    return ready;
 }
 
 void
@@ -755,75 +724,67 @@ host_toggle_fullscreen_cb(void* user)
     host_toggle_fullscreen(static_cast<alia_win32_host*>(user));
 }
 
+HCURSOR
+load_cursor(alia_cursor_t cursor)
+{
+    LPCSTR id = IDC_ARROW;
+    switch (cursor)
+    {
+        case ALIA_CURSOR_NONE:
+            return nullptr;
+        case ALIA_CURSOR_WAIT:
+            id = IDC_WAIT;
+            break;
+        case ALIA_CURSOR_CROSSHAIR:
+            id = IDC_CROSS;
+            break;
+        case ALIA_CURSOR_TEXT:
+            id = IDC_IBEAM;
+            break;
+        case ALIA_CURSOR_NOT_ALLOWED:
+            id = IDC_NO;
+            break;
+        case ALIA_CURSOR_POINTER:
+            id = IDC_HAND;
+            break;
+        case ALIA_CURSOR_MOVE:
+            id = IDC_SIZEALL;
+            break;
+        case ALIA_CURSOR_EW_RESIZE:
+            id = IDC_SIZEWE;
+            break;
+        case ALIA_CURSOR_NS_RESIZE:
+            id = IDC_SIZENS;
+            break;
+        case ALIA_CURSOR_NESW_RESIZE:
+            id = IDC_SIZENESW;
+            break;
+        case ALIA_CURSOR_NWSE_RESIZE:
+            id = IDC_SIZENWSE;
+            break;
+        default:
+            break;
+    }
+    return LoadCursorA(nullptr, id);
+}
+
 void
 host_set_cursor_cb(void* user, alia_cursor_t cursor)
 {
-    (void) user;
-    if (cursor == ALIA_CURSOR_NONE)
-    {
-        SetCursor(nullptr);
-        return;
-    }
-    HCURSOR loaded = nullptr;
-    switch (cursor)
-    {
-        case ALIA_CURSOR_WAIT:
-            loaded = LoadCursor(nullptr, IDC_WAIT);
-            break;
-        case ALIA_CURSOR_CROSSHAIR:
-            loaded = LoadCursor(nullptr, IDC_CROSS);
-            break;
-        case ALIA_CURSOR_TEXT:
-            loaded = LoadCursor(nullptr, IDC_IBEAM);
-            break;
-        case ALIA_CURSOR_NOT_ALLOWED:
-            loaded = LoadCursor(nullptr, IDC_NO);
-            break;
-        case ALIA_CURSOR_POINTER:
-            loaded = LoadCursor(nullptr, IDC_HAND);
-            break;
-        case ALIA_CURSOR_MOVE:
-            loaded = LoadCursor(nullptr, IDC_SIZEALL);
-            break;
-        case ALIA_CURSOR_EW_RESIZE:
-            loaded = LoadCursor(nullptr, IDC_SIZEWE);
-            break;
-        case ALIA_CURSOR_NS_RESIZE:
-            loaded = LoadCursor(nullptr, IDC_SIZENS);
-            break;
-        case ALIA_CURSOR_NESW_RESIZE:
-            loaded = LoadCursor(nullptr, IDC_SIZENESW);
-            break;
-        case ALIA_CURSOR_NWSE_RESIZE:
-            loaded = LoadCursor(nullptr, IDC_SIZENWSE);
-            break;
-        default:
-            loaded = LoadCursor(nullptr, IDC_ARROW);
-            break;
-    }
-    SetCursor(loaded);
+    auto* host = static_cast<alia_win32_host*>(user);
+    host->cursor = load_cursor(cursor);
+    SetCursor(host->cursor);
 }
 
-bool
-host_should_tick(alia_win32_host* host)
-{
-    if (host->continuous)
-        return true;
-    if (!host->binding.ui)
-        return false;
-    if (alia_ui_needs_tick(host->binding.ui))
-        return true;
-    alia_nanosecond_count wake_ns = 0;
-    return alia_ui_next_wake_ns(host->binding.ui, &wake_ns);
-}
-
+// Get how long the run loop can wait for messages before it needs to issue
+// another frame. (Zero means that a frame is due now.)
 DWORD
 host_wait_timeout_ms(alia_win32_host* host)
 {
-    if (host->continuous || !host->binding.ui)
+    if (host->continuous)
         return 0;
 
-    alia_ui_system* ui = host->binding.ui;
+    alia_ui_system* ui = host->ui;
     if (alia_ui_needs_tick(ui))
         return 0;
 
@@ -836,17 +797,93 @@ host_wait_timeout_ms(alia_win32_host* host)
     if (wake_ns <= now)
         return 0;
 
-    alia_nanosecond_count const delta_ns = wake_ns - now;
-    alia_nanosecond_count const delta_ms = delta_ns / 1000000ull;
+    // Round up, so that we never wake (and issue a frame) before the timer is
+    // actually due.
+    alia_nanosecond_count const delta_ms
+        = (wake_ns - now + 999999ull) / 1000000ull;
     if (delta_ms >= INFINITE)
         return INFINITE - 1;
     return DWORD(delta_ms);
+}
+
+// Map a Win32 mouse button message to the Alia button that it refers to and
+// whether it's a press. Return false if `msg` isn't a button message.
+bool
+mouse_button_from_msg(
+    UINT msg, WPARAM wParam, alia_button_t* button, bool* pressed)
+{
+    switch (msg)
+    {
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONUP:
+            *button = ALIA_BUTTON_LEFT;
+            *pressed = msg == WM_LBUTTONDOWN;
+            return true;
+        case WM_RBUTTONDOWN:
+        case WM_RBUTTONUP:
+            *button = ALIA_BUTTON_RIGHT;
+            *pressed = msg == WM_RBUTTONDOWN;
+            return true;
+        case WM_MBUTTONDOWN:
+        case WM_MBUTTONUP:
+            *button = ALIA_BUTTON_MIDDLE;
+            *pressed = msg == WM_MBUTTONDOWN;
+            return true;
+        case WM_XBUTTONDOWN:
+        case WM_XBUTTONUP:
+            *button = GET_XBUTTON_WPARAM(wParam) == XBUTTON1
+                        ? ALIA_BUTTON_4
+                        : ALIA_BUTTON_5;
+            *pressed = msg == WM_XBUTTONDOWN;
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Forward a mouse button press or release to the UI. The mouse is captured
+// while any button is held, so that drags keep receiving input outside the
+// window.
+void
+host_handle_mouse_button(
+    alia_win32_host* host, LPARAM lParam, alia_button_t button, bool pressed)
+{
+    unsigned const bit = 1u << button;
+    if (pressed)
+    {
+        if (host->held_buttons == 0)
+            SetCapture(host->hwnd);
+        host->held_buttons |= bit;
+    }
+    else
+    {
+        host->held_buttons &= ~bit;
+        if (host->held_buttons == 0 && GetCapture() == host->hwnd)
+            ReleaseCapture();
+    }
+    alia_win32_enqueue_mouse_button(
+        host->ui,
+        float(GET_X_LPARAM(lParam)),
+        float(GET_Y_LPARAM(lParam)),
+        button,
+        pressed);
 }
 
 LRESULT CALLBACK
 host_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     alia_win32_host* host = host_from_hwnd(hwnd);
+    // UI system to forward input to, or null if there isn't one yet
+    alia_ui_system* ui = host ? host->ui : nullptr;
+
+    alia_button_t button;
+    bool pressed;
+    if (ui && mouse_button_from_msg(msg, wParam, &button, &pressed))
+    {
+        host_handle_mouse_button(host, lParam, button, pressed);
+        // WM_XBUTTON* messages expect TRUE. The others expect zero.
+        return (msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP) ? TRUE : 0;
+    }
 
     switch (msg)
     {
@@ -860,8 +897,10 @@ host_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         }
         case WM_NCCALCSIZE: {
             // Let DefWindowProc compute the upcoming client rect, then resize
-            // the composition swapchain and Present before DWM commits the
+            // the composition swapchain and present before DWM commits the
             // frame. This is what keeps content in lockstep with the chrome.
+            // (Whether `lParam` is a RECT or NCCALCSIZE_PARAMS, it starts with
+            // the new client rect.)
             DefWindowProcW(hwnd, msg, wParam, lParam);
             if (host && host->device && host->swapchain)
             {
@@ -869,23 +908,36 @@ host_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 if (rect && rect->right > rect->left
                     && rect->bottom > rect->top)
                 {
-                    UINT const w = UINT(rect->right - rect->left);
-                    UINT const h = UINT(rect->bottom - rect->top);
-                    host_note_size_event(host);
-                    host_present_frame_at_size(host, w, h);
+                    host_present_frame_at_size(
+                        host,
+                        UINT(rect->right - rect->left),
+                        UINT(rect->bottom - rect->top));
                 }
             }
             // Never preserve the old client area.
+            return 0;
+        }
+        case WM_DPICHANGED: {
+            // Adopt the size that Windows suggests for the new DPI. The UI
+            // picks up the new DPI itself when the resulting frame is drawn.
+            RECT const* suggested = reinterpret_cast<RECT*>(lParam);
+            SetWindowPos(
+                hwnd,
+                nullptr,
+                suggested->left,
+                suggested->top,
+                suggested->right - suggested->left,
+                suggested->bottom - suggested->top,
+                SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
         }
         case WM_ENTERSIZEMOVE:
             if (host)
             {
                 host->in_size_move = true;
-                host_note_size_event(host);
                 // Return immediately so the OS size/move modal loop can run.
-                // Drive animation from a timer; live resize presents from
-                // WM_NCCALCSIZE.
+                // Animation is driven from a timer, and live resize presents
+                // come from WM_NCCALCSIZE.
                 host_size_move_raise_timer_period(host);
                 host_size_move_ensure_timer(host);
             }
@@ -896,36 +948,48 @@ host_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 host_size_move_kill_timer(host);
                 host_size_move_restore_timer_period(host);
                 host->in_size_move = false;
-                host_sync_swapchain_to_client(host, /*commit_buffers=*/true);
                 host_present_frame(host);
             }
             return 0;
         case WM_TIMER:
             if (host && wParam == k_size_move_timer_id)
             {
-                // Nonblocking: if the flip slot is busy, skip this tick so we
-                // do not stall the OS modal loop inside WaitForSingleObject.
+                // If the flip slot is busy, skip this tick, so that we don't
+                // stall the OS modal loop inside WaitForSingleObject.
                 if (host->in_size_move)
                     host_present_frame(host, /*nonblocking=*/true);
                 return 0;
             }
             break;
         case WM_SIZE:
-            // Live resize presents from WM_NCCALCSIZE. Outside size/move,
-            // keep buffers matched after maximize/restore/etc.
+            // Live resize presents from WM_NCCALCSIZE. Outside of size/move,
+            // keep the buffers matched after maximize, restore, etc.
             if (host && host->device && wParam != SIZE_MINIMIZED
                 && !host->in_size_move)
             {
-                host_note_size_event(host);
-                host_sync_swapchain_to_client(host, /*commit_buffers=*/true);
+                host_sync_swapchain_to_client(host);
             }
             return 0;
         case WM_ERASEBKGND:
-            // DComp owns the client pixels.
+            // DirectComposition owns the client pixels.
             return 1;
-        case WM_MOUSEMOVE: {
-            alia_ui_system* ui
-                = host && host->binding.ui ? host->binding.ui : nullptr;
+        case WM_SETCURSOR:
+            // Windows sends this whenever the mouse moves. Within the client
+            // area, keep the cursor that the UI asked for rather than letting
+            // DefWindowProc reset it to the class cursor.
+            if (host && LOWORD(lParam) == HTCLIENT)
+            {
+                SetCursor(host->cursor);
+                return TRUE;
+            }
+            break;
+        case WM_CAPTURECHANGED:
+            // Something else took the capture (e.g., a modal loop), so stop
+            // tracking held buttons for it.
+            if (host && HWND(lParam) != hwnd)
+                host->held_buttons = 0;
+            return 0;
+        case WM_MOUSEMOVE:
             if (ui)
             {
                 if (!host->tracking_mouse_leave)
@@ -943,193 +1007,83 @@ host_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                     float(GET_Y_LPARAM(lParam)));
             }
             return 0;
-        }
         case WM_MOUSELEAVE:
             if (host)
                 host->tracking_mouse_leave = false;
-            if (host && host->binding.ui)
-                alia_ui_enqueue_mouse_loss(host->binding.ui);
-            return 0;
-        case WM_LBUTTONDOWN:
-            if (host && host->binding.ui)
-            {
-                SetCapture(hwnd);
-                alia_win32_enqueue_mouse_button(
-                    host->binding.ui,
-                    float(GET_X_LPARAM(lParam)),
-                    float(GET_Y_LPARAM(lParam)),
-                    ALIA_BUTTON_LEFT,
-                    true);
-            }
-            return 0;
-        case WM_LBUTTONUP:
-            if (host && host->binding.ui)
-            {
-                if (GetCapture() == hwnd)
-                    ReleaseCapture();
-                alia_win32_enqueue_mouse_button(
-                    host->binding.ui,
-                    float(GET_X_LPARAM(lParam)),
-                    float(GET_Y_LPARAM(lParam)),
-                    ALIA_BUTTON_LEFT,
-                    false);
-            }
+            if (ui)
+                alia_ui_enqueue_mouse_loss(ui);
             return 0;
         case WM_LBUTTONDBLCLK:
-            if (host && host->binding.ui)
+            if (ui)
             {
                 alia_win32_enqueue_double_click(
-                    host->binding.ui,
+                    ui,
                     float(GET_X_LPARAM(lParam)),
                     float(GET_Y_LPARAM(lParam)),
                     ALIA_BUTTON_LEFT);
             }
             return 0;
-        case WM_RBUTTONDOWN:
-            if (host && host->binding.ui)
-            {
-                SetCapture(hwnd);
-                alia_win32_enqueue_mouse_button(
-                    host->binding.ui,
-                    float(GET_X_LPARAM(lParam)),
-                    float(GET_Y_LPARAM(lParam)),
-                    ALIA_BUTTON_RIGHT,
-                    true);
-            }
-            return 0;
-        case WM_RBUTTONUP:
-            if (host && host->binding.ui)
-            {
-                if (GetCapture() == hwnd)
-                    ReleaseCapture();
-                alia_win32_enqueue_mouse_button(
-                    host->binding.ui,
-                    float(GET_X_LPARAM(lParam)),
-                    float(GET_Y_LPARAM(lParam)),
-                    ALIA_BUTTON_RIGHT,
-                    false);
-            }
-            return 0;
-        case WM_MBUTTONDOWN:
-            if (host && host->binding.ui)
-            {
-                SetCapture(hwnd);
-                alia_win32_enqueue_mouse_button(
-                    host->binding.ui,
-                    float(GET_X_LPARAM(lParam)),
-                    float(GET_Y_LPARAM(lParam)),
-                    ALIA_BUTTON_MIDDLE,
-                    true);
-            }
-            return 0;
-        case WM_MBUTTONUP:
-            if (host && host->binding.ui)
-            {
-                if (GetCapture() == hwnd)
-                    ReleaseCapture();
-                alia_win32_enqueue_mouse_button(
-                    host->binding.ui,
-                    float(GET_X_LPARAM(lParam)),
-                    float(GET_Y_LPARAM(lParam)),
-                    ALIA_BUTTON_MIDDLE,
-                    false);
-            }
-            return 0;
-        case WM_XBUTTONDOWN:
-            if (host && host->binding.ui)
-            {
-                SetCapture(hwnd);
-                alia_button_t const button
-                    = (GET_XBUTTON_WPARAM(wParam) == XBUTTON1)
-                        ? ALIA_BUTTON_4
-                        : ALIA_BUTTON_5;
-                alia_win32_enqueue_mouse_button(
-                    host->binding.ui,
-                    float(GET_X_LPARAM(lParam)),
-                    float(GET_Y_LPARAM(lParam)),
-                    button,
-                    true);
-            }
-            return TRUE;
-        case WM_XBUTTONUP:
-            if (host && host->binding.ui)
-            {
-                if (GetCapture() == hwnd)
-                    ReleaseCapture();
-                alia_button_t const button
-                    = (GET_XBUTTON_WPARAM(wParam) == XBUTTON1)
-                        ? ALIA_BUTTON_4
-                        : ALIA_BUTTON_5;
-                alia_win32_enqueue_mouse_button(
-                    host->binding.ui,
-                    float(GET_X_LPARAM(lParam)),
-                    float(GET_Y_LPARAM(lParam)),
-                    button,
-                    false);
-            }
-            return TRUE;
         case WM_MOUSEWHEEL:
         case WM_MOUSEHWHEEL:
-            if (host && host->binding.ui)
+            if (ui)
             {
-                short const delta = GET_WHEEL_DELTA_WPARAM(wParam);
                 // Wheel messages report the pointer in screen coordinates.
                 POINT p{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
                 ScreenToClient(hwnd, &p);
                 alia_win32_enqueue_wheel(
-                    host->binding.ui,
+                    ui,
                     float(p.x),
                     float(p.y),
-                    delta,
+                    GET_WHEEL_DELTA_WPARAM(wParam),
                     msg == WM_MOUSEHWHEEL);
                 return 0;
             }
             break;
-        case WM_KEYDOWN:
-            if (wParam == VK_ESCAPE && host && host->fullscreen
-                && (lParam & (1 << 30)) == 0) // ignore key repeat
+        case WM_KEYDOWN: {
+            bool const is_repeat = (lParam & (1 << 30)) != 0;
+            if (wParam == VK_ESCAPE && host && host->fullscreen && !is_repeat)
             {
-                // Leave fullscreen only. Do not quit the app.
+                // Leave fullscreen only. Don't quit the app.
                 host_leave_fullscreen(host);
                 return 0;
             }
-            if (wParam == VK_F11 && host
-                && (lParam & (1 << 30)) == 0) // ignore key repeat
+            if (wParam == VK_F11 && host && !is_repeat)
             {
                 host_toggle_fullscreen(host);
                 return 0;
             }
-            if (host && host->binding.ui)
+            if (ui)
             {
-                alia_win32_enqueue_key(host->binding.ui, wParam, lParam, true);
+                alia_win32_enqueue_key(ui, wParam, lParam, true);
                 return 0;
             }
             break;
+        }
         case WM_SYSKEYDOWN:
             // Enqueue the key for the UI, then fall through to DefWindowProc
-            // so Alt+F4, Alt+Space, and other system key chords still work.
-            if (host && host->binding.ui)
-                alia_win32_enqueue_key(host->binding.ui, wParam, lParam, true);
+            // so that Alt+F4, Alt+Space, and other system key chords still
+            // work.
+            if (ui)
+                alia_win32_enqueue_key(ui, wParam, lParam, true);
             break;
         case WM_KEYUP:
-            if (host && host->binding.ui)
+            if (ui)
             {
-                alia_win32_enqueue_key(
-                    host->binding.ui, wParam, lParam, false);
+                alia_win32_enqueue_key(ui, wParam, lParam, false);
                 return 0;
             }
             break;
         case WM_SYSKEYUP:
-            if (host && host->binding.ui)
-                alia_win32_enqueue_key(
-                    host->binding.ui, wParam, lParam, false);
+            if (ui)
+                alia_win32_enqueue_key(ui, wParam, lParam, false);
             break;
         case WM_DESTROY:
             if (host)
             {
                 host_size_move_kill_timer(host);
                 host_size_move_restore_timer_period(host);
-                // Tear down DComp before the HWND dies so the fade is clean.
+                // Tear down DirectComposition before the HWND dies, so that
+                // the fade is clean.
                 host_release_dcomp(host);
                 host->running = false;
             }
@@ -1152,7 +1106,7 @@ host_register_class(alia_win32_host* host)
     wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
     wc.lpfnWndProc = host_wndproc;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)); // IDC_ARROW
+    wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;
     wc.lpszClassName = k_window_class;
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
@@ -1172,7 +1126,10 @@ extern "C" {
 alia_win32_host*
 alia_win32_host_create(void)
 {
-    return new (std::nothrow) alia_win32_host{};
+    alia_win32_host* host = new (std::nothrow) alia_win32_host{};
+    if (host)
+        host->cursor = LoadCursorA(nullptr, IDC_ARROW);
+    return host;
 }
 
 void
@@ -1214,13 +1171,8 @@ alia_win32_host_open(
     int height
         = config->window_state.height > 0 ? config->window_state.height : 720;
 
-    HDC screen_dc = GetDC(nullptr);
-    int const dpi = screen_dc ? GetDeviceCaps(screen_dc, LOGPIXELSX) : 96;
-    if (screen_dc)
-        ReleaseDC(nullptr, screen_dc);
-
     RECT rect{0, 0, width, height};
-    AdjustWindowRectExForDpi(&rect, style, FALSE, 0, UINT(dpi));
+    AdjustWindowRectExForDpi(&rect, style, FALSE, 0, GetDpiForSystem());
     int const win_w = rect.right - rect.left;
     int const win_h = rect.bottom - rect.top;
 
@@ -1232,14 +1184,17 @@ alia_win32_host_open(
         y = config->window_state.y;
     }
 
-    wchar_t title_w[256];
     char const* title = config->title ? config->title : "Alia";
-    MultiByteToWideChar(CP_UTF8, 0, title, -1, title_w, 256);
+    // This includes the null terminator, since the input length is -1.
+    int const title_length
+        = MultiByteToWideChar(CP_UTF8, 0, title, -1, nullptr, 0);
+    std::wstring title_w(size_t(title_length > 0 ? title_length : 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, title, -1, title_w.data(), title_length);
 
     host->hwnd = CreateWindowExW(
         WS_EX_NOREDIRECTIONBITMAP,
         k_window_class,
-        title_w,
+        title_w.c_str(),
         style,
         x,
         y,
@@ -1263,13 +1218,14 @@ alia_win32_host_open(
         return false;
     }
 
-    ShowWindow(host->hwnd, SW_SHOW);
-    UpdateWindow(host->hwnd);
-
+    // Leave the window hidden. It's shown after the first present (see
+    // `host_show_if_pending`). Fullscreen can be entered while hidden, but
+    // maximizing would also show the window, so that's deferred too.
     if (config->window_state.fullscreen)
         host_enter_fullscreen(host);
     else if (config->window_state.maximized)
-        ShowWindow(host->hwnd, SW_MAXIMIZE);
+        host->show_maximized = true;
+    host->show_pending = true;
 
     return true;
 }
@@ -1281,83 +1237,48 @@ alia_win32_host_run(
     ALIA_ASSERT(host);
     ALIA_ASSERT(config);
     ALIA_ASSERT(host->hwnd);
-    ALIA_ASSERT(config->frame.fn || config->probe_clear);
-    ALIA_ASSERT(config->continuous || config->ui);
+    ALIA_ASSERT(config->ui);
+    ALIA_ASSERT(config->frame.fn);
 
+    host->ui = config->ui;
     host->frame = config->frame;
     host->continuous = config->continuous;
-    host->probe_clear = config->probe_clear;
     host->on_window_state_changed = config->on_window_state_changed;
     host->running = true;
 
-    if (config->ui)
-    {
-        alia_win32_host_install(host, config->ui);
-        alia_platform_ops ops = alia_platform_ops_default();
-        ops.set_cursor = host_set_cursor_cb;
-        ops.toggle_fullscreen = host_toggle_fullscreen_cb;
-        ops.user = host;
-        alia_ui_system_set_platform_ops(config->ui, &ops);
-        // First paint so event-driven apps are not blank until input.
-        host_present_frame(host);
-    }
+    alia_platform_ops ops = alia_platform_ops_default();
+    ops.set_cursor = host_set_cursor_cb;
+    ops.toggle_fullscreen = host_toggle_fullscreen_cb;
+    ops.user = host;
+    alia_ui_system_set_platform_ops(host->ui, &ops);
+
+    // Present the first frame right away, so that event-driven apps aren't
+    // blank until there's input. (This also shows the window.)
+    host_present_frame(host);
 
     while (host->running)
     {
-        if (host->continuous)
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
         {
-            MSG msg;
-            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+            if (msg.message == WM_QUIT)
             {
-                if (msg.message == WM_QUIT)
-                {
-                    host->running = false;
-                    break;
-                }
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-            if (!host->running)
+                host->running = false;
                 break;
-            if (IsIconic(host->hwnd))
-            {
-                WaitMessage();
-                continue;
             }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if (!host->running)
+            break;
+
+        DWORD const timeout_ms
+            = IsIconic(host->hwnd) ? INFINITE : host_wait_timeout_ms(host);
+        if (timeout_ms == 0)
             host_present_frame(host);
-        }
         else
-        {
-            MSG msg;
-            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
-            {
-                if (msg.message == WM_QUIT)
-                {
-                    host->running = false;
-                    break;
-                }
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-            if (!host->running)
-                break;
-
-            if (IsIconic(host->hwnd))
-            {
-                MsgWaitForMultipleObjects(
-                    0, nullptr, FALSE, INFINITE, QS_ALLINPUT);
-                continue;
-            }
-
-            if (host_should_tick(host))
-                host_present_frame(host);
-            else
-            {
-                DWORD const timeout_ms = host_wait_timeout_ms(host);
-                MsgWaitForMultipleObjects(
-                    0, nullptr, FALSE, timeout_ms, QS_ALLINPUT);
-            }
-        }
+            MsgWaitForMultipleObjects(
+                0, nullptr, FALSE, timeout_ms, QS_ALLINPUT);
     }
 }
 
@@ -1366,15 +1287,6 @@ alia_win32_host_toggle_fullscreen(alia_win32_host* host)
 {
     ALIA_ASSERT(host);
     host_toggle_fullscreen(host);
-}
-
-void
-alia_win32_host_install(alia_win32_host* host, alia_ui_system* ui)
-{
-    ALIA_ASSERT(host);
-    ALIA_ASSERT(ui);
-    host->binding.ui = ui;
-    host->binding.host = host;
 }
 
 void
@@ -1413,27 +1325,6 @@ alia_win32_host_context(alia_win32_host* host)
 {
     ALIA_ASSERT(host);
     return host->context;
-}
-
-ID3D11RenderTargetView*
-alia_win32_host_rtv(alia_win32_host* host)
-{
-    ALIA_ASSERT(host);
-    return host->rtv;
-}
-
-UINT
-alia_win32_host_width(alia_win32_host* host)
-{
-    ALIA_ASSERT(host);
-    return host->width;
-}
-
-UINT
-alia_win32_host_height(alia_win32_host* host)
-{
-    ALIA_ASSERT(host);
-    return host->height;
 }
 
 } // extern "C"

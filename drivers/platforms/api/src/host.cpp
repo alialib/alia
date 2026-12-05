@@ -197,7 +197,6 @@ alia_host_run(alia_host* host, alia_host_run_config const* config)
         .ui = config->ui,
         .frame = config->frame,
         .continuous = config->continuous,
-        .probe_clear = false,
         .on_window_state_changed = config->on_window_state_changed,
     };
     alia_win32_host_run(host->win32, &win32_config);

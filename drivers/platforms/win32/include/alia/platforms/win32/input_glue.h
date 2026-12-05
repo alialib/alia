@@ -4,7 +4,6 @@
 #include <alia/abi/base/geometry.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/input/constants.h>
-#include <alia/platforms/win32/ui_binding.h>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -15,6 +14,8 @@
 #include <windows.h>
 
 ALIA_EXTERN_C_BEGIN
+
+typedef struct alia_ui_system alia_ui_system;
 
 // Read current modifier keys from the Win32 key state.
 ALIA_API alia_kmods_t

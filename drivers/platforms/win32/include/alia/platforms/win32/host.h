@@ -10,9 +10,6 @@
 
 struct ID3D11Device;
 struct ID3D11DeviceContext;
-struct ID3D11RenderTargetView;
-
-typedef unsigned int UINT;
 
 ALIA_EXTERN_C_BEGIN
 
@@ -30,17 +27,15 @@ typedef struct alia_win32_host_open_config
 
 typedef struct alia_win32_host_run_config
 {
-    // Optional for continuous probe apps; required when continuous is false.
+    // UI system that receives input and is drawn each frame
     alia_ui_system* ui;
-    // Called once per frame after the present clock is acquired and before
-    // Present. The host has already bound the backbuffer RTV and set the
-    // viewport.
+    // frame handler - This is called once per frame, after the present clock
+    // is acquired and before Present. The host has already bound the
+    // backbuffer RTV and set the viewport.
     alia_host_frame_handler frame;
-    // When false, the loop waits until input, a due timer, or dirty UI.
+    // whether to issue frames continuously - When this is false, the loop
+    // waits until there's input, a due timer, or a dirty UI.
     bool continuous;
-    // When true, the host clears with a slowly pulsing color each frame
-    // (useful for present-timing probes).
-    bool probe_clear;
     alia_window_state_handler on_window_state_changed;
 } alia_win32_host_run_config;
 
@@ -54,19 +49,14 @@ bool
 alia_win32_host_open(
     alia_win32_host* host, alia_win32_host_open_config const* config);
 
-// Install UI input (if `ui` is set), wire host window ops, and run until the
-// window is closed.
+// Route the window's input to `config->ui`, wire up the host's platform ops,
+// and run until the window is closed.
 void
 alia_win32_host_run(
     alia_win32_host* host, alia_win32_host_run_config const* config);
 
 void
 alia_win32_host_toggle_fullscreen(alia_win32_host* host);
-
-// Bind a UI system so mouse/keyboard/wheel messages are enqueued into it.
-// Prefer passing `ui` via `alia_win32_host_run`; this remains for smoke tests.
-void
-alia_win32_host_install(alia_win32_host* host, alia_ui_system* ui);
 
 void
 alia_win32_host_sync_surface(alia_win32_host* host, alia_ui_system* ui);
@@ -76,15 +66,6 @@ alia_win32_host_device(alia_win32_host* host);
 
 ID3D11DeviceContext*
 alia_win32_host_context(alia_win32_host* host);
-
-ID3D11RenderTargetView*
-alia_win32_host_rtv(alia_win32_host* host);
-
-UINT
-alia_win32_host_width(alia_win32_host* host);
-
-UINT
-alia_win32_host_height(alia_win32_host* host);
 
 ALIA_EXTERN_C_END
 
