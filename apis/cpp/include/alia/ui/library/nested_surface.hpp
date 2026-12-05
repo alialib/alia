@@ -24,8 +24,7 @@ template<class Content>
 void
 gpu_surface(ui_context ctx, Content&& content)
 {
-    nested_surface(
-        ctx, ALIA_SURFACE_KIND_GPU, std::forward<Content>(content));
+    nested_surface(ctx, ALIA_SURFACE_KIND_GPU, std::forward<Content>(content));
 }
 
 } // namespace alia

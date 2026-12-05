@@ -59,10 +59,10 @@ TEST_CASE("typed layout packs record their slots")
     static_assert(std::is_same_v<
                   decltype(GROW | margin(1.f) | width(2.f)),
                   layout_spec<layout_slot::margin | layout_slot::width>>);
-    static_assert(std::is_same_v<
-                  decltype(length(1.f) | breadth(2.f)),
-                  layout_spec<
-                      layout_slot::size | layout_slot::axis_relative>>);
+    static_assert(
+        std::is_same_v<
+            decltype(length(1.f) | breadth(2.f)),
+            layout_spec<layout_slot::size | layout_slot::axis_relative>>);
     static_assert(std::is_same_v<
                   decltype(NO_FLAGS | margin(1.f)),
                   layout_spec<layout_slot::margin>>);
@@ -72,7 +72,8 @@ TEST_CASE("typed layout packs record their slots")
     CHECK(erased.width == 4.f);
     CHECK(erased.growth == 2.f);
     CHECK(
-        raw_code(erased.flags) == raw_code(layout_flag_set(AXIS_RELATIVE_SIZE)));
+        raw_code(erased.flags)
+        == raw_code(layout_flag_set(AXIS_RELATIVE_SIZE)));
 
     layout_options const none = NO_FLAGS;
     CHECK(none.present == 0);
@@ -135,7 +136,8 @@ TEST_CASE("layout options combine width, height, and growth with |")
     CHECK(axes.width == 100.f);
     CHECK(axes.height == 50.f);
 
-    auto const margin_and_size = margin(4.f) | width(8.f) | height(8.f) | CENTER_Y;
+    auto const margin_and_size
+        = margin(4.f) | width(8.f) | height(8.f) | CENTER_Y;
     CHECK(raw_code(margin_and_size.flags) == raw_code(CENTER_Y));
     CHECK(margin_and_size.margin.left == 4.f);
     CHECK(margin_and_size.width == 8.f);
@@ -190,7 +192,8 @@ TEST_CASE("layout_content_size and without_size track slots")
 
     auto const stripped_width = without_size(width(10.f));
     CHECK(stripped_width.width == 0.f);
-    CHECK(raw_code(stripped_width.flags) == raw_code(layout_flag_set{NO_FLAGS}));
+    CHECK(
+        raw_code(stripped_width.flags) == raw_code(layout_flag_set{NO_FLAGS}));
 
     static_assert(std::is_same_v<
                   decltype(without_size(GROW | margin(4.f))),

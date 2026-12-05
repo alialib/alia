@@ -157,9 +157,15 @@ TEST_CASE("layout box reader reports one box in a flow")
                 box = alia_layout_consume_box(ctx);
                 row(ctx, [&]() {
                     test_leaf(
-                        ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaves[0]);
+                        ctx,
+                        alia_vec2f_make(20.f, 10.f),
+                        NO_FLAGS,
+                        &leaves[0]);
                     test_leaf(
-                        ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaves[1]);
+                        ctx,
+                        alia_vec2f_make(20.f, 10.f),
+                        NO_FLAGS,
+                        &leaves[1]);
                 });
             }
         });

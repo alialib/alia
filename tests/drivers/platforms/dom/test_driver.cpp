@@ -359,8 +359,9 @@ TEST_CASE("DOM driver reorders stable paint nodes with PLACE ops")
             paints_after.push_back(cid);
     }
     REQUIRE(paints_after.size() == 2);
-    CHECK(std::is_permutation(
-        paints_before.begin(), paints_before.end(), paints_after.begin()));
+    CHECK(
+        std::is_permutation(
+            paints_before.begin(), paints_before.end(), paints_after.begin()));
     CHECK(paints_before != paints_after);
 
     // No CREATE/REMOVE for the reorder - only PLACE (and possibly bounds).
