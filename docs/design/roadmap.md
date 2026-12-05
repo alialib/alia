@@ -394,11 +394,14 @@ The design is described in [platform.md](platform.md).
 - [ ] Include asynchronous results in frames, within a deadline (see
       "Asynchronous work within a frame" in
       [passes_and_effects.md](passes_and_effects.md)). [probe]
-- [ ] Add `alia_is_refresh_pass` to the C ABI (resolving the `TODO` in
-      `abi/ui/layout/utilities/emission.h`), and consider caching the pass
-      category in the kernel context so that it's a single load. This is
-      needed for scoped palettes (see "Derived palettes" in
-      [style_environment.md](style_environment.md)). [cleanup] {atomic}
+- [x] Add `alia_is_refresh_pass` to the C ABI (resolving the `TODO` in
+      `abi/ui/layout/utilities/emission.h`). This is needed for scoped
+      palettes (see "Derived palettes" in
+      [style_environment.md](style_environment.md)). [cleanup] {atomic} - It's
+      in `abi/kernel/events.h` and tests the current event's category.
+- [x] Cache the refresh flag in the kernel context, so that
+      `alia_is_refresh_pass` is a single load rather than following the event
+      traversal to the event. [probe]
 - [ ] Give the kernel a pass runner, so that it can deliver events (e.g.,
       timer events) itself. The dispatch code in `kernel/flow/` actually
       depends on the UI system (`invoke_controller` sets up layout, output

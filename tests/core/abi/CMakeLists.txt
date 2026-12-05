@@ -12,6 +12,7 @@ add_executable(test_core_abi
     kernel/test_ids.c
     kernel/test_instance_ids.c
     kernel/test_effect.c
+    kernel/test_events.c
     kernel/test_substrate.c
     kernel/test_routing.c
     kernel/test_animation.c

@@ -91,7 +91,7 @@ get_event_target(ui_context ctx)
 inline bool
 is_refresh_event(alia_ui_context& ctx)
 {
-    return get_event_type(ctx) == ALIA_EVENT_REFRESH;
+    return alia_is_refresh_pass(alia_ctx_kernel(&ctx));
 }
 
 inline bool
@@ -103,7 +103,7 @@ is_refresh_event(ui_context ctx)
 inline bool
 is_refresh_event(alia_kernel_context& ctx)
 {
-    return get_event_type(ctx) == ALIA_EVENT_REFRESH;
+    return alia_is_refresh_pass(&ctx);
 }
 
 inline bool

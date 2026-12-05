@@ -22,7 +22,7 @@ namespace alia {
 void
 invoke_controller(ui_system& sys, event_traversal& events)
 {
-    bool const refresh = events.event->type == ALIA_EVENT_REFRESH;
+    bool const refresh = events.event->category == ALIA_CATEGORY_REFRESH;
     // Output passes use the output state that `build_display_list` set up.
     alia_output_context* output
         = events.event->type == ALIA_EVENT_OUTPUT
@@ -61,6 +61,7 @@ invoke_controller(ui_system& sys, event_traversal& events)
     ctx.kernel.object = &sys.kernel;
     ctx.kernel.substrate = &substrate_traversal;
     ctx.kernel.events = &events;
+    ctx.kernel.refresh = refresh;
     ctx.kernel.stack = &pass_stack;
     ctx.kernel.tick_count = sys.kernel.tick_count;
     ctx.kernel.scratch

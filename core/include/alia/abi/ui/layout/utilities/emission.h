@@ -1,6 +1,7 @@
 #ifndef ALIA_ABI_UI_LAYOUT_UTILITIES_EMISSION_H
 #define ALIA_ABI_UI_LAYOUT_UTILITIES_EMISSION_H
 
+#include <alia/abi/kernel/events.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/layout/flags.h>
@@ -26,7 +27,7 @@ struct alia_layout_context
 static inline alia_bump_allocator*
 alia_layout_placement_arena(alia_ui_context* ctx)
 {
-    // TODO: ALIA_ASSERT(!alia_is_refresh_pass(ctx));
+    ALIA_ASSERT(!alia_is_refresh_pass(alia_ctx_kernel(ctx)));
     return &alia_ctx_layout(ctx)->placement;
 }
 

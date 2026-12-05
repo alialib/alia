@@ -43,6 +43,10 @@ typedef struct alia_kernel_context
     alia_substrate_traversal* substrate;
     // pass-local event traversal
     alia_event_traversal* events;
+    // refresh pass flag - This caches whether the active event is in the
+    // refresh category so that `alia_is_refresh_pass` is a single load.
+    // TODO: This should expand to the full event category/tags.
+    bool refresh;
     // pass-local stack
     alia_stack* stack;
     // pass-local scratch allocator
