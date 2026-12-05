@@ -272,4 +272,3 @@ TEST_CASE("DOM text engine draws icons as square text nodes")
     // in the square, which here means that they exactly fill it.
     CHECK(node.text_style.baseline == doctest::Approx(24.f * 0.8f));
 }
-

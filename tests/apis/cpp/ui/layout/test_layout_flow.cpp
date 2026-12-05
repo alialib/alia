@@ -332,11 +332,9 @@ TEST_CASE("layout flow edge offsets single leaf")
     alia_box leaf;
     run_layout_case(alia_vec2f_make(100.f, 50.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
-            inset(
-                ctx, alia_edge_offsets_make_trbl(2.f, 5.f, 2.f, 5.f), [&]() {
-                    test_leaf(
-                        ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf);
-                });
+            inset(ctx, alia_edge_offsets_make_trbl(2.f, 5.f, 2.f, 5.f), [&]() {
+                test_leaf(ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf);
+            });
         });
     });
     CHECK(check_box_eq(
@@ -351,11 +349,9 @@ TEST_CASE("layout flow edge offsets between plain leaves")
     run_layout_case(alia_vec2f_make(100.f, 30.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
             test_leaf(ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &leaf_a);
-            inset(
-                ctx, alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f), [&]() {
-                    test_leaf(
-                        ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf_b);
-                });
+            inset(ctx, alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f), [&]() {
+                test_leaf(ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf_b);
+            });
             test_leaf(ctx, alia_vec2f_make(15.f, 10.f), NO_FLAGS, &leaf_c);
         });
     });
@@ -374,11 +370,9 @@ TEST_CASE("layout flow edge offsets line wrap")
     run_layout_case(alia_vec2f_make(35.f, 50.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
             test_leaf(ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &leaf_a);
-            inset(
-                ctx, alia_edge_offsets_make_trbl(0.f, 8.f, 0.f, 8.f), [&]() {
-                    test_leaf(
-                        ctx, alia_vec2f_make(15.f, 10.f), NO_FLAGS, &leaf_b);
-                });
+            inset(ctx, alia_edge_offsets_make_trbl(0.f, 8.f, 0.f, 8.f), [&]() {
+                test_leaf(ctx, alia_vec2f_make(15.f, 10.f), NO_FLAGS, &leaf_b);
+            });
         });
     });
     CHECK(check_box_eq(
@@ -393,13 +387,10 @@ TEST_CASE("layout flow edge offsets groups multiple children")
     alia_box leaf2;
     run_layout_case(alia_vec2f_make(100.f, 30.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
-            inset(
-                ctx, alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f), [&]() {
-                    test_leaf(
-                        ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &leaf1);
-                    test_leaf(
-                        ctx, alia_vec2f_make(15.f, 10.f), NO_FLAGS, &leaf2);
-                });
+            inset(ctx, alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f), [&]() {
+                test_leaf(ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &leaf1);
+                test_leaf(ctx, alia_vec2f_make(15.f, 10.f), NO_FLAGS, &leaf2);
+            });
         });
     });
     CHECK(check_box_eq(

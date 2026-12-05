@@ -26,8 +26,7 @@ inset_measure_horizontal(
     alia_layout_node* node)
 {
     auto& inset = *reinterpret_cast<inset_layout_node*>(node);
-    float const total_offset
-        = inset.offsets.left + inset.offsets.right;
+    float const total_offset = inset.offsets.left + inset.offsets.right;
     if (inset.container.first_child == nullptr)
     {
         return alia_horizontal_requirements{
@@ -35,8 +34,8 @@ inset_measure_horizontal(
             .growth_factor
             = alia_resolve_growth_factor(inset.container.flags)};
     }
-    auto const child_x = alia_measure_horizontal(
-        ctx, main_axis, inset.container.first_child);
+    auto const child_x
+        = alia_measure_horizontal(ctx, main_axis, inset.container.first_child);
     return alia_horizontal_requirements{
         .min_size = child_x.min_size + total_offset,
         .growth_factor = child_x.growth_factor};
@@ -50,14 +49,12 @@ inset_measure_vertical(
     float assigned_width)
 {
     auto& inset = *reinterpret_cast<inset_layout_node*>(node);
-    float const total_offset
-        = inset.offsets.top + inset.offsets.bottom;
+    float const total_offset = inset.offsets.top + inset.offsets.bottom;
     if (inset.container.first_child == nullptr)
     {
         return alia_vertical_requirements{
             .min_size = total_offset,
-            .growth_factor
-            = alia_resolve_growth_factor(inset.container.flags),
+            .growth_factor = alia_resolve_growth_factor(inset.container.flags),
             .ascent = inset.offsets.top,
             .descent = inset.offsets.bottom};
     }
@@ -65,8 +62,7 @@ inset_measure_vertical(
         ctx,
         main_axis,
         inset.container.first_child,
-        assigned_width - inset.offsets.left
-            - inset.offsets.right);
+        assigned_width - inset.offsets.left - inset.offsets.right);
     return alia_vertical_requirements{
         .min_size = child_y.min_size + total_offset,
         .growth_factor = child_y.growth_factor,
@@ -93,8 +89,7 @@ inset_assign_boxes(
     }
 
     auto const child_box = alia_box{
-        .min = box.min
-             + alia_vec2f{inset.offsets.left, inset.offsets.top},
+        .min = box.min + alia_vec2f{inset.offsets.left, inset.offsets.top},
         .size = box.size
               - alia_vec2f{
                   inset.offsets.left + inset.offsets.right,
@@ -331,8 +326,7 @@ alia_layout_inset_end(alia_ui_context* ctx)
 {
     if (is_refresh_event(*ctx))
     {
-        auto& scope
-            = stack_pop<alia_layout_inset_scope>(alia_ctx_kernel(ctx));
+        auto& scope = stack_pop<alia_layout_inset_scope>(alia_ctx_kernel(ctx));
         alia_layout_container_deactivate(ctx, &scope.node->container);
     }
 }

@@ -381,5 +381,4 @@ struct dom_test_rig : ui_system_rig
     }
 };
 
-
 } // namespace alia::test

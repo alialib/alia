@@ -12,9 +12,9 @@
 #include <alia/abi/ui/system/platform.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/kernel/flow/dispatch.h>
+#include <alia/kernel/timing.h>
 #include <alia/ui/styling/descriptors_internal.h>
 #include <alia/ui/system/object.h>
-#include <alia/kernel/timing.h>
 
 #include <chrono>
 

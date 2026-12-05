@@ -357,8 +357,7 @@ alia_ui_mark_dirty(alia_ui_system* ui)
 }
 
 void
-alia_ui_set_state_tracking(
-    alia_ui_system* ui, alia_ui_state_tracking tracking)
+alia_ui_set_state_tracking(alia_ui_system* ui, alia_ui_state_tracking tracking)
 {
     ALIA_ASSERT(ui);
     ui->state_tracking = tracking;

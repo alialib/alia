@@ -9,9 +9,9 @@ using namespace alia;
 TEST_CASE("container options combine gap, flags, and report_box with |")
 {
     alia_box box;
-    container_options const combined = gap(8.f) | JUSTIFY_CENTER
-                                     | report_box(box) | line_gap(4.f)
-                                     | minimum_line_height(12.f);
+    container_options const combined
+        = gap(8.f) | JUSTIFY_CENTER | report_box(box) | line_gap(4.f)
+        | minimum_line_height(12.f);
 
     CHECK(combined.has_gap());
     CHECK(combined.gap == 8.f);
@@ -35,16 +35,18 @@ TEST_CASE("container options combine gap, flags, and report_box with |")
 TEST_CASE("typed container packs record their slots")
 {
     alia_box box;
-    static_assert(std::is_same_v<
-                  decltype(gap(1.f) | report_box(box)),
-                  container_spec<
-                      container_slot::gap | container_slot::report_box>>);
-    static_assert(std::is_same_v<
-                  decltype(JUSTIFY_CENTER | gap(1.f)),
-                  container_spec<container_slot::gap | container_slot::flags>>);
-    static_assert(std::is_same_v<
-                  decltype(NO_FLAGS | gap(1.f)),
-                  container_spec<container_slot::gap | container_slot::flags>>);
+    static_assert(
+        std::is_same_v<
+            decltype(gap(1.f) | report_box(box)),
+            container_spec<container_slot::gap | container_slot::report_box>>);
+    static_assert(
+        std::is_same_v<
+            decltype(JUSTIFY_CENTER | gap(1.f)),
+            container_spec<container_slot::gap | container_slot::flags>>);
+    static_assert(
+        std::is_same_v<
+            decltype(NO_FLAGS | gap(1.f)),
+            container_spec<container_slot::gap | container_slot::flags>>);
 
     container_options const erased = gap(3.f) | JUSTIFY_CENTER;
     CHECK(erased.present == container_slot::gap);

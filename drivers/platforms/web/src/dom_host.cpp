@@ -866,8 +866,7 @@ dom_host_hit_test(void* user, alia_vec2f point, alia_platform_hit* out)
         out->kind = ALIA_PLATFORM_HIT_SURFACE;
         out->surface
             = alia_dom_driver_surface_for_node(host->config.driver, node);
-        out->surface_point
-            = {result.x * host->scale, result.y * host->scale};
+        out->surface_point = {result.x * host->scale, result.y * host->scale};
     }
 }
 
