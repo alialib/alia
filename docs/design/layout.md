@@ -363,9 +363,11 @@ More structure would also improve robustness. Currently, if the structure at
 consumption time doesn't match the structure at emission time (e.g., if an
 effect changes a collapsible's state between a refresh and the next input pass
 without an intervening refresh), every later read is silently wrong. The
-refresh policy mostly prevents this, but scope headers would make mismatches
-detectable. Development builds could check that each scope consumed exactly
-what it emitted, much like the planned identity validation for the substrate.
+refresh before each input pass (see `alia_ui_set_state_tracking` in
+[passes_and_effects.md](passes_and_effects.md)) mostly prevents this, but scope
+headers would make mismatches detectable. Development builds could check that
+each scope consumed exactly what it emitted, much like the planned identity
+validation for the substrate.
 
 This is intertwined with separating layout emission from refresh, which also
 changes who emits layout and who consumes placements, so it should be worked

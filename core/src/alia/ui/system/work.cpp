@@ -72,24 +72,16 @@ apply_pointer_state_from_event(alia_ui_system& ui, alia_event const& ev)
 } // namespace
 
 bool
-evaluate_refresh_hook_policy(ui_system& ui, alia_ui_refresh_hook_policy mode)
+needs_refresh(ui_system& ui)
 {
-    switch (mode)
-    {
-        case ALIA_UI_REFRESH_NEVER:
-            return false;
-        case ALIA_UI_REFRESH_IF_DIRTY:
-            return ui.kernel.dirty;
-        case ALIA_UI_REFRESH_ALWAYS:
-        default:
-            return true;
-    }
+    // When the app's state is untracked, it could have changed at any time.
+    return ui.state_tracking == ALIA_UI_STATE_UNTRACKED || ui.kernel.dirty;
 }
 
 void
-apply_refresh_hook_policy(ui_system& ui, alia_ui_refresh_hook_policy mode)
+refresh_if_needed(ui_system& ui)
 {
-    if (evaluate_refresh_hook_policy(ui, mode))
+    if (needs_refresh(ui))
         refresh_system(ui);
 }
 
@@ -223,7 +215,7 @@ drain_one_queued_event(ui_system& ui)
     alia_event ev = ui.event_queue.front();
     ui.event_queue.pop_front();
 
-    apply_refresh_hook_policy(ui, ui.refresh_policy.before_input);
+    refresh_if_needed(ui);
     run_layout_resolve(ui);
     // Hit testing and event delivery need elements that reflect everything
     // that previous events changed.
@@ -254,8 +246,7 @@ drain_event_queue(ui_system& ui)
 void
 finalize_update(ui_system& ui)
 {
-    if (evaluate_refresh_hook_policy(ui, ui.refresh_policy.before_draw))
-        refresh_system(ui);
+    refresh_if_needed(ui);
     run_layout_resolve(ui);
 
     // Speculatively build the display list (elements and draw commands)
@@ -291,7 +282,7 @@ alia_ui_system_begin_update(alia_ui_system* ui)
 
     // TODO: This really doesn't belong here.
     if (ui->event_queue.empty())
-        alia::apply_refresh_hook_policy(*ui, ui->refresh_policy.before_draw);
+        alia::refresh_if_needed(*ui);
 }
 
 alia_ui_work_step_kind
@@ -366,12 +357,11 @@ alia_ui_mark_dirty(alia_ui_system* ui)
 }
 
 void
-alia_ui_set_refresh_policy(
-    alia_ui_system* ui, alia_ui_refresh_policy const* policy)
+alia_ui_set_state_tracking(
+    alia_ui_system* ui, alia_ui_state_tracking tracking)
 {
     ALIA_ASSERT(ui);
-    ALIA_ASSERT(policy);
-    ui->refresh_policy = *policy;
+    ui->state_tracking = tracking;
 }
 
 } // extern "C"

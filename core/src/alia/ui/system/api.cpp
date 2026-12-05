@@ -96,9 +96,6 @@ alia_ui_system_init(
     ui->platform = alia_platform_ops_default();
     alia::init_display_system(*ui);
 
-    ui->refresh_policy.before_input = ALIA_UI_REFRESH_ALWAYS;
-    ui->refresh_policy.before_draw = ALIA_UI_REFRESH_ALWAYS;
-
     // Reserve typeface ID 0 as the "invalid" sentinel so registered IDs map
     // directly to entry indices.
     ui->typefaces.push_back(

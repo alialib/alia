@@ -52,22 +52,25 @@ alia_ui_enqueue_event(alia_ui_system* ui, alia_event const* event);
 void
 alia_ui_mark_dirty(alia_ui_system* ui);
 
-typedef enum alia_ui_refresh_hook_policy
+// how the UI system learns about changes to the app state that the UI
+// observes
+typedef enum alia_ui_state_tracking
 {
-    ALIA_UI_REFRESH_NEVER = 0,
-    ALIA_UI_REFRESH_IF_DIRTY = 1,
-    ALIA_UI_REFRESH_ALWAYS = 2,
-} alia_ui_refresh_hook_policy;
+    // The app may change state without saying so, so the UI is refreshed
+    // before every input event and every draw. This is the default.
+    ALIA_UI_STATE_UNTRACKED = 0,
+    // The app reports every change that the UI doesn't already know about
+    // (through `alia_ui_mark_dirty`), so the UI is only refreshed when it's
+    // dirty. Note that changes that go through Alia (e.g., signal writes in
+    // actions, timers and system events) already mark the UI dirty, so the
+    // app only has to report changes that it makes outside of Alia.
+    ALIA_UI_STATE_TRACKED = 1,
+} alia_ui_state_tracking;
 
-typedef struct alia_ui_refresh_policy
-{
-    alia_ui_refresh_hook_policy before_input;
-    alia_ui_refresh_hook_policy before_draw;
-} alia_ui_refresh_policy;
-
+// Set how `ui` learns about changes to the app state that it observes.
 void
-alia_ui_set_refresh_policy(
-    alia_ui_system* ui, alia_ui_refresh_policy const* policy);
+alia_ui_set_state_tracking(
+    alia_ui_system* ui, alia_ui_state_tracking tracking);
 
 typedef enum alia_ui_work_kind
 {
