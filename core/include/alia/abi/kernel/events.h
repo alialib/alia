@@ -1,6 +1,7 @@
 #ifndef ALIA_ABI_KERNEL_EVENTS_H
 #define ALIA_ABI_KERNEL_EVENTS_H
 
+#include <alia/abi/kernel/context.h>
 #include <alia/abi/kernel/routing.h>
 #include <alia/abi/prelude.h>
 
@@ -40,6 +41,17 @@ enum
     ALIA_CATEGORY_REFRESH = 1,
     ALIA_CATEGORY_INPUT = 2,
 };
+
+// Determine if the current pass is a refresh pass (i.e., one that observes
+// state and re-specifies the UI).
+static inline bool
+alia_is_refresh_pass(alia_kernel_context* ctx)
+{
+    ALIA_ASSERT(
+        ctx->refresh
+        == (ctx->events->event->category == ALIA_CATEGORY_REFRESH));
+    return ctx->refresh;
+}
 
 // EVENT TYPES
 //

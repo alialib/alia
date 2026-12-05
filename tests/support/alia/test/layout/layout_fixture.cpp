@@ -161,6 +161,7 @@ wire_context(layout_fixture& fixture, bool refresh)
             .substrate = fixture.substrate_ready ? &fixture.substrate_traversal
                                                 : nullptr,
             .events = &fixture.event_traversal,
+            .refresh = refresh,
             .stack = &fixture.stack,
             .tick_count = 0,
         },

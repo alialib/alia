@@ -214,6 +214,7 @@ TEST_CASE("context id collapse")
     alia_event_traversal traversal{};
     traversal.event = &draw;
     host.pass.ctx.kernel.events = &traversal;
+    host.pass.ctx.kernel.refresh = false;
     host.pass.ctx.id.metrics = alia_id_view_make_u64(9);
     host.visit([&] {
         context_id_collapse(ui_context{&host.pass.ctx}, [&] {
