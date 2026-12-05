@@ -250,9 +250,23 @@ while (alia_ui_work_step(ui) != ALIA_UI_WORK_STEP_IDLE) { }
 alia_ui_system_end_update(ui);
 ```
 
-The refresh policy (`alia_ui_set_refresh_policy`) controls whether a refresh is
-issued before input is delivered and before drawing (never, only if the UI is
-dirty, or always).
+The state tracking mode (`alia_ui_set_state_tracking`) says how the system
+learns about changes to the app state that the UI observes, and thus when a
+refresh is issued before input is delivered and before drawing:
+
+- `ALIA_UI_STATE_UNTRACKED` (the default) assumes that the app may change
+  state without saying so, so it always refreshes.
+- `ALIA_UI_STATE_TRACKED` assumes that the app reports every change that the
+  UI doesn't already know about (through `alia_ui_mark_dirty`), so it only
+  refreshes when the UI is dirty. Changes that go through Alia (e.g., signal
+  writes in actions, timers and system events) already mark the UI dirty.
+
+Note that there's no mode that never refreshes. The system marks the UI dirty
+for its own changes (e.g., effects, a new surface size or a loaded font), so
+ignoring the flag wouldn't be correct for any app. There's also a single mode
+rather than one for each point at which a refresh can happen. A change that
+the system doesn't know about can affect which elements exist and where they
+are, not just what's drawn, so input needs the same refresh as drawing.
 
 Some guidelines for event processing:
 
@@ -321,7 +335,7 @@ reinstated:
 3. Resolve layout and update which element is hot (under the pointer).
 4. Honor any pending requests to make an element visible (e.g., scrolling it
    into view), which may require another refresh.
-5. Refresh again before drawing, according to the refresh policy.
+5. Refresh again before drawing, if one is needed.
 6. Resolve the mouse cursor. If an element has captured the pointer, its cursor
    takes priority over the cursor of the element under the pointer.
 7. Update tooltips based on the passage of time.

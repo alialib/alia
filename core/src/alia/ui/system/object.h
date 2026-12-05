@@ -79,7 +79,9 @@ struct alia_ui_system
     // pending dispatch events (input and other queueable work)
     std::deque<alia_event> event_queue;
 
-    alia_ui_refresh_policy refresh_policy{};
+    // how the system learns about changes to the app state that the UI
+    // observes
+    alia_ui_state_tracking state_tracking = ALIA_UI_STATE_UNTRACKED;
 
     // optional trace sink - This is NULL when tracing is off.
     alia_ui_trace_sink const* trace_sink = nullptr;

@@ -394,6 +394,11 @@ The design is described in [platform.md](platform.md).
 - [ ] Include asynchronous results in frames, within a deadline (see
       "Asynchronous work within a frame" in
       [passes_and_effects.md](passes_and_effects.md)). [probe]
+- [ ] Add `alia_is_refresh_pass` to the C ABI (resolving the `TODO` in
+      `abi/ui/layout/utilities/emission.h`), and consider caching the pass
+      category in the kernel context so that it's a single load. This is
+      needed for scoped palettes (see "Derived palettes" in
+      [style_environment.md](style_environment.md)). [cleanup] {atomic}
 - [ ] Give the kernel a pass runner, so that it can deliver events (e.g.,
       timer events) itself. The dispatch code in `kernel/flow/` actually
       depends on the UI system (`invoke_controller` sets up layout, output
@@ -631,12 +636,23 @@ generation, color programs and the style catalog).
 
 - [ ] Add palette switching to the sample shell's controls. [art:r1]
 - [ ] Replace direct writes to the style environment with a setter that does
-      its own invalidation, and move the sandboxes' in-pass theme changes into
-      actions (see [style_environment.md](style_environment.md)). [cleanup]
-      {discuss}
-- [ ] Add scoped palettes (`alia_palette_push` and `alia_palette_pop`), and
-      make the context's environment pointer const (see
+      its own invalidation (including marking the UI dirty and taking a new
+      palette serial when the palette changes), and move the sandboxes' in-pass
+      theme changes into actions (see
       [style_environment.md](style_environment.md)). [cleanup] {discuss}
+- [ ] Add scoped palettes, as designed in "Scoped palettes" in
+      [style_environment.md](style_environment.md). [cleanup]
+  - [ ] Add palette serials, taken from a counter in the UI system.
+  - [ ] Hold the active palette and its serial in the style context, separate
+        from the environment, and make the context's environment pointer
+        const.
+  - [ ] Make color programs resolve against a palette and the vars instead of
+        an environment, and update the call sites.
+  - [ ] Add `alia_palette_push`, `alia_palette_pop`, `alia_palette_active`,
+        `alia_palette_active_serial` and `alia_palette_new_serial`.
+  - [ ] Add `alia_palette_push_elevated`, caching the elevated palette in the
+        substrate and updating it only on refresh passes.
+  - [ ] Replace `with_elevated_palette` and `raised_panel` in the sandboxes.
 - [ ] Let the style system describe itself (the names, types and defaults of
       a style's fields and which color program each comes from), for the
       widget pages of the docs app. {discuss}

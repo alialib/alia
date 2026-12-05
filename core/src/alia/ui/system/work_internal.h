@@ -15,11 +15,14 @@ steady_clock_now_ns();
 bool
 deliver_due_timers(ui_system& ui);
 
+// Determine if `ui` needs a refresh before the next input event or draw. This
+// depends on its state tracking mode (see `alia_ui_state_tracking`).
 bool
-evaluate_refresh_hook_policy(ui_system& ui, alia_ui_refresh_hook_policy mode);
+needs_refresh(ui_system& ui);
 
+// Refresh `ui` if it needs it (see `needs_refresh`).
 void
-apply_refresh_hook_policy(ui_system& ui, alia_ui_refresh_hook_policy mode);
+refresh_if_needed(ui_system& ui);
 
 void
 run_layout_resolve(ui_system& ui);
