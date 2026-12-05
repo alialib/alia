@@ -8,6 +8,7 @@
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/styling/paint.h>
 #include <alia/abi/ui/text.h>
@@ -336,11 +337,8 @@ alia_button_begin(
 
         alia_text_color_push(
             ctx,
-            alia_responsive_color_program_resolve(
-                alia_ctx_style(ctx)->environment,
-                style->steps,
-                &style->label,
-                interaction_status));
+            alia_responsive_color_program_resolve_active(
+                ctx, style->steps, &style->label, interaction_status));
 
         if (get_event_category(*ctx) == ALIA_CATEGORY_INPUT && !is_disabled)
         {
@@ -357,13 +355,12 @@ alia_button_begin(
         {
             if (!is_disabled)
                 alia_element_set_cursor(ctx, id, ALIA_CURSOR_POINTER);
-            alia_style_environment const* env
-                = alia_ctx_style(ctx)->environment;
             float const corner = alia_px(ctx, style->corner_radius);
             alia_z_index const z = alia_z(ctx, ALIA_Z_PLANE_BACKGROUND);
             alia_resolved_box_paint const paint
                 = alia_responsive_box_paint_program_resolve(
-                    env,
+                    alia_palette_active(ctx),
+                    alia_ctx_style(ctx)->environment->vars,
                     style->steps,
                     &style->paint,
                     interaction_status,

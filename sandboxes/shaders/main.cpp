@@ -69,7 +69,6 @@ notargs_controls the_controls;
 double the_notargs_t = 0.0;
 int the_seed_index = 0;
 bool the_light_theme_flag = true;
-bool the_theme_dirty_flag = true;
 
 alia_srgb8 const the_seed_primaries[]
     = {hex_color("#154DCF"), hex_color("#6f42c1"), hex_color("#a52e45")};
@@ -79,6 +78,28 @@ std::chrono::high_resolution_clock::time_point the_last_anim_time
     = std::chrono::high_resolution_clock::now();
 
 alia_draw_material_id the_notargs_shader_id = 0;
+
+// Regenerate the palette from the theme controls. This runs between passes
+// (at startup and from the controls' actions).
+void
+apply_theme()
+{
+    alia_palette_recipe recipe = alia_palette_recipe_default();
+    alia_palette_recipe_seed_color(&recipe, the_seed_primaries[the_seed_index]);
+    alia_palette palette = alia_ui_style_environment(the_system)->palette;
+    alia_palette_generate(
+        &palette,
+        &recipe,
+        the_light_theme_flag ? ALIA_UI_LIGHT_MODE : ALIA_UI_DARK_MODE);
+    // Slightly tighter well step than the default generator.
+    alia_oklch well = palette.colors[ALIA_STYLE_COLOR_WELL];
+    alia_oklch const surface = palette.colors[ALIA_STYLE_COLOR_SURFACE];
+    alia_oklch const text = palette.colors[ALIA_STYLE_COLOR_TEXT];
+    float const toward_text = text.l >= surface.l ? 1.f : -1.f;
+    well.l = surface.l + toward_text * 0.06f;
+    palette.colors[ALIA_STYLE_COLOR_WELL] = well;
+    alia_ui_set_palette(the_system, &palette);
+}
 
 void
 shader_color_for_seed(int seed_index, float* out_rgb)
@@ -220,7 +241,7 @@ do_theme_controls(ui_context ctx)
                                 [] { return the_light_theme_flag; },
                                 [](bool value) {
                                     the_light_theme_flag = value;
-                                    the_theme_dirty_flag = true;
+                                    apply_theme();
                                 }),
                             "Light");
                     });
@@ -236,7 +257,7 @@ do_theme_controls(ui_context ctx)
                             [] { return the_seed_index; },
                             [](int value) {
                                 the_seed_index = value;
-                                the_theme_dirty_flag = true;
+                                apply_theme();
                             });
                         char const* labels[] = {"Blue", "Violet", "Red"};
                         for (int i = 0; i < 3; ++i)
@@ -292,28 +313,6 @@ do_notargs_controls(ui_context ctx)
 void
 shader_gallery_root(ui_context ctx)
 {
-    if (the_theme_dirty_flag)
-    {
-        alia_palette_recipe recipe = alia_palette_recipe_default();
-        alia_palette_recipe_seed_color(
-            &recipe, the_seed_primaries[the_seed_index]);
-        alia_palette* const palette
-            = &alia_ctx_system(ctx)->styling.environment.palette;
-        alia_palette_generate(
-            palette,
-            &recipe,
-            the_light_theme_flag ? ALIA_UI_LIGHT_MODE : ALIA_UI_DARK_MODE);
-        // Slightly tighter well step than the default generator.
-        alia_oklch well = palette->colors[ALIA_STYLE_COLOR_WELL];
-        alia_oklch const surface = palette->colors[ALIA_STYLE_COLOR_SURFACE];
-        alia_oklch const text = palette->colors[ALIA_STYLE_COLOR_TEXT];
-        float const toward_text = text.l >= surface.l ? 1.f : -1.f;
-        well.l = surface.l + toward_text * 0.06f;
-        palette->colors[ALIA_STYLE_COLOR_WELL] = well;
-        alia_ui_paint_changed(alia_ctx_system(ctx));
-        the_theme_dirty_flag = false;
-    }
-
     notargs_params const shader_params = make_notargs_params();
 
     with_spacing(ctx, 0, [&] {
@@ -417,7 +416,7 @@ main()
         return 1;
 
     the_system = alia_app_ui(&app);
-    the_theme_dirty_flag = true;
+    apply_theme();
 
     the_notargs_shader_id = 0;
     alia_shader_desc const notargs_desc

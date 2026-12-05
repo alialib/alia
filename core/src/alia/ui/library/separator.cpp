@@ -5,6 +5,7 @@
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/api.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/impl/events.hpp>
 #include <alia/impl/ui/styling/color_program.hpp>
@@ -63,8 +64,8 @@ alia_separator(
     {
         alia_separator_style const* const style
             = alia_separator_style_active(ctx);
-        alia_srgba8 const color = alia_color_program_resolve(
-            alia_ctx_style(ctx)->environment, style->steps, style->color);
+        alia_srgba8 const color = alia_color_program_resolve_active(
+            ctx, style->steps, style->color);
         alia_draw_box(
             ctx,
             {id, 0},

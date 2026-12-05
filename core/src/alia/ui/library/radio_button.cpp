@@ -8,6 +8,7 @@
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/impl/events.hpp>
 #include <alia/impl/kernel/animation.hpp>
@@ -77,7 +78,6 @@ render_radio_button(
     alia_radio_button_style const* style,
     alia_instance_id base_id)
 {
-    alia_style_environment const* env = alia_ctx_style(ctx)->environment;
 
     alia_vec2f const center = radio_button_center(placement);
     float const ring_radius_px = alia_px(ctx, style->ring_radius);
@@ -97,10 +97,11 @@ render_radio_button(
         1.f,
         0.f);
 
-    alia_srgba8 const outline_rgba = alia_responsive_color_program_resolve(
-        env, style->steps, &style->outline, interaction_status);
-    alia_srgba8 const dot_rgba = alia_responsive_color_program_resolve(
-        env, style->steps, &style->dot, interaction_status);
+    alia_srgba8 const outline_rgba
+        = alia_responsive_color_program_resolve_active(
+            ctx, style->steps, &style->outline, interaction_status);
+    alia_srgba8 const dot_rgba = alia_responsive_color_program_resolve_active(
+        ctx, style->steps, &style->dot, interaction_status);
     alia_srgb8 const outline_srgb
         = alia_srgb8_make(outline_rgba.r, outline_rgba.g, outline_rgba.b);
     alia_srgb8 const dot_srgb
@@ -121,7 +122,8 @@ render_radio_button(
             alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
             center,
             alia_px(ctx, style->highlight_radius),
-            alia_color_program_resolve(env, style->steps, style->highlight));
+            alia_color_program_resolve_active(
+                ctx, style->steps, style->highlight));
     }
 
     if (!is_disabled)

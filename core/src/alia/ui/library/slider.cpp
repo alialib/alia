@@ -10,6 +10,7 @@
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/impl/events.hpp>
 #include <alia/impl/ui/styling/color_program.hpp>
@@ -173,8 +174,9 @@ render_slider(
     alia_box const track_box{track_min, track_size};
 
     float const track_radius = alia_px(ctx, s->track_thickness) * 0.5f;
-    alia_srgba8 const track_rgba = alia_responsive_color_program_resolve(
-        env, s->steps, &s->track_color, thumb_status);
+    alia_srgba8 const track_rgba
+        = alia_responsive_color_program_resolve_active(
+            ctx, s->steps, &s->track_color, thumb_status);
 
     alia_draw_rounded_box(
         ctx,
@@ -201,18 +203,19 @@ render_slider(
             {base_id, 1},
             alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
             fill_box,
-            alia_responsive_color_program_resolve(
-                env, s->steps, &s->track_fill, thumb_status),
+            alia_responsive_color_program_resolve_active(
+                ctx, s->steps, &s->track_fill, thumb_status),
             track_radius);
     }
-    alia_srgba8 const thumb_rgba = alia_responsive_color_program_resolve(
-        env, s->steps, &s->thumb_color, thumb_status);
+    alia_srgba8 const thumb_rgba
+        = alia_responsive_color_program_resolve_active(
+            ctx, s->steps, &s->thumb_color, thumb_status);
 
     float const thumb_r = alia_px(ctx, s->thumb_radius);
     float const drop = alia_px(ctx, 1.f);
     alia_srgba8 shadow = thumb_rgba;
-    shadow.a = (uint8_t) (alia_style_overlay_alpha(
-                              env,
+    shadow.a = (uint8_t) (alia_palette_overlay_alpha(
+                              alia_palette_active(ctx),
                               ALIA_STYLE_COLOR_TEXT,
                               alia_style_var(env, ALIA_STYLE_VAR_GLOW_L))
                               * 255.f
@@ -244,7 +247,7 @@ render_slider(
             alia_z(ctx, ALIA_Z_PLANE_ACCENT),
             thumb_center,
             alia_px(ctx, s->highlight_radius),
-            alia_color_program_resolve(env, s->steps, s->highlight));
+            alia_color_program_resolve_active(ctx, s->steps, s->highlight));
     }
 
     // TODO: Draw focus

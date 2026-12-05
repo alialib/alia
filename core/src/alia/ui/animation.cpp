@@ -5,6 +5,7 @@
 #include <alia/abi/ui/drawing/commands.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/impl/events.hpp>
 #include <alia/kernel/animation/unit_cubic_bezier.h>
@@ -66,8 +67,8 @@ render_click_flares(
     alia_style_environment const* const env = alia_ctx_style(ctx)->environment;
     // Peak flare coverage is the highlight overlay baseline times FLARE_PEAK.
     float const peak
-        = alia_style_overlay_alpha(
-              env,
+        = alia_palette_overlay_alpha(
+              alia_palette_active(ctx),
               ALIA_STYLE_COLOR_PRIMARY,
               alia_style_var(env, ALIA_STYLE_VAR_HIGHLIGHT_L))
         * alia_style_var(env, ALIA_STYLE_VAR_FLARE_PEAK);

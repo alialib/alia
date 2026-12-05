@@ -7,6 +7,7 @@
 ALIA_EXTERN_C_BEGIN
 
 typedef struct alia_resolved_font alia_resolved_font;
+typedef struct alia_palette alia_palette;
 typedef struct alia_style_environment alia_style_environment;
 
 // font and color for text
@@ -51,8 +52,13 @@ typedef struct alia_style_context
     float spacing;
     // active focus indicator
     alia_focus focus;
-    // styling environment for this pass (palette + vars + seeds)
-    alia_style_environment* environment;
+    // active palette - See `alia_palette_push`.
+    alia_palette const* palette;
+    // serial of the active palette
+    uint64_t palette_serial;
+    // style environment for this pass - Note that its palette is the root
+    // palette, which isn't necessarily the active one.
+    alia_style_environment const* environment;
 } alia_style_context;
 
 ALIA_EXTERN_C_END

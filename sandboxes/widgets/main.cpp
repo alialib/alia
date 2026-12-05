@@ -46,7 +46,6 @@ enum gallery_scheme
 
 static int scheme_index = GALLERY_SCHEME_GENERATED;
 static bool light_theme = false;
-static bool theme_dirty = false;
 
 // Panel B style floats - Survives palette regeneration. Reset copies
 // light/dark defaults for the current mode.
@@ -107,17 +106,10 @@ gallery_ensure_recipe()
 }
 
 static void
-gallery_apply_floats_to_palette()
+gallery_apply_floats()
 {
     for (int i = 0; i < ALIA_STYLE_VAR_COUNT; ++i)
-        the_system->styling.environment.vars[i] = gallery_floats[i];
-}
-
-static void
-gallery_paint_floats_changed()
-{
-    gallery_apply_floats_to_palette();
-    alia_ui_paint_changed(the_system);
+        alia_ui_set_style_var(the_system, uint8_t(i), gallery_floats[i]);
 }
 
 // Build a palette from a Coolors-style swatch row via `palette_from_swatches`.
@@ -131,12 +123,15 @@ gallery_fill_from_swatches(
     alia_palette_from_swatches(out, colors, count, mode, nullptr);
 }
 
+// Regenerate the palette from the gallery's controls. This runs between passes
+// (at startup and from the controls' actions).
 static void
 apply_gallery_theme()
 {
     alia_ui_lightness_mode const mode = gallery_lightness_mode();
     gallery_ensure_floats(mode);
     gallery_ensure_recipe();
+    alia_palette palette = alia_ui_style_environment(the_system)->palette;
     switch (scheme_index)
     {
         case GALLERY_SCHEME_NEON: {
@@ -149,8 +144,7 @@ apply_gallery_theme()
                 hex_color("#252a34"),
                 hex_color("#eaeaea"),
             };
-            gallery_fill_from_swatches(
-                &the_system->styling.environment.palette, mode, swatches, 5);
+            gallery_fill_from_swatches(&palette, mode, swatches, 5);
             break;
         }
         case GALLERY_SCHEME_INK: {
@@ -162,8 +156,7 @@ apply_gallery_theme()
                 hex_color("#0d1b2a"),
                 hex_color("#e0e1dd"),
             };
-            gallery_fill_from_swatches(
-                &the_system->styling.environment.palette, mode, swatches, 5);
+            gallery_fill_from_swatches(&palette, mode, swatches, 5);
             break;
         }
         case GALLERY_SCHEME_WINE: {
@@ -176,23 +169,18 @@ apply_gallery_theme()
                 hex_color("#2b1d1f"),
                 hex_color("#f5ebe0"),
             };
-            gallery_fill_from_swatches(
-                &the_system->styling.environment.palette, mode, swatches, 5);
+            gallery_fill_from_swatches(&palette, mode, swatches, 5);
             break;
         }
         case GALLERY_SCHEME_GENERATED:
         default: {
-            alia_palette_generate(
-                &the_system->styling.environment.palette,
-                &gallery_recipe,
-                mode);
+            alia_palette_generate(&palette, &gallery_recipe, mode);
             break;
         }
     }
+    alia_ui_set_palette(the_system, &palette);
     // Preserve Panel B knobs across regeneration.
-    gallery_apply_floats_to_palette();
-    alia_ui_paint_changed(the_system);
-    theme_dirty = false;
+    gallery_apply_floats();
 }
 
 #include "common/demo_text.hpp"
@@ -327,7 +315,7 @@ gallery_float_binding(uint16_t index)
         [index] { return double(gallery_floats[index]); },
         [index](double value) {
             gallery_floats[index] = float(value);
-            gallery_paint_floats_changed();
+            gallery_apply_floats();
         });
 }
 
@@ -344,7 +332,7 @@ gallery_recipe_binding(uint16_t index)
         [index](double value) {
             float* base = reinterpret_cast<float*>(&gallery_recipe);
             base[index] = float(value);
-            theme_dirty = true;
+            apply_gallery_theme();
         });
 }
 
@@ -375,7 +363,7 @@ gallery_snap_hue(float degrees)
 {
     gallery_ensure_recipe();
     alia_palette_recipe_seed_hue(&gallery_recipe, degrees);
-    theme_dirty = true;
+    apply_gallery_theme();
 }
 
 // the ways that the gallery can show scrollbars
@@ -437,7 +425,7 @@ do_controls(
             [] { return light_theme; },
             [](bool value) {
                 light_theme = value;
-                theme_dirty = true;
+                apply_gallery_theme();
             }),
         "Light");
 
@@ -446,7 +434,7 @@ do_controls(
         [] { return scheme_index; },
         [](int value) {
             scheme_index = value;
-            theme_dirty = true;
+            apply_gallery_theme();
         });
     radio_button(ctx, scheme, GALLERY_SCHEME_GENERATED, "Generated");
     radio_button(ctx, scheme, GALLERY_SCHEME_WINE, "Wine (swatch)");
@@ -520,7 +508,7 @@ do_controls(
         "Reset style floats",
         callback([] {
             gallery_load_float_defaults(gallery_lightness_mode());
-            gallery_paint_floats_changed();
+            gallery_apply_floats();
         }),
         {.chrome = button_chrome::outline,
          .hue = channel_from_slot(ALIA_STYLE_COLOR_NEUTRAL),
@@ -1150,9 +1138,6 @@ with_spacing(ui_context ctx, float spacing, Content&& content)
 void
 the_demo(ui_context ctx)
 {
-    if (theme_dirty)
-        apply_gallery_theme();
-
     auto spacing = use_state(ctx, 6.f);
     auto magnification = use_state(ctx, 1.f);
     auto typography = use_state(ctx, 0);

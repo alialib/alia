@@ -62,7 +62,7 @@ When the status of a document changes, update it here.
 | [text.md](text.md)                     | partially implemented | goals for the text engine interface and the state of the MSDF and DOM text engines - Hit testing, carets, selection and complex text are not implemented. |
 | [platform.md](platform.md)             | partially implemented | the platform, the portable environment that an app runs in: its names, its scope, its structure (the host interface, services, pairings and the shell), the web and stock fonts - Running on the desktop and the web is implemented. The names, scope and structure are proposals, and switching modes live, deferring to the browser and the primary GPU surface hint are not implemented. |
 | [assets.md](assets.md)                 | partially implemented | where assets come from, the lines between what the core requires, what the shell prescribes and what the demos use, and where those lines currently leak |
-| [style_environment.md](style_environment.md) | proposal       | setting the style environment (palette, vars and seeds) for the whole UI between passes, and pushing scoped palettes within a pass |
+| [style_environment.md](style_environment.md) | partially implemented | setting the style environment (palette, vars and seeds) for the whole UI between passes, and pushing scoped palettes within a pass |
 
 ## Unwritten topics
 

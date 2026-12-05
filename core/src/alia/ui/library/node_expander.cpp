@@ -8,6 +8,7 @@
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
 
 #include <alia/impl/events.hpp>
@@ -60,7 +61,6 @@ render_node_expander(
     alia_node_expander_style const* style,
     alia_instance_id base_id)
 {
-    alia_style_environment const* env = alia_ctx_style(ctx)->environment;
 
     bool const is_disabled
         = (interaction_status & ALIA_INTERACTION_STATUS_DISABLED) != 0;
@@ -79,8 +79,9 @@ render_node_expander(
         = node_expander_triangle_box(ctx, placement, style);
     alia_vec2f const center = node_expander_center(placement);
 
-    alia_srgba8 const triangle_rgba = alia_responsive_color_program_resolve(
-        env, style->steps, &style->triangle, interaction_status);
+    alia_srgba8 const triangle_rgba
+        = alia_responsive_color_program_resolve_active(
+            ctx, style->steps, &style->triangle, interaction_status);
 
     alia_draw_equilateral_triangle(
         ctx,
@@ -104,11 +105,12 @@ render_node_expander(
             alia_z(ctx, ALIA_Z_PLANE_ACCENT),
             center,
             alia_px(ctx, style->highlight_radius),
-            alia_color_program_resolve(env, style->steps, style->highlight));
+            alia_color_program_resolve_active(
+                ctx, style->steps, style->highlight));
     }
 
-    alia_srgba8 flare_rgba
-        = alia_color_program_resolve(env, style->steps, style->highlight);
+    alia_srgba8 flare_rgba = alia_color_program_resolve_active(
+        ctx, style->steps, style->highlight);
     flare_rgba.a = 255;
     alia_srgb8 const flare_srgb
         = alia_srgb8_make(flare_rgba.r, flare_rgba.g, flare_rgba.b);

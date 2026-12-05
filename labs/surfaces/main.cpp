@@ -22,13 +22,13 @@
 #include <alia/kernel/actions/operators.hpp>
 #include <alia/kernel/macros.hpp>
 #include <alia/kernel/signals/basic.hpp>
+#include <alia/kernel/signals/lambdas.hpp>
 #include <alia/kernel/signals/state.hpp>
 #include <alia/shell/app.h>
 #include <alia/ui/layout/api.hpp>
 #include <alia/ui/library.hpp>
 #include <alia/ui/text.hpp>
 
-#include <cmath>
 #include <cstdio>
 #include <utility>
 
@@ -43,7 +43,6 @@ struct demo_app
     alia_ui_system* ui = nullptr;
     bool dark_mode = true;
     float hue_deg = 215.f;
-    bool palette_dirty = false;
 };
 
 static demo_app g_app{};
@@ -53,15 +52,21 @@ regenerate_demo_palette(demo_app& app)
 {
     alia_palette_recipe recipe = alia_palette_recipe_default();
     alia_palette_recipe_seed_hue(&recipe, app.hue_deg);
+    alia_palette palette = alia_ui_style_environment(app.ui)->palette;
     alia_palette_generate(
-        &alia_ui_style_environment(app.ui)->palette,
+        &palette,
         &recipe,
         app.dark_mode ? ALIA_UI_DARK_MODE : ALIA_UI_LIGHT_MODE);
-    // Note that style defaults must not be regenerated here. This runs inside
-    // a UI pass, and generating defaults is only safe while the system is
-    // idle. A palette change only requires a repaint.
-    alia_ui_paint_changed(app.ui);
-    alia_ui_mark_dirty(app.ui);
+    alia_ui_set_palette(app.ui, &palette);
+}
+
+// Set the seed hue of `app` and regenerate its palette. Like the palette
+// setter, this runs between passes (from the controls' actions).
+void
+set_demo_hue(demo_app& app, float hue_deg)
+{
+    app.hue_deg = hue_deg;
+    regenerate_demo_palette(app);
 }
 
 // Draw a rounded color card with a subtle border as a backdrop for `body`,
@@ -185,12 +190,6 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
     auto& app = *static_cast<demo_app*>(user);
     ui_context ctx{raw_ctx};
 
-    if (app.palette_dirty && is_refresh_event(*raw_ctx))
-    {
-        app.palette_dirty = false;
-        regenerate_demo_palette(app);
-    }
-
     alia_palette const& pal = alia_ui_style_environment(app.ui)->palette;
     alia_srgba8 const card_surface
         = alia_palette_color_srgba(&pal, ALIA_STYLE_COLOR_WELL);
@@ -210,7 +209,18 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
     auto check_b = use_state(ctx, false);
     auto radio_sel = use_state(ctx, 0);
     auto bar_level = use_state(ctx, 65.0);
-    auto hue_sig = use_state(ctx, 215.0);
+    // The theme controls are bound to the app's theme, and their writes run
+    // after the pass, so they can set the palette directly.
+    demo_app* const a = &app;
+    auto dark_mode = lambda_binding(
+        [a] { return a->dark_mode; },
+        [a](bool value) {
+            a->dark_mode = value;
+            regenerate_demo_palette(*a);
+        });
+    auto hue = lambda_binding(
+        [a] { return double(a->hue_deg); },
+        [a](double value) { set_demo_hue(*a, float(value)); });
 
     column(ctx, GROW, [&] {
         alia_edge_offsets const outer_pad
@@ -224,20 +234,11 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                 card_panel(ctx, card_surface, card_border, 12.f, [&] {
                     heading(ctx, "Theme and color");
                     row(ctx, gap(12.f), FILL_X, [&] {
-                        auto dark_state = use_state(ctx, true);
-                        toggle_switch(ctx, dark_state, CENTER_Y);
-                        if (read_signal(dark_state) != app.dark_mode)
-                        {
-                            app.dark_mode = read_signal(dark_state);
-                            app.palette_dirty = true;
-                        }
+                        toggle_switch(ctx, dark_mode, CENTER_Y);
 
                         button(
                             ctx,
-                            (hue_sig <<= 215.0, callback([&] {
-                                 app.hue_deg = 215.f;
-                                 app.palette_dirty = true;
-                             })),
+                            callback([a] { set_demo_hue(*a, 215.f); }),
                             CENTER_Y,
                             button_variant{.chrome = button_chrome::filled},
                             [&] {
@@ -247,10 +248,7 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
 
                         button(
                             ctx,
-                            (hue_sig <<= 340.0, callback([&] {
-                                 app.hue_deg = 340.f;
-                                 app.palette_dirty = true;
-                             })),
+                            callback([a] { set_demo_hue(*a, 340.f); }),
                             CENTER_Y,
                             button_variant{.chrome = button_chrome::outline},
                             [&] {
@@ -260,10 +258,7 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
 
                         button(
                             ctx,
-                            (hue_sig <<= 145.0, callback([&] {
-                                 app.hue_deg = 145.f;
-                                 app.palette_dirty = true;
-                             })),
+                            callback([a] { set_demo_hue(*a, 145.f); }),
                             CENTER_Y,
                             button_variant{.chrome = button_chrome::gradient},
                             [&] {
@@ -272,15 +267,7 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                             });
                     });
 
-                    slider(ctx, hue_sig, 0.0, 360.0, 1.0, FILL_X);
-                    if (std::fabs(
-                            static_cast<float>(read_signal(hue_sig))
-                            - app.hue_deg)
-                        > 0.25f)
-                    {
-                        app.hue_deg = static_cast<float>(read_signal(hue_sig));
-                        app.palette_dirty = true;
-                    }
+                    slider(ctx, hue, 0.0, 360.0, 1.0, FILL_X);
                 });
 
                 // Interactive controls + animated collapsible section.

@@ -8,6 +8,7 @@
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/impl/events.hpp>
 #include <alia/impl/kernel/animation.hpp>
@@ -82,19 +83,23 @@ render_toggle_switch(
     float const dot_x_logical = alia_lerp(
         style->dot_center_x_off, style->dot_center_x_on, toggle_position);
 
-    alia_srgba8 const off_dot_rgba = alia_responsive_color_program_resolve(
-        env, style->steps, &style->off_dot, interaction_status);
-    alia_srgba8 const on_dot_rgba = alia_responsive_color_program_resolve(
-        env, style->steps, &style->on_dot, interaction_status);
+    alia_srgba8 const off_dot_rgba
+        = alia_responsive_color_program_resolve_active(
+            ctx, style->steps, &style->off_dot, interaction_status);
+    alia_srgba8 const on_dot_rgba
+        = alia_responsive_color_program_resolve_active(
+            ctx, style->steps, &style->on_dot, interaction_status);
     alia_srgb8 const dot_color = alia_lerp_srgb8_via_oklch(
         alia_srgb8_make(off_dot_rgba.r, off_dot_rgba.g, off_dot_rgba.b),
         alia_srgb8_make(on_dot_rgba.r, on_dot_rgba.g, on_dot_rgba.b),
         toggle_position);
 
-    alia_srgba8 const off_track_rgba = alia_responsive_color_program_resolve(
-        env, style->steps, &style->off_track, interaction_status);
-    alia_srgba8 const on_track_rgba = alia_responsive_color_program_resolve(
-        env, style->steps, &style->on_track, interaction_status);
+    alia_srgba8 const off_track_rgba
+        = alia_responsive_color_program_resolve_active(
+            ctx, style->steps, &style->off_track, interaction_status);
+    alia_srgba8 const on_track_rgba
+        = alia_responsive_color_program_resolve_active(
+            ctx, style->steps, &style->on_track, interaction_status);
     alia_srgb8 const track_color = alia_lerp_srgb8_via_oklch(
         alia_srgb8_make(off_track_rgba.r, off_track_rgba.g, off_track_rgba.b),
         alia_srgb8_make(on_track_rgba.r, on_track_rgba.g, on_track_rgba.b),
@@ -118,8 +123,8 @@ render_toggle_switch(
     float const drop = alia_px(ctx, 1.f);
     alia_srgba8 const shadow = alia_srgba8_from_srgb8_alpha(
         dot_color,
-        (uint8_t) (alia_style_overlay_alpha(
-                       env,
+        (uint8_t) (alia_palette_overlay_alpha(
+                       alia_palette_active(ctx),
                        ALIA_STYLE_COLOR_TEXT,
                        alia_style_var(env, ALIA_STYLE_VAR_GLOW_L))
                        * 255.f
@@ -151,7 +156,8 @@ render_toggle_switch(
             alia_z(ctx, ALIA_Z_PLANE_ACCENT),
             dot_center,
             alia_px(ctx, style->highlight_radius),
-            alia_color_program_resolve(env, style->steps, style->highlight));
+            alia_color_program_resolve_active(
+                ctx, style->steps, style->highlight));
     }
 
     // The flares use the parts after the toggle switch's own (0 to 3).

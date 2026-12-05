@@ -3,8 +3,8 @@
 #include <alia/abi/kernel/routing.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/input/elements.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/palette_generation.h>
 
 template<class Content>
 void
@@ -49,21 +49,23 @@ panel(
     });
 }
 
-// Temporarily elevate the active palette toward TEXT for `content`.
-//
-// Note that this writes the elevated palette into the root style environment
-// while `content` runs. Text and focus colors aren't re-resolved, and an early
-// exit would leave the palette elevated. This is a stopgap until scoped
-// palettes exist (see docs/design/style_environment.md).
+// Make an elevated version of the active palette active for `content`.
+// (This is a sandbox stand-in for the C++ form of scoped palettes, which
+// hasn't been designed yet.)
 template<class Content>
 void
 with_elevated_palette(ui_context ctx, float delta_l, Content&& content)
 {
-    alia_palette* palette = &alia_ctx_style(ctx)->environment->palette;
-    alia_palette const base = *palette;
-    alia_palette_elevate(palette, &base, delta_l);
+    alia_palette_push_elevated(ctx, delta_l);
+    struct pop_on_exit
+    {
+        ui_context ctx;
+        ~pop_on_exit()
+        {
+            alia_palette_pop(ctx);
+        }
+    } const pop{ctx};
     std::forward<Content>(content)();
-    *palette = base;
 }
 
 // Draw a panel that's raised one step above the active surface, with its
@@ -77,8 +79,7 @@ raised_panel(ui_context ctx, layout_flag_set flags, Content&& content)
             ctx,
             0,
             alia_palette_color_srgb(
-                &alia_ctx_style(ctx)->environment->palette,
-                ALIA_STYLE_COLOR_SURFACE),
+                alia_palette_active(ctx), ALIA_STYLE_COLOR_SURFACE),
             flags,
             std::forward<Content>(content));
     });

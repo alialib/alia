@@ -83,8 +83,7 @@ embed_controller(void* /*user*/, alia_ui_context* ctx)
     {
         alia_vec2i const size = alia_ui_surface_get_size(alia_ctx_system(ctx));
         alia_srgba8 const bg = alia_srgba8_from_srgb8(alia_palette_color_srgb(
-            &alia_ctx_style(ctx)->environment->palette,
-            ALIA_STYLE_COLOR_SURFACE));
+            alia_palette_active(ctx), ALIA_STYLE_COLOR_SURFACE));
         alia_draw_box(
             ctx,
             {base_id, 0},
@@ -100,8 +99,7 @@ embed_controller(void* /*user*/, alia_ui_context* ctx)
             char const* const label = "Hello GLFW+GL";
             alia_srgba8 const text_color
                 = alia_srgba8_from_srgb8(alia_palette_color_srgb(
-                    &alia_ctx_style(ctx)->environment->palette,
-                    ALIA_STYLE_COLOR_TEXT));
+                    alia_palette_active(ctx), ALIA_STYLE_COLOR_TEXT));
             alia_msdf_draw_text(
                 g_text_engine,
                 ctx,
@@ -211,9 +209,9 @@ main()
     {
         alia_palette_recipe recipe = alia_palette_recipe_default();
         alia_palette_recipe_seed_color(&recipe, {70, 140, 255});
-        alia_palette_generate(
-            &g_ui->styling.environment.palette, &recipe, ALIA_UI_DARK_MODE);
-        alia_ui_paint_changed(g_ui);
+        alia_palette palette = alia_ui_style_environment(g_ui)->palette;
+        alia_palette_generate(&palette, &recipe, ALIA_UI_DARK_MODE);
+        alia_ui_set_palette(g_ui, &palette);
     }
 
     alia_struct_spec const renderer_spec = alia_gl_renderer_object_spec();

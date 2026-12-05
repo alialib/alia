@@ -9,6 +9,7 @@
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/styling/paint.h>
 #include <alia/impl/events.hpp>
@@ -59,7 +60,6 @@ render_checkbox(
     alia_checkbox_style const* style,
     alia_instance_id base_id)
 {
-    alia_style_environment const* env = alia_ctx_style(ctx)->environment;
     alia_vec2f const center = checkbox_center(placement);
     alia_box const box = checkbox_box(ctx, placement, style);
 
@@ -67,10 +67,10 @@ render_checkbox(
         = (interaction_status & ALIA_INTERACTION_STATUS_DISABLED) != 0;
     alia_checkbox_state_style const* state_style
         = checked ? &style->checked : &style->unchecked;
-    alia_srgba8 const outline = alia_responsive_color_program_resolve(
-        env, style->steps, &state_style->outline, interaction_status);
-    alia_srgba8 const fill = alia_responsive_color_program_resolve(
-        env, style->steps, &state_style->fill, interaction_status);
+    alia_srgba8 const outline = alia_responsive_color_program_resolve_active(
+        ctx, style->steps, &state_style->outline, interaction_status);
+    alia_srgba8 const fill = alia_responsive_color_program_resolve_active(
+        ctx, style->steps, &state_style->fill, interaction_status);
 
     alia_draw_box(
         ctx,
@@ -84,8 +84,8 @@ render_checkbox(
 
     if (!disabled)
     {
-        alia_srgba8 flare_rgba
-            = alia_color_program_resolve(env, style->steps, style->highlight);
+        alia_srgba8 flare_rgba = alia_color_program_resolve_active(
+            ctx, style->steps, style->highlight);
         flare_rgba.a = 255;
         alia_srgb8 const flare_srgb
             = alia_srgb8_make(flare_rgba.r, flare_rgba.g, flare_rgba.b);
@@ -106,8 +106,9 @@ render_checkbox(
 
     if (checkmark_opacity > 0.f)
     {
-        alia_srgba8 checkmark_color = alia_responsive_color_program_resolve(
-            env, style->steps, &style->checkmark, interaction_status);
+        alia_srgba8 checkmark_color
+            = alia_responsive_color_program_resolve_active(
+                ctx, style->steps, &style->checkmark, interaction_status);
         checkmark_color.a
             = uint8_t(float(checkmark_color.a) * checkmark_opacity);
         float const side = alia_px(ctx, style->checkmark_size);
@@ -132,7 +133,8 @@ render_checkbox(
             alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
             center,
             alia_px(ctx, style->highlight_radius),
-            alia_color_program_resolve(env, style->steps, style->highlight));
+            alia_color_program_resolve_active(
+                ctx, style->steps, style->highlight));
     }
 }
 

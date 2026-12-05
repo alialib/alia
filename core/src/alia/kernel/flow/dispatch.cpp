@@ -108,11 +108,14 @@ invoke_controller(ui_system& sys, event_traversal& events)
     // error that triggers an assertion.
     ctx.style.text.font
         = alia_ui_default_font(&sys, sys.platform.root_surface_kind);
-    // Initialize text and focus colors from palette roles.
-    ctx.style.text.color = alia_palette_color_srgba(
-        &sys.styling.environment.palette, ALIA_STYLE_COLOR_TEXT);
-    ctx.style.focus.color = alia_palette_color_srgba(
-        &sys.styling.environment.palette, ALIA_STYLE_COLOR_FOCUS);
+    // The root palette starts out active, and the text and focus colors are
+    // initialized from its roles.
+    ctx.style.palette = &sys.styling.environment.palette;
+    ctx.style.palette_serial = sys.styling.palette_serial;
+    ctx.style.text.color
+        = alia_palette_color_srgba(ctx.style.palette, ALIA_STYLE_COLOR_TEXT);
+    ctx.style.focus.color
+        = alia_palette_color_srgba(ctx.style.palette, ALIA_STYLE_COLOR_FOCUS);
     alia_style_apply_seeds(&ctx.style, &sys.styling.environment.seeds);
     ctx.style.environment = &sys.styling.environment;
     ctx.input = &sys.input;
@@ -126,7 +129,9 @@ invoke_controller(ui_system& sys, event_traversal& events)
         &sys.kernel.substrate.root_anchor,
         &sys.kernel.substrate.root_block_spec);
 
+    sys.in_pass = true;
     sys.controller.fn(sys.controller.user_data, &ctx);
+    sys.in_pass = false;
 
     sys.kernel.substrate.root_block_spec
         = alia_substrate_end_block(alia_ctx_kernel(&ctx));

@@ -70,23 +70,25 @@ alia_ui_get_magnification(alia_ui_system* ui);
 void
 alia_ui_set_deactivation_log_capacity(alia_ui_system* ui, uint32_t capacity);
 
-// Record that `ui`'s metrics inputs have changed.
-// The next pass will see a new paint ID.
-void
-alia_ui_metrics_changed(alia_ui_system* ui);
-
-// Record that `ui`'s paint inputs have changed.
-// The next pass will see a new paint ID.
-void
-alia_ui_paint_changed(alia_ui_system* ui);
-
 // Get the style environment of `ui` (its palette, style variables and seeds).
-// TODO: Not this!
-// It can be modified directly, but after changing it, call
-// `alia_ui_paint_changed` so that the next pass sees the change. Note that the
-// environment is owned by `ui` and lives as long as it does.
-alia_style_environment*
-alia_ui_style_environment(alia_ui_system* ui);
+// Change it through `alia_ui_set_palette` and `alia_ui_set_style_var`. Note
+// that the environment is owned by `ui` and lives as long as it does.
+alia_style_environment const*
+alia_ui_style_environment(alia_ui_system const* ui);
+
+// Set the root palette of `ui` to a copy of `palette`. If this changes it, the
+// root palette gets a new serial, the next pass sees a new paint ID, and `ui`
+// is marked dirty (so that it's refreshed before the next input event or
+// draw). This must not be called during a pass. (Changes from inside the UI
+// belong in actions or other effects.)
+void
+alia_ui_set_palette(alia_ui_system* ui, alia_palette const* palette);
+
+// Set style var `index` of `ui` to `value`. If this changes it, the next pass
+// sees a new paint ID, and `ui` is marked dirty. This must not be called
+// during a pass.
+void
+alia_ui_set_style_var(alia_ui_system* ui, uint8_t index, float value);
 
 ALIA_EXTERN_C_END
 

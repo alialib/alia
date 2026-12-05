@@ -52,6 +52,13 @@ struct color_stack
     uint8_t depth = 0;
 };
 
+// palette and vars that a program is resolved against
+struct program_inputs
+{
+    alia_palette const* palette;
+    float const* vars;
+};
+
 struct float_stack
 {
     float slots[ALIA_COLOR_FLOAT_STACK_DEPTH]{};
@@ -59,13 +66,19 @@ struct float_stack
 };
 
 alia_oklch
-color_oklch(alia_style_environment const* env, uint8_t slot)
+color_oklch(program_inputs const* env, uint8_t slot)
 {
-    return env->palette.colors[slot < ALIA_STYLE_COLOR_COUNT ? slot : 0];
+    return env->palette->colors[slot < ALIA_STYLE_COLOR_COUNT ? slot : 0];
+}
+
+float
+var_value(program_inputs const* env, uint8_t slot)
+{
+    return slot < ALIA_STYLE_VAR_COUNT ? env->vars[slot] : 0.f;
 }
 
 stacked_color
-slot_color(alia_style_environment const* env, uint8_t slot)
+slot_color(program_inputs const* env, uint8_t slot)
 {
     return {color_oklch(env, slot), 1.f};
 }
@@ -145,7 +158,7 @@ bool
 prefer_upward(
     alia_oklch working,
     alia_oklch against,
-    alia_style_environment const* env,
+    program_inputs const* env,
     alia_color_l_direction direction)
 {
     switch (direction)
@@ -189,7 +202,7 @@ ensure_contrast(
     alia_oklch* working,
     alia_oklch against,
     float target,
-    alia_style_environment const* env,
+    program_inputs const* env,
     alia_color_l_direction direction,
     alia_color_contrast_constraint constraint)
 {
@@ -292,7 +305,7 @@ channel_set(stacked_color* value, alia_color_channel channel, float x)
 
 void
 eval_span(
-    alia_style_environment const* env,
+    program_inputs const* env,
     alia_color_program_step const* steps,
     uint16_t offset,
     uint8_t count,
@@ -308,7 +321,7 @@ eval_span(
                 push_color(colors, slot_color(env, step->u8));
                 break;
             case ALIA_COLOR_OP_LOAD_VAR:
-                push_float(floats, alia_style_var(env, step->u8));
+                push_float(floats, var_value(env, step->u8));
                 break;
             case ALIA_COLOR_OP_IMMEDIATE:
                 push_float(floats, step->f);
@@ -470,7 +483,7 @@ eval_span(
 
 stacked_color
 eval_program(
-    alia_style_environment const* env,
+    program_inputs const* env,
     alia_color_program_step const* steps,
     uint16_t offset,
     uint8_t count,
@@ -624,27 +637,32 @@ alia_color_program_materialize(
 
 alia_srgba8
 alia_color_program_resolve(
-    alia_style_environment const* env,
+    alia_palette const* palette,
+    float const* vars,
     alia_color_program_step const* steps,
     alia_color_program_ref ref)
 {
-    ALIA_ASSERT(env);
+    ALIA_ASSERT(palette && vars);
     ALIA_ASSERT(steps || ref.count == 0);
+    program_inputs const inputs{palette, vars};
     stacked_color const result
-        = eval_program(env, steps, ref.offset, ref.count, nullptr);
+        = eval_program(&inputs, steps, ref.offset, ref.count, nullptr);
     return emit_srgba(result);
 }
 
 alia_srgba8
 alia_responsive_color_program_resolve(
-    alia_style_environment const* env,
+    alia_palette const* palette,
+    float const* vars,
     alia_color_program_step const* steps,
     alia_responsive_color_program const* color,
     uint8_t status)
 {
-    ALIA_ASSERT(env);
+    ALIA_ASSERT(palette && vars);
     ALIA_ASSERT(color);
     ALIA_ASSERT(steps || color->rest.count == 0);
+    program_inputs const inputs{palette, vars};
+    program_inputs const* const env = &inputs;
     stacked_color result = eval_program(
         env, steps, color->rest.offset, color->rest.count, nullptr);
 

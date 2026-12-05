@@ -638,24 +638,38 @@ swatches, then per-widget colors. Much of this exists (style seeds, palette
 generation, color programs and the style catalog).
 
 - [ ] Add palette switching to the sample shell's controls. [art:r1]
-- [ ] Replace direct writes to the style environment with a setter that does
+- [x] Replace direct writes to the style environment with a setter that does
       its own invalidation (including marking the UI dirty and taking a new
       palette serial when the palette changes), and move the sandboxes' in-pass
       theme changes into actions (see
-      [style_environment.md](style_environment.md)). [cleanup] {discuss}
-- [ ] Add scoped palettes, as designed in "Scoped palettes" in
+      [style_environment.md](style_environment.md)). (This became
+      `alia_ui_set_palette` and `alia_ui_set_style_var`.) [cleanup]
+- [ ] Give the style seeds a setter of their own, so that
+      `alia_style_generate_defaults` only regenerates the defaults (see
+      [style_environment.md](style_environment.md)). [cleanup]
+- [x] Add scoped palettes, as designed in "Scoped palettes" in
       [style_environment.md](style_environment.md). [cleanup]
-  - [ ] Add palette serials, taken from a counter in the UI system.
-  - [ ] Hold the active palette and its serial in the style context, separate
+  - [x] Add palette serials, taken from a counter in the UI system.
+  - [x] Hold the active palette and its serial in the style context, separate
         from the environment, and make the context's environment pointer
         const.
-  - [ ] Make color programs resolve against a palette and the vars instead of
+  - [x] Make color programs resolve against a palette and the vars instead of
         an environment, and update the call sites.
-  - [ ] Add `alia_palette_push`, `alia_palette_pop`, `alia_palette_active`,
+  - [x] Add `alia_palette_push`, `alia_palette_pop`, `alia_palette_active`,
         `alia_palette_active_serial` and `alia_palette_new_serial`.
-  - [ ] Add `alia_palette_push_elevated`, caching the elevated palette in the
+  - [x] Add `alia_palette_push_elevated`, caching the elevated palette in the
         substrate and updating it only on refresh passes.
-  - [ ] Replace `with_elevated_palette` and `raised_panel` in the sandboxes.
+  - [x] Replace `with_elevated_palette` and `raised_panel` in the sandboxes.
+- [x] Remove the stopgap that has `alia_ui_paint_changed` give the root
+      palette a new serial once the root setter exists (see above). [cleanup]
+- [ ] Cache resolved styles, as proposed in
+      [resolved_styles.md](resolved_styles.md): resolved style types and
+      resolvers for each style slot, a cache layer for each palette scope,
+      overrides, and an optional resolved style parameter on widgets.
+      [cleanup] {discuss}
+- [ ] Decide on the C++ form of scoped palettes. The sandboxes'
+      `with_elevated_palette` (in `sandboxes/common/panel.h`) is a stand-in.
+      [cleanup] {discuss}
 - [ ] Let the style system describe itself (the names, types and defaults of
       a style's fields and which color program each comes from), for the
       widget pages of the docs app. {discuss}
