@@ -79,7 +79,7 @@ void
 the_ui(ui_context ctx)
 {
     alia_srgba8 const ink = alia_palette_color_srgba(
-        &alia_ctx_style(ctx)->environment->palette, ALIA_STYLE_COLOR_TEXT);
+        alia_palette_active(ctx), ALIA_STYLE_COLOR_TEXT);
     column(ctx, GROW | margin(24), [&] {
         emit_text(ctx, "External nest smoke", &heading_font, ink);
 
@@ -142,9 +142,9 @@ main()
 
     alia_palette_recipe recipe = alia_palette_recipe_default();
     alia_palette_recipe_seed_color(&recipe, hex_color("94c1fd"));
-    alia_palette_generate(
-        &the_system->styling.environment.palette, &recipe, ALIA_UI_DARK_MODE);
-    alia_ui_paint_changed(the_system);
+    alia_palette palette = alia_ui_style_environment(the_system)->palette;
+    alia_palette_generate(&palette, &recipe, ALIA_UI_DARK_MODE);
+    alia_ui_set_palette(the_system, &palette);
     alia_style_generate_defaults(the_system, nullptr);
 
     alia_app_run_loop(&config, &app);

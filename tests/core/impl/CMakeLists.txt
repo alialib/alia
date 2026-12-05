@@ -8,6 +8,7 @@ add_executable(test_core_impl
     ui/drawing/test_batching.cpp
     ui/library/test_scrolling.cpp
     ui/styling/test_responsive_color.cpp
+    ui/styling/test_scoped_palettes.cpp
     ui/system/test_timers.cpp
     ui/text/test_text.cpp)
 target_link_libraries(test_core_impl PRIVATE alia_core alia_ui_test_rig)

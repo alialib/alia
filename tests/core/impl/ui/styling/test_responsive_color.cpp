@@ -32,7 +32,7 @@ resolve_env(
     alia_ui_lightness_mode mode = ALIA_UI_DARK_MODE)
 {
     alia_style_environment env = make_env(palette, mode);
-    return alia_color_program_resolve(&env, steps, ref);
+    return alia_color_program_resolve(&env.palette, env.vars, steps, ref);
 }
 
 TEST_CASE("button chrome uses color programs")
@@ -325,10 +325,10 @@ TEST_CASE("highlight alpha follows surface and accent")
     alia_style_environment dark_env = make_env(dark, ALIA_UI_DARK_MODE);
 
     float const highlight_l = 0.05f;
-    float const light_a = alia_style_overlay_alpha(
-        &light_env, ALIA_STYLE_COLOR_PRIMARY, highlight_l);
-    float const dark_a = alia_style_overlay_alpha(
-        &dark_env, ALIA_STYLE_COLOR_PRIMARY, highlight_l);
+    float const light_a = alia_palette_overlay_alpha(
+        &light_env.palette, ALIA_STYLE_COLOR_PRIMARY, highlight_l);
+    float const dark_a = alia_palette_overlay_alpha(
+        &dark_env.palette, ALIA_STYLE_COLOR_PRIMARY, highlight_l);
     CHECK(light_a > 0.f);
     CHECK(dark_a > 0.f);
 
@@ -344,14 +344,18 @@ TEST_CASE("highlight alpha follows surface and accent")
         = alia_color_program_emitter_steps(&emitter);
 
     CHECK(
-        alia_color_program_resolve(&light_env, steps, prog).a
+        alia_color_program_resolve(
+            &light_env.palette, light_env.vars, steps, prog)
+            .a
         == (uint8_t) (light_a * 255.f + 0.5f));
     CHECK(
-        alia_color_program_resolve(&dark_env, steps, prog).a
+        alia_color_program_resolve(
+            &dark_env.palette, dark_env.vars, steps, prog)
+            .a
         == (uint8_t) (dark_a * 255.f + 0.5f));
 }
 
-TEST_CASE("style overlay alpha caps step to L headroom")
+TEST_CASE("palette overlay alpha caps step to L headroom")
 {
     alia_style_environment env{};
     env.palette.colors[ALIA_STYLE_COLOR_SURFACE]
@@ -361,8 +365,8 @@ TEST_CASE("style overlay alpha caps step to L headroom")
 
     // Narrow headroom: style policy caps step to half the gap so coverage
     // stays soft instead of clamping opaque.
-    float const capped
-        = alia_style_overlay_alpha(&env, ALIA_STYLE_COLOR_PRIMARY, 0.05f);
+    float const capped = alia_palette_overlay_alpha(
+        &env.palette, ALIA_STYLE_COLOR_PRIMARY, 0.05f);
     CHECK(capped > 0.f);
     CHECK(capped < 200.f / 255.f);
     CHECK(capped < alia_oklch_overlay_alpha(0.60f, 0.64f, 0.05f));
@@ -506,7 +510,8 @@ TEST_CASE("match and inverse use palette floats along SURFACE to TEXT")
 
     auto l_of = [&](alia_style_environment const& env,
                     alia_color_program_ref ref) {
-        alia_srgba8 const rgba = alia_color_program_resolve(&env, steps, ref);
+        alia_srgba8 const rgba
+            = alia_color_program_resolve(&env.palette, env.vars, steps, ref);
         return alia_oklch_from_srgb8(alia_srgb8_make(rgba.r, rgba.g, rgba.b))
             .l;
     };
@@ -576,7 +581,10 @@ TEST_CASE("solid on-color is white or black vs the fill")
 
     alia_style_environment env = make_env(palette);
     alia_srgba8 const rgba = alia_color_program_resolve(
-        &env, alia_color_program_emitter_steps(&emitter), label);
+        &env.palette,
+        env.vars,
+        alia_color_program_emitter_steps(&emitter),
+        label);
     alia_oklch const ink
         = alia_oklch_from_srgb8(alia_srgb8_make(rgba.r, rgba.g, rgba.b));
     CHECK(ink.l > 0.85f);
@@ -586,7 +594,10 @@ TEST_CASE("solid on-color is white or black vs the fill")
     palette.colors[ALIA_STYLE_COLOR_TEXT] = alia_oklch_make(0.15f, 0.02f, 0.f);
     env.palette = palette;
     alia_srgba8 const light_rgba = alia_color_program_resolve(
-        &env, alia_color_program_emitter_steps(&emitter), label);
+        &env.palette,
+        env.vars,
+        alia_color_program_emitter_steps(&emitter),
+        label);
     alia_oklch const light_ink = alia_oklch_from_srgb8(
         alia_srgb8_make(light_rgba.r, light_rgba.g, light_rgba.b));
     CHECK(light_ink.l < 0.05f);

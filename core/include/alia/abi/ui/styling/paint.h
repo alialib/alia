@@ -24,7 +24,8 @@ typedef struct alia_resolved_box_paint
 // `px_scale` converts logical border width to physical px.
 static inline alia_resolved_box_paint
 alia_responsive_box_paint_program_resolve(
-    alia_style_environment const* env,
+    alia_palette const* palette,
+    float const* vars,
     alia_color_program_step const* steps,
     alia_responsive_box_paint_program const* paint,
     uint8_t status,
@@ -32,13 +33,13 @@ alia_responsive_box_paint_program_resolve(
 {
     alia_resolved_box_paint out;
     out.fill = alia_responsive_color_program_resolve(
-        env, steps, &paint->fill, status);
+        palette, vars, steps, &paint->fill, status);
     out.fill_end = alia_responsive_color_program_resolve(
-        env, steps, &paint->fill_end, status);
+        palette, vars, steps, &paint->fill_end, status);
     out.border = alia_responsive_color_program_resolve(
-        env, steps, &paint->border, status);
+        palette, vars, steps, &paint->border, status);
     out.border_end = alia_responsive_color_program_resolve(
-        env, steps, &paint->border_end, status);
+        palette, vars, steps, &paint->border_end, status);
     out.gradient = paint->gradient;
     out.angle = paint->angle;
     out.border_width = paint->border_width * px_scale;

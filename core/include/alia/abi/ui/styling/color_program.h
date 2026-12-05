@@ -13,10 +13,12 @@
 // keeps chrome live with palette and var changes without regenerating every
 // style blob.
 //
-// The environment (`alia_style_environment`) supplies two loadable tables:
-// palette colors (`LOAD_COLOR`) and style vars (`LOAD_VAR`). Seeds are also
-// part of the environment but have no load opcode - generators bake
-// seed-driven sizes as immediates or style fields instead.
+// Programs are resolved against two loadable tables: the colors of a palette
+// (`LOAD_COLOR`) and the style vars (`LOAD_VAR`). Within a pass, the palette
+// is normally the active one (`alia_palette_active`), which isn't necessarily
+// the palette in the style environment, and the vars come from the style
+// environment. Seeds are also part of the environment but have no load opcode
+// - generators bake seed-driven sizes as immediates or style fields instead.
 //
 // Evaluation is a postfix stack machine with a color stack and a float stack.
 // The color top-of-stack (TOS) is the value under construction. Each color is
@@ -33,7 +35,7 @@
 // (`alia_responsive_color_program`). Continuations run with the rest result
 // already on the color stack, so hover/active/disabled can be short deltas.
 // Resolve APIs evaluate rest (and the continuation for a widget status)
-// against the environment and return opaque sRGBA for drawing.
+// against a palette and the vars and return opaque sRGBA for drawing.
 
 ALIA_EXTERN_C_BEGIN
 
@@ -583,7 +585,8 @@ alia_responsive_box_paint_program_gradient(
 // Resolve `rest` then optional continuation for `status` against `steps`.
 alia_srgba8
 alia_responsive_color_program_resolve(
-    struct alia_style_environment const* env,
+    alia_palette const* palette,
+    float const* vars,
     alia_color_program_step const* steps,
     alia_responsive_color_program const* color,
     uint8_t status);
@@ -591,7 +594,8 @@ alia_responsive_color_program_resolve(
 // Resolve a single program span (no continuation).
 alia_srgba8
 alia_color_program_resolve(
-    struct alia_style_environment const* env,
+    alia_palette const* palette,
+    float const* vars,
     alia_color_program_step const* steps,
     alia_color_program_ref ref);
 

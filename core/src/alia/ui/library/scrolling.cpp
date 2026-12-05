@@ -17,6 +17,7 @@
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/utilities.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/system/platform.h>
 #include <alia/impl/base/arena.hpp>
@@ -959,12 +960,11 @@ alia_scrollbar_paint(
     if (scrollbar->visibility <= 0.f)
         return;
 
-    alia_style_environment const* env = alia_ctx_style(ctx)->environment;
     // Resolve `color` for `status`, faded by the scrollbar's visibility.
     auto resolve = [&](alia_responsive_color_program const& color,
                        alia_interaction_status_t status) {
-        alia_srgba8 c = alia_responsive_color_program_resolve(
-            env, style->steps, &color, status);
+        alia_srgba8 c = alia_responsive_color_program_resolve_active(
+            ctx, style->steps, &color, status);
         c.a = static_cast<uint8_t>(c.a * scrollbar->visibility + 0.5f);
         return c;
     };
@@ -1105,11 +1105,10 @@ alia_scroll_view_begin(
               != 0;
     if (use_platform_scrollbars)
     {
-        alia_style_environment const* env = alia_ctx_style(ctx)->environment;
-        platform_scrollbars.thumb
-            = alia_color_program_resolve(env, style->steps, style->thumb.rest);
-        platform_scrollbars.track
-            = alia_color_program_resolve(env, style->steps, style->track.rest);
+        platform_scrollbars.thumb = alia_color_program_resolve_active(
+            ctx, style->steps, style->thumb.rest);
+        platform_scrollbars.track = alia_color_program_resolve_active(
+            ctx, style->steps, style->track.rest);
     }
 
     alia_scroll_region_config const config = {

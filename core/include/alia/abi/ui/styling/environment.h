@@ -36,10 +36,12 @@ enum
     ALIA_STYLE_COLORS(ALIA_STYLE_COLOR_ENUM_X)
 #undef ALIA_STYLE_COLOR_ENUM_X
         ALIA_STYLE_COLOR_CORE_COUNT,
-    ALIA_STYLE_COLOR_APP_BEGIN = 64,
+    ALIA_STYLE_COLOR_APP_BEGIN = 16,
 };
 
-#define ALIA_STYLE_COLOR_COUNT 128
+// Every palette carries all of its slots (and derived palettes are full
+// copies), so this is kept small.
+#define ALIA_STYLE_COLOR_COUNT 64
 
 // where a style recipe takes a single OKLCH channel from
 typedef uint8_t alia_style_channel_source_t;
@@ -264,16 +266,16 @@ alia_style_lightness_mode(alia_style_environment const* env)
     return alia_palette_lightness_mode(&env->palette);
 }
 
-// Return soft overlay coverage for `fg_slot` over SURFACE using `l_step`.
-// Caps `l_step` to half of `|fg_l - bg_l|` so elevated surfaces cannot force
-// opaque coverage, then delegates to `alia_oklch_overlay_alpha`.
+// Return soft overlay coverage for `fg_slot` over SURFACE in `p` using
+// `l_step`. Caps `l_step` to half of `|fg_l - bg_l|` so elevated surfaces
+// cannot force opaque coverage, then delegates to `alia_oklch_overlay_alpha`.
 static inline float
-alia_style_overlay_alpha(
-    alia_style_environment const* env, uint8_t fg_slot, float l_step)
+alia_palette_overlay_alpha(
+    alia_palette const* p, uint8_t fg_slot, float l_step)
 {
     alia_oklch const bg
-        = alia_style_color_oklch(env, ALIA_STYLE_COLOR_SURFACE);
-    alia_oklch const fg = alia_style_color_oklch(env, fg_slot);
+        = alia_palette_color_oklch(p, ALIA_STYLE_COLOR_SURFACE);
+    alia_oklch const fg = alia_palette_color_oklch(p, fg_slot);
     float step = l_step;
     if (step < 0.f)
         step = 0.f;

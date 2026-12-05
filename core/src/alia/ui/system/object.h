@@ -65,6 +65,11 @@ struct alia_ui_system
     // incremented when paint inputs such as the palette change
     uint64_t paint_revision = 0;
 
+    // whether the controller is running (i.e., a pass is in progress) - Some
+    // (mutating) system APIs are only allowed to be called outside of a pass,
+    // so this is used to check that.
+    bool in_pass = false;
+
     // glyph for each standard icon on each kind of surface
     alia_icon
         standard_icons[ALIA_SURFACE_KIND_COUNT][ALIA_STANDARD_ICON_COUNT]{};

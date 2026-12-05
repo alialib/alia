@@ -4,6 +4,7 @@
 #include <alia/ui/system/work_internal.h>
 #include <alia/ui/trace_internal.h>
 
+#include <alia/abi/kernel/object.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/panic.h>
 #include <alia/abi/ui/input/constants.h>
@@ -17,6 +18,7 @@
 #include <alia/ui/system/object.h>
 
 #include <chrono>
+#include <cstring>
 
 using namespace alia::operators;
 
@@ -226,25 +228,40 @@ alia_ui_set_deactivation_log_capacity(alia_ui_system* ui, uint32_t capacity)
         &ui->kernel.substrate, capacity);
 }
 
-void
-alia_ui_metrics_changed(alia_ui_system* ui)
-{
-    ALIA_ASSERT(ui);
-    ++ui->metrics_revision;
-}
-
-void
-alia_ui_paint_changed(alia_ui_system* ui)
-{
-    ALIA_ASSERT(ui);
-    ++ui->paint_revision;
-}
-
-alia_style_environment*
-alia_ui_style_environment(alia_ui_system* ui)
+alia_style_environment const*
+alia_ui_style_environment(alia_ui_system const* ui)
 {
     ALIA_ASSERT(ui);
     return &ui->styling.environment;
+}
+
+void
+alia_ui_set_palette(alia_ui_system* ui, alia_palette const* palette)
+{
+    ALIA_ASSERT(ui);
+    ALIA_ASSERT(palette);
+    ALIA_ASSERT(!ui->in_pass);
+    alia_palette& root = ui->styling.environment.palette;
+    if (std::memcmp(&root, palette, sizeof(alia_palette)) == 0)
+        return;
+    root = *palette;
+    ui->styling.palette_serial = alia::new_palette_serial(ui->styling);
+    ++ui->paint_revision;
+    alia_kernel_mark_dirty(&ui->kernel);
+}
+
+void
+alia_ui_set_style_var(alia_ui_system* ui, uint8_t index, float value)
+{
+    ALIA_ASSERT(ui);
+    ALIA_ASSERT(index < ALIA_STYLE_VAR_COUNT);
+    ALIA_ASSERT(!ui->in_pass);
+    float& var = ui->styling.environment.vars[index];
+    if (var == value)
+        return;
+    var = value;
+    ++ui->paint_revision;
+    alia_kernel_mark_dirty(&ui->kernel);
 }
 
 alia_platform_ops

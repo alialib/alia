@@ -359,11 +359,12 @@ main()
     {
         alia_palette_recipe recipe = alia_palette_recipe_default();
         alia_palette_recipe_seed_color(&recipe, primary_colors[primary_index]);
+        alia_palette palette = alia_ui_style_environment(the_system)->palette;
         alia_palette_generate(
-            &the_system->styling.environment.palette,
+            &palette,
             &recipe,
             light_theme ? ALIA_UI_LIGHT_MODE : ALIA_UI_DARK_MODE);
-        alia_ui_paint_changed(the_system);
+        alia_ui_set_palette(the_system, &palette);
         alia_style_generate_defaults(the_system, nullptr);
         theme_initialized = true;
     }

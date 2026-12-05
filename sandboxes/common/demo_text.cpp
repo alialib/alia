@@ -32,9 +32,7 @@ fill_resolved_font(
 }
 
 alia_srgba8
-resolve_expr(
-    alia_style_environment const* env,
-    alia::color::color_program_expr const& expr)
+resolve_expr(alia::ui_context ctx, alia::color::color_program_expr const& expr)
 {
     alignas(alia_color_program_step) unsigned char storage[256];
     alia_bump_allocator bump;
@@ -43,8 +41,8 @@ resolve_expr(
     alia_color_program_emitter emitter
         = alia_color_program_emitter_begin(&bump);
     alia_color_program_ref const ref = alia::color::emit(&emitter, expr);
-    return alia_color_program_resolve(
-        env, alia_color_program_emitter_steps(&emitter), ref);
+    return alia_color_program_resolve_active(
+        ctx, alia_color_program_emitter_steps(&emitter), ref);
 }
 
 } // namespace
@@ -130,14 +128,14 @@ demo_ink(alia::ui_context ctx, demo_ink_weight weight)
         expr = expr | strengthen(t);
     else if (t < 0.f)
         expr = expr | weaken(-t);
-    return resolve_expr(alia_ctx_style(ctx)->environment, expr);
+    return resolve_expr(ctx, expr);
 }
 
 alia_srgb8
 demo_surface(alia::ui_context ctx)
 {
     return alia_palette_color_srgb(
-        &alia_ctx_style(ctx)->environment->palette, ALIA_STYLE_COLOR_SURFACE);
+        alia_palette_active(ctx), ALIA_STYLE_COLOR_SURFACE);
 }
 
 alia_srgb8
@@ -145,8 +143,7 @@ demo_raised(alia::ui_context ctx)
 {
     // One WELL-step of elevation toward text (matches default well offset).
     alia_palette elevated;
-    alia_palette_elevate(
-        &elevated, &alia_ctx_style(ctx)->environment->palette, 0.075f);
+    alia_palette_elevate(&elevated, alia_palette_active(ctx), 0.075f);
     return alia_palette_color_srgb(&elevated, ALIA_STYLE_COLOR_SURFACE);
 }
 
@@ -154,9 +151,8 @@ alia_srgb8
 demo_accent_wash(alia::ui_context ctx)
 {
     using namespace alia::color;
-    alia_srgba8 const rgba = resolve_expr(
-        alia_ctx_style(ctx)->environment,
-        sample(primary) | fade(surface, 0.75f, 1.f));
+    alia_srgba8 const rgba
+        = resolve_expr(ctx, sample(primary) | fade(surface, 0.75f, 1.f));
     return alia_srgb8_make(rgba.r, rgba.g, rgba.b);
 }
 
@@ -165,8 +161,7 @@ demo_on_accent_wash(alia::ui_context ctx)
 {
     using namespace alia::color;
     return resolve_expr(
-        alia_ctx_style(ctx)->environment,
-        sample(primary) | match_lightness(text) | scale_chroma(0.6f));
+        ctx, sample(primary) | match_lightness(text) | scale_chroma(0.6f));
 }
 
 void

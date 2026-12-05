@@ -470,7 +470,7 @@ alia_style_generate_defaults(alia_ui_system* ui, alia_style_seeds const* seeds)
 {
     ALIA_ASSERT(ui);
     alia::style_catalog_generate_defaults(ui->styling.styles, seeds);
-    alia_ui_metrics_changed(ui);
+    ++ui->metrics_revision;
 }
 
 void*
