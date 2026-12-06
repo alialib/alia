@@ -1,15 +1,17 @@
 # Roadmap
 
-This document is the single list of planned work for Alia. The policies
-behind it are described in [principles.md](principles.md), and the designs
-that it refers to are in the other design documents.
+This document is the single list of planned work for Alia. It only looks
+forward. It isn't a record of progress (Git history is). The policies behind
+it are described in [principles.md](principles.md), and the designs that it
+refers to are in the other design documents.
 
 ## How to use this document
 
 Every work item is a checkbox. An item can have nested checkboxes as subtasks.
-Check off an item (`- [x]`) in the same change that completes it, so that Git
-history records when it was done. An item with subtasks is done when all of
-its subtasks are. If a change uncovers new work, add it in the same change.
+Delete an item in the same change that completes it. An item with subtasks is
+done when all of its subtasks are. If completing an item settled a decision
+that isn't obvious from the code, record it in the relevant design document,
+not here. If a change uncovers new work, add it in the same change.
 
 Each item ends with tags in square brackets that say why it's on the list:
 
@@ -19,8 +21,7 @@ Each item ends with tags in square brackets that say why it's on the list:
 - **`[cleanup]`** - The item is non-blocking cleanup.
 - **`[probe]`** - The item explores new functionality. Probes can be
   open-ended (e.g., "IME"). When working on one, write down what that round of
-  work is meant to learn, and record what was learned in the item or in a
-  design document.
+  work is meant to learn, and record what was learned in a design document.
 
 Subtasks inherit their parent's tags unless they have their own.
 
@@ -32,7 +33,7 @@ Each item also has a triage state:
   Once it's decided, record the decision in the relevant design document.
 - **broken down** - The item has subtasks. This needs no marker.
 
-To see progress for each target, run `python scripts/roadmap.py`. Run it with
+To count the open items for each target, run `python scripts/roadmap.py`. Run it with
 a target (e.g., `python scripts/roadmap.py art:r1`) to list that target's open
 items, or with `--help` for other views.
 
@@ -62,7 +63,7 @@ architectural feature is considered done when a demo shows it working. (See
   and runs natively on the desktop and on the web through the DOM host,
   deployed publicly, with its source shown alongside it and the most basic
   tooling (e.g., a text dump of the code tree) - This is the platform that the
-  other demos (and `art`) build on.
+  other demos (and `art`) build on. The example is the widget gallery.
 - `demo:renderer-switch` - the same UI switched live between DOM and GPU
   rendering, with its state preserved
 - `demo:inspector` - the inspector's code tree, with its structure view,
@@ -115,22 +116,9 @@ separate codebase that uses Alia as a dependency.
 
 Work on the applications and examples themselves.
 
-- [x] Choose the first shared example for `demo:sandbox` (e.g., a cut-down
-      widget gallery, or the settings panel planned for `demo:inspector`).
-      [demo:sandbox] {discuss} - It's the widget gallery, which runs on both
-      kinds of surface (DOM on the web). The former DOM demo is kept as a test
-      bed for mixing surfaces (now `labs/surfaces`).
-- [x] Write the example and make it build for both platforms from one source.
-      [demo:sandbox]
 - [ ] Fix the sliders inside the surfaces lab's embedded GPU surface, which
       are much narrower than their rows (on the web, where the surface is
       embedded in the DOM). [demo:sandbox]
-- [x] Separate the examples, sandboxes and labs (see "Kinds of programs" in
-      [docs_app.md](docs_app.md)). - The widget gallery, layout lab and
-      shader gallery are now sandboxes (`sandboxes/widgets`, `layout` and
-      `shaders`). The surfaces demo, the GLFW embedding and the external
-      build are labs. `examples/` holds only programs in the "owned" tier.
-- [x] Write a hello world example. [demo:sandbox]
 - [ ] Make hello world need nothing beyond its UI function and a call to run
       it. [demo:sandbox]
   - [ ] Give the shell a default palette, so that text is visible without
@@ -168,13 +156,26 @@ Work on the applications and examples themselves.
       surface side by side, along with the elements and draw commands that
       each received. This prototypes the work for the renderer switch.
       [probe]
+- [ ] Write a lab in which agents build UIs on Alia and verify their own work
+      through its tooling. The question is whether Alia can be a native UI
+      layer that agents choose over web stacks (which they default to now),
+      given that they have seen almost no current Alia code. [probe]
+  - [ ] Give agents a compact reference, generated where possible (e.g., from
+        the machine-readable description of the C ABI under "Tooling").
+  - [ ] Let agents check results without a human, using the text dump, the
+        inspection and event injection interface (also under "Tooling") and
+        headless screenshots.
+  - [ ] Define a small set of tasks (e.g., the settings panel, a TODO app
+        and restyling an existing UI) and compare the results with the same
+        tasks done in a web stack.
+  - [ ] Record where agents stumble. Friction in the core API or its
+        diagnostics belongs to the core, so file it as items in the
+        relevant areas.
 - [ ] Write the settings panel example that introduces the inspector.
       [demo:inspector]
 - [ ] Write the example for each remaining demo target. Each one gets a
       subtask when its target becomes the focus.
 - [ ] Turn the shaders sandbox into a template for art pieces. [art:r1]
-  - [x] Put only the shader on a GPU surface (a nested one), so that the
-        controls are native on the web.
   - [ ] Bind shader parameters to signals, so that controls can drive them.
   - [ ] Expose the active palette to shaders.
   - [ ] Make continuous animation (a time input) part of the template.
@@ -221,28 +222,13 @@ Work on the applications and examples themselves.
 
 The design is described in [platform.md](platform.md).
 
-- [x] Run the shell on the DOM host. [demo:sandbox]
-  - [x] Decide how `alia_shell_app` selects the DOM host on the web (a config
-        option, a separate library, or a build setting). {discuss} - The
-        shell app always uses the DOM host on the web.
-  - [x] Move the host, driver and text engine setup from `alia_dom_demo` into
-        the shell app, so that an app can run on the DOM host through
-        `alia_app_init`.
-  - [x] Port `alia_dom_demo` to the shell app, or retire it.
-- [x] Give the shell's theme a variant of each stock font for each kind of
-      surface, and have widgets pick the one for the current kind. Load the
-      asset builder's web fonts for the DOM variants. [demo:sandbox]
-- [x] Add a monospace font to the stock fonts. [demo:sandbox] {atomic}
-- [ ] Build and deploy web examples. [demo:sandbox]
-  - [x] Make `scripts/build-emscripten.bat` work for any example target
-        without special cases, including the DOM page template
-        (`shell_dom.html`).
-  - [x] Remove the requirement to build the native asset tools before the
-        Emscripten build, or make the script do it automatically.
-  - [x] Produce a self-contained output directory (HTML, JS, Wasm and assets)
-        for each web example.
+- [ ] Deploy web examples. [demo:sandbox]
   - [ ] Choose where the demos are hosted (e.g., GitHub Pages). {discuss}
   - [ ] Deploy the first example and check it in the major browsers.
+  - [ ] Make the deployed pages cross-origin isolated (e.g., with
+        coi-serviceworker, since GitHub Pages can't set response headers),
+        so that timings in the pass log overlay are precise (see "The pass
+        log" in [inspection.md](inspection.md)). [probe]
 - [ ] Build the sample shell (see "The sample shell" in
       [docs_app.md](docs_app.md)). [demo:sandbox, art:r1]
   - [ ] Sketch its layout: the example, its source, the controls and (later)
@@ -263,14 +249,8 @@ The design is described in [platform.md](platform.md).
 - [ ] Make web pages behave well on phones (viewport settings, no unwanted
       page zooming or scrolling, and safe areas). [art:r1]
 - [ ] Add the renderer switch. [demo:renderer-switch, art:r1]
-  - [x] Let the shell wrap the app's content in a GPU surface that fills the
-        root (WebGL mode). - This is `alia_shell_config::gpu_content`.
   - [ ] Make the mode switchable at runtime.
   - [ ] Verify that widget state survives the switch, and add a test for it.
-  - [x] Make text work in both modes (MSDF inside the GPU surface, DOM text
-        outside it).
-- [x] Retire the canvas-only web host (`alia_web_host`). The shell app no
-      longer uses it. [cleanup] {atomic}
 - [ ] Defer to the browser on the web for zoom, scrolling, touch panning and
       text selection (see "Deferring to the browser" in
       [platform.md](platform.md)). [probe] {discuss}
@@ -278,11 +258,6 @@ The design is described in [platform.md](platform.md).
       GPU surface" in [platform.md](platform.md)). This may become critical for
       `art` if the per-frame copy is noticeable on phones. [probe]
 - [ ] Add icons for the web build and the desktop window. [cleanup] {atomic}
-- [x] Settle what platforms, hosts and the shell are, who uses each and how
-      they depend on each other. [cleanup] {discuss} - See "Names" and
-      "Structure" in [platform.md](platform.md).
-- [x] Define the scope of the platform. {discuss} - See "Scope" in
-      [platform.md](platform.md).
 - [ ] Rename the core's platform interface (`alia_platform_ops`) to reflect
       that it's about native integration (e.g., `alia_native_ops`), and update
       [display_lists.md](display_lists.md) to match. [cleanup] {discuss}
@@ -334,10 +309,8 @@ The design is described in [platform.md](platform.md).
 
 ## Assets
 
-- [x] Write down the asset story: what kinds of assets exist (fonts, icons,
-      images), how an app declares them, and when they're processed (build
-      time vs. load time). [demo:sandbox, art:r1] {discuss} - See
-      [assets.md](assets.md).
+The design is described in [assets.md](assets.md).
+
 - [ ] Let an app declare its assets in a modular way (e.g., one manifest per
       library or feature, merged by the build), replacing the ad hoc
       `alia_add_font_assets` manifest lists. [demo:sandbox]
@@ -365,14 +338,14 @@ The design is described in [platform.md](platform.md).
       [substrate.md](substrate.md)). `if_block` currently deactivates on every
       pass. [demo:memoization]
 - [ ] Deactivate key table entries that a refresh pass doesn't see, and decide
-      on the set of key table policies (see "Key table policies" in
+      on the set of key table policies (see "Open questions" in
       [substrate.md](substrate.md)). [demo:virtualization] {discuss}
 - [ ] Report memoization directly within a key scope in development builds.
       [demo:memoization] {atomic}
 - [ ] Rename `ALIA_SUBSTRATE_CLEAR_CACHE` to `ALIA_SUBSTRATE_DEACTIVATE`.
       [cleanup] {atomic}
-- [ ] Fix discovery (see "Shadow discovery" and "Suspected leak in discovery"
-      in [substrate.md](substrate.md)). [cleanup]
+- [ ] Fix discovery (see "Known bugs" and "Planned work" in
+      [substrate.md](substrate.md)). [cleanup]
   - [ ] Write a test for the suspected leak. {atomic}
   - [ ] Traverse content nested within a discovering block in a shadow mode.
 - [ ] Add the remaining substrate features in [substrate.md](substrate.md):
@@ -384,9 +357,51 @@ The design is described in [platform.md](platform.md).
       `alia_id_*` family as structured IDs, and name parameters and fields
       that hold structured IDs by their role (see "Naming in code" in
       [ids_and_routing.md](ids_and_routing.md)). [cleanup] {atomic}
+- [ ] Split each scoped C ABI call that uses the substrate (e.g., a push that
+      wraps content) into a "use" call that gets its record and the call
+      itself, which takes the record. Then only the use has to happen at a
+      consistent point in the data graph, and the call can be conditional
+      without putting the wrapped content in a conditional block. Style
+      overrides already follow this pattern (see
+      [resolved_styles.md](resolved_styles.md)). Palette pushes
+      (`alia_palette_push` and `alia_palette_push_elevated`) and context ID
+      collapsing are the other candidates. Leaf calls can stay as single calls,
+      since a block around a leaf doesn't catch any other content. Decide
+      whether records are always opaque handles, or whether their sizes are
+      exposed so that callers can embed them. (A substrate use only costs a
+      couple of offset bumps, so embedding would only save the cleanup
+      records.) [cleanup] {discuss}
 - [ ] Rework ID capture to use the normal bump allocator (which should be able
       to operate independently of an arena), and clean up the size
       determination logic. [cleanup]
+- [ ] Store captured IDs inline in whatever uses them when the call site
+      guarantees their size, so that (e.g.) an ID that is always 24 bytes
+      doesn't require a separate allocation. Genuinely dynamic IDs still need
+      an allocation when they don't fit in a fixed layout. [cleanup]
+  - [ ] Add a STATIC flag to `alia_id_view`. This is a guarantee from the
+        producer that the call site will never produce an ID with a different
+        captured size (not a hint and not a property of the type, since a
+        dynamic call site can produce an `i32` on one pass and a string on
+        the next). The captured size is derived from the view in every family
+        except NONE, which stores it in `size_and_flags` when STATIC (since an
+        absent ID still needs a size). A pair is STATIC iff both halves are.
+        Equality and hashing ignore the flag and NONE's stored size, so there
+        is still only one notion of null. (A presence bit was considered
+        instead of NONE, but an absent static pair would still need a
+        structure behind it just to describe its size.)
+  - [ ] Add a captured ID slot whose layout depends only on whether the call
+        site is static and what its size is. A static slot stores the ID
+        inline at exactly that size. A dynamic slot keeps the header inline
+        and spills to an allocation when the ID doesn't fit. In development
+        builds, assert that every capture into a static slot is STATIC with
+        the same size. Replace the hand-rolled versions in `context_ids.cpp`
+        and `style_catalog.cpp`, and lift the inline-only restriction in
+        `text/layout.cpp`.
+  - [ ] Set the STATIC flag in the C++ API for any ID expression whose type
+        determines its captured size (including absent optional IDs, which
+        produce a STATIC NONE with the size of the present case).
+  - [ ] Store a substrate key entry and its captured key in one allocation.
+        (An `i32` key currently costs two.)
 - [ ] Incorporate services into the system (see "System composition" in
       [glossary.md](glossary.md)). [cleanup] {discuss}
 - [ ] Design a bidirectional string signal API. [demo:forms] {discuss}
@@ -401,14 +416,6 @@ The design is described in [platform.md](platform.md).
 - [ ] Include asynchronous results in frames, within a deadline (see
       "Asynchronous work within a frame" in
       [passes_and_effects.md](passes_and_effects.md)). [probe]
-- [x] Add `alia_is_refresh_pass` to the C ABI (resolving the `TODO` in
-      `abi/ui/layout/utilities/emission.h`). This is needed for scoped
-      palettes (see "Derived palettes" in
-      [style_environment.md](style_environment.md)). [cleanup] {atomic} - It's
-      in `abi/kernel/events.h` and tests the current event's category.
-- [x] Cache the refresh flag in the kernel context, so that
-      `alia_is_refresh_pass` is a single load rather than following the event
-      traversal to the event. [probe]
 - [ ] Give the kernel a pass runner, so that it can deliver events (e.g.,
       timer events) itself. The dispatch code in `kernel/flow/` actually
       depends on the UI system (`invoke_controller` sets up layout, output
@@ -440,6 +447,27 @@ plans for memoization are under "What reruns when" in
       [demo:memoization] {discuss}
 - [ ] Investigate direct invocation of demarcated subcomponents (see "Direct
       invocation" in [passes_and_effects.md](passes_and_effects.md)). [probe]
+- [ ] Investigate downstream components (see the glossary): components that
+      run after the upstream results that they read (e.g., layout and hot
+      tracking) are final, so that those reads are inputs rather than
+      assumptions. Pointer motion would then only rerun the downstream
+      component, through direct invocation. Note that it can still make
+      assumptions about its own results (e.g., hover within its own
+      elements). [probe] {discuss}
+  - [ ] Give downstream content a slot in the upstream layout, whose size is
+        decided upstream, so that the content can't push back. (Without one,
+        the pass log overlay would be a cycle: its text width sets the
+        graph's width, which decides the hovered frame, which decides the
+        text. It only works because the text has fixed field widths.) The app
+        chooses one of three kinds for each slot:
+        - fixed or declared - an explicit size, or one measured from a
+          worst-case template (Ordinary size options already cover this.)
+        - detached - outside the main layout (This exists already.)
+        - last measured - the size that the content needed last time, as a
+          layout assumption with hysteresis (This needs layout assumptions.)
+          It's always correct, so it's the natural default.
+- [ ] Draw the frame pipeline (stages, what each one reads and produces, and
+      where assumptions and downstream components fit). [cleanup]
 - [ ] Add culling (skipping subtrees that aren't relevant to the current
       event). [probe]
 - [ ] Add virtualization (see "Staging" in
@@ -470,6 +498,24 @@ plans for memoization are under "What reruns when" in
       properties" in [passes_and_effects.md](passes_and_effects.md), after
       layout is separated from refresh. Also decide what `FOCUS_RECOVERY` is
       (or remove it, since it's unused). [cleanup]
+- [ ] Add state assumptions, so that a refresh that reads the hovered,
+      focused or active element reruns when that element changes, the way
+      layout assumptions work for layout results. This would remove the need
+      for widgets to call `alia_ui_mark_dirty` when hovering changes what they
+      show. [cleanup] {discuss}
+  - [ ] Record which element IDs were read, so that a change of hot element
+        only causes a refresh when the old or new one was read. This saves
+        refreshes even without targeted routing. The record can be
+        conservative: by default, one contiguous range of element IDs, with
+        scoped hints to start new ranges and a small fixed set of ranges that
+        merge when it fills. (Check that element IDs come out roughly in
+        traversal order, so that a list's items form a tight range.)
+  - [ ] Decide how to handle reads of the pointer position within an element,
+        which any motion invalidates while the element is hovered. Simple
+        widgets can quantize their reads (e.g., to the column under the
+        pointer). Heavy cases (e.g., a readout of the values under the
+        pointer in an image) are better served by downstream components
+        (see "Component traversal").
 
 ## Layout
 
@@ -478,6 +524,10 @@ The layout model and its planned work are described in [layout.md](layout.md).
 - [ ] Separate layout emission from the refresh pass, making layout its own
       pipeline stage that can be invalidated independently.
       [demo:memoization]
+  - [ ] Decide whether layout is a separate pass over component code or a
+        retained specification for marked scopes that's re-measured without
+        rerunning component code (see "Separating layout from refresh" in
+        [layout.md](layout.md)). {discuss}
   - [ ] Make layout emission its own pipeline stage with its own event.
   - [ ] Make layout own (or keep alive) the inputs that it measures, like
         prepared text blocks.
@@ -499,6 +549,10 @@ The layout model and its planned work are described in [layout.md](layout.md).
 - [ ] Decide whether to offer `scoped_` RAII forms of containers in C++
       alongside the lambda forms (see "Scoping" in [cpp_api.md](cpp_api.md)).
       [cleanup] {discuss}
+- [ ] Merge container options and layout options into one pack type, so that
+      `column(ctx, gap(8) | margin(8))` works. The packs already track the
+      slots that they fill, so a function can reject the slots that it doesn't
+      use with a `static_assert` (as grids already do for flags). [cleanup]
 
 ## Text
 
@@ -532,16 +586,14 @@ The text engines and the goals for their interface are described in
       [cleanup]
 - [ ] Find out why text scales differently from other geometry when moving
       between monitors. (Is the DPI scale applied twice?) [cleanup]
+- [ ] Port the C++ text utilities from `legacy/` (e.g., formatted text that
+      tracks its own revisions), so that custom widgets don't manage text
+      buffers and revision counters by hand. [cleanup]
 
 ## Display lists, surfaces, renderers and platforms
 
 The design is described in [display_lists.md](display_lists.md).
 
-- [x] Size the backing stores of web canvases for `devicePixelRatio`.
-      [demo:sandbox, art:r1] - The web DOM host now lays out and renders in
-      device pixels (`dpi = 96 * devicePixelRatio`) and converts to CSS pixels
-      at the DOM boundary. It follows changes in the ratio (e.g., from browser
-      zoom).
 - [ ] Check that scroll positions survive a change in `devicePixelRatio` on
       the web. The DOM driver keeps the offsets that the browser last reported
       in device pixels, so they're stale until the next scroll event.
@@ -553,6 +605,14 @@ The design is described in [display_lists.md](display_lists.md).
 - [ ] Add custom hit testing within elements, with a stock point set callback
       (see "Custom hit testing within an element" in
       [display_lists.md](display_lists.md)). [viz:r2]
+- [ ] Add a box list primitive: one command whose payload is an array of
+      boxes (each with its own rectangle and paint) in the frame arena, with
+      one z-index and one draw ID for the whole list. GPU renderers can draw
+      it as instances. It suits data-heavy views (graphs, timelines and heat
+      maps), starting with the pass log overlay's graph. Before building it,
+      measure whether the command count is really where the overlay's time
+      goes. (The alternative of rasterizing the graph into an image when it
+      changes would need dynamic image upload.) [probe]
 - [ ] Replace the renderer's MSDF hooks with GPU images (see
       [gpu_images.md](gpu_images.md)). This is best done before a WebGPU
       renderer is written. [cleanup]
@@ -599,35 +659,32 @@ The design is described in [display_lists.md](display_lists.md).
   - [ ] Draw the checkbox glyph through the text engine, and look it up once
         rather than every frame.
   - [ ] Draw the remaining UI icons through the text engine.
-  - [x] Use `ALIA_DOM_FONT_DISPLAY_BLOCK` for the icon font on the DOM.
-        {atomic}
 - [ ] Make panels real containers. [art:r1]
 - [ ] List the widgets that the examples need, and add an item for each one
       that's missing. [demo:sandbox] {discuss}
 - [ ] Finish the dropdown prototype.
 - [ ] Add tabs.
 - [ ] Add bordered buttons.
-- [x] Overhaul scrollbars (see "SCROLLING" in `alia/abi/ui/library.h`).
-  - [x] Split the scroll view into a scroll region, scrollbar behavior and a
-        painter, so that apps can paint their own scrollbars or place them
-        elsewhere.
-  - [x] Let apps own the scroll state, so that things that come before a
-        region can scroll it.
-  - [x] Make arrow buttons work (with repeating), and leave them off by
-        default.
-  - [x] Rework the scrollbar style: colors for each state of the thumb
-        (instead of a highlight drawn over it), thumb insets, overlay
-        scrollbars (with no gutter), hiding scrollbars when idle, and
-        widening them on hover.
-  - [x] Let the style choose between the platform's scrollbars and drawn
-        ones on surfaces with native scrolling, and check drawn ones on the
-        DOM. (The scroll region already supports hiding the platform's
-        scrollbars.)
-  - [x] Decide whether hidden overlay scrollbars should still take input.
-        (They don't. Only scrolling reveals them, as on macOS.)
+- [ ] Add a C++ handle for custom elements (e.g., `alia::element`) that does
+      the per-pass work itself. It claims the element's ID, registers its
+      region on output passes, answers hover and pointer queries on input
+      passes, and gives drawing code a draw context. (An element with
+      overlapping children can use a zstack container instead.) [cleanup]
+  - [ ] Give pass-specific handlers a restricted context through macros in
+        the style of `ALIA_IF_` (e.g., `ALIA_ON_DRAW (element) { ... }
+        ALIA_END`). The macros shadow `ctx`, so that using the substrate
+        inside a handler is a compile-time error, and they silence the
+        shadowing warnings locally.
+  - [ ] Give the draw context the element's box, its z-index and a draw ID
+        counter, and nothing that reaches input state or layout.
+  - [ ] Lock the substrate while a handler runs in debug builds, and assert
+        on any use of it, with a message that names the cause. This catches
+        the escapes that shadowing can't (e.g., a captured outer context or a
+        helper that claims state and writes it in one step). Note that side
+        effects are a separate capability. Writing through references that
+        were claimed before the handler is fine.
 - [ ] Review the default light and dark themes in the sample shell, on both
       renderers, and fix what looks off. [demo:sandbox]
-- [ ] Add a frame time overlay. [cleanup]
 - [ ] Consider a checkbox on a transparent background (essentially an inverted
       icon). [probe]
 - [ ] Revisit how the disabled state of a checkbox's empty fill is derived.
@@ -649,34 +706,34 @@ swatches, then per-widget colors. Much of this exists (style seeds, palette
 generation, color programs and the style catalog).
 
 - [ ] Add palette switching to the sample shell's controls. [art:r1]
-- [x] Replace direct writes to the style environment with a setter that does
-      its own invalidation (including marking the UI dirty and taking a new
-      palette serial when the palette changes), and move the sandboxes' in-pass
-      theme changes into actions (see
-      [style_environment.md](style_environment.md)). (This became
-      `alia_ui_set_palette` and `alia_ui_set_style_var`.) [cleanup]
 - [ ] Give the style seeds a setter of their own, so that
       `alia_style_generate_defaults` only regenerates the defaults (see
       [style_environment.md](style_environment.md)). [cleanup]
-- [x] Add scoped palettes, as designed in "Scoped palettes" in
-      [style_environment.md](style_environment.md). [cleanup]
-  - [x] Add palette serials, taken from a counter in the UI system.
-  - [x] Hold the active palette and its serial in the style context, separate
-        from the environment, and make the context's environment pointer
-        const.
-  - [x] Make color programs resolve against a palette and the vars instead of
-        an environment, and update the call sites.
-  - [x] Add `alia_palette_push`, `alia_palette_pop`, `alia_palette_active`,
-        `alia_palette_active_serial` and `alia_palette_new_serial`.
-  - [x] Add `alia_palette_push_elevated`, caching the elevated palette in the
-        substrate and updating it only on refresh passes.
-  - [x] Replace `with_elevated_palette` and `raised_panel` in the sandboxes.
-- [x] Remove the stopgap that has `alia_ui_paint_changed` give the root
-      palette a new serial once the root setter exists (see above). [cleanup]
-- [ ] Cache resolved styles, as proposed in
-      [resolved_styles.md](resolved_styles.md): resolved style types and
-      resolvers for each style slot, a cache layer for each palette scope,
-      overrides, and an optional resolved style parameter on widgets.
+  - [ ] Mark the UI dirty when the seeds change. `alia_style_generate_defaults`
+        currently takes a new environment serial number and metrics revision
+        but doesn't mark the UI dirty, unlike the other root setters.
+        {atomic}
+- [ ] Design the C++ API's form of the optional resolved style parameter on
+      widgets (e.g., as a named argument) and add it (see "Open questions" in
+      [resolved_styles.md](resolved_styles.md)). [cleanup] {discuss}
+- [ ] Make styles small structs of field handles and inputs, with state
+      masks, rules and stages, as proposed in
+      [style_programs.md](style_programs.md). Follow the phases in its
+      "Migration" section. [cleanup] {discuss}
+- [ ] Design the relayout plumbing for styles whose layout depends on
+      interaction states (see "Contracts" in
+      [style_programs.md](style_programs.md)), along with the pipeline's other
+      backward dependencies. [cleanup] {discuss}
+- [ ] Have the C++ color program DSL build expressions in place, rather than
+      copying fixed-size `color_program_expr` buffers by value through each
+      operation. [cleanup]
+- [ ] Once profiling is working, measure whether the C++ wrappers should keep
+      raw override styles in their substrate records rather than rebuilding
+      them in scratch on each refresh pass (see
+      [style_programs.md](style_programs.md)). [cleanup]
+- [ ] Consider a single C call for pushing a button variant (e.g.,
+      `alia_button_variant_push`) on top of the override pieces in
+      [resolved_styles.md](resolved_styles.md), if C callers need one.
       [cleanup] {discuss}
 - [ ] Decide on the C++ form of scoped palettes. The sandboxes'
       `with_elevated_palette` (in `sandboxes/common/panel.h`) is a stand-in.
@@ -711,12 +768,45 @@ The design is described in [animation.md](animation.md).
 - [ ] Generalize animations: stable animation IDs, generic entries and custom
       animation types. [probe]
 - [ ] Animate layout changes (see "Animating layout changes" in
+      [layout.md](layout.md) and the open questions in
       [animation.md](animation.md)). [probe]
 
 ## Tooling
 
 The inspector is described in [inspection.md](inspection.md).
 
+- [ ] Finish the pass log overlay (see "The pass log" in
+      [inspection.md](inspection.md)). [cleanup]
+  - [ ] Settle the overlay's toggle key on the web, where browsers may claim
+        function keys, and check that the DOM host delivers it.
+        [demo:sandbox]
+  - [ ] Reduce the overlay's own cost, or show it separately. The graph
+        alone draws a box per pass kind for each of 128 frames (several
+        hundred draw commands), which dominates the sandboxes' command
+        counts. A box list primitive (see "Display lists, surfaces,
+        renderers and platforms") would fix most of it. [probe]
+  - [ ] Export recorded frames in the Chrome trace event format, so that
+        they can be viewed in Perfetto.
+  - [ ] Add a one-line summary per frame on standard output, behind a flag,
+        to replace ad hoc printing in the sandboxes.
+- [ ] Let hosts add records for their own work to the pass log (e.g.,
+      presenting a frame). {atomic}
+- [ ] Look into why every input frame in the sandboxes runs two refresh
+      passes and two output passes (as the pass log overlay shows). The
+      sandboxes leave the app's state untracked, so `needs_refresh` in
+      `work.cpp` is always true, and both the event delivery and the end of
+      the update refresh. The output passes are the element-only build before
+      event delivery and the drawn build at the end of the update. [cleanup]
+- [ ] Give tools (aggregators and inspector views) a home of their own
+      outside the core, and move the pass log overlay there from the shell
+      (see "Where tooling lives" in [inspection.md](inspection.md)). (The existing
+      `tools/` directory is for asset pipelines.) {discuss}
+- [ ] Try running the tools in a second UI system, side by side with the
+      application in the same window, sharing the shell's text engines,
+      atlases and renderer (see "Inspecting the inspector" in
+      [inspection.md](inspection.md)). [probe]
+- [ ] Consider per-pass memory figures in the pass log (e.g., the high-water
+      mark of the scratch pool). [probe]
 - [ ] Write a text dump of the substrate tree and the display list, as the
       most basic tooling, and use it on the widgets sandbox. Anything it can't
       explain cleanly is a sign that the model isn't clean yet. [demo:sandbox]
@@ -792,6 +882,20 @@ The inspector is described in [inspection.md](inspection.md).
         equivalent.
   - [ ] Move `ui/system/os_interface.hpp` and `ui/system/window_interface.hpp`
         out of the ABI tree or give them C equivalents.
+- [ ] Define the core's internal C++ layer (currently `alia/impl/`), which
+      the shell and drivers can use instead of the C++ API. It should only
+      contain things that are free of cost, that don't bring in C++ idioms
+      like signals, and that don't depend on the standard library.
+      [cleanup] {discuss}
+  - [ ] Settle what goes in (only zero-cost templates, or small RAII helpers
+        too), which standard headers are allowed (none, or a short list like
+        `<utility>` and `<type_traits>`), who may depend on it, its name and
+        location (`impl` reads as private to the core), and whether `apis/cpp`
+        builds on it or re-exports it.
+  - [ ] Take the shell off `alia_cpp`. It links it privately for the pass log
+        overlay, which uses only `row`, `column` and their options (plus an
+        unneeded include of `alia/kernel/substrate.hpp`). The lambda forms of
+        the containers are a natural first thing to move into the layer.
 - [ ] Check that `bool` is safe across the FFIs we care about, or switch to a
       fixed-width boolean type in the ABI. [cleanup] {discuss}
 - [ ] Review the friction encountered by the JS side of the web driver, since

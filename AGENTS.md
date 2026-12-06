@@ -19,8 +19,10 @@ Prefer cleaner solutions and APIs over legacy/convenience.
 
 Planned work is tracked as a checklist in `docs/design/roadmap.md`, which
 explains its conventions (tags for targets and categories, and triage
-markers). When a change completes an item there, check it off in the same
-change. If a change uncovers new work, add it as an item in the relevant area.
+markers). The roadmap only looks forward. When a change completes an item
+there, delete it in the same change, and record any decision it settled in the
+relevant design document. If a change uncovers new work, add it as an item in
+the relevant area.
 
 The source tree is layered as **base** / **kernel** / **ui**. See the Source
 Layout section of the README.
@@ -31,8 +33,11 @@ The architectural policies are described in `docs/design/principles.md`, the
 rules for the C ABI are in `docs/design/c_abi.md`, and plans and open questions
 are in `docs/design/roadmap.md`. Read the principles document before making
 architectural changes. `docs/design/README.md` indexes the design documents and
-their statuses. Keep it up to date when adding a document or when a document's
-status changes.
+their statuses, and it describes how the documents are written (tersely, as
+decisions, contracts, rejected alternatives and open questions). Keep it up to
+date when adding a document or when a document's status changes. When you
+write up a discussion, report anything that came up while writing it that
+wasn't discussed in the conversation, since that's what needs review.
 
 The documentation in `legacy/docs/` describes the API of previous generations
 of Alia. Don't treat it as a description of the current code. It's only a

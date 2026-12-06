@@ -1,67 +1,202 @@
 # The C++ API
 
-This document records the direction and conventions of the C++ API, which is
-layered on top of the C ABI. None of this is final. Terms are defined in
+Status: partially implemented. Signals, actions, layout options, the parameter
+order convention and the widget wrappers exist. Everything under "Proposals"
+is unbuilt or unsettled.
+
+This covers the direction and conventions of the C++ API, which is layered on
+top of the C ABI (in `apis/cpp/`). None of it is final. Terms are in
 [glossary.md](glossary.md).
 
-Status: partially implemented. Signals, actions, layout options and the
-widget wrappers exist. Several of the ideas below are proposals.
+## Decisions
 
-## Goals
-
-- The C++ API should be idiomatic and expressive, but it should translate into
-  efficient code that calls the C ABI. As much as possible, signal and action
-  composition should be resolved at compile time.
-- Function authors shouldn't drown in templates. A component function can
-  either have a fully concrete signature or a templated one that's constrained
+- **The C++ API should be idiomatic and expressive, but it should translate
+  into efficient code that calls the C ABI.** As much as possible, signal and
+  action composition should be resolved at compile time.
+- **Function authors shouldn't drown in templates.** A component function can
+  have either a fully concrete signature or a templated one that's constrained
   with concepts, and both should be reasonable to write.
-- The C++ API is a model for what idiomatic APIs in other languages should
-  provide, so its conveniences should be built from things that the C ABI
-  exposes rather than from private hooks (see "No privileged access" in
-  [principles.md](principles.md)).
+- **The C++ API's conveniences should be built from things that the C ABI
+  exposes**,
+  not from private hooks (see "No privileged access" in
+  [principles.md](principles.md)), since it's a model for what idiomatic APIs
+  in other languages should provide.
 
-## Contexts
+### Contexts
 
-In the C ABI, contexts are plain structs passed by pointer. The UI context
-embeds the kernel context as its first member. Libraries and applications that
-need their own per-pass information (the current user, the active data model,
-theme state, a GPU context, etc.) shouldn't try to embed it in Alia's context.
-At the C level, they define their own context structs and pass them alongside
-Alia's:
+- **Apps and libraries with their own per-pass information** (the current user,
+  the active data model, theme state, a GPU context, etc.) **shouldn't try to
+  embed it in Alia's context.** In the C ABI, contexts are plain structs passed
+  by pointer (the UI context embeds the kernel context as its first member), and
+  others define their own context structs and pass them alongside Alia's:
 
-```c
-void acme_component(alia_ui_context* ctx, acme_context* acme_ctx);
-```
+  ```c
+  void acme_component(alia_ui_context* ctx, acme_context* acme_ctx);
+  ```
 
-An application can compose the contexts it uses into a single struct and
-write thin wrappers around library components that take the composed context.
+  An application can compose the contexts it uses into a single struct and write
+  thin wrappers around library components that take the composed context.
 
-In C++, the direction is to separate context *storage* from context
-*capabilities*. An application defines its context storage as a structural
-composition of all the subcontexts it needs, and a tag-based type system
-tracks which of them are active. This allows contexts to be passed around
-without runtime conversions while tracking capabilities in a composable,
-structural way. How contexts are extended and versioned is still an open
-topic.
+### Signals and actions
 
-## Signals
+- **Signals are signal objects** (types derived from `untyped_signal_base`,
+  with `has_value`, `read`, `write`, etc.), constrained by role concepts
+  (`view_signal`, `binding_signal`, `binding_of<V>`, etc.) that check their
+  capabilities and value type. Signal objects are composable (e.g.,
+  `offset(scale(ref(x), 10), 1)`). Raw values aren't signals. Some adaptors
+  accept them as secondary arguments (e.g., the factor of `scale`) and turn
+  them into signals with `signalize`. (See "Loose signal concepts" under
+  "Proposals" for the direction.)
+- **Field access** - `p->*&point::x` produces a `field_signal` for the `x`
+  field of a signal `p` that carries a `point`, and `ALIA_FIELD(p, x)` is a
+  shorter macro form.
+- **Actions bundle a component's events with the effects they post.** C ABI
+  widgets report events by returning event codes and values or by writing
+  through signals, and applications post effects through the C ABI (see
+  [passes_and_effects.md](passes_and_effects.md)). In C++, an application passes
+  an action into a component, and the component invokes it to post effects when
+  the event occurs. Actions are created at the call site and are only valid for
+  the duration of the call, like signals.
 
-C++ signals are concepts that can be satisfied either by raw values or by
-signal objects (with `has_value`, `read`, `write`, etc.). Signal objects are
-composable (e.g., `offset(scale(&x, 10), 1)`).
+### Parameter order
 
-Proposed additions:
+- **Component functions follow a common parameter order:**
 
-- **Field access** - Currently, `p->*&point::x` produces a `field_signal`
-  for the `x` field of a signal `p` that carries a `point`, and
-  `ALIA_FIELD(p, x)` is a shorter macro form. Proposed additions:
-  - A spelled-out function, since few people are comfortable reading `->*`
-    with a member pointer. The leaning is to keep the "field" vocabulary
+  ```
+  widget(ctx, [data...], [options], [layout], [content])
+  ```
+
+  1. the context
+  2. data - the signals, actions and labels that the widget is about (e.g.,
+     `checkbox(ctx, value, label, ...)` or `button(ctx, label, on_click, ...)`)
+     - These are usually required.
+  3. widget-specific options - e.g., the container options of `row`, `column`
+     and `zstack`, the flags of `scroll_view` and `button`, or the style of
+     `text`
+  4. layout - a single layout bundle (see "Named arguments" below)
+  5. content (for containers) - This always comes last.
+- **Each omitted option group is its own overload**, which forwards to the
+  full form with a default value (e.g., `default_container` or
+  `default_layout`), since default arguments only work at the end of a
+  parameter list. For example, `row` has four overloads:
+
+  ```cpp
+  row(ctx, container, layout, content);
+  row(ctx, layout, content);
+  row(ctx, container, content);
+  row(ctx, content);
+  ```
+
+  Leaf widgets (which have no content) can simply default a trailing layout
+  parameter (`= {}`).
+- **Overloads are distinguished by the types of the groups**, using concepts
+  with mutual exclusions (e.g., `requires(!container_like<Layout>)`), so the
+  groups must have types that can't be confused with each other.
+
+Current deviations, which should either be fixed or turned into stated rules
+(see "Parameter order" under "Proposals"):
+
+- `button` takes its `variant` after the layout
+  (`button(ctx, label, on_click, layout, variant)`), even though it's a
+  widget-specific option.
+- The animated form of `collapsible` takes `offset_factor` and `transition`
+  after the layout.
+- Labels don't have a consistent position relative to other data. Toggles
+  take the signal first (`checkbox(ctx, value, label, ...)`), while `button`
+  takes the label first (`button(ctx, label, on_click, ...)`).
+
+### Named arguments
+
+- **Tag-style named arguments are contained within individual bundles** rather
+  than being allowed everywhere. Layout options are the main example: all
+  layout-related options are combined into a single parameter (e.g.,
+  `GROW | margin(8)`). A function can declare that parameter either as a
+  templated pack constrained by a concept (`layout_like`) or as a concrete,
+  type-erased `layout_options` object. This keeps signatures sane and lets
+  the bundles be turned into concrete structures.
+
+## Implementation guidelines
+
+- Avoid pass-dependent branching in templated wrappers. Branches that are
+  instantiated in many places are essentially unpredictable, so pass-specific
+  logic belongs in the non-templated core.
+- Measure compile times when adding template-heavy features (e.g., with
+  `clang++ -ftime-trace` or `hyperfine`).
+- Provide a way for a component with internal state to let its caller supply
+  that state instead, and provide tools for optionally wrapping components in
+  a way that gives the wrapped component the same identity either way.
+- In development builds, signals could record their last observed value so
+  that debuggers (e.g., through a `.natvis` file) can display them.
+
+## Rejected
+
+- **Any component accepting any mix of tagged arguments and content
+  lambdas** (e.g., `panel(ctx, _padding = 8, _on_click = [&] { ... },
+  [&] { ... })`) - set aside because of its templating burden on function
+  authors (and its likely compile-time cost)
+- **A general normalizer for option groups** (e.g.,
+  `template<class... Args> row(ctx, Args&&...)` that sorts its arguments into
+  slots by concept) - This is essentially the general tag-style scheme above.
+  It would make every widget a template, worsen error messages and compile
+  times, and rule out fully concrete signatures. (This and the next item were
+  set aside under the current leaning in "Should overload sets be generated?"
+  below.)
+- **A macro that stamps out the forwarding overloads** - It would hide the
+  actual signatures from readers and IDEs.
+- **`project` as the name for field access** - "Projection" is too academic
+  and means something else in graphics.
+- **Keeping styling purely ambient** (dropping per-call variants) - Styling a
+  single widget is too common a need for the scoped form alone.
+
+## Proposals
+
+### Contexts in C++
+
+The direction is to separate context _storage_ from context _capabilities_. An
+application defines its context storage as a structural composition of all the
+subcontexts it needs, and a tag-based type system tracks which of them are
+active. This allows contexts to be passed around without runtime conversions
+while tracking capabilities in a composable, structural way. How contexts are
+extended and versioned is still an open topic.
+
+### Loose signal concepts
+
+- **There are two tiers of signal concepts.** The strict concepts
+  (`view_signal`, `binding_signal`, `binding_of<V>`, etc.) stay as they are,
+  for code that implements signal plumbing and needs `value_type` and the
+  capabilities. Loose concepts accept anything that can be turned into a
+  signal of that role, and they're what most component functions should use.
+  The binding forms are `bindable` and `bindable_to<V>` (e.g.,
+  `template<bindable_to<bool> Value> checkbox(...)`). This mirrors
+  `layout_like` next to the concrete `layout_options`.
+- **The role decides how a raw argument is interpreted:**
+  - **view positions** - Signals and raw values are accepted. A raw value
+    becomes a value signal. A pointer is just a value there (or is rejected).
+  - **binding positions** - Writable signals and non-const `T*` are accepted.
+    `&x` is equivalent to `ref(x)`, and a null pointer is an empty signal.
+    Raw values are rejected, since there's nowhere to write.
+
+  `&x` reads as "this can write `x`" at the call site (as with an
+  out-parameter in C, or Dear ImGui's `Checkbox("x", &b)`). A single global
+  rule for pointers would need special cases (`char const*` is text, and
+  `T const*` is ambiguous), but a rule per role doesn't.
+- **Functions turn loose arguments into signals once, at the top**, and pass
+  them to an implementation that's templated only on signal types, so the
+  extra instantiations stay contained.
+- **`signalize(&x)` currently yields a value signal carrying the pointer**,
+  which only fails later with a confusing type error. The conversions should
+  be per role, so that a pointer in a binding position is a binding and
+  elsewhere is either a value or an error.
+
+### Signal additions
+
+- **Field access** - Two forms are proposed in addition to the current ones:
+  - a spelled-out function, since few people are comfortable reading `->*`
+    with a member pointer - The leaning is to keep the "field" vocabulary
     (e.g., `field(p, &point::x)`, or `field_of` if `field` reads too much like
-    a form field widget). `project` was considered and rejected because
-    "projection" is too academic and means something else in graphics.
+    a form field widget).
   - `p->x`, where `->` returns a proxy that mirrors the struct but whose
-    members are signals. This needs C++26 reflection or macro annotations on
+    members are signals - This needs C++26 reflection or macro annotations on
     the type, but it's the form that people would actually want to use. The
     function and macro forms would then be fallbacks.
 - **Coroutines** - `co_signal` would create a signal driven by a coroutine
@@ -72,32 +207,23 @@ Proposed additions:
 - **Naming** - Consider renaming `transform` to `map` and `lazy_apply` to
   `apply` (unifying the lifting process), and consider a `|` syntax for
   passing arguments to `apply`.
-- **Constant signals** - A type tag to mark signals whose values never change,
-  so that change tracking can be skipped.
-- Other small utilities: `alia::visit`, a `repeat(ctx, count, fn)` helper, and
-  support for `std::format`.
+- **Constant signals** - a type tag to mark signals whose values never change,
+  so that change tracking can be skipped
+- **Small utilities** - `alia::visit`, a `repeat(ctx, count, fn)` helper, and
+  support for `std::format`
 
-## Actions
-
-C ABI widgets report events by returning event codes and values or by writing
-through signals, and applications post effects through the C ABI (see
-[passes_and_effects.md](passes_and_effects.md)). C++ actions bundle these
-together: an application passes an action into a component, and the component
-invokes it to post effects when the event occurs. Actions are created at the
-call site and are only valid for the duration of the call, like signals.
-
-Ideas for improvement:
+### Action improvements
 
 - Allow an action that takes fewer parameters to be used where more are
   expected (e.g., a zero-argument action passed to a component that offers a
   one-argument action), with the extra arguments ignored.
 - Keep actions strongly typed through concepts.
-- Unify actions and plain callbacks under a common concept, and allow
-  function pointers as callbacks.
+- Unify actions and plain callbacks under a common concept, and allow function
+  pointers as callbacks.
 
-## Scoping
+### Scoping
 
-Containers currently take their content as lambdas, e.g.:
+Containers currently take their content as lambdas:
 
 ```cpp
 collapsible(ctx, expanded, GROW, [&] {
@@ -108,41 +234,36 @@ collapsible(ctx, expanded, GROW, [&] {
 (Control flow annotations like `ALIA_IF` and `ALIA_END` are still macros.)
 
 RAII scope objects were originally ruled out partly because they interacted
-badly with the exception-based pass aborting of previous generations. Since
-passes are no longer aborted, that reason is gone, and RAII forms are worth
-reconsidering. The following is a direction to discuss, not a decision.
+badly with the exception-based pass aborting of previous generations. Passes
+are no longer aborted, so RAII forms are worth reconsidering. This is a
+direction to discuss, not a decision.
 
-### Lambda forms
+- **Every container would have a lambda form, with `scoped_` RAII forms in
+  addition where the content always runs exactly once, in place.** RAII can
+  only run content once, in place, immediately, so lambdas remain necessary
+  for any container that controls _whether_, _when_ or _how often_ its content
+  runs. Examples include:
+  - conditional content (e.g., a collapsible, which must also annotate the
+    condition for the substrate with `ALIA_IF`, something a caller writing a
+    plain `if` could get wrong)
+  - memoized components, which skip their content when nothing has changed
+  - deferred refresh for layout-dependent components, direct invocation of
+    subcomponents, lazy iteration and portals, which run content later or more
+    than once
 
-Lambdas remain necessary for any container that controls *whether*, *when*
-or *how often* its content runs. RAII can only run content once, in place,
-immediately. Examples include:
-
-- conditional content (e.g., a collapsible, which must also annotate the
-  condition for the substrate with `ALIA_IF`, something a caller writing a
-  plain `if` could get wrong)
-- memoized components, which skip their content when nothing has changed
-- deferred refresh for layout-dependent components, direct invocation of
-  subcomponents, lazy iteration and portals, which run content later or more
-  than once
-
-So the idea is to offer lambda forms for every container, with `scoped_`
-RAII forms in addition where they make sense (i.e., where the content always
-runs exactly once, in place).
-
-### Composition happens at the begin/end level
+#### Composition happens at the begin/end level
 
 Previous generations had trouble composing RAII forms. A scope object needs
-both an explicit `end()` and a destructor that ends the scope if it was
-begun, and it often needs to be default-constructed and begun later. When a
-panel object contained a row object, ending the panel ended the row, and then
-the panel's destructor and the row's destructor each tried again. Guards kept
-the real ending from happening twice, but the expansion was confusing. The
+both an explicit `end()` and a destructor that ends the scope if it was begun,
+and it often needs to be default-constructed and begun later. When a panel
+object contained a row object, ending the panel ended the row, and then the
+panel's destructor and the row's destructor each tried again. Guards kept the
+real ending from happening twice, but the expansion was confusing. The
 eventual workaround was non-RAII "embedded" forms (e.g., `embedded_row`) used
 as building blocks.
 
-In the current design, the C ABI's begin/end functions *are* those building
-blocks. The proposed rules are:
+The C ABI's begin/end functions _are_ those building blocks. The proposed
+rules are:
 
 1. Containers are composed from begin/end calls, never by nesting scope
    objects. A panel calls the row's begin and end functions inside its own.
@@ -155,15 +276,15 @@ blocks. The proposed rules are:
 4. Anyone who writes a begin/end pair can get both forms from generic helpers,
    which keeps the C++ conveniences free of privileged access.
 
-Stateful containers sometimes need to retrieve their substrate data
-unconditionally but only conditionally insert their content into the tree.
-That suggests splitting "use" from "begin" in the C ABI (e.g., `alia_X_use`
-returning the container's state, followed by `alia_X_begin` and `alia_X_end`),
-following the substrate's own split between `alia_substrate_use_anchor` and
-`alia_substrate_begin_block`. Deferred beginning of a scope object is then just
-"use now, begin later."
+- **"Use" may need to be split from "begin" in the C ABI.** Stateful
+  containers sometimes need to retrieve their substrate data unconditionally
+  but only conditionally insert their content into the tree. That suggests
+  `alia_X_use` returning the container's state, followed by `alia_X_begin` and
+  `alia_X_end`, following the substrate's own split between
+  `alia_substrate_use_anchor` and `alia_substrate_begin_block`. Deferred
+  beginning of a scope object is then just "use now, begin later."
 
-### Layout options and scope objects
+#### Layout options and scope objects
 
 A container's layout options may expand into several nested wrapper scopes
 (e.g., `margin(8) | width(100)` opens an inset wrapper and a minimum size
@@ -190,128 +311,65 @@ auto my_row = scoped_row(ctx, margin(8) | width(100));
   accept only type-erased options, or deferral could be left to the begin/end
   level.
 
-Whether wrappers should exist at all is a separate question. See
-"Wrapper frequency" in [layout.md](layout.md).
+Whether wrappers should exist at all is a separate question (see "Wrapper
+frequency" in [layout.md](layout.md)).
 
-## Parameter order and optional arguments
+### Parameter order
 
-Component functions in the C++ API follow a common parameter order:
-
-```
-widget(ctx, [data...], [options], [layout], [content])
-```
-
-1. the context
-2. data - the signals, actions and labels that the widget is about (e.g.,
-   `checkbox(ctx, value, label, ...)` or `button(ctx, label, on_click, ...)`) -
-   These are usually required.
-3. widget-specific options - e.g., the container options of `row`, `column`
-   and `zstack`, the flags of `scroll_view` and `button`, or the style of
-   `text`
-4. layout - a single layout bundle (see "Named arguments" below)
-5. content (for containers) - This always comes last.
-
-Option groups in the middle can be left out. Rather than using default
-arguments (which only work at the end of a parameter list), each omission is
-its own overload that forwards to the full form with a default value (e.g.,
-`default_container` or `default_layout`). For example, `row` has four
-overloads:
-
-```cpp
-row(ctx, container, layout, content);
-row(ctx, layout, content);
-row(ctx, container, content);
-row(ctx, content);
-```
-
-Overloads are distinguished by the types of the groups, using concepts with
-mutual exclusions (e.g., `requires(!container_like<Layout>)`), so the groups
-must have types that can't be confused with each other. Leaf widgets (which
-have no content) can simply default a trailing layout parameter (`= {}`).
-
-Current deviations from this convention, which should either be fixed or
-turned into stated rules:
-
-- `button` takes its `variant` after the layout
-  (`button(ctx, label, on_click, layout, variant)`), even though it's a
-  widget-specific option.
-- The animated form of `collapsible` takes `offset_factor` and `transition`
-  after the layout.
-- Labels don't have a consistent position relative to other data. Toggles take
-  the signal first (`checkbox(ctx, value, label, ...)`), while `button` takes
-  the label first (`button(ctx, label, on_click, ...)`).
-
-Open questions (with current leanings):
+These are open questions with current leanings.
 
 - **Should overload sets be generated?** Writing every overload by hand
   doesn't scale well as option groups are added. The leaning is not to
-  generate them, but to cap the problem with a rule: a widget has at most two
-  optional groups in the middle, a single options value and a layout. That
-  limits containers to four forwarding overloads and leaves to two (plus a
-  defaulted trailing layout), which is short, readable boilerplate. Widgets
-  that need more knobs put them in an options struct with designated
-  initializers, in keeping with the concrete bundles described under "Named
-  arguments". For example, the animated `collapsible` would become
+  generate them (see "Rejected"), but to cap the problem with a rule: a widget
+  has at most two optional groups in the middle, a single options value and a
+  layout. That limits containers to four forwarding overloads and leaves to
+  two (plus a defaulted trailing layout), which is short, readable
+  boilerplate. Widgets that need more knobs put them in an options struct with
+  designated initializers, in keeping with the concrete bundles described
+  under "Named arguments". For example, the animated `collapsible` would become
   `collapsible(ctx, expanded, {.offset_factor = 0.5f, .transition = &t},
-  layout, content)`. The alternatives were set aside for these reasons:
-  - A general normalizer (e.g., `template<class... Args> row(ctx, Args&&...)`
-    that sorts its arguments into slots by concept) is essentially the
-    general tag-style scheme that was already rejected. It would make every
-    widget a template, worsen error messages and compile times, and rule out
-    fully concrete signatures.
-  - A macro that stamps out the forwarding overloads would hide the actual
-    signatures from readers and IDEs.
-
-  If the forwarding boilerplate becomes a real burden, a small helper for
-  widget authors could be considered then.
+  layout, content)`. If the forwarding boilerplate becomes a real burden, a
+  small helper for widget authors could be considered then.
 - **Where do variants go?** Under the two-group rule, variants (and other
   per-call styling choices) belong in the options group, before the layout.
-  That makes `button`'s current order a bug rather than a rule. Its flags and
-  variant would merge into something like `button_options`. A variant is
-  really an ambient style override, and the per-call form is a shortcut for
-  `with_button_variant(ctx, variant, [&] { ... })`. Dropping the per-call form
-  and keeping styling purely ambient was considered, but styling a single
-  widget is too common a need for the scoped form alone.
-- **Where do labels go?** The leaning is that required bindings come first and
-  labels come after them. Toggles already work this way. For `button`, this
-  would mean `button(ctx, on_click, label)`, which also lines up with the
-  container form `button(ctx, on_click, layout, content)`, since a label is
-  just shorthand for text content.
-
-## Named arguments
-
-Tag-style named arguments are contained within individual bundles rather than
-being allowed everywhere. Layout options are the main example: all
-layout-related options are combined into a single parameter, e.g.,
-`GROW | margin(8)`. A function can declare that parameter either as a templated
-pack constrained by a concept (`layout_like`) or as a concrete, type-erased
-`layout_options` object. Grouping options this way keeps signatures sane and
-lets the bundles be turned into concrete structures.
-
-A more general scheme was considered, where any component could accept any
-mix of tagged arguments and content lambdas:
-
-```cpp
-panel(ctx, _padding = 8, _on_click = [&] { ... }, [&] { ... });
-```
-
-This was set aside because of its templating burden on function authors (and
-its likely compile-time cost).
-
-## Implementation guidelines
-
-- Avoid pass-dependent branching in templated wrappers. Branches that are
-  instantiated in many places are essentially unpredictable, so pass-specific
-  logic belongs in the non-templated core.
-- Measure compile times when adding template-heavy features (e.g., with
-  `clang++ -ftime-trace` or `hyperfine`).
-- Provide a way for a component with internal state to let its caller supply
-  that state instead, and provide tools for optionally wrapping components in
-  a way that gives the wrapped component the same identity either way.
-- In development builds, signals could record their last observed value so
-  that debuggers (e.g., through a `.natvis` file) can display them.
+  That makes
+  `button`'s current order a bug rather than a rule. Its flags and variant
+  would merge into something like `button_options`. A variant is really an
+  ambient style override, and the per-call form is a shortcut for
+  `with_button_variant(ctx, variant, [&] { ... })`.
+- **Where do labels go?** The leaning is that required bindings come first
+  and labels come after them. Toggles
+  already work this way. For `button`, this would mean
+  `button(ctx, on_click, label)`, which also lines up with the container form
+  `button(ctx, on_click, layout, content)`, since a label is just shorthand for
+  text content.
 
 ## Open questions
+
+- **Loose arguments with concrete signatures** - The type-erased forms
+  (`view<V>`, `binding<V>`) are `signal_ref`s, which only point to an existing
+  signal object, so they can't be built from `&x` or a raw value. That limits
+  loose arguments to templated functions, which conflicts with keeping fully
+  concrete signatures reasonable to write. What a `signal_ref` would need to
+  hold in those cases is always a pointer: to `x`, or to the argument
+  temporary (which lives until the end of the full expression, covering the
+  call). So it may not need an inline buffer. The options are:
+  - **an inline buffer** - holding a small signal object - This makes
+    `signal_ref` larger and sometimes owning, and copies have to rebase any
+    pointer into the buffer.
+  - **a tagged pointer** - with one bit saying whether it points to a signal
+    object or to a plain value - Every operation branches on the bit.
+  - **a fat pointer** - an object pointer plus a pointer to a static table of
+    operations (like `function_ref`) - Real signals get a table that forwards
+    to their virtual functions, and plain values get one that reads and writes
+    directly. There's no branch, at the cost of an extra indirection for real
+    signals.
+
+  In the pointer forms, the plain-value case has to supply value IDs from the
+  value itself (as `pointer_binding` does). In all of them, a `signal_ref`
+  that outlives the call dangles, as it already can.
+- **Loose view and sink concepts** - names for the view counterparts of
+  `bindable` and `bindable_to<V>`, and whether sink positions accept `T*`
 
 - The C++ code currently mixes C-style (`alia_`) and C++-style names in ways
   that aren't fully consistent. What's the rule?

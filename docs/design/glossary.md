@@ -2,7 +2,8 @@
 
 This document defines the terms that the other design documents (and the code)
 use with a specific meaning. It's meant to grow as terms are settled. Terms
-that are still under discussion are marked as provisional.
+that are still under discussion are marked as provisional, and terms for
+things that only exist in proposals are marked as proposed.
 
 ## Components and traversal
 
@@ -17,22 +18,35 @@ UI system (`alia_ui_controller`)
 **context** - the first argument of every component - It's pass-local. It's
 created when Alia starts a traversal and gives component code access to the
 traversal state, the substrate, the current event, scratch memory and the
-persistent objects of the system. See [cpp_api.md](cpp_api.md) for how
-contexts are composed in C++.
+persistent objects of the system. See "Contexts" in [cpp_api.md](cpp_api.md)
+for how other code's contexts are passed alongside Alia's.
 
-**declared inputs** - everything that a component is allowed to depend on if
-it's to be memoized: its arguments (as signals or comparable values), its own
-retained state, and ambient context (covered by the context's metrics and paint
-IDs) - A component with no undeclared inputs doesn't read application data
-through pointers, globals or captured references.
+**declared inputs** (proposed) - everything that a component is allowed to
+depend on if it's to be memoized: its arguments (as signals or comparable
+values), its own retained state, and ambient context (covered by the context's
+metrics and paint IDs) - A component with no undeclared inputs doesn't read
+application data through pointers, globals or captured references.
 
-**memoized component** - a component invocation that Alia skips during refresh
-unless one of the component's declared inputs has changed or something inside
-it has been marked as dirty - Memoization is chosen at the call site, and a
-memoized component is always a routing node (so events can still reach
-elements inside it). These were called "pure components" in the legacy
+**memoized component** (proposed) - a component invocation that Alia skips
+during refresh unless one of the component's declared inputs has changed or
+something inside it has been marked as dirty - Memoization is chosen at the call
+site, and a memoized component is always a routing node (so events can still
+reach elements inside it). These were called "pure components" in the legacy
 design. See "What reruns when" in
 [passes_and_effects.md](passes_and_effects.md).
+
+**direct invocation** (provisional, proposed) - invoking a demarcated
+subcomponent without running its ancestors' code (e.g., to deliver an event to
+it or to refresh it when only it is dirty) - It's the mechanism, independent of
+why the component is invoked. See "Direct invocation" in
+[passes_and_effects.md](passes_and_effects.md).
+
+**downstream component** (provisional, proposed) - a component that runs after
+the upstream results that it reads (e.g., layout and hot tracking) are final,
+and that never feeds back into them - Its reads of those results are inputs, not
+assumptions, so it can be rerun on its own (through direct invocation) when only
+they change. Its layout must not affect the main layout, so it uses detached
+layout or reserved space. It can still make assumptions about its own results.
 
 Verbs used when talking about components:
 
@@ -51,8 +65,8 @@ There are three kinds of events:
 
 - **pipeline events** - events that run a stage of the frame pipeline -
   Currently, these are refresh (observe state, re-specify the UI and emit
-  layout) and output (build the display list). Once layout emission is
-  separated from refresh, layout will be a pipeline stage too.
+  layout) and output (build the display list). Layout emission is planned to
+  be separated from refresh, which may make layout a pipeline stage too.
 - **input events** - notifications that something happened, either outside
   the component code (key presses, pointer moves, scrolling, timers expiring)
   or in Alia's own interaction state (focus or pointer gain and loss) -
@@ -71,23 +85,29 @@ There are three kinds of events:
 **event type** - the specific type of an event (e.g., key press, scroll into
 view, refresh) - An event's type determines its pass type and its properties.
 
-**pass type** - the coarse, switch-worthy classification of a pass that
-component code branches on (e.g., refresh, interaction, output) - Since every
-pass delivers exactly one event, the pass type is determined by the event's
-type. See "Pass types and event properties" in
-[passes_and_effects.md](passes_and_effects.md). (The code currently calls this
-the event "category".)
+**pass type** (proposed) - the coarse, switch-worthy classification of a pass
+that component code branches on (e.g., refresh, interaction, output) - Since
+every pass delivers exactly one event, the pass type is determined by the
+event's type. (The code currently has event "categories" instead.)
 
-**event properties** - per-event-type bits that describe an event along
-independent axes (e.g., whether it may post effects, whether it's internal,
-whether it's targeted) - See "Pass types and event properties" in
-[passes_and_effects.md](passes_and_effects.md).
+**event properties** (partly proposed) - per-event-type bits that describe an
+event along independent axes (e.g., whether it may post effects, whether it's
+internal, whether it's targeted) - Only the targeted flag exists so far
+(`ALIA_EVENT_FLAGS_TARGETED`).
 
-See "Kinds of events" in [passes_and_effects.md](passes_and_effects.md) for
-how these map onto the event categories in the current code.
+See "Pass types and event properties" in
+[passes_and_effects.md](passes_and_effects.md) for both, and for how they map
+onto the current event categories.
 
 **pass** - one top-down run through the component code to deliver a single
 event
+
+**output pass** - a pass that builds a display list - See "Output passes" in
+[display_lists.md](display_lists.md).
+
+**pass log** - a record of recent passes (their kinds, timings and output
+counts), collected through the UI system's pass sink - See "The pass log" in
+[inspection.md](inspection.md).
 
 **traversal** - the mechanics of walking the component tree during a pass -
 A pass and its traversal generally correspond one-to-one. The pass says *why*
@@ -98,11 +118,18 @@ state and re-specify its UI - A single refresh can take multiple refresh
 passes if one of them is marked as incomplete. See
 [passes_and_effects.md](passes_and_effects.md).
 
-**layout assumption** - an assumption that a component makes during refresh
-about its own layout results (e.g., its assigned width or the visible part of
-its content) - It's encoded in the layout tree and verified during layout
-resolution, and if it fails, another refresh pass is issued. See "Layout
+**layout assumption** (proposed) - an assumption that a component makes during
+refresh about its own layout results (e.g., its assigned width or the visible
+part of its content) - It's encoded in the layout tree and verified during
+layout resolution, and if it fails, another refresh pass is issued. See "Layout
 assumptions" in [layout.md](layout.md).
+
+**state assumption** (provisional, proposed) - an assumption that a component
+makes during refresh about interaction state (e.g., whether an element is
+hovered, or which part of it the pointer is over) - If the state changes in a
+way that breaks the assumption, another refresh is issued. Reads that a
+downstream component makes of upstream state aren't assumptions, since that
+state is already final when it runs.
 
 **frame** - the period between successive presentations of the UI - A frame
 may involve delivering several events and generally involves several passes.
@@ -117,9 +144,10 @@ much like signals.
 
 **signal** - a value that a component reads (and possibly writes) through a
 uniform interface that also communicates availability (e.g., the value isn't
-ready yet) and writability - In the C ABI, signals are small structs that are
-built at the call site. In C++, they are still built at the call site but are
-composable objects (or raw values) that satisfy a signal concept.
+ready yet) and writability - Signals are built at the call site. In the C ABI,
+they're small structs. In C++, they're composable signal objects, constrained by
+role concepts (e.g., `view_signal`). (Accepting raw values and pointers as
+signals is proposed in "Loose signal concepts" in [cpp_api.md](cpp_api.md).)
 
 ## Memory and identity
 
@@ -152,18 +180,19 @@ instance (or substrate identity slot) - Instance IDs are minted from a pool and
 never reused, so an instance that's destroyed and recreated gets a new ID.
 
 **element ID** - the identity of an interactive element: an instance ID, a
-part number and a route ID - See [ids_and_routing.md](ids_and_routing.md).
+part number and a route ID - The route ID is always 0 for now. See
+[ids_and_routing.md](ids_and_routing.md).
 
-**routing node** - a component (or block) that takes part in targeted event
-delivery by checking whether the target is inside it - Memoized components
-are always routing nodes, and keyed blocks are routing nodes by default.
-Routing nodes also carry the dirty bits that let refresh passes find what
-needs to be rerun.
+**routing node** (proposed) - a component (or block) that takes part in targeted
+event delivery by checking whether the target is inside it - Memoized components
+are always routing nodes, and keyed blocks are routing nodes by default. Routing
+nodes also carry the dirty bits that let refresh passes find what needs to be
+rerun.
 
-**route ID** - an index into the kernel's routing table that identifies the
-innermost routing node enclosing an element - The full route is recovered by
-following parent links. A route ID is only meaningful together with the
-instance ID that it's bundled with.
+**route ID** (proposed) - an index into the kernel's routing table that
+identifies the innermost routing node enclosing an element - The full route is
+recovered by following parent links. A route ID is only meaningful together with
+the instance ID that it's bundled with.
 
 **draw ID** - the identity of something that a component draws: an instance
 ID and a part number - Retained renderers key their nodes by draw ID. See
@@ -199,10 +228,10 @@ A substrate block is either active, inactive or destroyed. Only refresh passes
 should change which of these states a block is in. See
 [substrate.md](substrate.md).
 
-**deactivation** - the transition of a block from active to inactive - The
-block stays in memory, but its cached data is dropped and its transient state
-is reset. It becomes active again when it's next traversed. (Objects are
-called with `ALIA_SUBSTRATE_CLEAR_CACHE`, which is planned to be renamed to
+**deactivation** - the transition of a block from active to inactive - The block
+stays in memory, but its cached data is dropped (and its transient state would
+be reset). It becomes active again when it's next traversed. (Objects are called
+with `ALIA_SUBSTRATE_CLEAR_CACHE`, which is planned to be renamed to
 `ALIA_SUBSTRATE_DEACTIVATE`.)
 
 **destruction** - the release of a block and everything in it - Objects are
@@ -228,46 +257,58 @@ too (e.g., under memory pressure).
 expanded) - State has one of the following **lifetimes**, each defined by
 the first transition that it doesn't survive:
 
-- **transient** - reset when its block is deactivated, so that hidden content
-  starts over when it's shown again
+- **transient** (proposed) - reset when its block is deactivated, so that hidden
+  content starts over when it's shown again
 - **instance lifetime** - kept for as long as its block exists, including
   while the block is inactive - This is the default (and what `use_state`
   provides now).
-- **persistent** - saved when its block is destroyed and restored when a block
-  is created at the same path - It's kept in memory or, through an
+- **persistent** (proposed) - saved when its block is destroyed and restored
+  when a block is created at the same path - It's kept in memory or, through an
   application-supplied backend, beyond the lifetime of the application.
 
 See [state.md](state.md).
 
 ## The UI layer
 
-**virtual container** - a component (e.g., a virtual list) that only invokes
-the items that are visible (plus pinned items) and represents the rest with
-estimated filler - See [virtualization.md](virtualization.md).
+**virtual container** (proposed) - a component (e.g., a virtual list) that only
+invokes the items that are visible (plus pinned items) and represents the rest
+with estimated filler - See [virtualization.md](virtualization.md).
 
-**scroll anchor** - the key of an item and an offset within it, which serves
-as the scroll position of a virtual container - Scroll anchors are unrelated
-to substrate anchors. See [virtualization.md](virtualization.md).
+**scroll anchor** (proposed) - the key of an item and an offset within it, which
+serves as the scroll position of a virtual container - Scroll anchors are
+unrelated to substrate anchors. See [virtualization.md](virtualization.md).
+
+**detached layout** - a layout tree that's separate from the main one and
+resolved after it, so that its content doesn't affect the main layout (e.g.,
+for popups and overlays) - See "Detached layout and popups" in
+[layout.md](layout.md).
 
 **element** - the smallest interactive unit of a UI (something that can be
-hovered, clicked or focused)
+hovered, clicked or focused) - In a display list, an element is the record of
+one that hit testing consumes (see [display_lists.md](display_lists.md)).
 
-**display list** - the output of one UI pass as a plain data structure - See
-[display_lists.md](display_lists.md) for this and related terms (surface,
-renderer, platform, scope).
+**surface** - a subtree of the display list that's owned by exactly one
+renderer, with its own coordinate frame - Each kind of surface (GPU or native)
+is generally served by a different text engine. See "Surfaces" in
+[display_lists.md](display_lists.md).
+
+**display list** - the output of an output pass, as a plain data structure -
+See [display_lists.md](display_lists.md) for related terms (renderer, and
+platform in the core's narrower sense) and for scopes (under "The display
+list").
 
 ## System composition (provisional)
 
-**system** - the persistent composition of the Alia core with a complete set of
-backends: one renderer per surface kind, one or more text engines and one of
-each platform service
+**system** - the persistent composition of the Alia core with whatever
+services are installed (e.g., a renderer for each kind of surface in use, one
+or more text engines, and the platform's services)
 
-**service** - one component of a system (e.g., a renderer, a text engine, a
-clipboard)
-
-**facet** - one component of a context (e.g., the kernel context, the styling
-state, an application's own data) - Systems and contexts have parallel
-structures, but the system is persistent while the context is pass-local.
+**service** - an implementation of an interface that the core or the platform
+defines, supplied by a driver and replaceable by the application - Services
+that the UI system uses during passes (renderers, text engines, the clipboard)
+are installed on it. Services that only the application uses (e.g., storage
+and file dialogs) are the platform's. A host may provide some services and not
+others. See "Scope" in [platform.md](platform.md) for where the line is drawn.
 
 ## The platform (provisional)
 
@@ -281,7 +322,18 @@ sense. See [platform.md](platform.md).
 platform's host interface
 
 **shell** - the chrome that the platform wraps around an application's
-content (e.g., the underlay, padding and zoom)
+content (e.g., the underlay, padding, zoom and the stock typefaces)
+
+**pairing** - a driver that provides a platform's default host and the
+renderer that goes with it - See "Renderers" in [platform.md](platform.md).
+
+**sample** (proposed) - a small, hand-written component function that shows
+one thing in the docs app - See [docs_app.md](docs_app.md).
+
+**sample shell** (proposed) - the shell that runs a sample (or a hosted
+example) with its code, the renderer switch, ambient settings and the
+inspector around it - It should live in the platform. See
+[docs_app.md](docs_app.md).
 
 ## Writing conventions
 
