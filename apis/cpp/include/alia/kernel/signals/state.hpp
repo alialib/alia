@@ -201,8 +201,10 @@ use_state(kernel_context ctx, Initial&& initial)
     auto initial_signal = signalize(std::forward<Initial>(initial));
     using Value = typename decltype(initial_signal)::value_type;
 
+    // The initial value is applied on discovery passes too, so that code that
+    // reads the state sees the same value there as on the first real pass.
     auto storage = use_object<state_storage<Value>>(ctx);
-    if (storage.is_init() && signal_has_value(initial_signal))
+    if (storage.is_fresh() && signal_has_value(initial_signal))
     {
         initial_signal.read_into(&storage->untracked_nonconst_ref());
     }
