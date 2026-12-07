@@ -37,7 +37,7 @@ Terms are in [glossary.md](glossary.md).
   lifetimes of state (see [state.md](state.md)).
   - **Deactivation** (active to inactive) keeps the block but drops its cached
     data and resets its transient state, including in nested blocks. Objects
-    get `ALIA_SUBSTRATE_CLEAR_CACHE`, and the deactivation is logged. A
+    get `ALIA_SUBSTRATE_DEACTIVATE`, and the deactivation is logged. A
     conditional block is deactivated explicitly
     (`alia_substrate_deactivate_anchor`), and a key table's blocks are
     deactivated with the table's own block.
@@ -47,10 +47,19 @@ Terms are in [glossary.md](glossary.md).
     `ALIA_SUBSTRATE_DESTROY`. It happens when the parent is destroyed, the
     anchor is reset or the key table entry is swept (and, later, when an
     inactive block is collected).
-- **`ALIA_SUBSTRATE_CLEAR_CACHE` should be renamed
-  `ALIA_SUBSTRATE_DEACTIVATE`**, since it also resets transient state. (Cached
-  data could also be dropped without deactivation, e.g., under memory
-  pressure, but that's outside the lifecycle.)
+- **Cleanup has three levels, each including the ones before it.**
+  `ALIA_SUBSTRATE_CLEAR_CACHE` drops regenerable data,
+  `ALIA_SUBSTRATE_DEACTIVATE` also resets transient state and
+  `ALIA_SUBSTRATE_DESTROY` releases everything. Most objects treat the first
+  two alike.
+- **Clearing caches is outside the lifecycle.** `alia_substrate_clear_caches`
+  runs `CLEAR_CACHE` over every active block without changing which blocks are
+  active or touching the log, so it isn't a lifecycle decision and can happen
+  between passes. Its first use is releasing external resources before they're
+  destroyed (text blocks, before the shell destroys its text engine and then
+  the UI system). Memory pressure is another use.
+  - *Rejected:* deactivating the root block for this. It logged the whole tree
+    and reset transient state just to get a side effect.
 
 ### Only refresh passes make lifecycle decisions
 
@@ -173,7 +182,6 @@ Terms are in [glossary.md](glossary.md).
 - **Refresh-only lifecycle decisions.** Only refresh passes should stamp key
   table entries, sweep tables and deactivate anchors, with stamps from a
   counter that advances on every refresh pass (fixing the deviations above).
-- **Renaming `CLEAR_CACHE`** to `ALIA_SUBSTRATE_DEACTIVATE`.
 - **Deactivating unseen key table entries** (and logging them), so that
   retaining tables behave like the virtual list use case.
 - **Checking memoization within key scopes** in development builds.

@@ -86,8 +86,7 @@ struct palette_scope
 
 // substrate record for a palette scope - This keeps the scope's environment
 // serial number (along with what it was taken for) and its resolved style
-// table. (See "Environment serial
-// numbers" in docs/design/resolved_styles.md.)
+// table. (See docs/design/resolved_styles.md.)
 struct palette_scope_record
 {
     // parent environment serial number that `environment_serial` was taken
@@ -131,8 +130,9 @@ palette_scope_record_cleanup(
 {
     (void) system;
     (void) mode;
-    // The table is released in either mode. (On `CLEAR_CACHE`, it's rebuilt
-    // if the scope comes back.) The rest of the record stays valid.
+    // The table is released at every level of cleanup. (Short of destruction,
+    // it's rebuilt when the scope is next traversed.) The rest of the record
+    // stays valid.
     release_palette_scope_record(*static_cast<palette_scope_record*>(ptr));
 }
 

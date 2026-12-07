@@ -27,16 +27,14 @@ struct draw_target_slot
 
 void
 draw_target_slot_cleanup(
-    alia_substrate_system*, void* ptr, alia_substrate_cleanup_mode mode)
+    alia_substrate_system*, void* ptr, alia_substrate_cleanup_mode)
 {
+    // The target is released at every level of cleanup.
     auto* slot = static_cast<draw_target_slot*>(ptr);
-    if (mode == ALIA_SUBSTRATE_DESTROY || mode == ALIA_SUBSTRATE_CLEAR_CACHE)
-    {
-        if (slot->ui && slot->id != ALIA_DRAW_TARGET_PRIMARY)
-            alia_draw_target_destroy(slot->ui, slot->id);
-        slot->id = ALIA_DRAW_TARGET_PRIMARY;
-        slot->ui = nullptr;
-    }
+    if (slot->ui && slot->id != ALIA_DRAW_TARGET_PRIMARY)
+        alia_draw_target_destroy(slot->ui, slot->id);
+    slot->id = ALIA_DRAW_TARGET_PRIMARY;
+    slot->ui = nullptr;
 }
 
 } // namespace
@@ -89,7 +87,7 @@ alia_draw_target_use(alia_ui_context* ctx)
     if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         *slot = draw_target_slot{};
 
-    // Recreate after a fresh allocation or after CLEAR_CACHE emptied the slot.
+    // Recreate after a fresh allocation or after a cleanup emptied the slot.
     if (slot->ui == nullptr || slot->id == ALIA_DRAW_TARGET_PRIMARY)
     {
         slot->ui = alia_ctx_system(ctx);

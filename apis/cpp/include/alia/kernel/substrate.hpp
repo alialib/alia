@@ -65,18 +65,31 @@ template<class T>
 concept cache_clearable = requires(T& t) { t.clear_cache(); };
 
 template<class T>
+concept transient_state_resettable
+    = requires(T& t) { t.reset_transient_state(); };
+
+template<class T>
 void
 object_cleanup(
     alia_substrate_system*, void* ptr, alia_substrate_cleanup_mode mode)
 {
     auto* obj = static_cast<T*>(ptr);
-    if (mode == ALIA_SUBSTRATE_CLEAR_CACHE)
+    switch (mode)
     {
-        if constexpr (cache_clearable<T>)
-            obj->clear_cache();
-        return;
+        case ALIA_SUBSTRATE_CLEAR_CACHE:
+            if constexpr (cache_clearable<T>)
+                obj->clear_cache();
+            break;
+        case ALIA_SUBSTRATE_DEACTIVATE:
+            if constexpr (cache_clearable<T>)
+                obj->clear_cache();
+            if constexpr (transient_state_resettable<T>)
+                obj->reset_transient_state();
+            break;
+        case ALIA_SUBSTRATE_DESTROY:
+            obj->~T();
+            break;
     }
-    obj->~T();
 }
 
 // storage for a regenerable cached value
@@ -107,10 +120,18 @@ use_memory(kernel_context ctx)
 }
 
 // Use a persistent C++ object of type `T` from the current substrate block.
-// Fresh nodes are default-constructed. On `ALIA_SUBSTRATE_DESTROY`, the
-// destructor runs. On `ALIA_SUBSTRATE_CLEAR_CACHE`, `t.clear_cache()` is
-// called if that member exists. Otherwise, the clear is a no-op and the
-// object remains constructed.
+// Fresh nodes are default-constructed. `T` can opt into the cleanup levels
+// below `ALIA_SUBSTRATE_DESTROY` by defining these members:
+//
+// - `clear_cache()` drops data that can be regenerated. It's called on
+//   `ALIA_SUBSTRATE_CLEAR_CACHE` and `ALIA_SUBSTRATE_DEACTIVATE`.
+// - `reset_transient_state()` resets state that shouldn't survive the block
+//   leaving the UI. It's called on `ALIA_SUBSTRATE_DEACTIVATE`, after
+//   `clear_cache()`.
+//
+// Each member that `T` doesn't define is skipped, and the object stays
+// constructed either way. On `ALIA_SUBSTRATE_DESTROY`, only the destructor
+// runs.
 template<class T>
 use_result<T>
 use_object(kernel_context ctx)

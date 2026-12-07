@@ -115,7 +115,7 @@ collapse_cleanup(
     alia_general_allocator* alloc = alia_substrate_system_allocator(system);
     release_collapsed(alloc, &state->metrics);
     release_collapsed(alloc, &state->paint);
-    if (mode == ALIA_SUBSTRATE_CLEAR_CACHE)
+    if (mode != ALIA_SUBSTRATE_DESTROY)
         std::memset(state, 0, sizeof(*state));
 }
 

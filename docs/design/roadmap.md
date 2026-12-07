@@ -342,8 +342,6 @@ The design is described in [assets.md](assets.md).
       [substrate.md](substrate.md)). [demo:virtualization] {discuss}
 - [ ] Report memoization directly within a key scope in development builds.
       [demo:memoization] {atomic}
-- [ ] Rename `ALIA_SUBSTRATE_CLEAR_CACHE` to `ALIA_SUBSTRATE_DEACTIVATE`.
-      [cleanup] {atomic}
 - [ ] Fix discovery (see "Known bugs" and "Planned work" in
       [substrate.md](substrate.md)). [cleanup]
   - [ ] Write a test for the suspected leak. {atomic}

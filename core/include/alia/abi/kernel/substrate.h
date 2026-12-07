@@ -123,9 +123,17 @@ alia_substrate_use_memory(
 alia_instance_id
 alia_substrate_use_id(alia_kernel_context* ctx);
 
+// the level of cleanup that an object is asked to perform - Each level
+// includes everything that the levels before it do.
 typedef enum
 {
+    // Drop data that can be regenerated. The object stays live and keeps its
+    // state. Nested blocks are cleared at the same level.
     ALIA_SUBSTRATE_CLEAR_CACHE,
+    // Drop cached data and reset transient state, since the object's block
+    // has left the UI. The block is kept for possible reactivation.
+    ALIA_SUBSTRATE_DEACTIVATE,
+    // Release everything. The object's memory is about to be freed.
     ALIA_SUBSTRATE_DESTROY
 } alia_substrate_cleanup_mode;
 
@@ -171,6 +179,15 @@ alia_substrate_reset_anchor(
 void
 alia_substrate_deactivate_anchor(
     alia_substrate_system* system, alia_substrate_anchor* anchor);
+
+// Clear the cached data in every active block of `system`. Objects get
+// `ALIA_SUBSTRATE_CLEAR_CACHE`. Unlike deactivation, this doesn't change which
+// blocks are active, it doesn't touch the deactivation log and it keeps
+// transient state. (Inactive blocks are skipped, since deactivation already
+// cleared them.) This can be called outside of any pass, e.g., to make caches
+// release resources that are about to be destroyed.
+void
+alia_substrate_clear_caches(alia_substrate_system* system);
 
 // DEACTIVATION LOG
 //

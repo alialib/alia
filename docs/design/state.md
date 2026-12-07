@@ -41,6 +41,10 @@ outlives its substrate block or the application. Terms are in
 
 - **Transient state is a substrate object whose cleanup resets it on
   deactivation**, like cached data.
+- **In C++, a `use_object` type resets its transient state in
+  `reset_transient_state()`.** It's called on deactivation, after
+  `clear_cache()`, and never on a cache clear, so a cache clear can't reset a
+  form that's still showing.
 
 ### Persistent state
 

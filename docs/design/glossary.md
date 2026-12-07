@@ -231,8 +231,7 @@ should change which of these states a block is in. See
 **deactivation** - the transition of a block from active to inactive - The block
 stays in memory, but its cached data is dropped (and its transient state would
 be reset). It becomes active again when it's next traversed. (Objects are called
-with `ALIA_SUBSTRATE_CLEAR_CACHE`, which is planned to be renamed to
-`ALIA_SUBSTRATE_DEACTIVATE`.)
+with `ALIA_SUBSTRATE_DEACTIVATE`.)
 
 **destruction** - the release of a block and everything in it - Objects are
 called with `ALIA_SUBSTRATE_DESTROY`.

@@ -675,8 +675,7 @@ alia_style_active(alia_ui_context* ctx, alia_style_slot_id slot)
 
 // substrate record for a style override - This keeps the override's
 // environment serial number (along with what it was taken for) and caches the
-// resolution of its style. (See
-// "Style overrides" in docs/design/resolved_styles.md.)
+// resolution of its style. (See docs/design/resolved_styles.md.)
 struct alia_style_override_record
 {
     // slot that `environment_serial` was taken for
@@ -779,8 +778,9 @@ style_override_record_cleanup(
 {
     (void) system;
     auto& record = *static_cast<alia_style_override_record*>(ptr);
-    // The storage is released in either mode. (On `CLEAR_CACHE`, the style is
-    // resolved again if the override comes back.) The rest of the record
+    // The storage is released at every level of cleanup. (Short of
+    // destruction, the style is resolved again when the override is next
+    // traversed.) The rest of the record
     // stays valid until it's destroyed.
     release_override_storage(record);
     if (mode == ALIA_SUBSTRATE_DESTROY)

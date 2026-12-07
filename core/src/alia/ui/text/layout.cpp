@@ -311,7 +311,7 @@ text_block_cache_cleanup(
         cache->block = nullptr;
     }
     alia_captured_id_release(&cache->value_id);
-    if (mode == ALIA_SUBSTRATE_CLEAR_CACHE)
+    if (mode != ALIA_SUBSTRATE_DESTROY)
     {
         // Reset regenerable fields so a later NORMAL visit rebuilds.
         cache->engine = nullptr;

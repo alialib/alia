@@ -41,8 +41,8 @@ The code is in `alia/abi/ui/styling/paint.h` (resolved types),
   is cleared when it becomes active under a different environment serial
   number. A lookup that hits is one bit test.
 - **Table storage comes from the styles pool** and is allocated on the first
-  resolution. The record's cleanup frees it, and `CLEAR_CACHE` also frees it,
-  so inactive content doesn't hold resolved styles.
+  resolution. The record's cleanup frees it at every level, including
+  deactivation, so inactive content doesn't hold resolved styles.
 - **Derived palettes stay inline in their substrate record**, since they're
   needed on every pass and have a fixed size.
 - **Styles and defaults are const once published.** Overrides go through

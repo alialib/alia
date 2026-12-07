@@ -176,6 +176,14 @@ block_deactivate(alia_substrate_system* system, alia_substrate_block* block)
         return;
     block->inactive = true;
     log_deactivation(system->deactivation_log, block);
+    invoke_cleanup_records(system, block, ALIA_SUBSTRATE_DEACTIVATE);
+}
+
+void
+block_clear_cache(alia_substrate_system* system, alia_substrate_block* block)
+{
+    if (block->inactive)
+        return;
     invoke_cleanup_records(system, block, ALIA_SUBSTRATE_CLEAR_CACHE);
 }
 
@@ -197,10 +205,18 @@ anchor_cleanup(
     // It's possible that the anchor was never used.
     if (!anchor->block)
         return;
-    if (mode == ALIA_SUBSTRATE_DESTROY)
-        block_destroy(system, anchor->block);
-    else
-        block_deactivate(system, anchor->block);
+    switch (mode)
+    {
+        case ALIA_SUBSTRATE_CLEAR_CACHE:
+            block_clear_cache(system, anchor->block);
+            break;
+        case ALIA_SUBSTRATE_DEACTIVATE:
+            block_deactivate(system, anchor->block);
+            break;
+        case ALIA_SUBSTRATE_DESTROY:
+            block_destroy(system, anchor->block);
+            break;
+    }
 }
 
 alia_substrate_block*
@@ -357,11 +373,22 @@ free_key_entry(alia_substrate_system* system, alia_substrate_key_entry* entry)
 }
 
 void
-clear_key_map_cache(alia_substrate_system* system, alia_substrate_key_map* map)
+deactivate_key_map(alia_substrate_system* system, alia_substrate_key_map* map)
 {
     ALIA_ASSERT(system && map);
     for (auto& [key, entry] : map->entries)
         alia_substrate_deactivate_anchor(system, &entry->anchor);
+}
+
+void
+clear_key_map_cache(alia_substrate_system* system, alia_substrate_key_map* map)
+{
+    ALIA_ASSERT(system && map);
+    for (auto& [key, entry] : map->entries)
+    {
+        if (entry->anchor.block)
+            block_clear_cache(system, entry->anchor.block);
+    }
 }
 
 void
@@ -413,6 +440,12 @@ key_table_cleanup(
     {
         if (table->map)
             clear_key_map_cache(system, table->map);
+        return;
+    }
+    if (mode == ALIA_SUBSTRATE_DEACTIVATE)
+    {
+        if (table->map)
+            deactivate_key_map(system, table->map);
         return;
     }
 
@@ -718,6 +751,13 @@ alia_substrate_deactivate_anchor(
 {
     if (anchor->block)
         block_deactivate(system, anchor->block);
+}
+
+void
+alia_substrate_clear_caches(alia_substrate_system* system)
+{
+    if (system->root_anchor.block)
+        block_clear_cache(system, system->root_anchor.block);
 }
 
 uint32_t

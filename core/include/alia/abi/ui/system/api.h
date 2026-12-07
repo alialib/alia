@@ -70,6 +70,14 @@ alia_ui_get_magnification(alia_ui_system* ui);
 void
 alia_ui_set_deactivation_log_capacity(alia_ui_system* ui, uint32_t capacity);
 
+// Clear the caches held in the substrate of `ui`, so that they release what
+// they hold (e.g., text blocks that belong to a text engine). Component state
+// is kept, and caches are rebuilt as the tree is traversed again. Call this
+// (between passes) before destroying anything that substrate caches might
+// refer to, such as a text engine, while `ui` is still alive.
+void
+alia_ui_clear_caches(alia_ui_system* ui);
+
 // Get the style environment of `ui` (its palette, style variables and seeds).
 // Change it through `alia_ui_set_palette` and `alia_ui_set_style_var`. Note
 // that the environment is owned by `ui` and lives as long as it does.

@@ -6,6 +6,8 @@
 
 #include <doctest/doctest.h>
 
+#include <string>
+
 using namespace alia;
 using namespace alia::test;
 
@@ -200,6 +202,67 @@ TEST_CASE("use_object clear_cache runs the member")
     }
     (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
     (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+
+    t.cleanup_root_block();
+}
+
+TEST_CASE("use_object resets transient state only on deactivation")
+{
+    substrate_fixture t;
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
+
+    alia_substrate_block_spec root_spec
+        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_spec child_spec
+        = {.memory = {.size = 256u, .align = 16u}, .identity_count = 0};
+
+    // This records the order in which its hooks are called, as a string of
+    // 'c' (for `clear_cache`) and 't' (for `reset_transient_state`).
+    struct with_both
+    {
+        char calls[8] = {};
+        int call_count = 0;
+
+        void
+        clear_cache()
+        {
+            calls[call_count++] = 'c';
+        }
+
+        void
+        reset_transient_state()
+        {
+            calls[call_count++] = 't';
+        }
+    };
+
+    alia_substrate_anchor* child = nullptr;
+    with_both* obj = nullptr;
+
+    auto traverse = [&]() {
+        t.reset_traversal();
+        alia_substrate_begin_block(
+            alia_ctx_kernel(t.ctx), t.root_anchor(), &root_spec);
+        child = use_anchor(t.ctx);
+        alia_substrate_begin_block(alia_ctx_kernel(t.ctx), child, &child_spec);
+        obj = &*use_object<with_both>(t.ctx);
+        (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+        (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    };
+
+    traverse();
+    CHECK(obj->call_count == 0);
+
+    alia_substrate_clear_caches(system);
+    CHECK(std::string(obj->calls) == "c");
+
+    alia_substrate_deactivate_anchor(system, child);
+    CHECK(std::string(obj->calls) == "cct");
+
+    t.advance_refresh();
+    traverse();
+    CHECK(std::string(obj->calls) == "cct");
 
     t.cleanup_root_block();
 }

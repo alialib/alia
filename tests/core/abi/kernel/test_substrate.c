@@ -81,6 +81,8 @@ typedef struct test_state
     int count;
     int clear_cache_ids[6];
     int clear_cache_count;
+    // mode of the most recent cleanup short of destruction
+    alia_substrate_cleanup_mode last_mode;
 } test_state;
 
 typedef struct test_object
@@ -99,6 +101,8 @@ test_object_cleanup(
     switch (mode)
     {
         case ALIA_SUBSTRATE_CLEAR_CACHE:
+        case ALIA_SUBSTRATE_DEACTIVATE:
+            obj->state->last_mode = mode;
             obj->state->clear_cache_ids[obj->state->clear_cache_count++]
                 = obj->id;
             obj->cached_value = 0;
@@ -165,7 +169,8 @@ test_basic_block(void)
 
     alia_substrate_anchor* root
         = alia_test_substrate_fixture_root_anchor(t.fixture);
-    alia_substrate_block_spec spec = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_spec spec
+        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
@@ -274,7 +279,8 @@ test_substrate_use_anchor(void)
 
     alia_substrate_anchor* root
         = alia_test_substrate_fixture_root_anchor(t.fixture);
-    alia_substrate_block_spec spec = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_spec spec
+        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
@@ -313,7 +319,8 @@ test_substrate_destructors(void)
 
     alia_substrate_anchor* root
         = alia_test_substrate_fixture_root_anchor(t.fixture);
-    alia_substrate_block_spec spec = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_spec spec
+        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
 
     test_state state;
     memset(&state, 0, sizeof(state));
@@ -421,7 +428,8 @@ test_substrate_deactivate_anchor(void)
 
     alia_substrate_anchor* root
         = alia_test_substrate_fixture_root_anchor(t.fixture);
-    alia_substrate_block_spec spec = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_spec spec
+        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
 
     test_state state;
     memset(&state, 0, sizeof(state));
@@ -516,7 +524,8 @@ test_substrate_path_for_object_flat(void)
 
     alia_substrate_anchor* root
         = alia_test_substrate_fixture_root_anchor(t.fixture);
-    alia_substrate_block_spec spec = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_spec spec
+        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
@@ -559,7 +568,8 @@ test_substrate_path_for_object_nested(void)
 
     alia_substrate_anchor* root
         = alia_test_substrate_fixture_root_anchor(t.fixture);
-    alia_substrate_block_spec spec = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_spec spec
+        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
@@ -601,7 +611,8 @@ test_substrate_path_for_object_stable_normal_pass(void)
 
     alia_substrate_anchor* root
         = alia_test_substrate_fixture_root_anchor(t.fixture);
-    alia_substrate_block_spec spec = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_spec spec
+        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
@@ -669,7 +680,8 @@ test_substrate_path_capture_smoke(void)
 
     alia_substrate_anchor* root
         = alia_test_substrate_fixture_root_anchor(t.fixture);
-    alia_substrate_block_spec spec = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_spec spec
+        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
@@ -989,8 +1001,10 @@ test_substrate_ids_discovery_does_not_carve_pool(void)
 
 // --------- key scope tests ---------
 
-static alia_substrate_block_spec keyed_block_spec = {.memory = {.size = 512u, .align = 16u}, .identity_count = 0};
-static alia_substrate_block_spec root_block_spec = {.memory = {.size = 4096u, .align = 16u}, .identity_count = 0};
+static alia_substrate_block_spec keyed_block_spec
+    = {.memory = {.size = 512u, .align = 16u}, .identity_count = 0};
+static alia_substrate_block_spec root_block_spec
+    = {.memory = {.size = 4096u, .align = 16u}, .identity_count = 0};
 
 typedef struct keyed_visit_state
 {
@@ -1576,7 +1590,8 @@ test_key_table_cache_clear_preserves_sibling_block(void)
         = alia_test_substrate_fixture_root_anchor(t.fixture);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
-    alia_substrate_block_spec sibling_spec = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_spec sibling_spec
+        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
 
     test_state sibling_state;
     memset(&sibling_state, 0, sizeof(sibling_state));
@@ -1732,6 +1747,44 @@ check_logged_blocks(
 }
 
 static void
+test_substrate_clear_caches(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
+
+    test_state state;
+    memset(&state, 0, sizeof(state));
+    alia_instance_id child_ids;
+    alia_instance_id nested_id;
+
+    uint32_t cursor = alia_substrate_deactivation_log_end(system);
+    alia_substrate_anchor* child
+        = traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
+
+    // Clearing caches reaches the object in the child block, but it doesn't
+    // deactivate anything, so nothing is logged.
+    alia_substrate_clear_caches(system);
+    TEST_CHECK(state.clear_cache_count == 1);
+    TEST_CHECK(state.last_mode == ALIA_SUBSTRATE_CLEAR_CACHE);
+    TEST_CHECK(alia_substrate_deactivation_log_end(system) == cursor);
+
+    // The blocks are still active, so deactivating the child still works.
+    alia_substrate_deactivate_anchor(system, child);
+    TEST_CHECK(state.clear_cache_count == 2);
+    TEST_CHECK(state.last_mode == ALIA_SUBSTRATE_DEACTIVATE);
+    check_logged_blocks(system, cursor, child_ids, nested_id);
+
+    // Inactive blocks are skipped.
+    alia_substrate_clear_caches(system);
+    TEST_CHECK(state.clear_cache_count == 2);
+
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
+}
+
+static void
 test_substrate_deactivation_log(void)
 {
     substrate_fixture t;
@@ -1866,6 +1919,7 @@ substrate_tests(void)
     test_substrate_destructors();
     test_substrate_deactivate_anchor();
     test_substrate_deactivation_log();
+    test_substrate_clear_caches();
     test_substrate_deactivation_log_capacity();
     test_substrate_path_for_object_flat();
     test_substrate_path_for_object_nested();

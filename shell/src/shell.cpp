@@ -423,6 +423,10 @@ alia_shell_teardown_text(alia_shell* shell, alia_ui_system* ui)
             alia_font{.typeface = ALIA_TYPEFACE_ID_INVALID, .size = 0.f});
     }
 
+    // Text block caches in the substrate hold blocks from the MSDF engine, so
+    // they have to release them before it goes away.
+    alia_ui_clear_caches(ui);
+
     if (shell->msdf_engine)
     {
         alia_msdf_destroy_text_engine(shell->msdf_engine);

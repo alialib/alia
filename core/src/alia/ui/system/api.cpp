@@ -228,6 +228,13 @@ alia_ui_set_deactivation_log_capacity(alia_ui_system* ui, uint32_t capacity)
         &ui->kernel.substrate, capacity);
 }
 
+void
+alia_ui_clear_caches(alia_ui_system* ui)
+{
+    ALIA_ASSERT(ui);
+    alia_substrate_clear_caches(&ui->kernel.substrate);
+}
+
 alia_style_environment const*
 alia_ui_style_environment(alia_ui_system const* ui)
 {
