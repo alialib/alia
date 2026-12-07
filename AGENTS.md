@@ -82,6 +82,15 @@ as its own argument. Right now most development is done around the
 
 `c:\dev\alialib\alia\scripts\build.bat alia_widgets_sandbox`
 
+A Debug build directory is also set up in `build/Debug`. To build it, pass the
+configuration as a second argument, e.g.:
+
+`c:\dev\alialib\alia\scripts\build.bat alia_widgets_sandbox Debug`
+
+Assertions are only live in Debug, so use it when checking for crashes or
+misbehavior. Release builds also produce PDBs, so a Release crash can still be
+traced to source.
+
 # Comments
 
 In general, prefer to put comments above the code that they refer to. Please

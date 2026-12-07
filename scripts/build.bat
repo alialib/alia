@@ -6,7 +6,10 @@
 :: and then calls vcvars64.bat to set up the environment. It also attempts to
 :: find CMake if it's not already in the path.
 
-:: Usage: build.bat <target>
+:: Usage: build.bat <target> [config]
+::
+:: <config> names the build directory under build\ (e.g., Release or Debug).
+:: It defaults to Release.
 
 @echo off
 setlocal EnableDelayedExpansion
@@ -14,7 +17,16 @@ setlocal EnableDelayedExpansion
 :: LOCATE VISUAL STUDIO INSTALLATION
 
 :: Extract the compiler path from the CMake cache
-set "CACHE_FILE=build\Release\CMakeCache.txt"
+set "CONFIG=%~2"
+if "%CONFIG%"=="" set "CONFIG=Release"
+set "BUILD_DIR=build\%CONFIG%"
+set "CACHE_FILE=%BUILD_DIR%\CMakeCache.txt"
+
+if not exist "%CACHE_FILE%" (
+    echo Error: %BUILD_DIR% has not been configured.
+    exit /b 1
+)
+
 for /f "tokens=2 delims==" %%I in ('findstr /I /C:"CMAKE_CXX_COMPILER:FILEPATH=" "%CACHE_FILE%" 2^>nul') do set "CL_PATH=%%I"
 
 if "%CL_PATH%"=="" (
@@ -47,7 +59,7 @@ if %errorlevel% equ 0 set "CMAKE_CMD=cmake"
 if "!CMAKE_CMD!"=="" if exist "C:\Program Files\CMake\bin\cmake.exe" set "CMAKE_CMD=C:\Program Files\CMake\bin\cmake.exe"
 
 :: Try C: Visual Studio Bundled CMake
-if "!CMAKE_CMD!"=="" if exist "%VS_ROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" set "CMAKE_CMD=%InstallDir%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+if "!CMAKE_CMD!"=="" if exist "%VS_ROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" set "CMAKE_CMD=%VS_ROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 
 if "!CMAKE_CMD!"=="" (
     echo Error: Could not find cmake.exe in PATH, Program Files, or Visual Studio.
@@ -56,4 +68,4 @@ if "!CMAKE_CMD!"=="" (
 
 :: BUILD
 call "%VCVARS%"
-cmake --build build/Release --target %1
+"!CMAKE_CMD!" --build "%BUILD_DIR%" --target %1

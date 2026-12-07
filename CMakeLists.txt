@@ -78,6 +78,15 @@ alia_detect_compiler()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Release builds on MSVC also produce PDBs so that crashes there can be
+# diagnosed. /FS lets parallel compiles share a PDB, and /OPT:REF and /OPT:ICF
+# are restated because /DEBUG turns them off.
+if(MSVC)
+    add_compile_options($<$<CONFIG:Release>:/Zi> $<$<CONFIG:Release>:/FS>)
+    add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF>
+        $<$<CONFIG:Release>:/OPT:ICF>)
+endif()
+
 add_subdirectory(core)
 add_subdirectory(drivers/platforms/dom)
 
