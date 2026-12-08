@@ -569,7 +569,12 @@ The layout model and its planned work are described in [layout.md](layout.md).
       from its cause. When the pass log overlay changed its own state in the
       middle of an input pass, a text leaf read a garbage fragment count and
       allocated until the placement pool's 64 MB cap, so it surfaced as a
-      "pool exhausted" panic. [cleanup]
+      "pool exhausted" panic. The same kind of panic came back later and
+      couldn't be reproduced. Two more ways to cause a mismatch turned up
+      while looking for it: timer events were delivered without refreshing
+      or resolving layout first, and the shell's F8 key toggled the overlay
+      in the middle of a pass. (Both are fixed. The widgets sandbox now
+      writes a minidump when a pool is exhausted.) [cleanup]
 - [ ] Implement layout assumptions, with hysteresis, cycle detection and an
       iteration cap (see "Layout assumptions" in [layout.md](layout.md)).
       [demo:layout-assumptions]
@@ -905,6 +910,13 @@ The inspector is described in [inspection.md](inspection.md).
       is shorter than the strip at 60 Hz.
     - Hovering a segment could fill a caption line in the panel until
       tooltips exist.
+    - The listings can be taller than the window. Each input event in a
+      frame adds four passes (refresh, layout, output and event), so a frame
+      with five or six events (e.g., motion, a press and a release) fills the
+      log's 32 records, which lists as about 65 rows. Grouping each event's
+      passes into one row would bound the listing by the number of events.
+      (Passes past the 32 records also go unrecorded, so their time shows as
+      unaccounted.)
   - [ ] Find what causes the occasional stretches of a few hundred
         microseconds outside any recorded pass in slow frames of the widgets
         sandbox (e.g., between the last output pass and the render pass). In

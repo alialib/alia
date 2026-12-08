@@ -41,6 +41,12 @@ deliver_due_timers(ui_system& ui)
             alia_timer payload{
                 .target = req.target, .fire_time = req.fire_time};
             alia_event event = alia_make_timer_event(payload);
+            // The timer's pass must see what the last refresh emitted, laid
+            // out. (An input event or an earlier timer in this update could
+            // have changed state since then, and the refresh after an earlier
+            // timer hasn't been laid out.)
+            refresh_if_needed(ui);
+            run_layout_resolve(ui);
             {
                 alia::pass_record_builder pass(ui, ALIA_PASS_KIND_EVENT);
                 if (pass.active())
