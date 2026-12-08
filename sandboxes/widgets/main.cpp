@@ -186,6 +186,7 @@ apply_gallery_theme()
 #include "common/panel.h"
 
 #include "alia_fonts.h"
+#include "crash_reports.h"
 
 alia_app* the_app = nullptr;
 
@@ -1250,6 +1251,7 @@ main()
         return 1;
 
     the_system = alia_app_ui(&app);
+    install_crash_reports(the_system);
 
     alia_app_setup_stock_text(&app);
     setup_source_sans();

@@ -176,6 +176,7 @@ if(ALIA_ENABLE_EXAMPLES)
 
     add_executable(alia_widgets_sandbox
         ${ALIA_SOURCE_DIR}/sandboxes/widgets/main.cpp
+        ${ALIA_SOURCE_DIR}/sandboxes/widgets/crash_reports.cpp
         ${ALIA_DEMO_COMMON_SOURCES})
     target_link_libraries(alia_widgets_sandbox PRIVATE
         alia_cpp alia_shell_app alia_widgets_sandbox_fonts)
