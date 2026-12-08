@@ -788,7 +788,11 @@ The inspector is described in [inspection.md](inspection.md).
   - [ ] Add a one-line summary per frame on standard output, behind a flag,
         to replace ad hoc printing in the sandboxes.
 - [ ] Let hosts add records for their own work to the pass log (e.g.,
-      presenting a frame). {atomic}
+      presenting a frame). The Win32 host syncs the surface and presents
+      after the shell's frame has ended, so this means moving the marking of
+      frames into the host, and adding a kind of record for presenting that
+      tells waiting for vsync apart from work. (The kinds are a closed set,
+      which the overlay relies on.) {atomic}
 - [ ] Look into why every input frame in the sandboxes runs two refresh
       passes and two output passes (as the pass log overlay shows). The
       sandboxes leave the app's state untracked, so `needs_refresh` in

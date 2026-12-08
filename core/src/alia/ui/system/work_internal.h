@@ -7,9 +7,6 @@
 
 namespace alia {
 
-alia_nanosecond_count
-steady_clock_now_ns();
-
 // Deliver an event for each timer that can fire now. Return true if any
 // were delivered.
 bool

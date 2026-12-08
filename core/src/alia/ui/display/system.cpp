@@ -13,7 +13,7 @@
 #include <alia/ui/display/builder.h>
 #include <alia/ui/system/object.h>
 #include <alia/ui/system/work_internal.h>
-#include <alia/ui/trace_internal.h>
+#include <alia/ui/pass_sink_internal.h>
 
 #include <algorithm>
 
@@ -143,6 +143,9 @@ build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
     if ((flags & ALIA_OUTPUT_DRAW) != 0)
         flags |= ALIA_OUTPUT_ELEMENTS;
     bool const drawing = (flags & ALIA_OUTPUT_DRAW) != 0;
+    // The record covers the whole build (including finishing the list and
+    // syncing the platform), not just the output event.
+    pass_record_builder pass(ui, ALIA_PASS_KIND_OUTPUT);
     display_buffer& buffer
         = drawing ? ui.display.drawn : ui.display.elements_only;
     alia_memory_system* memory = alia_ui_memory(&ui);
@@ -191,18 +194,17 @@ build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
 
     alia_cursor_t resolved_cursor = ALIA_CURSOR_DEFAULT;
     {
-        trace_pass_builder trace(ui, ALIA_TRACE_PASS_OUTPUT);
         alia_event event = alia_make_output_event(alia_nil{});
         ui.display.active_output = &output;
         dispatch_event(ui, event);
         ui.display.active_output = nullptr;
         resolved_cursor = output.cursor;
-        if (trace.active())
+        if (pass.active())
         {
-            trace.pass.output.flags = builder.flags;
-            trace.pass.output.scope_count = builder.scope_count;
-            trace.pass.output.command_count = builder.command_count;
-            trace.pass.output.element_count = builder.element_count;
+            pass.record.output.flags = builder.flags;
+            pass.record.output.scope_count = builder.scope_count;
+            pass.record.output.command_count = builder.command_count;
+            pass.record.output.element_count = builder.element_count;
         }
     }
 
@@ -316,11 +318,11 @@ alia_ui_render(alia_ui_system* ui)
         alia_renderer_ops const& renderer = ui->renderers[kind];
         if (!renderer.render)
             continue;
-        alia::trace_pass_builder trace(*ui, ALIA_TRACE_PASS_RENDER);
-        if (trace.active())
+        alia::pass_record_builder pass(*ui, ALIA_PASS_KIND_RENDER);
+        if (pass.active())
         {
-            trace.pass.render.surface = i;
-            trace.pass.render.kind = kind;
+            pass.record.render.surface = i;
+            pass.record.render.kind = kind;
         }
         renderer.render(renderer.user, &list, i);
     }

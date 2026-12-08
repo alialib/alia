@@ -64,7 +64,12 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   It runs passes when the host (e.g., the
   shell) asks for them, so it's the host that marks where a frame begins and
   ends. Hosts can also contribute records for their own work. (Presenting a
-  frame is the obvious one, and isn't recorded yet.)
+  frame is the obvious one, and isn't recorded yet. The shell currently marks
+  frames inside the Win32 host's frame callback, so the host's own work falls
+  outside of them.)
+- **An output record covers the whole build of the display list**, including
+  finishing it and syncing the platform (e.g., the DOM on the web), not just
+  the output event.
 - **The collector's storage comes from the memory system.** Its capacities are
   runtime parameters, and its memory lives in a pool of its own, so it shows
   up in memory introspection like anything else.

@@ -5,13 +5,13 @@
 #include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/icons.h>
 #include <alia/abi/ui/input/state.h>
+#include <alia/abi/ui/pass_sink.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/platform.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/abi/ui/text.h>
-#include <alia/abi/ui/trace.h>
 #include <alia/impl/context.hpp>
 #include <alia/impl/events.hpp>
 #include <alia/kernel/object.h>
@@ -88,8 +88,8 @@ struct alia_ui_system
     // observes
     alia_ui_state_tracking state_tracking = ALIA_UI_STATE_UNTRACKED;
 
-    // optional trace sink - This is NULL when tracing is off.
-    alia_ui_trace_sink const* trace_sink = nullptr;
+    // optional pass sink - This is NULL when passes aren't being recorded.
+    alia_ui_pass_sink const* pass_sink = nullptr;
 };
 
 } // extern "C"

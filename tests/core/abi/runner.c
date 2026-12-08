@@ -53,6 +53,8 @@ void
 layout_detached_tests(void);
 void
 environment_tests(void);
+void
+pass_log_tests(void);
 
 TEST_LIST = {
     {"base/geometry/affine2", affine2_tests},
@@ -78,4 +80,5 @@ TEST_LIST = {
     {"ui/layout/popup", popup_tests},
     {"ui/layout/detached", layout_detached_tests},
     {"ui/styling/environment", environment_tests},
+    {"ui/pass_log", pass_log_tests},
     {NULL, NULL}};

@@ -1,3 +1,4 @@
+#include <alia/abi/base/clock.h>
 #include <alia/abi/ui/display/elements.h>
 #include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/input/constants.h>
@@ -7,9 +8,9 @@
 #include <alia/impl/events.hpp>
 #include <alia/kernel/flow/dispatch.h>
 #include <alia/kernel/timing.h>
+#include <alia/ui/pass_sink_internal.h>
 #include <alia/ui/system/internal_api.h>
 #include <alia/ui/system/work_internal.h>
-#include <alia/ui/trace_internal.h>
 
 using namespace alia;
 using namespace alia::operators;
@@ -88,7 +89,7 @@ refresh_if_needed(ui_system& ui)
 void
 run_layout_resolve(ui_system& ui)
 {
-    alia::trace_pass_builder trace(ui, ALIA_TRACE_PASS_LAYOUT);
+    alia::pass_record_builder pass(ui, ALIA_PASS_KIND_LAYOUT);
     alia_layout_system_resolve(
         &ui.layout, alia_vec2i_to_vec2f(ui.surface_size));
 }
@@ -224,12 +225,12 @@ drain_one_queued_event(ui_system& ui)
     apply_pointer_state_from_event(ui, ev);
     update_hot_from_pointer(ui);
     {
-        alia::trace_pass_builder trace(ui, ALIA_TRACE_PASS_EVENT);
+        alia::pass_record_builder pass(ui, ALIA_PASS_KIND_EVENT);
         deliver_queued_event(ui, ev);
-        if (trace.active())
+        if (pass.active())
         {
-            trace.pass.event.type = ev.type;
-            trace.pass.event.target = ev.target;
+            pass.record.event.type = ev.type;
+            pass.record.event.target = ev.target;
         }
     }
 
@@ -268,7 +269,7 @@ void
 alia_ui_system_poll_clock(alia_ui_system* ui)
 {
     ALIA_ASSERT(ui);
-    ui->kernel.tick_count = alia::steady_clock_now_ns();
+    ui->kernel.tick_count = alia_steady_clock_now();
 }
 
 void

@@ -1,5 +1,6 @@
 add_library(alia_core STATIC
     src/alia/base/arena.cpp
+    src/alia/base/clock.cpp
     src/alia/base/memory.cpp
     src/alia/base/panic.cpp
     src/alia/base/color.cpp
@@ -66,10 +67,10 @@ add_library(alia_core STATIC
     src/alia/ui/library/button.cpp
     src/alia/ui/library/separator.cpp
     src/alia/ui/viewport.cpp
-    src/alia/ui/trace.cpp
+    src/alia/ui/pass_sink.cpp
     src/alia/ui/system/api.cpp
     src/alia/ui/system/input_processing.cpp
-    src/alia/ui/system/tracer.cpp
+    src/alia/ui/system/pass_log.cpp
     src/alia/ui/system/work.cpp
     src/alia/ui/styling/palette.cpp
     src/alia/ui/styling/descriptors.cpp

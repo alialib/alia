@@ -516,7 +516,7 @@ char const*
 op_name(uint8_t op)
 {
     if (op >= ALIA_COLOR_OP_COUNT)
-        return "?";
+        return "unknown";
     return op_names[op];
 }
 

@@ -1,11 +1,11 @@
 #include <alia/platforms/win32/host.h>
 
+#include <alia/abi/base/clock.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/system/input_processing.h>
 #include <alia/abi/ui/system/platform.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/platforms/win32/input_glue.h>
-#include <alia/ui/system/work_internal.h>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -793,7 +793,7 @@ host_wait_timeout_ms(alia_win32_host* host)
         return INFINITE;
 
     alia_ui_system_poll_clock(ui);
-    alia_nanosecond_count const now = alia::steady_clock_now_ns();
+    alia_nanosecond_count const now = alia_steady_clock_now();
     if (wake_ns <= now)
         return 0;
 

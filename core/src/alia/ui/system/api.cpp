@@ -1,8 +1,8 @@
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/work.h>
+#include <alia/ui/pass_sink_internal.h>
 #include <alia/ui/system/internal_api.h>
 #include <alia/ui/system/work_internal.h>
-#include <alia/ui/trace_internal.h>
 
 #include <alia/abi/kernel/object.h>
 #include <alia/abi/kernel/substrate.h>
@@ -17,7 +17,6 @@
 #include <alia/ui/styling/descriptors_internal.h>
 #include <alia/ui/system/object.h>
 
-#include <chrono>
 #include <cstring>
 
 using namespace alia::operators;
@@ -29,15 +28,6 @@ ui_has_active_animations(ui_system const& ui)
 {
     return !ui.kernel.animation.transitions.empty()
         || !ui.kernel.animation.flares.empty();
-}
-
-alia_nanosecond_count
-steady_clock_now_ns()
-{
-    auto now = std::chrono::steady_clock::now();
-    auto duration = now.time_since_epoch();
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(duration)
-        .count();
 }
 
 void
@@ -52,11 +42,11 @@ deliver_due_timers(ui_system& ui)
                 .target = req.target, .fire_time = req.fire_time};
             alia_event event = alia_make_timer_event(payload);
             {
-                alia::trace_pass_builder trace(ui, ALIA_TRACE_PASS_EVENT);
-                if (trace.active())
+                alia::pass_record_builder pass(ui, ALIA_PASS_KIND_EVENT);
+                if (pass.active())
                 {
-                    trace.pass.event.type = event.type;
-                    trace.pass.event.target = req.target;
+                    pass.record.event.type = event.type;
+                    pass.record.event.target = req.target;
                 }
                 dispatch_event(ui, event);
             }
@@ -339,13 +329,13 @@ refresh_system(ui_system& sys)
     {
         auto refresh_event = alia_make_refresh_event({.incomplete = false});
         {
-            alia::trace_pass_builder trace(sys, ALIA_TRACE_PASS_REFRESH);
+            alia::pass_record_builder pass(sys, ALIA_PASS_KIND_REFRESH);
             dispatch_event(sys, refresh_event);
-            if (trace.active())
+            if (pass.active())
             {
                 ALIA_ASSERT(pass_index >= 0 && pass_index < 256);
-                trace.pass.refresh.index = static_cast<uint8_t>(pass_index);
-                trace.pass.refresh.incomplete
+                pass.record.refresh.index = static_cast<uint8_t>(pass_index);
+                pass.record.refresh.incomplete
                     = as_refresh_event(refresh_event).incomplete;
             }
         }
