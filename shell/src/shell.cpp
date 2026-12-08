@@ -548,8 +548,10 @@ alia_shell_frame(alia_shell* shell, alia_ui_system* ui)
     alia_ui_pass_sink_frame_begin(ui);
     alia_ui_system_update(ui);
     alia_shell_draw(ui);
-    if (!alia_ui_needs_tick(ui))
-        alia_memory_release_idle(alia_ui_memory(ui));
+    // Note that idle memory isn't released. Releasing it at the end of every
+    // frame that didn't need a tick cost about 50 microseconds per frame, and
+    // the memory was taken back on the next one. It should only be released
+    // once the UI has been idle for a while (see the roadmap).
     alia_ui_pass_sink_frame_end(ui);
 
     // The pass log overlay reads the log while its own frame is in progress,

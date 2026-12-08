@@ -334,6 +334,13 @@ The design is described in [assets.md](assets.md).
       that's fed by two states in turn can see the same value ID for
       different values. (Their revisions are 32 bits, with the low bit used
       as a dirty flag.) [cleanup] {discuss}
+- [ ] Release idle memory (`alia_memory_release_idle`) once the UI has been
+      idle for a while. The hosts used to release it at the end of every
+      frame that didn't need a tick, which cost about 50 microseconds per
+      frame in the widgets sandbox (most of the time that the pass log
+      couldn't account for), and the memory was taken back on the next frame.
+      Now they don't release it at all. Their waits would need a deadline for
+      the release. [cleanup]
 - [ ] Make the memory pool caps configurable through `alia_memory_ops`
       (they're compile-time defaults in `base/memory.h`, and applications may
       need smaller caps on wasm or larger ones for very large UIs). [cleanup]
@@ -898,6 +905,13 @@ The inspector is described in [inspection.md](inspection.md).
       is shorter than the strip at 60 Hz.
     - Hovering a segment could fill a caption line in the panel until
       tooltips exist.
+  - [ ] Find what causes the occasional stretches of a few hundred
+        microseconds outside any recorded pass in slow frames of the widgets
+        sandbox (e.g., between the last output pass and the render pass). In
+        steady frames, only about 6 microseconds are unaccounted for (hit
+        testing and the work between passes), which isn't worth recording.
+        (Most of it used to be releasing idle memory at the end of the frame,
+        and output records now cover the whole build of the display list.)
   - [ ] Export recorded frames in the Chrome trace event format, so that
         they can be viewed in Perfetto.
   - [ ] Add a one-line summary per frame on standard output, behind a flag,

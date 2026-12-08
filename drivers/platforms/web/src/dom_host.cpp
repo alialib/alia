@@ -6,7 +6,6 @@
 #include <alia/abi/ui/input/constants.h>
 #include <alia/abi/ui/input/scroll.h>
 #include <alia/abi/ui/system/input_processing.h>
-#include <alia/abi/ui/system/memory.h>
 #include <alia/abi/ui/system/platform.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
@@ -927,8 +926,8 @@ dom_host_default_frame(alia_web_dom_host* host)
     alia_ui_system_update(ui);
     alia_ui_render(ui);
     alia_web_dom_host_flush_ops(host);
-    if (!alia_ui_needs_tick(ui))
-        alia_memory_release_idle(alia_ui_memory(ui));
+    // Idle memory isn't released, since doing it at the end of every frame
+    // only churns it. (See the note in `alia_shell_frame`.)
 }
 
 bool
