@@ -165,6 +165,9 @@ alia_app_init(alia_app_config const* config, alia_app* app)
         return 1;
     }
 
+    if (config->record_passes)
+        alia_shell_record_passes(state->shell, state->ui);
+
     if (!bootstrap_host(*config, state))
     {
         alia_app_destroy(app);
@@ -332,15 +335,16 @@ alia_app_msdf_typeface(alia_app* app, size_t index)
 }
 
 void
-alia_app_shell_frame(alia_ui_system* ui)
+alia_app_shell_frame(alia_app* app)
 {
-    alia_shell_frame(ui);
+    alia_app_state* state = as_state(app);
+    alia_shell_frame(state->shell, state->ui);
 }
 
 void
-alia_app_shell_draw(alia_ui_system* ui)
+alia_app_shell_draw(alia_app* app)
 {
-    alia_shell_draw(ui);
+    alia_shell_draw(as_state(app)->ui);
 }
 
 #if defined(ALIA_SHELL_BACKEND_D3D11)

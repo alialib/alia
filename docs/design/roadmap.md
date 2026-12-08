@@ -357,6 +357,12 @@ The design is described in [assets.md](assets.md).
 - [ ] Add the remaining substrate features in [substrate.md](substrate.md):
       collecting inactive blocks, offline cleanup, external retention and
       inline blocks. [probe]
+  - The pass log overlay (`shell/src/pass_overlay.cpp`) is a good test case
+    for inline blocks. Its small, fixed-shape conditionals (each entry's
+    detail line and the `state.expanded` sections) would fit them. Its
+    listing's entry slots also nest one of those conditionals inside
+    another, which gives about 130 anchored blocks for a few rows of text,
+    but those slots should become keyed blocks instead.
 - [ ] Precompute block specs for release builds (see "Build-time block specs"
       in [substrate.md](substrate.md)). [probe] {discuss}
 - [ ] Update the header comment in `abi/kernel/ids.h` to describe the
@@ -464,9 +470,9 @@ plans for memoization are under "What reruns when" in
       elements). [probe] {discuss}
   - [ ] Give downstream content a slot in the upstream layout, whose size is
         decided upstream, so that the content can't push back. (Without one,
-        the pass log overlay would be a cycle: its text width sets the
-        graph's width, which decides the hovered frame, which decides the
-        text. It only works because the text has fixed field widths.) The app
+        the pass log overlay's former graph was a cycle: its text width set
+        the graph's width, which decided the hovered frame, which decided the
+        text. It only worked because the text had fixed field widths.) The app
         chooses one of three kinds for each slot:
         - fixed or declared - an explicit size, or one measured from a
           worst-case template (Ordinary size options already cover this.)
@@ -541,6 +547,22 @@ The layout model and its planned work are described in [layout.md](layout.md).
         prepared text blocks.
   - [ ] Work out how skipped scopes skip their placements (see "Skipping and
         placement structure" in [layout.md](layout.md)). {discuss}
+- [ ] Add a primitive for snapshotting external data on refresh passes: a
+      substrate value that a component updates from outside data (e.g., a
+      log, a clock or a device) on refresh passes and only reads on other
+      passes. Component code that polls outside data currently has to follow
+      that rule by convention (see "External state changes" in
+      [passes_and_effects.md](passes_and_effects.md)). The pass log overlay
+      does it by hand (`if (is_refresh_event(ctx)) update(...)`) and needs
+      comments to explain why its output only changes on refresh passes.
+      Text buffers already absorb the rule for text. [cleanup] {discuss}
+- [ ] Check in development builds that non-refresh passes consume the
+      placements that the last refresh emitted (see "Skipping and placement
+      structure" in [layout.md](layout.md)). A mismatch currently fails far
+      from its cause. When the pass log overlay changed its own state in the
+      middle of an input pass, a text leaf read a garbage fragment count and
+      allocated until the placement pool's 64 MB cap, so it surfaced as a
+      "pool exhausted" panic. [cleanup]
 - [ ] Implement layout assumptions, with hysteresis, cycle detection and an
       iteration cap (see "Layout assumptions" in [layout.md](layout.md)).
       [demo:layout-assumptions]
@@ -612,6 +634,42 @@ The text engines and the goals for their interface are described in
 
 The design is described in [display_lists.md](display_lists.md).
 
+- [ ] Let scrims (translucent fills that push whatever is under them away
+      from the text color) specify their strength perceptually and resolve
+      the alpha through the palette and style system. Blending stays in
+      linear light, which keeps edge smoothing correct, but it means that a
+      black scrim at alpha 200 scales every OKLab lightness by 0.6, so light
+      content stays light under it. (This is why the pass log overlay's panel
+      looked like it was under the sandbox's buttons.) Click flares already
+      resolve their alpha from a lightness step with
+      `alia_oklch_overlay_alpha`, measured against SURFACE, since that's
+      their backdrop. A scrim's backdrop is unknown, so it might be measured
+      against the text color instead (the worst case for the scrim's job).
+      The pass log overlay's panel would be the first user. (Until then, it's
+      opaque as a workaround.) [probe] {discuss}
+- [ ] Add backdrop materials, which sample what's already drawn under them
+      (like CSS `backdrop-filter`). They're the only way to dim content
+      evenly regardless of what it is (since that isn't linear in the pixel
+      underneath, which is all that blending can do), and they make frosted
+      glass possible. The idea so far is that when the batcher reaches a Z
+      level that has backdrop commands (which it would know from a flag on
+      their materials), the renderer snapshots the target before drawing
+      anything at that level, and every backdrop at that level samples the
+      same snapshot. A blur could be done once per level, on a downsampled
+      snapshot. The cost would then scale with the number of such levels
+      rather than the number of panels. The contract would be that a backdrop
+      sees everything strictly below its Z, so overlapping backdrops at the
+      same Z don't see each other. A snapshot is close to a draw target that
+      the renderer fills by copying rather than by drawing, so this should
+      share the draw target machinery (including sampling targets as images,
+      as [gpu_images.md](gpu_images.md) proposes). A backdrop inside a draw
+      target (e.g., in a group faded by an opacity scope) only sees that
+      target. CSS has the same limit (opacity and filters create a "backdrop
+      root"), and fading the backdrop by animating its resolved strength
+      instead would avoid it. DOM surfaces could map backdrops onto CSS
+      `backdrop-filter`. Backdrops don't need to see across surfaces, since a
+      GPU surface nested in a DOM surface is usually opaque, and a canvas
+      can't read the DOM content under it anyway. [probe] {discuss}
 - [ ] Check that scroll positions survive a change in `devicePixelRatio` on
       the web. The DOM driver keeps the offsets that the browser last reported
       in device pixels, so they're stale until the next scroll event.
@@ -627,10 +685,12 @@ The design is described in [display_lists.md](display_lists.md).
       boxes (each with its own rectangle and paint) in the frame arena, with
       one z-index and one draw ID for the whole list. GPU renderers can draw
       it as instances. It suits data-heavy views (graphs, timelines and heat
-      maps), starting with the pass log overlay's graph. Before building it,
-      measure whether the command count is really where the overlay's time
-      goes. (The alternative of rasterizing the graph into an image when it
-      changes would need dynamic image upload.) [probe]
+      maps). The pass log overlay's timeline strip would be a first user,
+      although it currently keeps its command count down by merging frames
+      into runs. Before building it, measure whether command count is really
+      where the time goes in such views. (The alternative of rasterizing a
+      view into an image when it changes would need dynamic image upload.)
+      [probe]
 - [ ] Replace the renderer's MSDF hooks with GPU images (see
       [gpu_images.md](gpu_images.md)). This is best done before a WebGPU
       renderer is written. [cleanup]
@@ -765,6 +825,15 @@ generation, color programs and the style catalog).
 - [ ] Have palettes store more of their basis (e.g., the OKLCH page color).
       (The lightness mode doesn't need to be stored, since
       `alia_palette_lightness_mode` derives it from the colors.) [cleanup]
+- [ ] Give palettes a range of categorical (series) colors for charts and
+      other data, which have no meaning of their own (unlike the accent and
+      danger slots). Hues spread evenly around the circle (tried in the pass
+      log overlay) clashed with the palette, so the overlay reuses the accent
+      slots and shifts their lightness where related kinds share one
+      (`kind_color` in `shell/src/pass_overlay.cpp`). Settle whether series
+      colors are stored slots (e.g., in the app range) or derived from the
+      accents, how many are reliably distinguishable, and how to group related
+      categories into families beyond that. [cleanup] {discuss}
 - [ ] Cache the output of color programs. [cleanup]
 - [ ] Exercise the color program system more, and build better debugging tools
       for it. (The accent lightness slider in the widgets sandbox is worth
@@ -801,11 +870,34 @@ The inspector is described in [inspection.md](inspection.md).
   - [ ] Settle the overlay's toggle key on the web, where browsers may claim
         function keys, and check that the DOM host delivers it.
         [demo:sandbox]
-  - [ ] Reduce the overlay's own cost, or show it separately. The graph
-        alone draws a box per pass kind for each of 128 frames (several
-        hundred draw commands), which dominates the sandboxes' command
-        counts. A box list primitive (see "Display lists, surfaces,
-        renderers and platforms") would fix most of it. [probe]
+  - [x] Make the overlay compact. It shows the latest frame's time with a
+        bar of its passes in the order they happened, a row for the slowest
+        flagged frame (while there is one), and a strip with a mark for each
+        frame of the last four seconds. (This replaced a mean over half a
+        second, with time summed by pass kind, as an experiment in seeing the
+        actual pipeline.) Once the UI goes idle, the shell runs an unrecorded
+        update so that the overlay can show the last frame. Frames over the budget (`frame_budget_us` in the shell's
+        configuration) are failures, which show in red.
+        Frames over a multiple of the median (`outlier_ratio`) are outliers.
+  - [x] Reduce the overlay's own cost. (The compact overlay draws a few dozen
+        boxes, since its strip merges neighboring frames into runs.)
+  - [x] For now, have a click on the overlay toggle a listing of each
+        row's passes (a swatch, label and duration per pass, with any
+        details from its record on a fainter line below). The overlay is
+        anchored to the bottom right, so that the worst frame's listing stays
+        still while the latest one changes.
+  - [ ] Replace the listings with a detailed view of recent frames, and give
+        the bar's segments tooltips once tooltips exist. {discuss}
+    - Rather than a scrolling list, the strip could act as the index, with
+      the listing showing the selected frame. That keeps the listing to one
+      frame's passes, so it stays short without scrolling.
+    - The view should probably pause recording while it's expanded, so that
+      it doesn't shift under the pointer and the frames that it causes don't
+      enter the data.
+    - The log only keeps records for its last 128 frames by default, which
+      is shorter than the strip at 60 Hz.
+    - Hovering a segment could fill a caption line in the panel until
+      tooltips exist.
   - [ ] Export recorded frames in the Chrome trace event format, so that
         they can be viewed in Perfetto.
   - [ ] Add a one-line summary per frame on standard output, behind a flag,
@@ -922,9 +1014,13 @@ The inspector is described in [inspection.md](inspection.md).
         location (`impl` reads as private to the core), and whether `apis/cpp`
         builds on it or re-exports it.
   - [ ] Take the shell off `alia_cpp`. It links it privately for the pass log
-        overlay, which uses only `row`, `column` and their options (plus an
-        unneeded include of `alia/kernel/substrate.hpp`). The lambda forms of
-        the containers are a natural first thing to move into the layer.
+        overlay, which uses the containers and their options, `text`,
+        `spacer`, `leaf`, `separator`, `swatch`, `format`, `as_text` and
+        `ALIA_IF_`, plus `use_memory` from `alia/kernel/substrate.hpp`. The
+        lambda forms of the containers are a natural first thing to move into
+        the layer.
+        (The widgets are thin wrappers over C ABI calls. `format` and
+        `as_text` aren't, and `format` depends on `<format>`.)
 - [ ] Check that `bool` is safe across the FFIs we care about, or switch to a
       fixed-width boolean type in the ABI. [cleanup] {discuss}
 - [ ] Review the friction encountered by the JS side of the web driver, since

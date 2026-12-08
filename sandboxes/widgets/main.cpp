@@ -14,7 +14,6 @@
 #include <alia/abi/ui/styling/palette_generation.h>
 #include <alia/abi/ui/styling/style_catalog.h>
 #include <alia/abi/ui/system/api.h>
-#include <alia/abi/ui/system/tracer.h>
 #include <alia/base/color.hpp>
 #include <alia/impl/context.hpp>
 #include <alia/kernel/actions/basic.hpp>
@@ -58,7 +57,6 @@ static alia_palette_recipe gallery_recipe{};
 static bool gallery_recipe_ready = false;
 
 alia_ui_system* the_system;
-static alia_ui_tracer the_tracer;
 
 static float
 gallery_hue_degrees_of(alia_srgb8 color)
@@ -183,8 +181,8 @@ apply_gallery_theme()
     gallery_apply_floats();
 }
 
-#include "common/demo_text.hpp"
 #include "common/allocation_probe.h"
+#include "common/demo_text.hpp"
 #include "common/panel.h"
 
 #include "alia_fonts.h"
@@ -201,8 +199,7 @@ void
 with_vertical_insets(
     ui_context ctx, float top, float bottom, Content&& content)
 {
-    alia_layout_inset_begin(
-        ctx, alia_edge_offsets{0.f, 0.f, top, bottom}, 0);
+    alia_layout_inset_begin(ctx, alia_edge_offsets{0.f, 0.f, top, bottom}, 0);
     std::forward<Content>(content)();
     alia_layout_inset_end(ctx);
 }
@@ -1219,7 +1216,7 @@ void
 update()
 {
     AllocProbeResult result
-        = probe_allocations([&]() { alia_app_shell_frame(the_system); });
+        = probe_allocations([&]() { alia_app_shell_frame(the_app); });
     (void) result;
 }
 
@@ -1241,9 +1238,11 @@ main()
             .surface_padding = {},
             .enable_keyboard_zoom = true,
             .enable_smooth_zoom = true,
+            .show_pass_overlay = true,
         },
         .frame = {app_frame, nullptr},
         .continuous = false,
+        .record_passes = true,
         .title = "Alia Widgets Sandbox",
         .window_state = alia_window_state_make(1600, 1600),
     };
@@ -1251,9 +1250,6 @@ main()
         return 1;
 
     the_system = alia_app_ui(&app);
-
-    alia_ui_tracer_init(&the_tracer);
-    alia_ui_tracer_attach(&the_tracer, the_system);
 
     alia_app_setup_stock_text(&app);
     setup_source_sans();

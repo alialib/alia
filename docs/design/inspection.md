@@ -77,7 +77,11 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   high-water mark of the scratch pool) would be cheap to add, but timing comes
   first.
 - **The first tool is an overlay that shows the pass log**, drawn inside the
-  UI that it measures. For now, it lives in the shell (which records passes
+  UI that it measures. It's meant to be glanced at: the latest frame's time
+  with a bar of its passes in the order they happened (which a click expands
+  into a listing), and a strip of the last few seconds
+  that marks frames over the app's budget (failures) and frames far above the
+  median (outliers). Detail only appears when something stands out. For now, it lives in the shell (which records passes
   when its configuration asks it to), it's written with the C++ API, and F8
   toggles it. Its own cost is included in what it shows, but toggling it off
   removes that cost, so the difference is visible. It reads only the plain
@@ -89,8 +93,8 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   others) unless the page is cross-origin isolated, which requires response
   headers that GitHub Pages can't set. A service worker can add them (e.g.,
   coi-serviceworker), as can a proxy in front of the domain. Until then, web
-  demos should show figures averaged over many frames. (The overlay doesn't
-  average yet.)
+  demos should show figures averaged over many frames. (The overlay currently shows
+  single frames, so its figures will be coarse there.)
 
 ## Proposals
 

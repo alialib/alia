@@ -7,10 +7,12 @@
 #include <alia/abi/ui/display/surface.h>
 #include <alia/abi/ui/msdf.h>
 #include <alia/abi/ui/system/api.h>
+#include <alia/abi/ui/system/pass_log.h>
 #include <alia/abi/ui/text.h>
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 ALIA_EXTERN_C_BEGIN
 
@@ -31,6 +33,18 @@ typedef struct alia_shell_config
     // wraps the content in a GPU surface. Otherwise, the content is already
     // on a GPU surface, and this has no effect.
     bool gpu_content;
+    // whether the pass log overlay is visible at the start - F8 toggles it.
+    // It's only available while the shell is recording passes (see
+    // `alia_shell_record_passes`).
+    bool show_pass_overlay;
+    // frame time budget, in microseconds - The pass log overlay marks frames
+    // that take longer than this as failures. 0 selects the default, which is
+    // one 60 Hz frame (16667 us).
+    uint32_t frame_budget_us;
+    // outlier ratio - The pass log overlay marks frames that take longer than
+    // this multiple of the median frame time (over the last few seconds) as
+    // outliers. 0 selects the default, which is 4.
+    float outlier_ratio;
 } alia_shell_config;
 
 // Return a shell config with no underlay, no padding, zoom chrome on, and the
@@ -44,6 +58,9 @@ alia_shell_config_defaults(void)
     config.enable_keyboard_zoom = true;
     config.enable_smooth_zoom = true;
     config.gpu_content = false;
+    config.show_pass_overlay = false;
+    config.frame_budget_us = 0;
+    config.outlier_ratio = 0.f;
     return config;
 }
 
@@ -61,6 +78,22 @@ alia_shell_set_controller(
 // Pass to `alia_ui_system_init` as the controller.
 alia_ui_controller
 alia_shell_ui_controller(alia_shell* shell);
+
+// PASS LOG
+//
+// The shell can record the passes that the UI system runs in a pass log of its
+// own, which it shows in an overlay (see `show_pass_overlay` in
+// `alia_shell_config`).
+
+// Start recording the passes of `ui` in the shell's pass log, which takes its
+// storage from the memory system of `ui`. This installs the log as the pass
+// sink of `ui`. `ui` must outlive the shell.
+void
+alia_shell_record_passes(alia_shell* shell, alia_ui_system* ui);
+
+// Get the shell's pass log, or NULL if the shell isn't recording passes.
+alia_pass_log const*
+alia_shell_pass_log(alia_shell const* shell);
 
 // STOCK TYPEFACES
 //
@@ -144,9 +177,9 @@ alia_shell_msdf_typeface(alia_shell* shell, size_t index);
 void
 alia_shell_teardown_text(alia_shell* shell, alia_ui_system* ui);
 
-// Update the UI and render it.
+// Update `ui` (which `shell` controls) and render it.
 void
-alia_shell_frame(alia_ui_system* ui);
+alia_shell_frame(alia_shell* shell, alia_ui_system* ui);
 
 // Render the latest display list without updating the UI. (This is safe at any
 // time, e.g., in response to an expose event.)

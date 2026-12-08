@@ -85,7 +85,8 @@ void
 apply_theme()
 {
     alia_palette_recipe recipe = alia_palette_recipe_default();
-    alia_palette_recipe_seed_color(&recipe, the_seed_primaries[the_seed_index]);
+    alia_palette_recipe_seed_color(
+        &recipe, the_seed_primaries[the_seed_index]);
     alia_palette palette = alia_ui_style_environment(the_system)->palette;
     alia_palette_generate(
         &palette,
@@ -231,43 +232,42 @@ void
 do_theme_controls(ui_context ctx)
 {
     raised_panel(ctx, FILL, [&]() {
-        inset(
-            ctx, {.left = 12, .right = 12, .top = 12, .bottom = 12}, [&]() {
-                row(ctx, [&]() {
-                    with_spacing(ctx, 6, [&] {
-                        toggle_switch(
-                            ctx,
-                            lambda_binding(
-                                [] { return the_light_theme_flag; },
-                                [](bool value) {
-                                    the_light_theme_flag = value;
-                                    apply_theme();
-                                }),
-                            "Light");
-                    });
-                    demo_text(
+        inset(ctx, {.left = 12, .right = 12, .top = 12, .bottom = 12}, [&]() {
+            row(ctx, [&]() {
+                with_spacing(ctx, 6, [&] {
+                    toggle_switch(
                         ctx,
-                        " ",
-                        &demo_get_fonts(ctx).body_14,
-                        DEMO_INK_BODY,
-                        CENTER_Y);
-                    spacer(ctx, GROW);
-                    with_spacing(ctx, 0, [&] {
-                        auto seed = lambda_binding(
-                            [] { return the_seed_index; },
-                            [](int value) {
-                                the_seed_index = value;
+                        lambda_binding(
+                            [] { return the_light_theme_flag; },
+                            [](bool value) {
+                                the_light_theme_flag = value;
                                 apply_theme();
-                            });
-                        char const* labels[] = {"Blue", "Violet", "Red"};
-                        for (int i = 0; i < 3; ++i)
-                        {
-                            radio_button(ctx, seed, i, labels[i]);
-                            spacer(ctx, width(15.f));
-                        }
-                    });
+                            }),
+                        "Light");
+                });
+                demo_text(
+                    ctx,
+                    " ",
+                    &demo_get_fonts(ctx).body_14,
+                    DEMO_INK_BODY,
+                    CENTER_Y);
+                spacer(ctx, GROW);
+                with_spacing(ctx, 0, [&] {
+                    auto seed = lambda_binding(
+                        [] { return the_seed_index; },
+                        [](int value) {
+                            the_seed_index = value;
+                            apply_theme();
+                        });
+                    char const* labels[] = {"Blue", "Violet", "Red"};
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        radio_button(ctx, seed, i, labels[i]);
+                        spacer(ctx, width(15.f));
+                    }
                 });
             });
+        });
     });
 }
 
@@ -361,7 +361,7 @@ shader_gallery_root_controller(void* user_data, alia_ui_context* ctx)
 }
 
 void
-update()
+update(alia_app* app)
 {
     auto const now = std::chrono::high_resolution_clock::now();
     double const delta_ms
@@ -378,13 +378,13 @@ update()
              * std::exp(static_cast<double>(the_controls.speed)) * 0.1;
     }
 
-    alia_app_shell_draw(the_system);
+    alia_app_shell_draw(app);
 }
 
 static void
-shader_gallery_frame(void* /*user_data*/)
+shader_gallery_frame(void* user_data)
 {
-    update();
+    update(static_cast<alia_app*>(user_data));
 }
 
 int
@@ -406,7 +406,7 @@ main()
             .enable_keyboard_zoom = true,
             .enable_smooth_zoom = true,
         },
-        .frame = {shader_gallery_frame, nullptr},
+        .frame = {shader_gallery_frame, &app},
         .continuous = true,
         .title = "Alia Shaders Sandbox",
         .window_state = alia_window_state_make(1200, 800),

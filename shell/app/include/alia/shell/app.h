@@ -40,6 +40,8 @@ typedef struct alia_app_config
     alia_shell_config shell;
     alia_host_frame_handler frame;
     bool continuous;
+    // whether the shell records the UI's passes (for the pass log overlay)
+    bool record_passes;
     alia_window_state_handler on_window_state_changed;
 
     char const* title;
@@ -99,11 +101,11 @@ alia_app_add_web_font(
 
 // Update and draw/render one frame. (Call this from the host frame handler.)
 void
-alia_app_shell_frame(alia_ui_system* ui);
+alia_app_shell_frame(alia_app* app);
 
 // Render the latest display list without updating the UI.
 void
-alia_app_shell_draw(alia_ui_system* ui);
+alia_app_shell_draw(alia_app* app);
 
 #if defined(ALIA_SHELL_BACKEND_D3D11)
 struct alia_d3d11_renderer;

@@ -1,6 +1,4 @@
 #include <cstdio>
-#include <iomanip>
-#include <iostream>
 
 #include <alia/shell/app.h>
 
@@ -19,7 +17,6 @@
 #include <alia/abi/ui/styling/palette_generation.h>
 #include <alia/abi/ui/styling/style_catalog.h>
 #include <alia/abi/ui/system/api.h>
-#include <alia/abi/ui/system/tracer.h>
 #include <alia/base/color.hpp>
 #include <alia/impl/context.hpp>
 #include <alia/impl/events.hpp>
@@ -40,7 +37,6 @@ static alia_srgb8 const primary_colors[] = {
 static int primary_index = 0;
 
 alia_ui_system* the_system;
-static alia_ui_tracer the_tracer;
 
 static float demo_spacing = 6.f;
 static float content_magnification = 1.f;
@@ -204,7 +200,10 @@ do_content(ui_context ctx, layout_options layout = {})
             demo_text(
                 ctx, lorem_ipsum, &demo_get_fonts(ctx).body_14, DEMO_INK_BODY);
             demo_text(
-                ctx, lorem_ipsum, &demo_get_fonts(ctx).heading_14, DEMO_INK_BODY);
+                ctx,
+                lorem_ipsum,
+                &demo_get_fonts(ctx).heading_14,
+                DEMO_INK_BODY);
             demo_text(
                 ctx, lorem_ipsum, &demo_get_fonts(ctx).body_14, DEMO_INK_BODY);
         });
@@ -300,26 +299,17 @@ the_demo_controller(void* user_data, alia_ui_context* ctx)
 }
 
 void
-update()
+update(alia_app* app)
 {
     AllocProbeResult result
-        = probe_allocations([&]() { alia_app_shell_frame(the_system); });
+        = probe_allocations([&]() { alia_app_shell_frame(app); });
     (void) result;
-
-    // if (alia_trace_frame const* frame = alia_ui_tracer_latest(&the_tracer))
-    // {
-    //     int64_t const wall_us
-    //         = alia_trace_ticks_to_ns(frame->wall_end - frame->wall_start)
-    //         / 1000;
-    //     std::cout << "frame " << frame->index << ": " << std::setw(6)
-    //               << wall_us << "us\n";
-    // }
 }
 
 static void
-app_frame(void* /*user_data*/)
+app_frame(void* user_data)
 {
-    update();
+    update(static_cast<alia_app*>(user_data));
 }
 
 int
@@ -336,9 +326,11 @@ main()
             // Its fonts come from the MSDF engine, so its content stays on a GPU
             // surface on the web.
             .gpu_content = true,
+            .show_pass_overlay = true,
         },
-        .frame = {app_frame, nullptr},
+        .frame = {app_frame, &app},
         .continuous = false,
+        .record_passes = true,
         .title = "Alia Layout Sandbox",
         .window_state = alia_window_state_make(1200, 1200),
     };
@@ -347,9 +339,6 @@ main()
 
     static bool light_theme = false;
     the_system = alia_app_ui(&app);
-
-    alia_ui_tracer_init(&the_tracer);
-    alia_ui_tracer_attach(&the_tracer, the_system);
 
     alia_app_setup_stock_text(&app);
     demo_setup_fonts(&app);

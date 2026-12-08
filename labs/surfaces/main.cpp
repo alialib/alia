@@ -121,8 +121,7 @@ card_panel(
     float radius,
     Content&& body)
 {
-    padded_card(
-        ctx, fill, border, radius, 16.f, std::forward<Content>(body));
+    padded_card(ctx, fill, border, radius, 16.f, std::forward<Content>(body));
 }
 
 // Emit a colored swatch pill leaf (useful without a text engine).
@@ -407,7 +406,7 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
 void
 app_frame(void*)
 {
-    alia_app_shell_frame(g_app.ui);
+    alia_app_shell_frame(g_app.app);
 }
 
 } // namespace

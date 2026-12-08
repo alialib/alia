@@ -1,5 +1,7 @@
 #include <alia/shell/shell.h>
 
+#include "pass_overlay.hpp"
+
 #include <alia/abi/base/geometry/vec2.h>
 #include <alia/abi/kernel/animation.h>
 #include <alia/abi/kernel/substrate.h>
@@ -14,13 +16,17 @@
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/msdf.h>
+#include <alia/abi/ui/pass_sink.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/system/memory.h>
+#include <alia/abi/ui/system/pass_log.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/abi/ui/text.h>
-#include <alia/abi/ui/trace.h>
+#include <alia/impl/context.hpp>
 #include <alia/impl/events.hpp>
+#include <alia/impl/kernel/substrate.hpp>
 #include <alia/ui/system/internal_api.h>
 #include <alia/ui/system/object.h>
 
@@ -46,6 +52,15 @@ struct alia_shell
     // last magnification written by the shell (detects external sets)
     float last_applied_magnification = 1.f;
     alia_float_smoother zoom_smoother{};
+    // UI system whose passes the shell records - This is NULL when the shell
+    // isn't recording passes.
+    alia_ui_system* recorded_ui = nullptr;
+    // log of the recorded passes
+    alia_pass_log pass_log{};
+    // whether the pass log overlay is visible
+    bool pass_overlay_visible = false;
+    // state of the pass log overlay
+    alia::pass_overlay_state pass_overlay;
 };
 
 namespace {
@@ -55,6 +70,10 @@ alia_animated_transition const k_zoom_transition
 
 // size of the stock default font, in logical pixels
 float const k_default_font_size = 15.f;
+
+// sizes of the fonts in the pass log overlay, in logical pixels
+float const k_pass_overlay_headline_size = 14.f;
+float const k_pass_overlay_small_size = 12.f;
 
 bool
 edge_offsets_is_zero(alia_edge_offsets offsets)
@@ -143,6 +162,52 @@ shell_handle_keyboard_zoom(alia_shell* shell, alia_ui_context* ctx)
 }
 
 void
+shell_handle_pass_overlay_key(alia_shell* shell, alia_ui_context* ctx)
+{
+    alia_key_info k;
+    if (!alia_input_detect_global_key_press(ctx, &k))
+        return;
+    if (!alia_key_info_has_logical(k) || k.logical != ALIA_KEY_F8
+        || k.mods != 0)
+    {
+        return;
+    }
+    shell->pass_overlay_visible = !shell->pass_overlay_visible;
+    alia_input_acknowledge_key_event(ctx);
+}
+
+void
+shell_do_pass_overlay(alia_shell* shell, alia_ui_context* ctx)
+{
+    alia::ui_context const ui_ctx{ctx};
+    ALIA_IF_ (ui_ctx, shell->pass_overlay_visible)
+    {
+        alia::pass_overlay_fonts fonts;
+        alia_typeface_id const mono = alia_shell_current_typeface(
+            shell, ctx, ALIA_SHELL_TYPEFACE_MONO);
+        if (mono != ALIA_TYPEFACE_ID_INVALID)
+        {
+            fonts.headline = alia_resolve_font(
+                ctx,
+                alia_font{
+                    .typeface = mono, .size = k_pass_overlay_headline_size});
+            fonts.small = alia_resolve_font(
+                ctx,
+                alia_font{
+                    .typeface = mono, .size = k_pass_overlay_small_size});
+        }
+        alia::pass_overlay_thresholds thresholds;
+        if (shell->config.frame_budget_us != 0)
+            thresholds.budget_us = shell->config.frame_budget_us;
+        if (shell->config.outlier_ratio > 0.f)
+            thresholds.outlier_ratio = shell->config.outlier_ratio;
+        alia::do_pass_overlay(
+            ctx, shell->pass_log, thresholds, shell->pass_overlay, fonts);
+    }
+    ALIA_END
+}
+
+void
 shell_advance_smooth_zoom(alia_shell* shell, alia_ui_context* ctx)
 {
     if (!shell->config.enable_smooth_zoom)
@@ -185,6 +250,9 @@ shell_controller(void* user_data, alia_ui_context* ctx)
     if (shell->config.enable_keyboard_zoom)
         shell_handle_keyboard_zoom(shell, ctx);
 
+    if (shell->recorded_ui)
+        shell_handle_pass_overlay_key(shell, ctx);
+
     shell_advance_smooth_zoom(shell, ctx);
 
     // In GPU content mode on a native root surface, the content goes on a GPU
@@ -226,6 +294,11 @@ shell_controller(void* user_data, alia_ui_context* ctx)
         alia_layout_inset_end(ctx);
     }
 
+    // The overlay goes on the same surface as the content, so that it can be
+    // drawn above it.
+    if (shell->recorded_ui)
+        shell_do_pass_overlay(shell, ctx);
+
     if (wrap_content)
         alia_geometry_pop_surface(ctx);
 }
@@ -251,6 +324,11 @@ alia_shell_destroy(alia_shell* shell)
         alia_msdf_destroy_text_engine(shell->msdf_engine);
         shell->msdf_engine = nullptr;
     }
+    if (shell->recorded_ui)
+    {
+        alia_pass_log_detach(&shell->pass_log, shell->recorded_ui);
+        alia_pass_log_destroy(&shell->pass_log);
+    }
     delete shell;
 }
 
@@ -262,6 +340,26 @@ alia_shell_set_controller(
     ALIA_ASSERT(inner.fn);
     shell->inner = inner;
     shell->config = config;
+    shell->pass_overlay_visible = config.show_pass_overlay;
+}
+
+void
+alia_shell_record_passes(alia_shell* shell, alia_ui_system* ui)
+{
+    ALIA_ASSERT(shell);
+    ALIA_ASSERT(ui);
+    ALIA_ASSERT(!shell->recorded_ui);
+    alia_pass_log_init(
+        &shell->pass_log, alia_ui_memory(ui), alia_pass_log_config_default());
+    alia_pass_log_attach(&shell->pass_log, ui);
+    shell->recorded_ui = ui;
+}
+
+alia_pass_log const*
+alia_shell_pass_log(alia_shell const* shell)
+{
+    ALIA_ASSERT(shell);
+    return shell->recorded_ui ? &shell->pass_log : nullptr;
 }
 
 alia_ui_controller
@@ -443,15 +541,29 @@ alia_shell_draw(alia_ui_system* ui)
 }
 
 void
-alia_shell_frame(alia_ui_system* ui)
+alia_shell_frame(alia_shell* shell, alia_ui_system* ui)
 {
+    ALIA_ASSERT(shell);
     ALIA_ASSERT(ui);
-    alia_ui_trace_frame_begin(ui);
+    alia_ui_pass_sink_frame_begin(ui);
     alia_ui_system_update(ui);
     alia_shell_draw(ui);
     if (!alia_ui_needs_tick(ui))
         alia_memory_release_idle(alia_ui_memory(ui));
-    alia_ui_trace_frame_end(ui);
+    alia_ui_pass_sink_frame_end(ui);
+
+    // The pass log overlay reads the log while its own frame is in progress,
+    // so it always shows the frame before. While frames keep coming, it
+    // catches up on the next one. But once the UI goes idle, it would be left
+    // showing the frame before the last, so it gets an extra update here.
+    // This happens outside of the frame, so the log doesn't record it.
+    if (shell->recorded_ui == ui && shell->pass_overlay_visible
+        && !alia_ui_needs_tick(ui))
+    {
+        alia_ui_mark_dirty(ui);
+        alia_ui_system_update(ui);
+        alia_shell_draw(ui);
+    }
 }
 
 void

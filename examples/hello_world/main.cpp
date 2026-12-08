@@ -26,10 +26,7 @@ main()
            nullptr},
         .shell = {.draw_foundation_underlay = true},
         .frame
-        = {[](void* app) {
-               alia_app_shell_frame(alia_app_ui((alia_app*) app));
-           },
-           &app},
+        = {[](void* app) { alia_app_shell_frame((alia_app*) app); }, &app},
         .title = "Hello, world!",
         .window_state = alia_window_state_make(480, 240),
     };

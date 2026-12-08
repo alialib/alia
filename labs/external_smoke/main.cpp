@@ -103,9 +103,9 @@ the_controller(void* /*user_data*/, alia_ui_context* ctx)
 }
 
 void
-app_frame(void* /*user_data*/)
+app_frame(void* user_data)
 {
-    alia_app_shell_frame(the_system);
+    alia_app_shell_frame(static_cast<alia_app*>(user_data));
 }
 
 } // namespace
@@ -126,7 +126,7 @@ main()
                 // surface on the web.
                 .gpu_content = true,
             },
-        .frame = {app_frame, nullptr},
+        .frame = {app_frame, &app},
         .continuous = false,
         .title = "Alia External Smoke",
         .window_state = alia_window_state_make(720, 480),
