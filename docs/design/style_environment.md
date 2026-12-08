@@ -39,6 +39,18 @@ the style system as a whole are in [styling.md](styling.md).
   after registering a style slot), with seeds set through their own setter
   (tracked in the roadmap).
 
+### The initial environment
+
+- **The system starts with the default palette in dark mode**
+  (`alia_palette_generate` with a null recipe), generated in
+  `alia_ui_system_init`. The core already generates the default styles there,
+  and they hold color programs, which resolve to nothing visible against an
+  empty palette. An application that never sets a palette still gets a usable
+  UI.
+- **The mode is a fixed choice**, since the core can't see the system's
+  light/dark preference. Following that preference is the platform's job
+  (tracked in the roadmap).
+
 ### Scoped palettes
 
 - **A palette is pushed and popped like other ambient style values**, cheaply
@@ -101,6 +113,9 @@ the style system as a whole are in [styling.md](styling.md).
 
 ## Rejected
 
+- **Leaving the default palette to the shell** would leave anything that uses
+  the core without the shell (e.g., an embedding or a test) with an empty
+  palette until it generates one.
 - **Writing into the environment directly and calling
   `alia_ui_paint_changed`** (the old way) let writes happen during passes
   (mixing two palettes in one pass), let scoped overrides mutate the root

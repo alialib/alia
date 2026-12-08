@@ -25,7 +25,8 @@ alia_ui_system_object_spec(void);
 
 // `controller.fn` must be non-null. `controller.user_data` may be null.
 // `object_storage` must point to at least `alia_ui_system_object_spec().size`
-// bytes aligned to `alia_ui_system_object_spec().align`.
+// bytes aligned to `alia_ui_system_object_spec().align`. The system starts
+// with the default palette in dark mode (see `alia_palette_generate`).
 alia_ui_system*
 alia_ui_system_init(
     void* object_storage,

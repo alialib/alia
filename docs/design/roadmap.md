@@ -126,11 +126,6 @@ Work on the applications and examples themselves.
   the DOM). [demo:sandbox]
 - Make hello world need nothing beyond its UI function and a call to run it.
   [demo:sandbox]
-  - Give the shell a default palette, so that text is visible without
-    generating one. (Without one, text is drawn in a zero color.) An app that
-    wants its own palette should be able to give it in the config rather than
-    writing it into the UI system after init (see
-    [style_environment.md](style_environment.md)).
   - Make the shell's frame function the default frame handler.
   - Let the stock text be requested in the app config, so that `alia_app_run`
     covers the whole lifecycle (including the web, where the app outlives
@@ -259,6 +254,16 @@ The design is described in [platform.md](platform.md).
   surface" in [platform.md](platform.md)). This may become critical for `art`
   if the per-frame copy is noticeable on phones. [probe]
 - Add icons for the web build and the desktop window. [cleanup] {atomic}
+- Let an app give its palette in the app config rather than writing it into
+  the UI system after init (see "The initial environment" in
+  [style_environment.md](style_environment.md)). [cleanup]
+- Follow the system's light/dark preference by default. The host would report
+  the preference and its changes (e.g., `prefers-color-scheme` on the web and
+  the app theme setting on Windows), and `alia_app` would generate the default
+  palette for it unless the app gave its own. The core's default stays dark,
+  since the core can't see the system. The tone vars have separate light and
+  dark defaults, so they'd have to follow the mode as well until that's
+  removed (see "Styling and visual effects"). [probe] {discuss}
 - Rename the core's platform interface (`alia_platform_ops`) to reflect that
   it's about native integration (e.g., `alia_native_ops`), and update
   [display_lists.md](display_lists.md) to match. [cleanup] {discuss}

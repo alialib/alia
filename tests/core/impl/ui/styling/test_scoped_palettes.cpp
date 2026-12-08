@@ -47,6 +47,15 @@ struct elevated_observation
 
 } // namespace
 
+TEST_CASE("the root palette starts as the default dark palette")
+{
+    alia::test::ui_system_rig rig({100, 100}, [](alia_ui_context*) {});
+    // Generation only writes the core slots, and the rest start out zeroed.
+    alia_palette expected = {};
+    alia_palette_generate(&expected, nullptr, ALIA_UI_DARK_MODE);
+    CHECK(same_colors(alia_ui_style_environment(rig.ui)->palette, expected));
+}
+
 TEST_CASE("palette push and pop")
 {
     alia_palette pushed;
