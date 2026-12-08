@@ -307,15 +307,14 @@ update(alia_app* app)
 }
 
 static void
-app_frame(void* user_data)
+app_frame(void* /*user_data*/, alia_app* app)
 {
-    update(static_cast<alia_app*>(user_data));
+    update(app);
 }
 
 int
 main()
 {
-    static alia_app app;
     alia_app_config const config = {
         .inner = {the_demo_controller, nullptr},
         .shell = {
@@ -324,19 +323,20 @@ main()
             .gpu_content = true,
             .show_pass_overlay = true,
         },
-        .frame = {app_frame, &app},
+        .frame = {app_frame, nullptr},
         .continuous = false,
         .record_passes = true,
         .title = "Alia Layout Sandbox",
         .window_state = alia_window_state_make(1200, 1200),
     };
-    if (alia_app_init(&config, &app) != 0)
+    alia_app* const app = alia_app_create(&config);
+    if (!app)
         return 1;
 
     static bool light_theme = false;
-    the_system = alia_app_ui(&app);
+    the_system = alia_app_ui(app);
 
-    demo_setup_fonts(&app);
+    demo_setup_fonts(app);
 
     static bool theme_initialized = false;
     if (!theme_initialized)
@@ -353,9 +353,9 @@ main()
         theme_initialized = true;
     }
 
-    alia_app_run_loop(&config, &app);
+    alia_app_run_loop(app);
 #ifndef __EMSCRIPTEN__
-    alia_app_destroy(&app);
+    alia_app_destroy(app);
 #endif
     return 0;
 }

@@ -382,9 +382,9 @@ update(alia_app* app)
 }
 
 static void
-shader_gallery_frame(void* user_data)
+shader_gallery_frame(void* /*user_data*/, alia_app* app)
 {
-    update(static_cast<alia_app*>(user_data));
+    update(app);
 }
 
 int
@@ -395,22 +395,20 @@ main()
         .vsync = true,
     };
 
-    // The web host returns after scheduling RAF. Keep storage for the page
-    // lifetime.
-    static alia_app app;
     alia_app_config const config = {
         .inner = {shader_gallery_root_controller, nullptr},
         .shell = {.underlay = ALIA_SHELL_OFF},
-        .frame = {shader_gallery_frame, &app},
+        .frame = {shader_gallery_frame, nullptr},
         .continuous = true,
         .title = "Alia Shaders Sandbox",
         .window_state = alia_window_state_make(1200, 800),
         .window_options = &window_options,
     };
-    if (alia_app_init(&config, &app) != 0)
+    alia_app* const app = alia_app_create(&config);
+    if (!app)
         return 1;
 
-    the_system = alia_app_ui(&app);
+    the_system = alia_app_ui(app);
     apply_theme();
 
     the_notargs_shader_id = 0;
@@ -421,15 +419,15 @@ main()
         != 0)
     {
         std::cerr << "notargs: shader registration failed\n";
-        alia_app_destroy(&app);
+        alia_app_destroy(app);
         return 1;
     }
 
-    demo_setup_fonts(&app);
+    demo_setup_fonts(app);
 
-    alia_app_run_loop(&config, &app);
+    alia_app_run_loop(app);
 #ifndef __EMSCRIPTEN__
-    alia_app_destroy(&app);
+    alia_app_destroy(app);
 #endif
     return 0;
 }

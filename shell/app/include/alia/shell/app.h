@@ -3,7 +3,6 @@
 
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/system/api.h>
-#include <alia/host/frame.h>
 #include <alia/host/host.h>
 #include <alia/host/window_state.h>
 #include <alia/shell/shell.h>
@@ -24,15 +23,19 @@ ALIA_EXTERN_C_BEGIN
 // wants all of its content on a GPU surface can set `shell.gpu_content` in its
 // config.
 
-enum
-{
-    ALIA_APP_STORAGE_SIZE = 256
-};
+// `alia_app` is an application: a host, a UI system, a renderer and the shell,
+// wired together. The shell owns its storage (see `alia_app_create`).
+typedef struct alia_app alia_app;
 
-typedef struct alia_app
+// function that runs one frame of `app`
+typedef void (*alia_app_frame_fn)(void* user_data, alia_app* app);
+
+// handler for the frames of an app
+typedef struct alia_app_frame_handler
 {
-    alignas(16) unsigned char bytes[ALIA_APP_STORAGE_SIZE];
-} alia_app;
+    alia_app_frame_fn fn;
+    void* user_data;
+} alia_app_frame_handler;
 
 // configuration of an app - Only `inner` is required. A config that's zeroed
 // otherwise gives a normal app (see `alia_shell_config` for the convention).
@@ -42,10 +45,10 @@ typedef struct alia_app_config
     // config for the shell - The app resolves the defaults that depend on the
     // host.
     alia_shell_config shell;
-    // handler that the host calls to run one frame - If `fn` is null, the app
-    // calls `alia_app_shell_frame` on itself. An app only needs its own
-    // handler to do work around the frame or to replace it.
-    alia_host_frame_handler frame;
+    // handler that runs each frame of the app - If `fn` is null, each frame
+    // is a call to `alia_app_shell_frame`. An app only needs its own handler
+    // to do work around the frame or to replace it.
+    alia_app_frame_handler frame;
     bool continuous;
     // whether the shell records the UI's passes (for the pass log overlay)
     bool record_passes;
@@ -63,23 +66,35 @@ typedef struct alia_app_config
     char const* root_selector;
 } alia_app_config;
 
-// Bootstrap the shell, the UI system, the platform host, the renderer and
-// (unless it's turned off) the stock text. Returns 0 on success.
+// Create an app and run it until it's done. Return 0 on success, or 1 if the
+// app couldn't be created. On the desktop, this blocks until the window
+// closes and then destroys the app. On the web, the browser owns the loop, so
+// this returns once the app is running, and the app lives as long as the
+// page does.
+//
+// This is all that most apps need. An app that has its own setup to do
+// between creating the app and running it uses the calls below instead.
 int
-alia_app_init(alia_app_config const* config, alia_app* app);
+alia_app_run(alia_app_config const* config);
 
-// Desktop: blocks until the window closes.
-// Web: schedules requestAnimationFrame and returns; keep `app` alive for the
-// page lifetime and do not call `alia_app_destroy` afterward.
+// Create an app: the shell, the UI system, the platform host, the renderer
+// and (unless it's turned off) the stock text. Return NULL on failure. The
+// app copies what it needs from `config`, so `config` (and the strings that
+// it points to) only has to be valid during this call. The app is owned by
+// the caller, who destroys it with `alia_app_destroy`.
+alia_app*
+alia_app_create(alia_app_config const* config);
+
+// Run the loop of `app`. On the desktop, this blocks until the window closes.
+// On the web, the browser owns the loop, so this schedules the first frame
+// and returns. `app` must then stay alive for the lifetime of the page, so
+// don't destroy it.
 void
-alia_app_run_loop(alia_app_config const* config, alia_app* app);
+alia_app_run_loop(alia_app* app);
 
+// Destroy `app` and free its storage. `app` may be NULL.
 void
 alia_app_destroy(alia_app* app);
-
-// Convenience: init + run_loop. Destroys only on desktop.
-int
-alia_app_run(alia_app_config const* config, alia_app* app);
 
 alia_ui_system*
 alia_app_ui(alia_app* app);

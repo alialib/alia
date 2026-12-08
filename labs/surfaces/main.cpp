@@ -408,23 +408,22 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
 int
 main()
 {
-    static alia_app app;
-    g_app.app = &app;
     alia_app_config const config = {
         .inner = {demo_controller, &g_app},
         .continuous = false,
         .title = "Alia Surfaces Demo",
         .window_state = alia_window_state_make(960, 720),
     };
-    if (alia_app_init(&config, &app) != 0)
+    g_app.app = alia_app_create(&config);
+    if (!g_app.app)
         return 1;
-    g_app.ui = alia_app_ui(&app);
+    g_app.ui = alia_app_ui(g_app.app);
 
     regenerate_demo_palette(g_app);
 
-    alia_app_run_loop(&config, &app);
+    alia_app_run_loop(g_app.app);
 #ifndef __EMSCRIPTEN__
-    alia_app_destroy(&app);
+    alia_app_destroy(g_app.app);
 #endif
     return 0;
 }

@@ -128,10 +128,6 @@ Work on the applications and examples themselves.
   [demo:sandbox]
   - Provide a C++ way to pass a component function as the app's controller,
     instead of a lambda that wraps the raw context.
-  - Decide how the app's lifetime should look in user code. On the web, the
-    app has to outlive `main`, which is why hello world declares it `static`
-    (with no comment saying so). Either the shell should own the app's
-    storage, or the requirement should be explained where it appears.
 - Clean up the widgets sandbox to human quality, so that it can seed the
   widget gallery. [demo:sandbox]
   - Remove its dependencies on internal headers (e.g., `alia/impl/context.hpp`
@@ -284,7 +280,10 @@ The design is described in [platform.md](platform.md).
   - Remove the platform conditionals from `alia_app`, and let an app opt out
     of the default renderer at runtime.
   - Let `alia_app` handle teardown for hosts that own the loop, so that apps
-    don't need `#ifdef`s around their cleanup.
+    don't need `#ifdef`s around their cleanup. `alia_app_run` already hides
+    this, but apps that call `alia_app_create` and `alia_app_run_loop`
+    themselves (e.g., the sandboxes) still need the `#ifdef`. The run call
+    could take ownership of the app instead.
   - Decide how the stock fonts are loaded into a host's native text engine (by
     the host or by the pairing). {discuss}
   - Decide where the hosts, pairings and services live. {discuss}

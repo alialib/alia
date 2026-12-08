@@ -1222,7 +1222,7 @@ update()
 }
 
 static void
-app_frame(void* /*user_data*/)
+app_frame(void* /*user_data*/, alia_app* /*app*/)
 {
     update();
 }
@@ -1230,8 +1230,6 @@ app_frame(void* /*user_data*/)
 int
 main()
 {
-    static alia_app app;
-    the_app = &app;
     alia_app_config const config = {
         .inner = {the_demo_controller, nullptr},
         .shell = {.show_pass_overlay = true},
@@ -1241,10 +1239,11 @@ main()
         .title = "Alia Widgets Sandbox",
         .window_state = alia_window_state_make(1600, 1600),
     };
-    if (alia_app_init(&config, &app) != 0)
+    the_app = alia_app_create(&config);
+    if (!the_app)
         return 1;
 
-    the_system = alia_app_ui(&app);
+    the_system = alia_app_ui(the_app);
     install_crash_reports(the_system);
 
     setup_source_sans();
@@ -1254,9 +1253,9 @@ main()
     apply_gallery_theme();
     alia_style_generate_defaults(the_system, nullptr);
 
-    alia_app_run_loop(&config, &app);
+    alia_app_run_loop(the_app);
 #ifndef __EMSCRIPTEN__
-    alia_app_destroy(&app);
+    alia_app_destroy(the_app);
 #endif
     return 0;
 }

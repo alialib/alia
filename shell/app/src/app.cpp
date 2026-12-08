@@ -7,7 +7,6 @@
 #include <alia/shell/fonts.h>
 #include <alia/shell/shell.h>
 
-#include <cstring>
 #include <string>
 
 #ifdef __EMSCRIPTEN__
@@ -24,13 +23,7 @@
     "alia_shell_app requires ALIA_SHELL_BACKEND_D3D11 or ALIA_SHELL_BACKEND_GL"
 #endif
 
-namespace {
-
-// directory (relative to the page) that web fonts are loaded from - This is
-// where `alia_configure_web_app` puts them.
-char const* const k_web_font_prefix = "fonts/";
-
-struct alia_app_state
+struct alia_app
 {
     alia_shell* shell = nullptr;
     alia_ui_system* ui = nullptr;
@@ -42,86 +35,85 @@ struct alia_app_state
 #endif
     void* renderer_storage = nullptr;
     alia_host* host = nullptr;
+    // the parts of the config that the loop needs
+    alia_app_frame_handler frame{};
+    bool continuous = false;
+    alia_window_state_handler on_window_state_changed{};
+    // copy of the config's root selector - The host keeps a pointer to it.
+    std::string root_selector;
 };
 
-static_assert(
-    sizeof(alia_app_state) <= sizeof(alia_app),
-    "alia_app storage too small for app state");
-static_assert(
-    alignof(alia_app_state) <= alignof(alia_app),
-    "alia_app alignment too small for app state");
+namespace {
 
-alia_app_state*
-as_state(alia_app* app)
-{
-    ALIA_ASSERT(app);
-    return reinterpret_cast<alia_app_state*>(app->bytes);
-}
+// directory (relative to the page) that web fonts are loaded from - This is
+// where `alia_configure_web_app` puts them.
+char const* const k_web_font_prefix = "fonts/";
 
 bool
-bootstrap_host(alia_app_config const& config, alia_app_state* state)
+bootstrap_host(alia_app_config const& config, alia_app* app)
 {
-    ALIA_ASSERT(state);
-    ALIA_ASSERT(state->ui);
+    ALIA_ASSERT(app);
+    ALIA_ASSERT(app->ui);
 
-    state->host = alia_host_create();
-    if (!state->host)
+    app->host = alia_host_create();
+    if (!app->host)
         return false;
 
     alia_host_open_config const open_config = {
-        .ui = state->ui,
+        .ui = app->ui,
         .title = config.title,
         .window_state = config.window_state,
         .window_options = config.window_options,
-        .root_selector = config.root_selector,
+        .root_selector
+        = config.root_selector ? app->root_selector.c_str() : nullptr,
     };
-    if (!alia_host_open(state->host, &open_config))
+    if (!alia_host_open(app->host, &open_config))
     {
-        alia_host_destroy(state->host);
-        state->host = nullptr;
+        alia_host_destroy(app->host);
+        app->host = nullptr;
         return false;
     }
 
-    alia_host_sync_surface(state->host, state->ui);
+    alia_host_sync_surface(app->host, app->ui);
     return true;
 }
 
 bool
-attach_renderer(alia_app_state* state)
+attach_renderer(alia_app* app)
 {
-    ALIA_ASSERT(state);
-    ALIA_ASSERT(state->ui);
-    ALIA_ASSERT(state->host);
+    ALIA_ASSERT(app);
+    ALIA_ASSERT(app->ui);
+    ALIA_ASSERT(app->host);
 
 #if defined(ALIA_SHELL_BACKEND_D3D11)
-    alia_win32_host* win32 = alia_host_as_win32(state->host);
+    alia_win32_host* win32 = alia_host_as_win32(app->host);
     if (!win32)
         return false;
 
     alia_struct_spec const renderer_spec = alia_d3d11_renderer_object_spec();
-    state->renderer_storage = alia_object_alloc(renderer_spec);
-    if (!state->renderer_storage)
+    app->renderer_storage = alia_object_alloc(renderer_spec);
+    if (!app->renderer_storage)
         return false;
 
-    state->renderer = alia_d3d11_renderer_init(state->renderer_storage);
+    app->renderer = alia_d3d11_renderer_init(app->renderer_storage);
     alia_d3d11_renderer_attach(
-        state->renderer,
-        state->ui,
+        app->renderer,
+        app->ui,
         alia_win32_host_device(win32),
         alia_win32_host_context(win32));
 #else
     // Without a GPU (i.e., on the web without WebGL 2), there's no renderer,
     // and GPU surfaces are left blank.
-    if (!alia_host_has_gpu(state->host))
+    if (!alia_host_has_gpu(app->host))
         return true;
 
     alia_struct_spec const renderer_spec = alia_gl_renderer_object_spec();
-    state->renderer_storage = alia_object_alloc(renderer_spec);
-    if (!state->renderer_storage)
+    app->renderer_storage = alia_object_alloc(renderer_spec);
+    if (!app->renderer_storage)
         return false;
 
-    state->renderer = alia_gl_renderer_init(state->renderer_storage);
-    alia_gl_renderer_attach(state->renderer, state->ui);
+    app->renderer = alia_gl_renderer_init(app->renderer_storage);
+    alia_gl_renderer_attach(app->renderer, app->ui);
 #endif
     return true;
 }
@@ -129,16 +121,16 @@ attach_renderer(alia_app_state* state)
 // Set up the shell's stock fonts for every kind of surface that the app can
 // show.
 bool
-setup_stock_text(alia_app_state* state)
+setup_stock_text(alia_app* app)
 {
     bool ok = true;
-    if (state->renderer)
-        ok = alia_shell_setup_stock_gpu_text(state->shell, state->ui);
+    if (app->renderer)
+        ok = alia_shell_setup_stock_gpu_text(app->shell, app->ui);
 #ifdef __EMSCRIPTEN__
     alia_shell_setup_stock_dom_text(
-        state->shell,
-        state->ui,
-        alia_host_dom_text_engine(state->host),
+        app->shell,
+        app->ui,
+        alia_host_dom_text_engine(app->host),
         k_web_font_prefix);
 #endif
     return ok;
@@ -157,11 +149,61 @@ resolve_shell_config(alia_shell_config config)
 }
 
 // Run one frame of the app that `user_data` points to. This is the frame
-// handler for apps that don't supply their own.
+// handler that the app gives to its host.
 void
-default_frame(void* user_data)
+host_frame(void* user_data)
 {
-    alia_app_shell_frame(static_cast<alia_app*>(user_data));
+    auto* app = static_cast<alia_app*>(user_data);
+    if (app->frame.fn)
+        app->frame.fn(app->frame.user_data, app);
+    else
+        alia_app_shell_frame(app);
+}
+
+// Do the work of `alia_app_create` on a newly allocated `app`. If this fails,
+// `app` is left partially created (which `alia_app_destroy` can handle).
+bool
+init_app(alia_app_config const& config, alia_app* app)
+{
+    app->frame = config.frame;
+    app->continuous = config.continuous;
+    app->on_window_state_changed = config.on_window_state_changed;
+    if (config.root_selector)
+        app->root_selector = config.root_selector;
+
+    app->shell = alia_shell_create();
+    if (!app->shell)
+        return false;
+
+    alia_shell_set_controller(
+        app->shell, config.inner, resolve_shell_config(config.shell));
+
+    alia_struct_spec const ui_spec = alia_ui_system_object_spec();
+    app->ui_storage = alia_object_alloc(ui_spec);
+    if (!app->ui_storage)
+        return false;
+
+    app->ui = alia_ui_system_init(
+        app->ui_storage,
+        alia_shell_ui_controller(app->shell),
+        {0, 0},
+        alia_memory_ops_system());
+    if (!app->ui)
+        return false;
+
+    if (config.record_passes)
+        alia_shell_record_passes(app->shell, app->ui);
+
+    if (!bootstrap_host(config, app))
+        return false;
+
+    if (!attach_renderer(app))
+        return false;
+
+    if (config.stock_text != ALIA_SHELL_OFF && !setup_stock_text(app))
+        return false;
+
+    return true;
 }
 
 } // namespace
@@ -169,92 +211,54 @@ default_frame(void* user_data)
 extern "C" {
 
 int
-alia_app_init(alia_app_config const* config, alia_app* app)
+alia_app_run(alia_app_config const* config)
 {
-    ALIA_ASSERT(config);
-    ALIA_ASSERT(app);
-    ALIA_ASSERT(config->inner.fn);
-
-    std::memset(app, 0, sizeof(*app));
-    alia_app_state* state = as_state(app);
-
-    state->shell = alia_shell_create();
-    if (!state->shell)
+    alia_app* app = alia_app_create(config);
+    if (!app)
         return 1;
-
-    alia_shell_set_controller(
-        state->shell, config->inner, resolve_shell_config(config->shell));
-
-    alia_struct_spec const ui_spec = alia_ui_system_object_spec();
-    state->ui_storage = alia_object_alloc(ui_spec);
-    if (!state->ui_storage)
-    {
-        alia_app_destroy(app);
-        return 1;
-    }
-
-    state->ui = alia_ui_system_init(
-        state->ui_storage,
-        alia_shell_ui_controller(state->shell),
-        {0, 0},
-        alia_memory_ops_system());
-    if (!state->ui)
-    {
-        alia_app_destroy(app);
-        return 1;
-    }
-
-    if (config->record_passes)
-        alia_shell_record_passes(state->shell, state->ui);
-
-    if (!bootstrap_host(*config, state))
-    {
-        alia_app_destroy(app);
-        return 1;
-    }
-
-    if (!attach_renderer(state))
-    {
-        alia_app_destroy(app);
-        return 1;
-    }
-
-    if (config->stock_text != ALIA_SHELL_OFF && !setup_stock_text(state))
-    {
-        alia_app_destroy(app);
-        return 1;
-    }
-
+    alia_app_run_loop(app);
+    // On the web, the loop is still running, so the app has to stay alive.
+#ifndef __EMSCRIPTEN__
+    alia_app_destroy(app);
+#endif
     return 0;
 }
 
-void
-alia_app_run_loop(alia_app_config const* config, alia_app* app)
+alia_app*
+alia_app_create(alia_app_config const* config)
 {
     ALIA_ASSERT(config);
+    ALIA_ASSERT(config->inner.fn);
+
+    alia_app* app = new alia_app;
+    if (!init_app(*config, app))
+    {
+        alia_app_destroy(app);
+        return nullptr;
+    }
+    return app;
+}
+
+void
+alia_app_run_loop(alia_app* app)
+{
     ALIA_ASSERT(app);
+    ALIA_ASSERT(app->ui);
+    ALIA_ASSERT(app->host);
 
-    alia_app_state* state = as_state(app);
-    ALIA_ASSERT(state->ui);
-    ALIA_ASSERT(state->host);
-
-    // Perform the initial layout refresh now (rather than at init time) so
-    // that any setup done by the caller between `alia_app_init` and here
-    // (e.g., registering the app's own fonts) is in place before the
-    // controller first runs.
-    alia_shell_initial_refresh(state->ui);
-
-    alia_host_frame_handler const frame
-        = config->frame.fn ? config->frame
-                           : alia_host_frame_handler{default_frame, app};
+    // Perform the initial layout refresh now (rather than when the app is
+    // created) so that any setup done by the caller between
+    // `alia_app_create` and here (e.g., registering the app's own fonts) is
+    // in place before the controller first runs.
+    alia_shell_initial_refresh(app->ui);
 
     alia_host_run_config const run_config = {
-        .ui = state->ui,
-        .frame = frame,
-        .continuous = config->continuous,
-        .on_window_state_changed = config->on_window_state_changed,
+        .ui = app->ui,
+        .frame = {host_frame, app},
+        .continuous = app->continuous,
+        .on_window_state_changed = app->on_window_state_changed,
     };
-    alia_host_run(state->host, &run_config);
+    alia_host_run(app->host, &run_config);
 }
 
 void
@@ -263,72 +267,60 @@ alia_app_destroy(alia_app* app)
     if (!app)
         return;
 
-    alia_app_state* state = as_state(app);
-
-    if (state->renderer)
+    if (app->renderer)
     {
 #if defined(ALIA_SHELL_BACKEND_D3D11)
-        alia_d3d11_renderer_destroy(state->renderer);
+        alia_d3d11_renderer_destroy(app->renderer);
 #else
-        alia_gl_renderer_destroy(state->renderer);
+        alia_gl_renderer_destroy(app->renderer);
 #endif
-        state->renderer = nullptr;
+        app->renderer = nullptr;
     }
 
-    if (state->renderer_storage)
+    if (app->renderer_storage)
     {
-        alia_object_free(state->renderer_storage);
-        state->renderer_storage = nullptr;
+        alia_object_free(app->renderer_storage);
+        app->renderer_storage = nullptr;
     }
 
-    if (state->shell && state->ui)
-        alia_shell_teardown_text(state->shell, state->ui);
+    if (app->shell && app->ui)
+        alia_shell_teardown_text(app->shell, app->ui);
 
-    if (state->shell)
+    if (app->shell)
     {
-        alia_shell_destroy(state->shell);
-        state->shell = nullptr;
+        alia_shell_destroy(app->shell);
+        app->shell = nullptr;
     }
 
-    if (state->ui)
-        alia_ui_system_destroy(state->ui);
+    if (app->ui)
+        alia_ui_system_destroy(app->ui);
 
-    if (state->ui_storage)
+    if (app->ui_storage)
     {
-        alia_object_free(state->ui_storage);
-        state->ui_storage = nullptr;
+        alia_object_free(app->ui_storage);
+        app->ui_storage = nullptr;
     }
-    state->ui = nullptr;
+    app->ui = nullptr;
 
-    if (state->host)
+    if (app->host)
     {
-        alia_host_destroy(state->host);
-        state->host = nullptr;
+        alia_host_destroy(app->host);
+        app->host = nullptr;
     }
-}
 
-int
-alia_app_run(alia_app_config const* config, alia_app* app)
-{
-    if (alia_app_init(config, app) != 0)
-        return 1;
-    alia_app_run_loop(config, app);
-#ifndef __EMSCRIPTEN__
-    alia_app_destroy(app);
-#endif
-    return 0;
+    delete app;
 }
 
 alia_ui_system*
 alia_app_ui(alia_app* app)
 {
-    return as_state(app)->ui;
+    return app->ui;
 }
 
 alia_shell*
 alia_app_shell(alia_app* app)
 {
-    return as_state(app)->shell;
+    return app->shell;
 }
 
 alia_typeface_id
@@ -336,14 +328,13 @@ alia_app_add_web_font(
     alia_app* app, char const* family, char const* font_id, int weight)
 {
 #ifdef __EMSCRIPTEN__
-    alia_app_state* state = as_state(app);
     std::string const src = std::string(k_web_font_prefix) + font_id + ".ttf";
     // The DOM text engine takes the family in CSS syntax, where some names
     // (e.g., ones with words that start with digits) must be quoted.
     std::string const css_family = std::string("\"") + family + "\"";
     return alia_dom_text_engine_add_typeface(
-        alia_host_dom_text_engine(state->host),
-        state->ui,
+        alia_host_dom_text_engine(app->host),
+        app->ui,
         alia_dom_font{
             .family = css_family.c_str(),
             .src = src.c_str(),
@@ -362,33 +353,32 @@ alia_app_add_web_font(
 alia_typeface_id
 alia_app_msdf_typeface(alia_app* app, size_t index)
 {
-    return alia_shell_msdf_typeface(as_state(app)->shell, index);
+    return alia_shell_msdf_typeface(app->shell, index);
 }
 
 void
 alia_app_shell_frame(alia_app* app)
 {
-    alia_app_state* state = as_state(app);
-    alia_shell_frame(state->shell, state->ui);
+    alia_shell_frame(app->shell, app->ui);
 }
 
 void
 alia_app_shell_draw(alia_app* app)
 {
-    alia_shell_draw(as_state(app)->ui);
+    alia_shell_draw(app->ui);
 }
 
 #if defined(ALIA_SHELL_BACKEND_D3D11)
 alia_d3d11_renderer*
 alia_app_d3d11_renderer(alia_app* app)
 {
-    return as_state(app)->renderer;
+    return app->renderer;
 }
 #elif defined(ALIA_SHELL_BACKEND_GL)
 alia_gl_renderer*
 alia_app_gl_renderer(alia_app* app)
 {
-    return as_state(app)->renderer;
+    return app->renderer;
 }
 #endif
 

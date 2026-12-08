@@ -17,7 +17,6 @@ hello_world(ui_context ctx)
 int
 main()
 {
-    static alia_app app;
     alia_app_config const config = {
         .inner
         = {[](void*, alia_ui_context* ctx) { hello_world(ui_context{ctx}); },
@@ -25,5 +24,5 @@ main()
         .title = "Hello, world!",
         .window_state = alia_window_state_make(480, 240),
     };
-    return alia_app_run(&config, &app);
+    return alia_app_run(&config);
 }

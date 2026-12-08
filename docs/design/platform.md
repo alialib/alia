@@ -40,6 +40,23 @@ be written once and behave like a web app everywhere. Terms are in
 - **An app that doesn't supply a frame handler gets the shell's**
   (`alia_app_shell_frame`).
 
+### The app's storage
+
+- **The shell owns the app's storage.** `alia_app` is an opaque handle that
+  `alia_app_create` allocates and `alia_app_destroy` frees, and `alia_app_run`
+  takes only the config. On the web, the app has to outlive `main` (since the
+  browser owns the loop), and when applications held the storage, each one had
+  to arrange that itself (with a `static`).
+- **The app copies what it needs from its config**, so the config only has to
+  be valid while the app is created, and running the loop doesn't take it
+  again.
+- **An app's frame handler is passed the app**, since the app doesn't exist
+  yet when its config is written.
+- **On the web, `alia_app_run` leaves the app alive when it returns**, for the
+  lifetime of the page. Applications that create the app and run the loop
+  themselves still have to skip the destroy call on the web (see "the run
+  model" under "What a host provides").
+
 ### On the web
 
 - **On the web, applications run on the DOM host (`alia_web_dom_host`)**, so the

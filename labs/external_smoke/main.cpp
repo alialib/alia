@@ -107,7 +107,6 @@ the_controller(void* /*user_data*/, alia_ui_context* ctx)
 int
 main()
 {
-    static alia_app app;
     alia_app_config const config = {
         .inner = {the_controller, nullptr},
         .shell =
@@ -120,12 +119,13 @@ main()
         .title = "Alia External Smoke",
         .window_state = alia_window_state_make(720, 480),
     };
-    if (alia_app_init(&config, &app) != 0)
+    alia_app* const app = alia_app_create(&config);
+    if (!app)
         return 1;
 
-    the_system = alia_app_ui(&app);
+    the_system = alia_app_ui(app);
 
-    setup_demo_fonts(&app);
+    setup_demo_fonts(app);
 
     alia_palette_recipe recipe = alia_palette_recipe_default();
     alia_palette_recipe_seed_color(&recipe, hex_color("94c1fd"));
@@ -134,9 +134,9 @@ main()
     alia_ui_set_palette(the_system, &palette);
     alia_style_generate_defaults(the_system, nullptr);
 
-    alia_app_run_loop(&config, &app);
+    alia_app_run_loop(app);
 #ifndef __EMSCRIPTEN__
-    alia_app_destroy(&app);
+    alia_app_destroy(app);
 #endif
     return 0;
 }
