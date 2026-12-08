@@ -152,8 +152,14 @@ The core and C++ API share the same internal organization:
   Alia. Their quality is judged on their output rather than their code.
 
 - `benchmarks/` *[monitored]* - very preliminary benchmarks against the core
-- `cmake/` *[monitored]* - CMake utilities
 - `scripts/` *[monitored]* - various utility scripts
+- `cmake/` *[monitored]* - CMake utilities
+
+Note that all `CMakeLists.txt` files are considered infrastructure and are
+currently capped at the "monitored" tier. In other words, if they appear in a
+directory that is otherwise "owned" or "handwritten", they are considered
+"monitored", but if they appear in a lower-tier directory, they remain at that
+lower tier.
 
 ### Experimental
 
