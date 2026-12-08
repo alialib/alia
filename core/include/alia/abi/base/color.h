@@ -163,6 +163,13 @@ alia_srgba8_from_srgb8(alia_srgb8 c)
     return alia_srgba8_make(c.r, c.g, c.b, 0xff);
 }
 
+// Return `c` with its alpha replaced by `a`.
+static inline alia_srgba8
+alia_srgba8_with_alpha(alia_srgba8 c, uint8_t a)
+{
+    return alia_srgba8_make(c.r, c.g, c.b, a);
+}
+
 // modulate (rgb*a, a*a)
 alia_rgba
 alia_apply_alpha_rgba(alia_rgba c, float a);
