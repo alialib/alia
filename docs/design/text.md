@@ -54,6 +54,42 @@ existing engines. Terms are in [glossary.md](glossary.md).
   different text. (Revisions passed to `alia_text_with_revision` still have
   this problem.) Also rejected: the call site's address paired with a revision,
   which collides when the memory is reused.
+- **The C ABI compares output and C++ compares inputs.** `alia_snprintf` can't
+  see its arguments through varargs, so it formats on every refresh pass and
+  compares the result with the stored text. A C call site that wants to avoid
+  that keeps its own inputs next to the buffer and only writes when they
+  change (or while the buffer has no text, since a growable buffer drops its
+  text when its caches are cleared). C++ `format` (`std::format` style) and `as_text` keep their
+  arguments in the call site's storage and only write on refresh passes where
+  one changed. Rejected: a C++ `snprintf` that wraps the C ABI form. It would
+  compare output under a C++ name and take strings as pointers, which means
+  silent full compares of them.
+- **C++ only takes strings as signals** (e.g., `value("...")`), which are
+  compared by value ID. Plain arguments are kept and compared by value, so
+  taking strings directly would mean silent full compares and copies on every
+  refresh pass. If a signal has no value, the text is empty.
+- **Single numbers convert to text with `as_text`, which uses
+  `std::to_chars`** (with no format string to parse, no locale and no
+  varargs), and floating point values take their shortest form that reads
+  back as the same value. Its buffer is sized for the longest text of the
+  type, so it can't overflow. It doesn't need `<format>`, which is expensive
+  to include.
+- **The path through a C++ call site where nothing changed is forced inline**
+  (`ALIA_ALWAYS_INLINE`), and the writing is a separate function that's only
+  called when something changed. Left to its heuristics, MSVC made `format` a
+  real call, which doubled its cost.
+- **The cost of a call site where nothing changed is measured against
+  formatting every time.** For an integer (in Release builds, per call site),
+  a C call site that keeps its integer, C++ `format` and `as_text` all cost
+  about 9 ns on any pass (most of which is the substrate usage), against about
+  10 ns for `std::to_chars`, 44 ns for `std::format_to_n` and 55 ns for
+  `snprintf` on their own. When the integer changes, `as_text` costs about
+  28 ns and `format` about 70 ns. `alia_snprintf` costs about 16 ns on other
+  passes and about 75 ns on refresh passes (where it formats and compares).
+- Rejected: a generic utility for watching value IDs inside formatting. Value
+  IDs are dynamically typed, so in the general case it has to own memory,
+  which is overkill for an integer. `format` keeps each argument in its own
+  type instead.
 
 ## Goals for the interface
 

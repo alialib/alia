@@ -2,6 +2,7 @@ add_executable(test_apis_cpp
     runner.cpp
     kernel/test_id.cpp
     kernel/test_substrate.cpp
+    kernel/test_text_buffer.cpp
     kernel/signals/test_basic.cpp
     kernel/signals/test_core.cpp
     kernel/signals/test_state.cpp

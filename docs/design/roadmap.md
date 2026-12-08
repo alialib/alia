@@ -594,9 +594,19 @@ The text engines and the goals for their interface are described in
       [cleanup]
 - [ ] Find out why text scales differently from other geometry when moving
       between monitors. (Is the DPI scale applied twice?) [cleanup]
-- [ ] Port the C++ text utilities from `legacy/` (e.g., formatted text that
-      tracks its own revisions), so that custom widgets don't manage text
-      buffers and revision counters by hand. [cleanup]
+- [ ] Port the rest of the C++ text utilities from `legacy/` (duplex text
+      signals, conversions from text, and a way for other types to convert to
+      text, which legacy did through `to_string` and `from_string`). Formatted
+      text is `alia_snprintf` (and `format` in C++), and `as_text` converts
+      numbers. [cleanup]
+- [ ] Consider C ABI calls that write numbers into text buffers with
+      `std::to_chars` (as `as_text` does in C++), so C call sites can skip
+      parsing a format string. [cleanup] {discuss}
+- [ ] Add a C++ signal for string views (text that the caller owns and
+      versions), so strings that aren't literals can be passed to `format`
+      without a copy. [cleanup] {discuss}
+- [ ] Let text input signals have no value (e.g., for `format` when a signal
+      argument has none). Empty text stands in for now. [cleanup] {discuss}
 
 ## Display lists, surfaces, renderers and platforms
 
