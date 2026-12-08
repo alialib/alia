@@ -137,6 +137,17 @@ alia_layout_leaf_emit(
     alia_layout_content_metrics content,
     alia_layout_flags_t flags);
 
+// Emit a leaf node on refresh passes, or consume its box on other passes. On
+// refresh passes, return false. On other passes, store the leaf's box in `box`
+// and return true. This is the whole layout protocol for a leaf, so custom
+// components can call it on every pass.
+bool
+alia_layout_leaf(
+    alia_ui_context* ctx,
+    alia_layout_content_metrics content,
+    alia_layout_flags_t flags,
+    alia_box* box);
+
 // Emit a zero-height flow spring that absorbs extra horizontal space during
 // line justification. This must be called on refresh passes (and ONLY on
 // refresh passes).

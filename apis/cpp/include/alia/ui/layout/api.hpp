@@ -6,6 +6,7 @@
 #include <alia/ui/layout/container_options.hpp>
 #include <alia/ui/layout/options.hpp>
 
+#include <optional>
 #include <utility>
 
 namespace alia {
@@ -518,6 +519,32 @@ clamped(ui_context ctx, float max_width, Content&& content)
     clamped(ctx, max_width, default_layout, std::forward<Content>(content));
 }
 
+// LEAF
+
+// Emit a leaf for custom content (sized and placed according to `layout`).
+// On refresh passes, return nothing. On other passes, return the leaf's box,
+// which the caller is free to draw in or hit test against.
+template<layout_like Layout = layout_options>
+std::optional<alia_box>
+leaf(ui_context ctx, Layout layout = {})
+{
+    alia_vec2f const size = layout_content_size(layout);
+    std::optional<alia_box> result;
+    apply_layout(
+        ctx, without_size(std::move(layout)), [&](layout_flag_set flags) {
+            alia_box box;
+            if (alia_layout_leaf(
+                    ctx,
+                    alia_layout_content_metrics_make(size),
+                    raw_code(flags),
+                    &box))
+            {
+                result = box;
+            }
+        });
+    return result;
+}
+
 // SPACER
 
 // Emit an empty leaf that reserves space.
@@ -533,18 +560,12 @@ spacer(ui_context ctx, Layout layout = {})
     apply_layout(
         ctx, without_size(std::move(layout)), [&](layout_flag_set flags) {
             flags = add_default_flush(flags);
-            if (is_refresh_event(ctx))
-            {
-                alia_layout_leaf_emit(
-                    ctx,
-                    alia_layout_content_metrics_make(
-                        alia_vec2f{size.x, size.y}),
-                    raw_code(flags));
-            }
-            else
-            {
-                (void) alia_layout_consume_box(ctx);
-            }
+            alia_box unused;
+            (void) alia_layout_leaf(
+                ctx,
+                alia_layout_content_metrics_make(size),
+                raw_code(flags),
+                &unused);
         });
 }
 

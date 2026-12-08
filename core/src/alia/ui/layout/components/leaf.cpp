@@ -128,4 +128,21 @@ alia_layout_leaf_emit(
             .descent = alia_px(ctx, content.descent)}};
 }
 
+bool
+alia_layout_leaf(
+    alia_ui_context* ctx,
+    alia_layout_content_metrics content,
+    alia_layout_flags_t flags,
+    alia_box* box)
+{
+    ALIA_ASSERT(box);
+    if (is_refresh_event(*ctx))
+    {
+        alia_layout_leaf_emit(ctx, content, flags);
+        return false;
+    }
+    *box = alia_layout_consume_box(ctx);
+    return true;
+}
+
 } // extern "C"

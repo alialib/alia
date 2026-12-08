@@ -696,6 +696,9 @@ The design is described in [display_lists.md](display_lists.md).
       wrapper). [cleanup]
 - [ ] Investigate why the first-click flare is off (only on one laptop so
       far). [cleanup]
+- [ ] Switch the library's leaf widgets (e.g., the separator, checkbox and
+      radio button) to `alia_layout_leaf`, which does the emit-or-consume
+      step that each of them writes out by hand. [cleanup]
 
 ## Styling and visual effects
 
