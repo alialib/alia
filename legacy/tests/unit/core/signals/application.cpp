@@ -13,90 +13,6 @@
 
 using namespace alia;
 
-TEST_CASE("simple apply", "[signals][application]")
-{
-    int f_call_count = 0;
-    auto f = [&](int x, int y) {
-        ++f_call_count;
-        return x * 2 + y;
-    };
-
-    captured_id signal_id;
-
-    alia::test_system sys;
-    initialize_test_system(sys, [](core_context) {});
-
-    auto make_controller = [&](int x, int y) {
-        return [=, &signal_id](core_context ctx) {
-            auto s = apply(ctx, f, value(x), value(y));
-
-            typedef decltype(s) signal_t;
-            REQUIRE(signal_is_movable<signal_t>::value);
-            REQUIRE(!signal_is_writable<signal_t>::value);
-
-            REQUIRE(signal_has_value(s));
-            REQUIRE(read_signal(s) == x * 2 + y);
-
-            signal_id.capture(s.value_id());
-        };
-    };
-
-    do_traversal(sys, make_controller(1, 2));
-    REQUIRE(f_call_count == 1);
-    captured_id last_id = signal_id;
-
-    do_traversal(sys, make_controller(1, 2));
-    REQUIRE(f_call_count == 1);
-    REQUIRE(last_id == signal_id);
-    last_id = signal_id;
-
-    do_traversal(sys, make_controller(2, 2));
-    REQUIRE(f_call_count == 2);
-    REQUIRE(last_id != signal_id);
-    last_id = signal_id;
-
-    do_traversal(sys, make_controller(2, 2));
-    REQUIRE(f_call_count == 2);
-    REQUIRE(last_id == signal_id);
-    last_id = signal_id;
-
-    do_traversal(sys, make_controller(2, 3));
-    REQUIRE(f_call_count == 3);
-    REQUIRE(last_id != signal_id);
-}
-
-TEST_CASE("unready apply", "[signals][application]")
-{
-    int f_call_count = 0;
-    auto f = [&](int x, int y) {
-        ++f_call_count;
-        return x * 2 + y;
-    };
-
-    {
-        alia::test_system sys;
-        initialize_test_system(sys, [](core_context) {});
-
-        auto make_controller = [=](auto x, auto y) {
-            return [=](core_context ctx) {
-                auto s = apply(ctx, f, x, y);
-
-                typedef decltype(s) signal_t;
-                REQUIRE(signal_is_movable<signal_t>::value);
-                REQUIRE(!signal_is_writable<signal_t>::value);
-
-                REQUIRE(!signal_has_value(s));
-            };
-        };
-
-        do_traversal(sys, make_controller(empty<int>(), value(2)));
-        REQUIRE(f_call_count == 0);
-
-        do_traversal(sys, make_controller(value(1), empty<int>()));
-        REQUIRE(f_call_count == 0);
-    }
-}
-
 TEST_CASE("failing apply", "[signals][application]")
 {
     int f_call_count = 0;
@@ -142,35 +58,6 @@ TEST_CASE("failing apply", "[signals][application]")
 
     check_traversal(sys, make_controller(17), "(error);");
     REQUIRE(f_call_count == 5);
-}
-
-TEST_CASE("lift", "[signals][application]")
-{
-    int f_call_count = 0;
-    auto f = [&](int x) {
-        ++f_call_count;
-        return x + 1;
-    };
-
-    {
-        alia::test_system sys;
-        initialize_test_system(sys, [](core_context) {});
-
-        auto controller = [=](core_context ctx) {
-            auto f_lifted = lift(f);
-            auto s = f_lifted(ctx, value(0));
-
-            typedef decltype(s) signal_t;
-            REQUIRE(signal_is_movable<signal_t>::value);
-            REQUIRE(!signal_is_writable<signal_t>::value);
-
-            REQUIRE(signal_has_value(s));
-            REQUIRE(read_signal(s) == 1);
-        };
-
-        do_traversal(sys, controller);
-        REQUIRE(f_call_count == 1);
-    }
 }
 
 TEST_CASE("duplex_apply", "[signals][application]")

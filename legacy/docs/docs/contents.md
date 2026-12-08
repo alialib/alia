@@ -3,7 +3,6 @@
   - ["Hello, World!"](interactive-hello.md)
   - [Feature Overview](feature-overview.md)
   - [Assorted Examples](assorted-examples.md)
-  - [Getting Started](getting-started.md)
 
 - Dataflow / Signals
 
@@ -30,17 +29,9 @@
 
 - HTML
 
-  - [Introduction](html-introduction.md)
   - [Elements](elements.md)
-  - [Going Further](going-further-with-html.md)
 
 - Other Guides
 
   - [Configuration](configuration.md)
-  - [Integration](integration.md)
   - [Working with IDs](working-with-ids.md)
-
-- Development
-
-  - [Roadmap](roadmap.md)
-  - [Contributing](contributing.md)

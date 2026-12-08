@@ -422,6 +422,16 @@ The design is described in [assets.md](assets.md).
 - Revisit "deflicker" (holding a signal's previous value while a new one is
   pending), including artificial delays after the original delay where
   necessary to avoid flickering. [cleanup]
+- Add a C++ wrapper for kernel timers (an object over `alia_timer_use`,
+  `alia_timer_start`, `alia_timer_stop` and `alia_timer_handle_event` that
+  reports whether it fired on this pass, with `start` and `stop` actions, as
+  the previous generation's `timer` had). [cleanup]
+- Add C++ macros that wrap a name in a generic lambda, so that it can be
+  passed to `apply` and `lift`: one for an overloaded function (which can't
+  be passed by name), one for a type's aggregate initialization and one for a
+  member function. The previous generation had `ALIA_LAMBDIFY` and
+  `ALIA_AGGREGATOR`, and `ALIA_MEM_FN` is still in
+  `legacy/src/alia/core/signals/application.hpp`. [cleanup]
 - Add an API for choosing the lifetime of state (transient, instance lifetime
   or persistent). See [state.md](state.md) and [validation.md](validation.md).
   [probe] {discuss}

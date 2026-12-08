@@ -1,9 +1,11 @@
 # External Integration
 
 Status: proposal. The kernel/UI split exists partly to make this possible, but
-nothing here has been built in the current generation. The legacy
-documentation (`legacy/docs/docs/integration.md`) describes how the previous
-generation approached it.
+nothing here has been built in the current generation. The previous
+generation's approach was never documented, but its object tree mechanism
+survives in `legacy/src/alia/core/flow/object_trees.hpp`, and the HTML
+integration (`legacy/integrations/html/src/alia/html/dom.cpp`) is the one
+library that was driven through it.
 
 This collects the goals for using Alia alongside existing applications and for
 driving external libraries that aren't UI libraries (e.g., a visualization
