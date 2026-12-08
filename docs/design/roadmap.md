@@ -178,7 +178,9 @@ Work on the applications and examples themselves.
 - [ ] Turn the shaders sandbox into a template for art pieces. [art:r1]
   - [ ] Bind shader parameters to signals, so that controls can drive them.
   - [ ] Expose the active palette to shaders.
-  - [ ] Make continuous animation (a time input) part of the template.
+  - [ ] Make continuous animation (a time input) part of the template. (See
+        the item about values that vary with time under "Display lists,
+        surfaces, renderers and platforms" for what each frame of it costs.)
   - [ ] Make the shader build work on the web without special cases (it
         currently requires the native shader builder from the desktop build).
 - [ ] Write the first art piece. [art:r1]
@@ -444,6 +446,59 @@ The design is described in [assets.md](assets.md).
       `alia/kernel/timing.h`) and has to leave delivery to the UI system. The
       layer above would supply a hook that sets up its own context around
       each pass. [cleanup] {discuss}
+- [ ] Decide whether the kernel's event target gets a neutral name (it's
+      `alia_element_id` now) and whether animation belongs in the kernel (see
+      "Open questions" in [ids_and_routing.md](ids_and_routing.md)).
+      [cleanup] {discuss}
+- [ ] Name the classes of retained data (observable state, private data and
+      stage results) and state what a pass may write to each (see "What a
+      pass may write" in [passes_and_effects.md](passes_and_effects.md)).
+      [demo:memoization] {discuss}
+- [ ] In development builds, compare each condition on a non-refresh pass
+      with what the last refresh decided, and report a mismatch where it
+      happens (see "Checking branch decisions outside refresh" in
+      [substrate.md](substrate.md)). [cleanup]
+- [ ] Decide how memoized block specs behave when UI systems run on different
+      threads (see "Open questions" in [substrate.md](substrate.md)).
+      [cleanup] {discuss}
+- [ ] Design asynchronous results that arrive in a later frame (see
+      [async.md](async.md)). This depends on routing and dirty tracking.
+      [probe] {discuss}
+  - [ ] Add the result store, keyed by path ID and validated by the value ID
+        of the request's inputs.
+  - [ ] Keep each waiting component's mark in its store entry, so that a
+        recreated block is still told when its result arrives.
+  - [ ] Settle the incarnation policy and how requests are cancelled.
+  - [ ] Design a durable form of a state binding, for actions that write
+        after the call that created them.
+- [ ] Define the checked mode: one switch and one way of reporting for the
+      checks that catch contract violations (identity validation, the
+      placement check, the branch-decision check, the memoization comparison
+      and the others listed under "One checked mode" in
+      [memory_safety.md](memory_safety.md)). [cleanup] {discuss}
+  - [ ] Decide whether it's a build configuration or a switch on each
+        system.
+  - [ ] Split identity validation's signature into the part that a safe
+        binding needs in release builds (size, alignment and type) and the
+        part that's only for reporting (the site).
+  - [ ] Sort the existing assertions into checks against wrong code and
+        checks against wrong data, and keep the second kind on in every
+        build.
+  - [ ] Record the thread that drives each system, and assert it at the
+        system's entry points. {atomic}
+- [ ] Make pooled memory visible to sanitizers (see "Pools that sanitizers
+      can see" in [memory_safety.md](memory_safety.md)). [cleanup]
+  - [ ] Poison pass-local pools when their cursors are closed, and unpoison
+        them when they're opened.
+  - [ ] Poison layout nodes, placements and display list buffers when their
+        contents are replaced.
+  - [ ] Fill closed pass memory with a pattern in debug builds that have no
+        sanitizer. {atomic}
+- [ ] Decide whether a destroyed block's memory is released after the pass's
+      effects have run, so that an effect posted earlier in the pass can't
+      write to freed memory (see "Substrate pointers that are good through a
+      pass's effects" in [memory_safety.md](memory_safety.md)). [cleanup]
+      {discuss}
 
 ## Component traversal
 
@@ -451,6 +506,18 @@ The routing design is in [ids_and_routing.md](ids_and_routing.md), and the
 plans for memoization are under "What reruns when" in
 [passes_and_effects.md](passes_and_effects.md).
 
+- [ ] Design the skippable scope as one primitive that covers refresh,
+      placements and display list output, before routing, memoization,
+      culling and virtualization each grow their own form of skipping (see
+      "Skipping and placement structure" in [layout.md](layout.md) and
+      "Retained fragments" in [display_lists.md](display_lists.md)).
+      [demo:memoization] {discuss}
+- [ ] Design backward dependencies as one concept (a read of a later stage's
+      result that's registered, verified and marks its reader dirty on
+      failure), covering incomplete refreshes, layout assumptions, state
+      assumptions, downstream components, box readers and "last measured"
+      slots (see "Backward dependencies" in
+      [passes_and_effects.md](passes_and_effects.md)). [cleanup] {discuss}
 - [ ] Implement targeted routing. [demo:memoization]
 - [ ] Add dirty tracking through the routing table (see "Dirty tracking" in
       [passes_and_effects.md](passes_and_effects.md)). [demo:memoization]
@@ -463,6 +530,10 @@ plans for memoization are under "What reruns when" in
 - [ ] Add memoization. [demo:memoization]
   - [ ] Design the memoization API in C and C++. {discuss}
   - [ ] Implement memoized components as routing nodes.
+  - [ ] In development builds, rerun components that were skipped and
+        compare what they produce with what was kept, to catch undeclared
+        inputs (see "Memoized components" in
+        [passes_and_effects.md](passes_and_effects.md)).
 - [ ] Settle the precise rerun semantics once targeted routing and direct
       invocation exist, and write them up as "what reruns when".
       [demo:memoization] {discuss}
@@ -552,6 +623,10 @@ The layout model and its planned work are described in [layout.md](layout.md).
   - [ ] Make layout emission its own pipeline stage with its own event.
   - [ ] Make layout own (or keep alive) the inputs that it measures, like
         prepared text blocks.
+  - [ ] Decide which units layout resolves in. Sizes are converted to
+        physical pixels at emission, which a retained specification can't
+        resolve again at a new magnification (see "Open questions" in
+        [layout.md](layout.md)). {discuss}
   - [ ] Work out how skipped scopes skip their placements (see "Skipping and
         placement structure" in [layout.md](layout.md)). {discuss}
 - [ ] Add a primitive for snapshotting external data on refresh passes: a
@@ -578,6 +653,11 @@ The layout model and its planned work are described in [layout.md](layout.md).
 - [ ] Implement layout assumptions, with hysteresis, cycle detection and an
       iteration cap (see "Layout assumptions" in [layout.md](layout.md)).
       [demo:layout-assumptions]
+- [ ] Add natural sizes to the layout node protocol, so that content can
+      shrink from the size it would like toward its minimum (see "Natural
+      sizes" in [layout.md](layout.md)). Consider maximum sizes and aspect
+      ratios at the same time. This is best settled before the protocol has
+      outside users. [probe] {discuss}
 - [ ] Measure how often layout wrapper nodes occur in realistic UIs and what
       it would cost to fold the common ones into ordinary nodes (see "Wrapper
       frequency" in [layout.md](layout.md)). [probe]
@@ -693,6 +773,18 @@ The design is described in [display_lists.md](display_lists.md).
 - [ ] Add custom hit testing within elements, with a stock point set callback
       (see "Custom hit testing within an element" in
       [display_lists.md](display_lists.md)). [viz:r2]
+- [ ] Add transform and opacity scopes to the display list, with hit testing
+      through transforms (see "Transform and opacity scopes" in
+      [display_lists.md](display_lists.md)). Camera controls for canvases
+      with widgets in them depend on this. [viz:r2] {discuss}
+- [ ] Keep the display list fragments of skipped scopes and splice them into
+      the next list (see "Retained fragments" in
+      [display_lists.md](display_lists.md)). This follows the design of the
+      skippable scope under "Component traversal". [probe]
+- [ ] Let input name a surface and a point within it, and let the platform
+      place a surface outside its parent's frame (see "Surfaces outside their
+      parent's frame" in [display_lists.md](display_lists.md)). [probe]
+      {discuss}
 - [ ] Add a box list primitive: one command whose payload is an array of
       boxes (each with its own rectangle and paint) in the frame arena, with
       one z-index and one draw ID for the whole list. GPU renderers can draw
@@ -708,7 +800,40 @@ The design is described in [display_lists.md](display_lists.md).
       renderer is written. [cleanup]
 - [ ] Add a WebGPU renderer, and keep the GL renderer as the WebGL2 fallback.
       [probe]
-- [ ] Only redraw surfaces whose content changed. [cleanup]
+- [ ] Only redraw surfaces whose content changed. This is one layer of
+      "Minimal redraw" in [display_lists.md](display_lists.md), which the
+      next five items come from. [cleanup]
+- [ ] Measure where the time goes in a frame of a running animation (the
+      passes, rendering and presenting), using the pass log, before choosing
+      which layer of minimal redraw to build first. [probe] {atomic}
+- [ ] Add a box to draw command headers that bounds what each command
+      paints, supplied by whoever emits the command (see "Bounds on draw
+      commands" in [display_lists.md](display_lists.md)). Damage, culling and
+      retained fragments need it, and it's best added along with the other
+      changes to the display list format. [probe] {discuss}
+- [ ] Let the display list describe values that vary with time, so that an
+      animation frame needs no pass (see "Values that vary with time" in
+      [display_lists.md](display_lists.md) and "Animations evaluated at
+      render time" in [animation.md](animation.md)). This may become critical
+      for `art` on phones, where a shader's time input would otherwise run a
+      whole frame of passes at the display rate. [probe] {discuss}
+  - [ ] Decide how a command marks a value as varying with time (patches
+        over the payloads or animated forms of each material's payload) and
+        whether hit testing follows such values. {discuss}
+  - [ ] Report a needed render separately from a needed update, with the
+        time until which it's needed, and have the hosts and the shell's
+        frame function render without updating (see "Frames that only
+        render" in [passes_and_effects.md](passes_and_effects.md)).
+  - [ ] Give shaders a time input as the first periodic value.
+  - [ ] Let transition and flare queries return their trajectories.
+  - [ ] Map trajectories onto CSS transitions and animations in the DOM
+        driver.
+- [ ] Report damage for each GPU surface from retained fragments, and use it
+      in one renderer to see what it saves (see "Damage" in
+      [display_lists.md](display_lists.md)). [probe]
+- [ ] Let renderers keep draw targets whose content didn't change (see "Kept
+      draw targets" in [display_lists.md](display_lists.md)). Playback over a
+      plot with thousands of spots is the motivating case. [probe]
 - [ ] Consider creating the D3D11 device on a worker thread during startup.
       Device creation (mostly the GPU driver loading) is the largest part of
       desktop startup, but the work it could overlap with is small (mainly
@@ -737,10 +862,20 @@ The design is described in [display_lists.md](display_lists.md).
       it doesn't support. [cleanup] {atomic}
 - [ ] Document draw targets as part of the drawing contract rather than as one
       material among many. [cleanup]
-- [ ] Accessibility: reserve fields in elements (role, label, state and
-      relationships) while the display list format is in flux, decide how GPU
-      surfaces expose accessibility, and prototype ARIA attributes on DOM
-      surfaces. [probe]
+- [ ] Write a display list validator (offsets and counts in range, scopes
+      balanced, references that resolve), and run it in checked builds before
+      a list is handed to a renderer or a platform (see "Verifying data from
+      outside the binary" in [memory_safety.md](memory_safety.md)).
+      [cleanup]
+- [ ] Give elements a semantics record (role, label, state, value and
+      relationships) in a side array, while the display list format is in
+      flux (see "Semantics for elements" in
+      [display_lists.md](display_lists.md)). Tests, agents, the inspector and
+      native widgets on DOM surfaces need it as well as accessibility. [probe]
+      {discuss}
+  - [ ] Have the built-in widgets supply it.
+  - [ ] Decide how GPU surfaces expose accessibility.
+  - [ ] Prototype ARIA attributes on DOM surfaces.
 
 ## UI library
 
@@ -752,6 +887,9 @@ The design is described in [display_lists.md](display_lists.md).
 - [ ] Make panels real containers. [art:r1]
 - [ ] List the widgets that the examples need, and add an item for each one
       that's missing. [demo:sandbox] {discuss}
+- [ ] Settle what C ABI widgets return. Most return an element ID, the button
+      returns a result code and the collapsible returns a `bool` (with a TODO
+      in `alia/abi/ui/library.h`). [cleanup] {discuss}
 - [ ] Finish the dropdown prototype.
 - [ ] Add tabs.
 - [ ] Add bordered buttons.
@@ -813,6 +951,44 @@ generation, color programs and the style catalog).
       masks, rules and stages, as proposed in
       [style_programs.md](style_programs.md). Follow the phases in its
       "Migration" section. [cleanup] {discuss}
+- [ ] Settle the ladder of style knobs (which one to reach for at each
+      scope) and check that each rung has a clean C++ form (see "The ladder
+      of knobs" in [styling.md](styling.md)). [cleanup] {discuss}
+- [ ] Define a standard, named set of roles (shared field definitions) for
+      custom components to reach for first (see "Roles" in
+      [styling.md](styling.md)). [cleanup] {discuss}
+- [ ] Declare each style once as a schema, so that promoting a custom
+      component to a slot is one line (see "Promotion" in
+      [styling.md](styling.md)). This builds on the item above about making
+      styles small structs, and it serves the item below about letting the
+      style system describe itself. [cleanup] {discuss}
+  - [ ] Generate the style struct, its resolved twin and the schema table
+        from one X-macro list.
+  - [ ] Replace the generators and resolvers for each slot with defaults
+        that are data and one generic resolver.
+  - [ ] Assign slot indices for the whole process on first registration, and
+        remove the limit of 64 slots (`ALIA_STYLE_SLOT_MAX`).
+  - [ ] Let the same declaration serve a local style that isn't registered.
+  - [ ] Declare the built-in styles this way.
+- [ ] Remove the need for separate light and dark defaults for the tone vars
+      (`MATCH_STEP`, `INVERSE_STEP`, `MATCH_CHROMA` and `INVERSE_CHROMA`),
+      e.g., with contrast targets and chroma as a fraction of the gamut (see
+      "Tone vars that don't depend on the mode" in
+      [styling.md](styling.md)). [cleanup] {discuss}
+- [ ] Prebake resolved styles for release builds, with the resolver optional
+      at run time (see "Prebaked styles" in [styling.md](styling.md)).
+      [probe] {discuss}
+  - [ ] Define a bake key that's stable across runs.
+  - [ ] Make the resolver a hook that's called when a cache table misses.
+  - [ ] Let an override push take its raw style only on a miss.
+  - [ ] Record resolutions in an instrumented run and emit them as constants.
+  - [ ] Add a test that compares baked and live resolution.
+- [ ] Verify color programs when they enter the system (known ops, operand
+      ranges, stack depths and spans within their step regions), so that a
+      malformed program can't overrun the evaluator's stacks in a release
+      build (see "Verifying data from outside the binary" in
+      [memory_safety.md](memory_safety.md)). A step region's length has to
+      travel with its base pointer for this. [cleanup] {discuss}
 - [ ] Design the relayout plumbing for styles whose layout depends on
       interaction states (see "Contracts" in
       [style_programs.md](style_programs.md)), along with the pipeline's other
@@ -865,10 +1041,16 @@ The design is described in [animation.md](animation.md).
 
 - [ ] Replace the side tables (`std::unordered_map`s) with tables that use the
       memory system. [demo:zero-alloc]
-- [ ] Purge entries for components that were destroyed in the middle of an
-      animation. [cleanup]
-- [ ] Generalize animations: stable animation IDs, generic entries and custom
-      animation types. [probe]
+- [ ] Key animation entries by instance ID and a part number instead of by
+      address, and purge the entries of destroyed components through the
+      deactivation log (see "Known bugs" in [animation.md](animation.md)).
+      [cleanup]
+- [ ] Have an animation that's queried during an output pass mark the output
+      as stale rather than the whole UI as dirty, so that its frames skip
+      refresh and layout (see "Output-level animations request output, not a
+      refresh" in [animation.md](animation.md)). [cleanup]
+- [ ] Generalize animations: animation IDs supplied by the application,
+      generic entries and custom animation types. [probe]
 - [ ] Animate layout changes (see "Animating layout changes" in
       [layout.md](layout.md) and the open questions in
       [animation.md](animation.md)). [probe]
@@ -1017,6 +1199,14 @@ The inspector is described in [inspection.md](inspection.md).
       [cleanup]
 - [ ] Consider grouping draw commands into array chunks. [probe]
 - [ ] Test with more recent GCC and Clang versions. [cleanup]
+- [ ] Add a sanitizer configuration (ASan and UBSan) to the build, and run
+      the tests under it. There isn't one today. [cleanup] {atomic}
+- [ ] Fuzz the kernel with generated component programs (random trees of
+      conditionals, loops, keyed blocks and state writes, driven by random
+      events), under the checked mode and a sanitizer (see "Testing" in
+      [memory_safety.md](memory_safety.md)). [probe]
+- [ ] Fuzz the DOM driver against its fake DOM with display lists that pass
+      the validator. [probe]
 
 ## Bindings
 
@@ -1051,6 +1241,24 @@ The inspector is described in [inspection.md](inspection.md).
       fixed-width boolean type in the ABI. [cleanup] {discuss}
 - [ ] Review the friction encountered by the JS side of the web driver, since
       it's already a de facto binding. [cleanup]
+- [ ] Give pointers that cross the ABI a closed set of lifetimes (see "A
+      closed set of lifetimes" in [memory_safety.md](memory_safety.md)).
+      [cleanup] {discuss}
+  - [ ] Settle the set, and change the rule in [c_abi.md](c_abi.md) from
+        stating lifetimes to naming one of them.
+  - [ ] Tag every pointer parameter and callback registration in the
+        machine-readable description of the ABI (under "Tooling"), along
+        with the entry points that other threads may call.
+  - [ ] List the pointers that component code holds across passes, and
+        either give each one a longer lifetime explicitly or replace it with
+        an ID.
+- [ ] Decide what a binding does when component code fails partway through a
+      pass, given that nothing may unwind through the core and passes aren't
+      aborted (see "Bindings" in [memory_safety.md](memory_safety.md)).
+      [probe] {discuss}
+- [ ] Write a Rust binding as a probe of the lifetime set: whether component
+      code needs any `unsafe`, which ABI functions resist being tagged, and
+      which checks have to stay on in release builds. [probe]
 - [ ] Write a first binding in Zig or Odin. [probe]
 - [ ] Write a binding for a garbage-collected language (C#, Python or JS) to
       test the handle-in-substrate pattern and the keyed identity mode.

@@ -109,6 +109,12 @@ Terms are in [glossary.md](glossary.md).
 
 - Every instance at a usage site has the same layout. That's what makes
   memoized and build-time specs valid.
+- A usage site is whatever owns the spec that's passed to
+  `alia_substrate_begin_block`. In C and C++, that's normally a place in the
+  source. But a spec can also be kept with data (e.g., one for each node of an
+  interpreted UI description), so content that's dispatched dynamically
+  through one place in the source needs a spec for each thing it dispatches
+  to.
 - A refresh pass that discovers a block is incomplete.
 - The refresh counter advances once per refresh (not per refresh pass), so it
   doesn't change on the passes between refreshes. That's why sweeping on
@@ -157,6 +163,31 @@ Terms are in [glossary.md](glossary.md).
   builds and in application tests. Sites use the same notion as the inspector
   (see "Sites" in [inspection.md](inspection.md)), shared with build-time
   block specs.
+- **A binding for a memory-safe language needs the size, alignment and type
+  checked in release builds too**, so the signature should separate that part
+  from the site (see "One checked mode" in
+  [memory_safety.md](memory_safety.md)).
+
+### Checking branch decisions outside refresh
+
+- **Development builds should compare each condition on a non-refresh pass
+  with what the last refresh decided.** "Only refresh passes make lifecycle
+  decisions" currently holds by convention: `ALIA_IF` evaluates its condition
+  on every pass, and `if_block` acts on it. The anchor already records the
+  refresh's decision (whether its block is active), so a mismatch can be
+  reported where it happens. It means that state changed without a refresh in
+  between (e.g., an unreported change under `TRACKED`, or a write made in
+  place during a pass). Today, that fails far from its cause, when placements
+  are consumed.
+- **The recorded decision can't simply be followed instead.** If the refresh
+  took a branch and the condition is now false, the body may depend on what
+  the condition guards. Skipping the body safely needs its placements to be
+  skippable (see "Skipping and placement structure" in
+  [layout.md](layout.md)).
+- **This depends on refresh-only lifecycle decisions** (see "Planned work").
+  While `if_block` deactivates on every pass, the anchor reflects the latest
+  pass rather than the last refresh.
+- Loops that aren't keyed could record their iteration count the same way.
 
 ### Build-time block specs
 
@@ -219,7 +250,9 @@ Terms are in [glossary.md](glossary.md).
 - **Offline cleanup** (clearing and deleting blocks outside traversals, e.g.,
   when idle or in bulk).
 - **External retention** (keeping an inactive block alive from outside, e.g.,
-  for an exit animation).
+  for an exit animation). Exit animations may not need it, since the
+  component often can't run once its data is gone (see "Open questions" in
+  [animation.md](animation.md)).
 - **Inline blocks** (small fixed-layout conditional blocks stored in their
   parent instead of through an anchor).
 - **Key table improvements**: inline keys and blocks, a specialized structure,
@@ -270,6 +303,10 @@ DOM driver tests exercise them.
   one corrupts memory. Constants could be tied to a whole build ID (as with
   PGO). Development builds should check them with the identity validation
   signatures.
+- **Thread safety of memoized specs.** Specs are mutable statics that are
+  written at the end of discovery, so UI systems running on different threads
+  would race on them. (There's a TODO in `alia/impl/kernel/substrate.hpp`.)
+  Build-time specs remove the write.
 - **Build-time specs: targets and coverage.** Constants are per target and
   configuration (pointer size, alignment, validation fields). A strict mode
   turns coverage gaps into build errors, which might be a feature or a

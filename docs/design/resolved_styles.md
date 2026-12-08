@@ -97,16 +97,25 @@ The code is in `alia/abi/ui/styling/paint.h` (resolved types),
 
 ## Open questions
 
-- Should resolvers be required for third-party slots?
+- Should resolvers be required for third-party slots? (A generic resolver
+  that walks a slot's schema would make the question moot. See "Promotion" in
+  [styling.md](styling.md).)
+- The mask of resolved slots is 64 bits, which caps the built-in and
+  third-party slots together at 64 (`ALIA_STYLE_SLOT_MAX`). A complete
+  component set would exceed that.
+- Serial numbers come from a counter, so they can't key resolutions that are
+  baked ahead of time (see "Prebaked styles" in [styling.md](styling.md)).
 - What's the C++ form of the resolved style parameter (e.g., a named
   argument, per [cpp_api.md](cpp_api.md))?
 - Should a single C call push a button variant (e.g.,
   `alia_button_variant_push`) if C callers need one?
 - The light and dark defaults of four vars (`MATCH_STEP`, `INVERSE_STEP`,
   `MATCH_CHROMA` and `INVERSE_CHROMA`) differ, which goes wrong when a palette
-  of the opposite mode is pushed. OKHSL-style ops may make them
-  mode-independent. If not, two banks could be selected by the palette's
-  lightness mode. Either way, the cache is unaffected.
+  of the opposite mode is pushed. The system shouldn't need separate
+  defaults for each mode, so these should be replaced (see "Tone vars that
+  don't depend on the mode" in [styling.md](styling.md)) rather than given
+  two banks that the palette's lightness mode selects. Either way, the cache
+  is unaffected.
 - A palette push should eventually push a paint ID (see "Context IDs" in
   [style_environment.md](style_environment.md)). The environment serial number
   is the natural thing for it to reflect.

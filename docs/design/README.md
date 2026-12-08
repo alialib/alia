@@ -76,13 +76,13 @@ When the status of a document changes, update it here.
 | [principles.md](principles.md)         | policy                | the architectural policies: normative interfaces vs. built-in instances, no privileged access, maintenance tiers, and memory and dependencies |
 | [c_abi.md](c_abi.md)                   | policy                | the rules that keep the C ABI usable from any language with a C FFI |
 | [roadmap.md](roadmap.md)               | living                | the checklist of planned work, tagged by the project targets it serves (or as cleanup or probes) and triaged |
-| [display_lists.md](display_lists.md)   | partially implemented | how UI output is built as display lists and handed to renderers and platforms - The WebGPU renderer and custom hit testing are not implemented. |
+| [display_lists.md](display_lists.md)   | partially implemented | how UI output is built as display lists and handed to renderers and platforms - The WebGPU renderer and custom hit testing are not implemented. Transform and opacity scopes, retained fragments, minimal redraw (bounds on commands, values that vary with time, damage and kept draw targets), surfaces outside their parent's frame and semantics for elements are proposals. |
 | [glossary.md](glossary.md)             | living                | definitions of terms that have a specific meaning in Alia                                    |
-| [passes_and_effects.md](passes_and_effects.md) | partially implemented | the execution contract: frames, passes, effects, incomplete refreshes and "what reruns when" - Pass types, dirty tracking and memoized components are not implemented. |
+| [passes_and_effects.md](passes_and_effects.md) | partially implemented | the execution contract: frames, passes, effects, incomplete refreshes and "what reruns when" - Pass types, dirty tracking, memoized components and frames that only render are not implemented. |
 | [ids_and_routing.md](ids_and_routing.md) | partially implemented | instance IDs, path IDs, element IDs, draw IDs, structured IDs (and their roles) and targeted routing - Routing is not implemented. |
 | [substrate.md](substrate.md)           | partially implemented | the block lifecycle, keyed blocks and use cases for retaining inactive content |
 | [state.md](state.md)                   | partially implemented | ephemeral and retained data, state lifetimes, persistent state, external storage and hot reloading - Transient and persistent state are not implemented. |
-| [layout.md](layout.md)                 | partially implemented | the box model, containers, sizing rules, layout resolution, layout assumptions, and detached layout and popups - Layout assumptions, skipping and separating layout from refresh are proposals. |
+| [layout.md](layout.md)                 | partially implemented | the box model, containers, sizing rules, layout resolution, layout assumptions, and detached layout and popups - Layout assumptions, natural sizes, skipping and separating layout from refresh are proposals. |
 | [gpu_images.md](gpu_images.md)         | proposal              | images that the renderer packs into shared pages, the image quad material, and how GPU text engines (including MSDF) use them without privileged hooks |
 | [virtualization.md](virtualization.md) | proposal              | virtual containers, scroll anchors, size caches, filler, pinning and staging for very large UIs |
 | [validation.md](validation.md)         | open question         | use cases and competing approaches for validating input                                     |
@@ -90,10 +90,13 @@ When the status of a document changes, update it here.
 | [external_integration.md](external_integration.md) | proposal  | integrating with existing applications and driving non-UI object-oriented libraries         |
 | [inspection.md](inspection.md)         | partially implemented | the inspector: the pass log, a code tree that follows execution, with structure and activity views of what each part holds and emits, and the shared notion of code sites - Only the pass log and its overlay are implemented. |
 | [docs_app.md](docs_app.md)             | proposal              | the documentation and demonstration app: samples, the sample shell, galleries and pages, widget pages with style structures and measured costs, and the TODO apps |
-| [animation.md](animation.md)           | partially implemented | the animation system (transitions, flares and smoothers), its planned generalizations and animating layout changes |
+| [animation.md](animation.md)           | partially implemented | the animation system (transitions, flares and smoothers), its planned generalizations and animating layout changes - Animations that only request output and animations evaluated at render time are proposals. |
 | [text.md](text.md)                     | partially implemented | goals for the text engine interface, formatted text signals, and the state of the MSDF and DOM text engines - Hit testing, carets, selection and complex text are not implemented. |
 | [platform.md](platform.md)             | partially implemented | the platform, the portable environment that an app runs in: its names, its scope, its structure (the host interface, services, pairings and the shell), the web and stock fonts - Running on the desktop and the web is implemented. The names, scope and structure are proposals, and switching modes live, deferring to the browser and the primary GPU surface hint are not implemented. |
 | [assets.md](assets.md)                 | partially implemented | where assets come from, the lines between what the core requires, what the shell prescribes and what the demos use, and where those lines currently leak |
+| [async.md](async.md)                   | proposal              | results that arrive in a later frame: delivery by path through a result store, dirty marks kept in store entries, validation by the value ID of the inputs, and the open questions about incarnations, cancellation and deferred writes |
+| [memory_safety.md](memory_safety.md)   | proposal              | what memory safety means for positional retained data and pooled memory: the contracts it rests on, where it depends on the caller, a closed set of lifetimes for pointers that cross the ABI, pools that sanitizers can see, one checked mode, verifying data from outside the binary, threads and what a safe binding needs |
+| [styling.md](styling.md)               | proposal              | the goals of the style system (a good-looking UI without a designer) and how it's judged, the ladder of knobs, roles, promoting a component through one schema declaration, prebaked resolved styles and tone vars that don't depend on the mode - The goals are settled, and the rest is direction. |
 | [style_environment.md](style_environment.md) | implemented           | setting the style environment (palette, vars and seeds) for the whole UI between passes, and pushing scoped and derived palettes within a pass - A seed setter and the C++ API are not implemented. |
 | [resolved_styles.md](resolved_styles.md) | implemented           | resolved style types, environment serial numbers, a cache table per palette scope, overrides, and passing widgets a resolved style directly - The C++ form of the resolved style parameter is an open question. |
 | [style_programs.md](style_programs.md) | proposal | field definitions (with their color programs) in a pool with 32-bit handles, styles as small structs of handles and inputs (`alia_style_color` and `alia_style_scalar`), state masks with rules and stages (resolved into an arena for each environment), states that affect layout, customizations as deltas pushed through overrides, raw styles only on refresh passes, and escape hatches for branching |
@@ -106,8 +109,9 @@ drawing contract, input and focus, and the cost model, aren't listed. They'll
 get documents of their own if the pieces start to conflict.)
 
 - timing (beyond when timer events fire)
-- long-running and async actions (only async results within a frame are
-  covered, in [passes_and_effects.md](passes_and_effects.md))
+- long-running actions (asynchronous results are covered in
+  [async.md](async.md), which leaves writes made after an action's call as an
+  open question)
 - undo and redo (in text controls and in UI state)
 - widget and material registration
 - IME, accessibility and complex scripts

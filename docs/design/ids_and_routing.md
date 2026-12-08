@@ -213,6 +213,14 @@ Today, the kernel's pool is reachable through the ABI
   route ID (e.g., splitting the 32 bits into index and generation), which
   rejects a stale route before any traversal. The latter is mainly an
   optimization on top of the former.
+- **Should the kernel's event target have a neutral name?**
+  `alia_element_id` (documented as an interactive element's identity) lives
+  in `alia/abi/kernel/routing.h` and is the target of kernel events, though
+  elements are a UI concept and the kernel shouldn't define anything like
+  "interaction" (see "Pass types and event properties" in
+  [passes_and_effects.md](passes_and_effects.md)). Animation is in the kernel
+  too. No client other than the UI layer exercises the split yet (see
+  [external_integration.md](external_integration.md)).
 - **Is tracking the current routing node in the context cheap enough for
   every pass?** Dirty tracking needs it during refresh too, so that state
   objects, async requests and layout assumptions can record their route.

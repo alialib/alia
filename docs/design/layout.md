@@ -16,10 +16,13 @@ layout options are in `alia/ui/layout/options.hpp`. Terms are in
 
 ### Coordinates
 
-- **Layout uses 32-bit floats in logical (device-independent) pixels.**
-  `physical_size = logical_size * magnification * dpi / 96`. Coordinates are
-  converted to physical pixels only for rendering, and physical coordinates in
-  incoming events must be converted to logical pixels before delivery.
+- **Sizes are specified in logical (device-independent) pixels and resolved
+  in physical pixels**, as 32-bit floats.
+  `physical_size = logical_size * magnification * dpi / 96`. Nodes convert
+  their sizes when they're emitted (`alia_px`, using the scale in the geometry
+  context), so resolution, placements and everything that reads them
+  (drawing, elements and scroll state) are in physical pixels. Whether that's
+  the right place to convert is open (see "Open questions").
 
 ### The box model
 
@@ -171,6 +174,10 @@ Implemented.
 - **Padding on plain rows and columns.** They neither draw nor hit-test their
   box, so space just inside it looks exactly like space just outside, and
   padding would be a second way to write a margin.
+- **Shrinking behind a compile-time option.** Layout nodes are written by
+  third parties against the node protocol, so an option that changes what the
+  protocol means would split widgets into those written for one setting and
+  those written for the other. (See "Natural sizes" for the alternative.)
 
 ## Proposals
 
@@ -196,6 +203,27 @@ Implemented.
   a minimal box container that reports its box and takes padding but draws
   nothing. Panels and other box containers build on it, so reading a box back
   and drawing in it always goes through something that knows about padding.
+
+### Natural sizes
+
+Direction agreed. To design.
+
+- **A node's requirements on an axis are a minimum and a growth factor**, so
+  a node can't say "I'd like 300, but I can make do with 50". That rules out
+  truncated labels (with an ellipsis), tabs and breadcrumbs that squeeze,
+  file lists, and table columns that share space according to their content.
+- **Requirements would carry a natural size along with the minimum.**
+  Containers give children their natural sizes when there's room and shrink
+  them toward their minimums when there isn't. The cost is a float per node
+  per axis.
+- **The concept is already present as a mode.** Detached trees measure a
+  preferred size by setting `measure_preferred_size` in the measurement
+  context and measuring again. A natural size in the requirements would
+  replace that mode and its second measurement.
+- **This should be settled before the node protocol has outside users**,
+  since every node's vtable implements it (`alia/abi/ui/layout/protocol.h`).
+  Maximum sizes and aspect ratios (see "Open questions") should be considered
+  at the same time, since they change the same structures.
 
 ### Container additions
 
@@ -305,6 +333,13 @@ to skip its layout data at the same granularity.** That suggests one concept
 (a "skippable scope") rather than per-feature skipping, and routing nodes are
 the natural candidates.
 
+**The same scope should cover output.** A scope that's skipped during an
+output pass needs its draw commands and elements from somewhere, so the scope
+should also be the unit that keeps them (see "Retained fragments" in
+[display_lists.md](display_lists.md)). The scope should be designed once,
+covering refresh, placements and output, before routing, memoization, culling
+and virtualization each grow their own form of skipping.
+
 Ideas:
 
 - **Scope headers in the placement stream** record the size of the scope's
@@ -362,6 +397,13 @@ Points so far:
   before any other pass (see [style_environment.md](style_environment.md)).
 - Either way, "layout is frame-local" (see "Animating layout changes") would
   become "frame-local by default, retained at marked boundaries".
+- **A retained specification conflicts with converting units at emission.**
+  A magnification change is listed above as layout-only invalidation, but
+  nodes hold physical sizes that were converted when they were emitted (see
+  "Coordinates"), so they can't be resolved again at a new scale. The scale
+  can also be pushed within a pass, so one tree can mix scales. Either a
+  retained node keeps logical sizes along with its scale, or a magnification
+  change is a refresh-level change.
 
 ## Planned work
 
@@ -372,8 +414,6 @@ Points so far:
 - Remove children that reach a maximum size during growth from the growing
   set and redistribute the remaining space.
 - Consider per-side flushness for spacing.
-- Consider optional support for shrinking (below the minimum), behind a
-  compile-time option.
 - Review the layout flag values.
 - Streamline the dispatch of layout nodes.
 - Review the legacy layout system for missing capabilities, and flesh out the
@@ -410,3 +450,9 @@ objects" in [cpp_api.md](cpp_api.md)).
 - Should the alignment model be revisited (e.g., is baseline alignment general
   enough, and should there be aliases like top, bottom, left and right)?
 - Should aspect ratio preservation be a node property?
+- **Which units should layout resolve in?** Sizes are converted to physical
+  pixels at emission today (see "Coordinates"). Resolving in logical pixels
+  and converting for rendering would make a magnification change a
+  layout-only (or render-only) change, but pixel snapping would then happen
+  after layout. This should be settled before layout specifications are
+  retained (see "Separating layout from refresh").

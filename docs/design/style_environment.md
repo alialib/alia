@@ -9,7 +9,8 @@ read) and the style seeds (generation-time geometry inputs). This covers
 setting it for the whole UI between passes and pushing palettes for part of a
 UI within a pass. Root setters are in `alia/abi/ui/system/api.h`, and palette
 pushes are in `alia/abi/ui/styling/context_api.h`. Caching resolved styles on
-top of this is in [resolved_styles.md](resolved_styles.md).
+top of this is in [resolved_styles.md](resolved_styles.md), and the goals of
+the style system as a whole are in [styling.md](styling.md).
 
 ## Decisions
 

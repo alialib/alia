@@ -36,7 +36,8 @@ and "what reruns when". Terms are in [glossary.md](glossary.md).
   delivered in the same frame.
 - **Timers are scheduled events, and animations request refreshes.** The
   system reports whether another frame is needed (`alia_ui_needs_tick`,
-  `alia_ui_next_wake_ns`).
+  `alia_ui_next_wake_ns`). An animation's request marks the whole UI dirty
+  (see "Frames that only render" under "Proposals").
 - **The core is single-threaded.** Component code runs on the thread that
   drives the UI system, and synchronization is the application's job.
   Background work reports back through the event queue.
@@ -117,7 +118,9 @@ and "what reruns when". Terms are in [glossary.md](glossary.md).
 
 ## Contracts
 
-- No state mutation during a pass. Effects run after it.
+- No mutation of observable state during a pass. Effects run after it. (The
+  built-ins write other retained data during passes. See "What a pass may
+  write" under "Proposals".)
 - Queries post no effects.
 - Changing internal state during refresh is discouraged. If code in the pass
   already observed it, the pass would have to be marked incomplete. Whether
@@ -207,6 +210,19 @@ section of the spec.
   "Skipping and placement structure" in [layout.md](layout.md)).
 - **It can't sit directly within a key scope** (see "Memoization and key
   scopes" in [substrate.md](substrate.md)).
+- **Memoization only covers refresh.** Every update still builds a full
+  display list, an elements-only output pass runs before each input event,
+  and the confirm step can add another. Widgets also read their signals
+  during output, so the application's signal expressions are evaluated on
+  every pass. So "a click only reruns a handful of blocks" is true of
+  refresh, not of the frame, until skipped scopes can keep their output too
+  (see "Retained fragments" in [display_lists.md](display_lists.md)).
+- **The declared-inputs contract can be checked by running a skipped component
+  anyway.** C++ can't enforce it (content lambdas that capture by reference
+  are the idiom). But passes don't mutate and their outputs are plain data, so
+  a development build can rerun a component that was skipped and compare the
+  layout specification and effects that it produces with what was kept. A
+  difference means an undeclared input.
 - **"Memoized" replaced "pure components".** "Pure" was only accurate under a
   model where retained state and context count as inputs and effects as
   outputs, and it suggested statelessness.
@@ -229,7 +245,8 @@ whenever state changes or effects run, which causes a full refresh.
   skip during refresh, so their bits just mark the path.
 - **Anything that can mark records its enclosing route when it's created (during
   refresh).** State objects mark on write, async requests mark when their result
-  arrives, layout assumption nodes mark on failure, and refresh-level animations
+  arrives (through the mark in their store entry, see [async.md](async.md)),
+  layout assumption nodes mark on failure, and refresh-level animations
   set the animating bit. External application state has no route, so a
   system-wide flag reruns the root, and memoized components below are still
   skipped if their inputs are unchanged.
@@ -255,8 +272,53 @@ whenever state changes or effects run, which causes a full refresh.
   into the application imply an external change (but `use_state` changes don't),
   and applications could mark routing nodes dirty directly for fine granularity.
 
+### What a pass may write
+
+Direction agreed. The names are placeholders.
+
+"No state mutation during a pass" is too broad as stated. The built-ins write
+retained data during passes: a checkbox fires its click flare during an input
+pass, and a scroll region updates its scroll state (viewport, content size
+and gutters) on every pass other than refresh. There are three classes of
+retained data, with different rules:
+
+- **observable state** - state that other components, or earlier code in the
+  same pass, can read (e.g., `use_state`, application data) - It's only
+  changed through effects.
+- **private data** - data that only its own instance reads, on later passes
+  (e.g., a widget's interaction bits) - It can be written in place.
+- **stage results** - data that a later point in the pipeline writes and
+  earlier code reads (e.g., a scroll state that's declared ahead of its
+  region, so that a scrollbar before the region can use it) - These are
+  backward dependencies (see below).
+
+- **The classes need names because dirty tracking depends on them.** A write
+  made in place leaves no mark, so anything that a refresh (or a memoized
+  component) reads has to be observable state or a registered stage result.
+
+### Backward dependencies
+
+Direction agreed. To design.
+
+Several mechanisms let code read a result that's only produced later in the
+frame: incomplete refresh passes, layout assumptions, state assumptions,
+downstream components, box readers, "last measured" slots (see "Component
+traversal" in [roadmap.md](roadmap.md)), and ad hoc cases like the scroll
+state above and widgets that call `alia_ui_mark_dirty` when hovering changes
+what they show.
+
+- **They're one concept**: a read of a later stage's result, registered with
+  what was assumed, verified once the result is known, and marking the reader
+  dirty if the assumption fails. They should be designed as one, with the
+  frame pipeline drawn out (also on the roadmap), before more of them are
+  built separately.
+- **State-dependent layout belongs here too** (see "Contracts" in
+  [style_programs.md](style_programs.md)).
+
 ### Asynchronous work within a frame
 
+- **Results that arrive in a later frame are a separate design** (see
+  [async.md](async.md)).
 - **Favor a smooth UI where results arrive gradually over one that stalls to
   stay consistent.**
 - **Waiting is only an optimization.** Anything that depends on pending work
@@ -280,6 +342,32 @@ whenever state changes or effects run, which causes a full refresh.
   on its own, owning (or keeping alive) the inputs it measures, like prepared
   text blocks (which are only rebuilt on refresh today, because layout nodes
   borrow them).
+
+### Frames that only render
+
+Direction agreed. To design. This is the scheduling side of "Minimal redraw"
+in [display_lists.md](display_lists.md).
+
+- **"Another frame is needed" would become three reports**: an update is
+  needed (passes), only a new display list is needed (the output is stale),
+  or only a render is needed (the latest list varies with time, or a
+  resource that a renderer was waiting for arrived). `alia_ui_needs_tick`
+  only reports the first today, and every frame that a host runs is an update
+  followed by a render of every surface.
+- **A frame that only renders runs no component code.** The renderers
+  evaluate the latest drawn list for the new time. `alia_ui_render` already
+  renders the latest list without rebuilding it when nothing changed, so
+  what's missing is the time as an input and the report.
+- **The report says until when** (the end of the last trajectory, or
+  indefinitely), so that a host can go back to sleep, as it does with
+  `alia_ui_next_wake_ns`.
+- **A host that ignores the distinction and always updates is still
+  correct**, so hosts can adopt it one at a time.
+- **On a DOM surface, values that the browser animates need no frame at
+  all.**
+- **This is the same invalidation as a late resource** (see "Asynchronous
+  work within a frame" above), which requests another render and not a
+  refresh.
 
 ## Reference: the legacy update loop
 

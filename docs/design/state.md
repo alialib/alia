@@ -117,6 +117,12 @@ ambitious:
 - **What's the C ABI for external storage** (callbacks, rich return values)?
 - **How does async external state work?** It combines storage backends with
   asynchronous signals, and it isn't designed yet.
+- **How is a stored value checked against the block that loads it?** The
+  bytes come from another run (or another build) and are copied into a block
+  whose layout is fixed, so a store entry needs at least a size and a type
+  signature (see "Verifying data from outside the binary" in
+  [memory_safety.md](memory_safety.md)). Diffing the substrate for hot
+  reloading needs the same metadata.
 - **How does persistence interact with keyed blocks whose keys come from
   application data (e.g., list items)?** Presumably, the key path makes them
   stable automatically.

@@ -131,6 +131,12 @@ way that breaks the assumption, another refresh is issued. Reads that a
 downstream component makes of upstream state aren't assumptions, since that
 state is already final when it runs.
 
+**stage result** (provisional, proposed) - retained data that a later point
+in the frame pipeline writes and earlier code reads (e.g., a scroll state
+that's declared ahead of its scroll region) - Reading one is a backward
+dependency. See "What a pass may write" in
+[passes_and_effects.md](passes_and_effects.md).
+
 **frame** - the period between successive presentations of the UI - A frame
 may involve delivering several events and generally involves several passes.
 
@@ -222,6 +228,13 @@ inputs of a pass - The metrics ID covers inputs that affect measurement (e.g.,
 the font and spacing), and the paint ID covers inputs that only affect drawing
 (e.g., colors).
 
+**checked mode** (provisional, proposed) - a way of building or running Alia
+in which a violated contract (e.g., substrate usage that doesn't match the
+last traversal, or placements consumed differently from how they were
+emitted) is reported where it happens - It's separate from debug assertions,
+so an optimized build can be checked. See "One checked mode" in
+[memory_safety.md](memory_safety.md).
+
 ## Lifecycle, retention and state
 
 A substrate block is either active, inactive or destroyed. Only refresh passes
@@ -277,6 +290,14 @@ with estimated filler - See [virtualization.md](virtualization.md).
 serves as the scroll position of a virtual container - Scroll anchors are
 unrelated to substrate anchors. See [virtualization.md](virtualization.md).
 
+**natural size** (proposed) - the size that a layout node would like on an
+axis, as opposed to the minimum that it can make do with - See "Natural
+sizes" in [layout.md](layout.md).
+
+**role** (proposed) - a named, shared style field definition (e.g., an accent
+fill with its states) that components use instead of deriving colors from raw
+operations - See "Roles" in [styling.md](styling.md).
+
 **detached layout** - a layout tree that's separate from the main one and
 resolved after it, so that its content doesn't affect the main layout (e.g.,
 for popups and overlays) - See "Detached layout and popups" in
@@ -295,6 +316,10 @@ is generally served by a different text engine. See "Surfaces" in
 See [display_lists.md](display_lists.md) for related terms (renderer, and
 platform in the core's narrower sense) and for scopes (under "The display
 list").
+
+**damage** (proposed) - the part of a surface that may differ from what was
+last rendered - The core would report it, and renderers would be free to
+ignore it. See "Minimal redraw" in [display_lists.md](display_lists.md).
 
 ## System composition (provisional)
 

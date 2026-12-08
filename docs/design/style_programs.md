@@ -1,7 +1,9 @@
 # Style Programs
 
 Status: proposal. This builds on [resolved_styles.md](resolved_styles.md),
-whose caching and overrides carry over.
+whose caching and overrides carry over. The goals that it serves, and the
+direction beyond it (roles, promotion and prebaking), are in
+[styling.md](styling.md).
 
 Today, a style owns its color program steps, so customizing a style (e.g., "a
 danger button") means emitting new steps. A button recipe emits up to 152
@@ -164,3 +166,12 @@ instruction set are independent of all of this.
   scratch? Measure once profiling works.
 - Possible optimizations: hold two-stage fields inline in the resolved struct,
   and share one resolution when two slots in a scope use the same definition.
+- **Prebaking changes two things here** (see "Prebaked styles" in
+  [styling.md](styling.md)). The override push shouldn't require the raw
+  style on every refresh pass, only on a miss, so the C++ wrappers shouldn't
+  rebuild it in scratch. And raw styles would only be read by the resolver,
+  which is stricter than "only on refresh passes".
+- Should the style struct, its resolved twin and the slot's schema be
+  generated from one declaration (see "Promotion" in
+  [styling.md](styling.md))? The schema here already knows each field's type
+  and which fields layout reads.

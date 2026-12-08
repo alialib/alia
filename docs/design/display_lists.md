@@ -3,7 +3,8 @@
 Status: partially implemented. Display lists, surfaces, renderers, the
 platform interface, platform hit testing with the confirm step, and GPU
 surfaces inside a DOM surface on the web exist. The WebGPU renderer, custom
-hit testing, per-surface redraw and the focus hand-off don't.
+hit testing, per-surface redraw, the focus hand-off and everything else under
+"Proposals" (including minimal redraw) don't.
 
 This covers how UI output is built, rendered and handed to the platform. The
 policies behind it are in [principles.md](principles.md), and the remaining
@@ -195,7 +196,8 @@ Goals:
   the platform stacks surfaces in tree order.
 - **Each surface should be redrawn only when its content changes**, since
   rendering several surfaces every frame is wasteful. Not implemented, and
-  every surface is rendered every frame.
+  every surface is rendered every frame. (See "Minimal redraw" under
+  "Proposals" for how the core would know.)
 - **Capabilities belong to a surface**, not the platform: native scrolling
   (`ALIA_SURFACE_CAP_NATIVE_SCROLL`), platform hit testing
   (`ALIA_SURFACE_CAP_PLATFORM_HIT_TEST`), and later native focus and native
@@ -381,6 +383,191 @@ Goals:
 - Common cases like point sets and polylines would be stock callbacks, not
   kinds of elements.
 
+### Transform and opacity scopes
+
+Direction agreed. To design.
+
+- **Scopes can only clip and translate**, and a resolved scope is an origin
+  and a clip box. There's no scale or rotation and no way to fade a subtree
+  as a whole.
+- **A `TRANSFORM` scope would apply an affine transform to its descendants**,
+  and a resolved scope would hold a transform rather than an origin. It's
+  needed for panning and zooming a canvas that has widgets in it, for moving
+  or scaling a subtree while its layout animates (see "Animating layout
+  changes" in [layout.md](layout.md), where each component has to draw itself
+  offset today), and it maps onto CSS transforms on the DOM.
+- **An opacity scope would fade its content as a group**, for exit and
+  entrance animations. On a GPU surface, that generally means drawing the
+  group into a draw target first.
+- **Hit testing maps the point back through the transform.** The contract
+  that a scope's clip contains its descendants' clips has to be restated,
+  since a clip under a rotation isn't a box in the surface's coordinates.
+- **This is worth settling early**, since the format is normative and has
+  three consumers (GPU renderers, the DOM driver and the hit tester) that
+  assume translations.
+
+### Retained fragments
+
+Direction agreed. To design.
+
+- **A skipped scope's draw commands and elements would be kept and spliced
+  into the next display list**, so an output pass could skip component code
+  the way refresh will (see "Skipping and placement structure" in
+  [layout.md](layout.md)). Today, every update builds a full list, so
+  memoization doesn't reduce the cost of output (see "Memoized components" in
+  [passes_and_effects.md](passes_and_effects.md)).
+- **The tree is defined only by the items**, so a kept run can already sit
+  anywhere in the arrays. What's needed is storage that outlives one list and
+  a way to know that a scope's output is still valid (its paint ID, dirty and
+  animating bits, and whatever interaction state it read).
+- **A kept fragment is also what an exit animation can draw.** A removed
+  item's component can't run once its data is gone, but its last fragment can
+  be drawn under a transform or opacity scope (see
+  [animation.md](animation.md)).
+
+### Minimal redraw
+
+Direction agreed. To design.
+
+A frame in which little changes (a spinner, a caret, a transition on one
+button) costs a whole frame today. Querying an active animation marks the
+whole UI dirty, so the host runs a refresh, layout resolution and an output
+pass, and then every surface is rendered and presented. The work that could be
+skipped is in layers, and each layer has its own mechanism:
+
+| Work skipped | Mechanism | Status |
+| ------------ | --------- | ------ |
+| everything, while nothing changes | the state tracking mode and `alia_ui_needs_tick` | exists |
+| refresh and layout, when only drawing changes | output-level animations ask for output, not a refresh (see [animation.md](animation.md)) | proposed |
+| component code outside what changed | dirty tracking and retained fragments | proposed |
+| all component code, when only the time changed | values that vary with time (below) | proposed |
+| rendering surfaces that didn't change | per-surface redraw (see "Surfaces") | decided, not implemented |
+| rendering the unchanged part of a surface | damage (below) | proposed |
+| rasterizing unchanged content under content that changes | kept draw targets (below) | proposed |
+| presenting unchanged pixels | left to the renderer and the host | - |
+
+- **The upper rows come first.** For an ordinary UI, running the passes
+  probably costs more than drawing the pixels. (That hasn't been measured.)
+  The lower rows matter for large surfaces on integrated GPUs and phones.
+- **On DOM surfaces, the browser already covers the lower rows.** The driver
+  gives it minimal mutations, and it tracks its own damage and layers. Damage
+  and kept draw targets are for GPU surfaces.
+- **A discrete change isn't an animation.** A blinking caret changes twice a
+  second, so a timer should drive it. With the upper rows in place, each blink
+  costs one component's output.
+
+#### Bounds on draw commands
+
+- **A draw command's header would carry a box** (in its scope's frame) that
+  contains everything the command paints, including what falls outside its
+  layout box (shadows, glows and focus rings). The header has no geometry
+  today, and only a command's material knows what its payload covers, so
+  nothing else can cull a command or compute damage from it.
+- **Whoever emits the command supplies the box.** A command that can't bound
+  itself says so, and it counts as covering its scope's clip.
+- **A development mode of a renderer could clip each command to its box**, so
+  that an understated box shows up as drawing that's cut off.
+- **A retained fragment's bounds would be the union of its commands' boxes.**
+  This is the per-command counterpart of "Declared bounds for culling" under
+  "Deferred", where a scope declares a box for its whole subtree.
+- **It costs 16 bytes per command**, and it's best added along with the other
+  changes to the format (see "Transform and opacity scopes").
+
+#### Values that vary with time
+
+- **A display list would be able to say how a value changes over time**, not
+  only what it is now: a transition (from, to, curve, start and duration), a
+  flare or a periodic value (for spinners and for a shader's time input). The
+  renderer evaluates it for the time that it renders at. A frame in which only
+  the time changed then needs no pass and no new display list.
+- **On DOM surfaces, these would become CSS transitions and animations**
+  wherever a property has one (colors, opacity and transforms). The browser
+  then runs them without calling into Alia at all, which is the policy of
+  deferring to the platform, applied to time.
+- **The display list says until when it varies** (a time, or indefinitely),
+  and the system reports a needed render separately from a needed update (see
+  "Frames that only render" in
+  [passes_and_effects.md](passes_and_effects.md)).
+- **Only values that affect painting can vary this way.** Layout can't, and
+  neither can which commands exist. Geometry within a command can (e.g., the
+  thumb of a switch).
+- **Values that feed further computation are still queried**, as are
+  smoothers (whose targets change from outside). Those cost an output pass
+  per frame, as they do now. See "Animations evaluated at render time" in
+  [animation.md](animation.md) for the component's side of this.
+- **A display list becomes a function of time**, so a test can sample one at
+  any time without running passes.
+
+#### Damage
+
+- **For each GPU surface, the core would report which part of it may differ
+  from the last list that was rendered**, as a short list of boxes in the
+  surface's coordinates. The boxes are merged beyond a small cap, and the
+  report is "everything" when the core can't tell. An empty report means that
+  the surface needn't be rendered at all, which is per-surface redraw.
+- **It would come from retained fragments.** Each scope whose output was
+  rebuilt contributes its old and new bounds, and a command with a value that
+  varies with time contributes its box for as long as it varies. Nothing is
+  compared.
+- **Damage is advice, and using it is rendering policy** (like batching). A
+  renderer may ignore it. One that uses it clips to the damage, skips the
+  commands whose boxes miss it and, where the host allows, presents only that
+  part. That requires the target to still hold the previous frame, which swap
+  chains and canvases don't guarantee, so a renderer may have to draw into a
+  texture that it keeps.
+- **A material that samples its surroundings widens the damage** (e.g., a
+  backdrop blur reads beyond its own box), so it has to declare how far it
+  reaches.
+
+#### Kept draw targets
+
+- **A `TARGET` scope whose content didn't change needn't be drawn again**, if
+  the renderer keeps its texture. Draw targets are already persistent
+  (`alia_draw_target_use`). With retained fragments, the core knows when
+  nothing under the scope was rebuilt and nothing in it varies with time, and
+  it would report that for each target, as it reports damage.
+- **This is the opt-in for content that's expensive to rasterize and sits
+  under something that changes every frame**, e.g., a plot of thousands of
+  spots under a playback cursor (`viz:r2`). The component chooses it by
+  drawing the content into a target. Nothing is cached automatically.
+- **A separate GPU surface isn't a substitute.** Only native surfaces can
+  host GPU surfaces, and Z order doesn't cross surfaces, so nothing in the
+  same GPU surface could be drawn over it.
+- **Opacity scopes draw their groups into targets too**, so the two should
+  share their machinery.
+
+### Surfaces outside their parent's frame
+
+To design. This generalizes "Should overlays be able to escape their
+surface?" under "Open questions".
+
+- **There's one root surface, and pointer positions reach the core in its
+  coordinates.** So a menu or tooltip can't extend past its window, a panel
+  can't be torn off into its own window, and a second window can't share
+  state and identity with the first. (A second UI system gets a second
+  window, but nothing is shared.)
+- **Input would name a surface and a point within it**, and the platform
+  would be allowed to place a surface outside its parent's frame (e.g., as
+  its own window). An overlay that escapes its surface is the same thing.
+
+### Semantics for elements
+
+To design.
+
+- **An element is an ID, a box, a Z index and flags.** Nothing says what it
+  is (a button, a checkbox), what it's called or what state it's in.
+- **Elements would refer to a semantics record in a side array** (as scroll
+  scopes refer to their details), holding a role, a label, state bits, a
+  value and relationships. Elements without one pay for an index.
+- **Accessibility is only one of its users.** The same record is needed to
+  realize native widgets and ARIA attributes on DOM surfaces, to find things
+  in headless tests ("the button labeled Save"), by agents that check their
+  own work (see "Applications" in [roadmap.md](roadmap.md)) and by the
+  inspector.
+- **Every widget has to supply it**, including third-party ones, so it's
+  expensive to add late. That's the reason to do it before the widget set
+  grows, even though accessibility itself is deferred.
+
 ## Deferred
 
 Expected to matter eventually:
@@ -389,8 +576,8 @@ Expected to matter eventually:
   text input) are needed within a canvas, they should be DOM overlays nested
   in the GPU surface and positioned by the platform over the canvas. This
   lifts the one-way nesting rule.
-- **Accessibility** - which fields elements should carry, and how GPU
-  surfaces expose accessibility at all
+- **Accessibility** - how GPU surfaces expose accessibility at all (What
+  elements carry is under "Semantics for elements".)
 - **Virtualization** - how the platform's surface management (e.g., only
   creating canvases for visible surfaces) interacts with Alia's
   virtualization
@@ -401,7 +588,8 @@ Expected to matter eventually:
   and GPU renderers could then skip the subtree when the box misses the point
   or the visible area. The box needn't be tight, since spacing usually covers
   things like focus rings. Culling during traversal (on the roadmap) needs the
-  same promise, so one declaration could serve both.
+  same promise, so one declaration could serve both. ("Bounds on draw
+  commands" under "Minimal redraw" proposes a box for each command.)
 
 ## Migration
 
@@ -436,6 +624,26 @@ deterministically and without a browser or GPU.
 
 ## Open questions
 
+- **How should a command mark a value as varying with time?** (See "Values
+  that vary with time" under "Minimal redraw".)
+  - Each material could define animated forms of its own payload. Every
+    material, including custom ones, then has to implement evaluation.
+  - The list could carry a side array of patches (a command, an offset into
+    its payload, a value type and a trajectory), with a helper in the core
+    that writes the current values into the payloads before a renderer reads
+    them. Materials wouldn't change, and the helper would be optional, as the
+    batching helper is. This is favored. It needs payloads that can be
+    written after the list is built (or a patched copy), and the DOM driver
+    has to recognize which patched fields map onto CSS properties.
+- **Should hit testing follow values that vary with time?** Once the
+  parameters of a transform scope can vary, elements under it move without a
+  new elements-only list, so the hit tester would have to evaluate the list
+  at the time of the hit. The alternative is to treat such a scope as
+  changing structure, which costs an output pass per frame.
+- **Where does damage come from before retained fragments exist?** A helper
+  could compare commands by draw ID across lists, as the DOM driver's
+  reconciliation does, at a cost that grows with the size of the list. It may
+  not be worth building if fragments come first.
 - **Should the DOM renderer destroy deactivated blocks' nodes before the
   walk**, rather than when the walk reaches them? The deactivated ranges are
   exact now (entries are retracted on reactivation), so it's safe, and it
@@ -449,7 +657,8 @@ deterministically and without a browser or GPU.
   lowering a material to primitives, or rendering it into a small canvas.
 - **Should overlays be able to escape their surface?** A popup opened from a
   panel in a canvas might be better placed in the surrounding DOM surface (or
-  a dedicated top-level overlay canvas) than clipped by the canvas.
+  a dedicated top-level overlay canvas) than clipped by the canvas. (See
+  "Surfaces outside their parent's frame" under "Proposals".)
 - **How should overlays follow anchors inside native scroll containers?** An
   overlay's position is fixed when the list is built, and the DOM driver puts
   it in the surface's root container, so during native scrolling the anchor
