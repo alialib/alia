@@ -4,6 +4,7 @@
 
 #include <alia/abi/base/geometry/vec2.h>
 #include <alia/abi/kernel/animation.h>
+#include <alia/abi/kernel/effect.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
@@ -172,7 +173,15 @@ shell_handle_pass_overlay_key(alia_shell* shell, alia_ui_context* ctx)
     {
         return;
     }
-    shell->pass_overlay_visible = !shell->pass_overlay_visible;
+    // This is posted as an effect, since the overlay comes later in this pass,
+    // and it must see the same structure that the last refresh emitted.
+    bool const visible = !shell->pass_overlay_visible;
+    alia_post_write(
+        alia_ctx_kernel(ctx),
+        &shell->pass_overlay_visible,
+        &visible,
+        sizeof(visible),
+        "toggle the pass log overlay");
     alia_input_acknowledge_key_event(ctx);
 }
 
