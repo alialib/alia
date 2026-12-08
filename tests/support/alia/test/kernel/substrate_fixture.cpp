@@ -109,8 +109,8 @@ alia_test_substrate_fixture_create(alia_general_allocator allocator)
         std::free(fixture);
         return nullptr;
     }
-    fixture->kernel = alia_kernel_init(
-        fixture->kernel_storage, alia_memory_ops_system());
+    fixture->kernel
+        = alia_kernel_init(fixture->kernel_storage, alia_memory_ops_system());
 
     // substrate system + traversal setup
     alia_instance_id_pool_init(&fixture->instance_ids);

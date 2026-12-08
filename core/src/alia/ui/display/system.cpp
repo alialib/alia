@@ -11,9 +11,9 @@
 #include <alia/impl/events.hpp>
 #include <alia/kernel/flow/dispatch.h>
 #include <alia/ui/display/builder.h>
+#include <alia/ui/pass_sink_internal.h>
 #include <alia/ui/system/object.h>
 #include <alia/ui/system/work_internal.h>
-#include <alia/ui/pass_sink_internal.h>
 
 #include <algorithm>
 

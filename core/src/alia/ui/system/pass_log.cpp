@@ -85,8 +85,7 @@ pass_log_record(void* user, alia_pass_record const* record)
     // `frame->records` is only const for readers of the log.
     log->records
         [size_t(log->write_index) * log->config.records_per_frame
-         + frame->record_count++]
-        = *record;
+         + frame->record_count++] = *record;
 }
 
 } // namespace
