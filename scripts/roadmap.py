@@ -6,9 +6,10 @@ items. With `--history`, show how the open items changed over the roadmap's
 Git history (optionally for one target or category).
 
 See "How to use this document" in the roadmap for the conventions that this
-script parses. Older versions of the roadmap checked items off (`- [x]`)
-instead of deleting them, so checked items are still parsed, and they count
-as closed.
+script parses. Older versions of the roadmap wrote items as checkboxes
+(`- [ ]`), checked them off (`- [x]`) instead of deleting them, and used plain
+bullets for notes. That format is still parsed (for `--history`), and checked
+items count as closed.
 """
 
 import argparse
@@ -26,8 +27,8 @@ ROADMAP = REPO / ROADMAP_PATH
 CATEGORIES = ["cleanup", "probe"]
 TRIAGE_MARKERS = ["atomic", "discuss"]
 
-ITEM_RE = re.compile(r"^(\s*)- \[( |x|X)\] (.*)$")
-BULLET_RE = re.compile(r"^\s*- ")
+CHECKBOX_RE = re.compile(r"^(\s*)- \[( |x|X)\] (.*)$")
+BULLET_RE = re.compile(r"^(\s*)- (.*)$")
 TARGET_DEF_RE = re.compile(r"^- `([a-z]+:[a-z0-9\-]+)` - ")
 # A bracketed group that isn't the text of a Markdown link.
 TAG_GROUP_RE = re.compile(r"\[([^\[\]]+)\](?!\()")
@@ -93,17 +94,38 @@ def is_tag_group(content):
     return all(TAG_RE.match(t) for t in tokens)
 
 
+def match_item(line, legacy, in_areas):
+    """Return (indent, checked, text) if `line` starts an item, else None."""
+    if legacy:
+        match = CHECKBOX_RE.match(line)
+        if match:
+            return len(match.group(1)), match.group(2) != " ", match.group(3)
+    elif in_areas:
+        match = BULLET_RE.match(line)
+        if match:
+            return len(match.group(1)), False, match.group(2)
+    return None
+
+
 def parse(text):
+    lines = text.splitlines()
+    # Versions that have checkboxes are in the older format, where only the
+    # checkboxes are items. Otherwise, every bullet in an area (a section
+    # after "Projects and targets") is an item.
+    legacy = any(CHECKBOX_RE.match(line) for line in lines)
+
     targets = []
     items = []
     area = ""
     in_targets = False
+    in_areas = False
     current = None
     stack = []
 
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(lines, 1):
         if line.startswith("## "):
             area = line[3:].strip()
+            in_areas = in_areas or in_targets
             in_targets = area == "Projects and targets"
             current = None
             stack = []
@@ -115,15 +137,15 @@ def parse(text):
                 targets.append(match.group(1))
             continue
 
-        match = ITEM_RE.match(line)
+        match = match_item(line, legacy, in_areas)
         if match:
-            indent = len(match.group(1))
+            indent, checked, item_text = match
             item = Item(
                 indent=indent,
-                checked=match.group(2) != " ",
+                checked=checked,
                 area=area,
                 line=number,
-                text=match.group(3),
+                text=item_text,
             )
             while stack and stack[-1].indent >= indent:
                 stack.pop()
@@ -136,7 +158,8 @@ def parse(text):
             continue
 
         if not line.strip() or BULLET_RE.match(line):
-            # A blank line or a plain bullet (a note) ends the item's text.
+            # A blank line or a bullet that isn't an item (a note, in the
+            # older format) ends the item's text.
             current = None
             continue
 

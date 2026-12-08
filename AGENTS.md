@@ -17,8 +17,8 @@ state.
 
 Prefer cleaner solutions and APIs over legacy/convenience.
 
-Planned work is tracked as a checklist in `docs/design/roadmap.md`, which
-explains its conventions (tags for targets and categories, and triage
+Planned work is tracked as a list of work items in `docs/design/roadmap.md`,
+which explains its conventions (tags for targets and categories, and triage
 markers). The roadmap only looks forward. When a change completes an item
 there, delete it in the same change, and record any decision it settled in the
 relevant design document. If a change uncovers new work, add it as an item in
