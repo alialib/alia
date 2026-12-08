@@ -42,6 +42,18 @@
 #define ALIA_ASSERT(expr) assert(expr)
 #endif
 
+// FORCED INLINING
+
+// Ask the compiler to inline a function even where its heuristics wouldn't.
+// This is meant for small paths that are taken on every pass (e.g., the path
+// through C++ `format` when nothing changed), which otherwise can end up as
+// real calls.
+#if defined(_MSC_VER)
+#define ALIA_ALWAYS_INLINE __forceinline
+#else
+#define ALIA_ALWAYS_INLINE inline __attribute__((always_inline))
+#endif
+
 // BRACED INITIALIZATION
 
 // clang-format off
