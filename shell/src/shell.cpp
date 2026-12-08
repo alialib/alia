@@ -39,6 +39,7 @@ using namespace alia;
 struct alia_shell
 {
     alia_ui_controller inner{};
+    // config with its defaults resolved (see `alia_shell_set_controller`)
     alia_shell_config config{};
     // MSDF text engine for GPU surfaces (if MSDF text has been set up)
     alia_msdf_text_engine* msdf_engine = nullptr;
@@ -120,7 +121,7 @@ shell_set_zoom_target(alia_shell* shell, alia_ui_system* ui, float target)
     else if (target > 8.f)
         target = 8.f;
     shell->zoom_target = target;
-    if (!shell->config.enable_smooth_zoom)
+    if (shell->config.zoom != ALIA_SHELL_ZOOM_SMOOTH)
     {
         alia_ui_set_magnification(ui, target);
         shell->last_applied_magnification = target;
@@ -137,7 +138,7 @@ shell_handle_keyboard_zoom(alia_shell* shell, alia_ui_context* ctx)
     if (!alia_key_info_has_logical(k) || !shell_is_ctrl_zoom_chord(k.mods))
         return;
 
-    float const mag = shell->config.enable_smooth_zoom
+    float const mag = shell->config.zoom == ALIA_SHELL_ZOOM_SMOOTH
                         ? shell->zoom_target
                         : alia_ui_get_magnification(alia_ctx_system(ctx));
     if (k.logical == ALIA_KEY_EQUAL || k.logical == ALIA_KEY_KP_ADD
@@ -219,7 +220,7 @@ shell_do_pass_overlay(alia_shell* shell, alia_ui_context* ctx)
 void
 shell_advance_smooth_zoom(alia_shell* shell, alia_ui_context* ctx)
 {
-    if (!shell->config.enable_smooth_zoom)
+    if (shell->config.zoom != ALIA_SHELL_ZOOM_SMOOTH)
         return;
 
     alia_ui_system* ui = alia_ctx_system(ctx);
@@ -256,7 +257,7 @@ shell_controller(void* user_data, alia_ui_context* ctx)
     ALIA_ASSERT(shell);
     ALIA_ASSERT(shell->inner.fn);
 
-    if (shell->config.enable_keyboard_zoom)
+    if (shell->config.zoom != ALIA_SHELL_ZOOM_OFF)
         shell_handle_keyboard_zoom(shell, ctx);
 
     if (shell->recorded_ui)
@@ -283,7 +284,7 @@ shell_controller(void* user_data, alia_ui_context* ctx)
 
     alia_instance_id const foundation_id
         = alia_substrate_use_id(alia_ctx_kernel(ctx));
-    if (alia_is_draw_pass(ctx) && shell->config.draw_foundation_underlay)
+    if (alia_is_draw_pass(ctx) && shell->config.underlay == ALIA_SHELL_ON)
     {
         shell_draw_foundation_underlay(ctx, foundation_id);
     }
@@ -349,6 +350,10 @@ alia_shell_set_controller(
     ALIA_ASSERT(inner.fn);
     shell->inner = inner;
     shell->config = config;
+    if (shell->config.underlay == ALIA_SHELL_DEFAULT)
+        shell->config.underlay = ALIA_SHELL_ON;
+    if (shell->config.zoom == ALIA_SHELL_ZOOM_DEFAULT)
+        shell->config.zoom = ALIA_SHELL_ZOOM_SMOOTH;
     shell->pass_overlay_visible = config.show_pass_overlay;
 }
 

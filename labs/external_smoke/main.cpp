@@ -102,12 +102,6 @@ the_controller(void* /*user_data*/, alia_ui_context* ctx)
     the_ui(ui_context{ctx});
 }
 
-void
-app_frame(void* user_data)
-{
-    alia_app_shell_frame(static_cast<alia_app*>(user_data));
-}
-
 } // namespace
 
 int
@@ -118,15 +112,10 @@ main()
         .inner = {the_controller, nullptr},
         .shell =
             {
-                .draw_foundation_underlay = true,
-                .surface_padding = {},
-                .enable_keyboard_zoom = true,
-                .enable_smooth_zoom = true,
                 // Its fonts come from the MSDF engine, so its content stays on a GPU
                 // surface on the web.
                 .gpu_content = true,
             },
-        .frame = {app_frame, &app},
         .continuous = false,
         .title = "Alia External Smoke",
         .window_state = alia_window_state_make(720, 480),
@@ -136,8 +125,6 @@ main()
 
     the_system = alia_app_ui(&app);
 
-    if (!alia_app_setup_stock_text(&app))
-        return 1;
     setup_demo_fonts(&app);
 
     alia_palette_recipe recipe = alia_palette_recipe_default();

@@ -18,16 +18,45 @@ ALIA_EXTERN_C_BEGIN
 
 typedef struct alia_shell alia_shell;
 
+// setting for something that the shell does by default - The default can
+// depend on the host, so the zero value selects it.
+typedef uint32_t alia_shell_setting;
+enum
+{
+    ALIA_SHELL_DEFAULT = 0,
+    ALIA_SHELL_ON,
+    ALIA_SHELL_OFF
+};
+
+// handling of the UI magnification shortcuts (Ctrl+plus, Ctrl+minus and
+// Ctrl+0)
+typedef uint32_t alia_shell_zoom;
+enum
+{
+    // the default for the host - This is currently `ALIA_SHELL_ZOOM_SMOOTH`
+    // on every host.
+    ALIA_SHELL_ZOOM_DEFAULT = 0,
+    // no handling of the shortcuts
+    ALIA_SHELL_ZOOM_OFF,
+    // immediate changes in magnification
+    ALIA_SHELL_ZOOM_INSTANT,
+    // animated changes in magnification
+    ALIA_SHELL_ZOOM_SMOOTH
+};
+
+// configuration of the shell - A zeroed config gives the shell's normal
+// behavior. What the shell does by default is controlled by settings whose
+// zero value selects the default, and the extras are flags that are off when
+// they're zero.
 typedef struct alia_shell_config
 {
-    // palette foundation underlay drawn before the app controller
-    bool draw_foundation_underlay;
+    // palette foundation underlay drawn before the app controller - It's
+    // drawn by default.
+    alia_shell_setting underlay;
     // insets around the application controller via layout edge offsets
     alia_edge_offsets surface_padding;
-    // Ctrl+/-/0 UI magnification shortcuts
-    bool enable_keyboard_zoom;
-    // smooth animation when magnification changes via keyboard zoom
-    bool enable_smooth_zoom;
+    // handling of the UI magnification shortcuts
+    alia_shell_zoom zoom;
     // whether the app's content goes on a GPU surface that fills the root -
     // If the root surface is native (e.g., on the web DOM host), the shell
     // wraps the content in a GPU surface. Otherwise, the content is already
@@ -47,30 +76,15 @@ typedef struct alia_shell_config
     float outlier_ratio;
 } alia_shell_config;
 
-// Return a shell config with no underlay, no padding, zoom chrome on, and the
-// content on the root surface.
-static inline alia_shell_config
-alia_shell_config_defaults(void)
-{
-    alia_shell_config config;
-    config.draw_foundation_underlay = false;
-    config.surface_padding = alia_edge_offsets_make_uniform(0.f);
-    config.enable_keyboard_zoom = true;
-    config.enable_smooth_zoom = true;
-    config.gpu_content = false;
-    config.show_pass_overlay = false;
-    config.frame_budget_us = 0;
-    config.outlier_ratio = 0.f;
-    return config;
-}
-
 alia_shell*
 alia_shell_create(void);
 
 void
 alia_shell_destroy(alia_shell* shell);
 
-// Configure the inner controller and shell wrapper behavior.
+// Configure the inner controller and shell wrapper behavior. Any setting in
+// `config` that's left at its default is resolved here, without regard to the
+// host. (A caller that knows the host can resolve them first.)
 void
 alia_shell_set_controller(
     alia_shell* shell, alia_ui_controller inner, alia_shell_config config);

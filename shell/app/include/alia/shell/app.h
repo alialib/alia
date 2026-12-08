@@ -34,14 +34,25 @@ typedef struct alia_app
     alignas(16) unsigned char bytes[ALIA_APP_STORAGE_SIZE];
 } alia_app;
 
+// configuration of an app - Only `inner` is required. A config that's zeroed
+// otherwise gives a normal app (see `alia_shell_config` for the convention).
 typedef struct alia_app_config
 {
     alia_ui_controller inner;
+    // config for the shell - The app resolves the defaults that depend on the
+    // host.
     alia_shell_config shell;
+    // handler that the host calls to run one frame - If `fn` is null, the app
+    // calls `alia_app_shell_frame` on itself. An app only needs its own
+    // handler to do work around the frame or to replace it.
     alia_host_frame_handler frame;
     bool continuous;
     // whether the shell records the UI's passes (for the pass log overlay)
     bool record_passes;
+    // the shell's stock fonts, for every kind of surface that the app can
+    // show - They're set up by default. (On the web, the DOM fonts are loaded
+    // from the "fonts/" directory next to the page.)
+    alia_shell_setting stock_text;
     alia_window_state_handler on_window_state_changed;
 
     char const* title;
@@ -52,8 +63,8 @@ typedef struct alia_app_config
     char const* root_selector;
 } alia_app_config;
 
-// Bootstrap shell, UI, platform host, renderer, and initial layout refresh.
-// Returns 0 on success.
+// Bootstrap the shell, the UI system, the platform host, the renderer and
+// (unless it's turned off) the stock text. Returns 0 on success.
 int
 alia_app_init(alia_app_config const* config, alia_app* app);
 
@@ -76,12 +87,6 @@ alia_app_ui(alia_app* app);
 alia_shell*
 alia_app_shell(alia_app* app);
 
-// Set up the shell's stock fonts for every kind of surface that the app can
-// show. (On the web, the DOM fonts are loaded from the "fonts/" directory next
-// to the page.)
-bool
-alia_app_setup_stock_text(alia_app* app);
-
 // Get the typeface ID for the MSDF engine's font `index` (see
 // `alia_shell_msdf_typeface`). This is only valid on GPU surfaces.
 alia_typeface_id
@@ -99,7 +104,8 @@ alia_typeface_id
 alia_app_add_web_font(
     alia_app* app, char const* family, char const* font_id, int weight);
 
-// Update and draw/render one frame. (Call this from the host frame handler.)
+// Update and draw/render one frame. This is what the app's frame handler does
+// by default. (A custom frame handler should call it.)
 void
 alia_app_shell_frame(alia_app* app);
 

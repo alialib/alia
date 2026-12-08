@@ -22,19 +22,8 @@ main()
         .inner
         = {[](void*, alia_ui_context* ctx) { hello_world(ui_context{ctx}); },
            nullptr},
-        .shell = {.draw_foundation_underlay = true},
-        .frame
-        = {[](void* app) { alia_app_shell_frame((alia_app*) app); }, &app},
         .title = "Hello, world!",
         .window_state = alia_window_state_make(480, 240),
     };
-    if (alia_app_init(&config, &app) != 0)
-        return 1;
-    if (!alia_app_setup_stock_text(&app))
-        return 1;
-    alia_app_run_loop(&config, &app);
-#ifndef __EMSCRIPTEN__
-    alia_app_destroy(&app);
-#endif
-    return 0;
+    return alia_app_run(&config, &app);
 }

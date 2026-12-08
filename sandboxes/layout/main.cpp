@@ -319,10 +319,6 @@ main()
     alia_app_config const config = {
         .inner = {the_demo_controller, nullptr},
         .shell = {
-            .draw_foundation_underlay = true,
-            .surface_padding = {},
-            .enable_keyboard_zoom = true,
-            .enable_smooth_zoom = true,
             // Its fonts come from the MSDF engine, so its content stays on a GPU
             // surface on the web.
             .gpu_content = true,
@@ -340,7 +336,6 @@ main()
     static bool light_theme = false;
     the_system = alia_app_ui(&app);
 
-    alia_app_setup_stock_text(&app);
     demo_setup_fonts(&app);
 
     static bool theme_initialized = false;

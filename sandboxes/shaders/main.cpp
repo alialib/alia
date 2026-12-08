@@ -400,12 +400,7 @@ main()
     static alia_app app;
     alia_app_config const config = {
         .inner = {shader_gallery_root_controller, nullptr},
-        .shell = {
-            .draw_foundation_underlay = false,
-            .surface_padding = {},
-            .enable_keyboard_zoom = true,
-            .enable_smooth_zoom = true,
-        },
+        .shell = {.underlay = ALIA_SHELL_OFF},
         .frame = {shader_gallery_frame, &app},
         .continuous = true,
         .title = "Alia Shaders Sandbox",
@@ -430,7 +425,6 @@ main()
         return 1;
     }
 
-    alia_app_setup_stock_text(&app);
     demo_setup_fonts(&app);
 
     alia_app_run_loop(&config, &app);

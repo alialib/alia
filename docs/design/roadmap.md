@@ -126,10 +126,6 @@ Work on the applications and examples themselves.
   the DOM). [demo:sandbox]
 - Make hello world need nothing beyond its UI function and a call to run it.
   [demo:sandbox]
-  - Make the shell's frame function the default frame handler.
-  - Let the stock text be requested in the app config, so that `alia_app_run`
-    covers the whole lifecycle (including the web, where the app outlives
-    `main`).
   - Provide a C++ way to pass a component function as the app's controller,
     instead of a lambda that wraps the raw context.
   - Decide how the app's lifetime should look in user code. On the web, the
@@ -249,7 +245,9 @@ The design is described in [platform.md](platform.md).
   - Verify that widget state survives the switch, and add a test for it.
 - Defer to the browser on the web for zoom, scrolling, touch panning and text
   selection (see "Deferring to the browser" in [platform.md](platform.md)).
-  [probe] {discuss}
+  For zoom, the DOM host has to stop consuming the zoom shortcuts (its key
+  callback consumes every key that it recognizes), and `alia_app` has to
+  resolve `ALIA_SHELL_ZOOM_DEFAULT` to off on the web. [probe] {discuss}
 - Add a "primary" hint for large, long-lived GPU surfaces (see "A primary GPU
   surface" in [platform.md](platform.md)). This may become critical for `art`
   if the per-frame copy is noticeable on phones. [probe]
@@ -274,8 +272,9 @@ The design is described in [platform.md](platform.md).
     it) and what the composition (`alia_app`) is called. {discuss}
   - Define the host interface as a C ABI in the platform (absorbing
     `alia/host/frame.h` and `window_state.h`), with capability queries for the
-    root surface kind, GPU availability, a native text engine and the run
-    model.
+    root surface kind, GPU availability, a native text engine, the run model
+    and whether the host zooms the content itself (which `alia_app` needs in
+    order to resolve the shell's zoom default).
   - Port the Win32 and DOM hosts to implement it, and move their
     platform-specific accessors (e.g., `alia_host_as_win32`) into their own
     drivers' APIs.

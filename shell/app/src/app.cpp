@@ -126,6 +126,44 @@ attach_renderer(alia_app_state* state)
     return true;
 }
 
+// Set up the shell's stock fonts for every kind of surface that the app can
+// show.
+bool
+setup_stock_text(alia_app_state* state)
+{
+    bool ok = true;
+    if (state->renderer)
+        ok = alia_shell_setup_stock_gpu_text(state->shell, state->ui);
+#ifdef __EMSCRIPTEN__
+    alia_shell_setup_stock_dom_text(
+        state->shell,
+        state->ui,
+        alia_host_dom_text_engine(state->host),
+        k_web_font_prefix);
+#endif
+    return ok;
+}
+
+// Resolve the settings in `config` whose defaults depend on the host.
+alia_shell_config
+resolve_shell_config(alia_shell_config config)
+{
+    // The shell handles zoom on every host for now. On the web, zoom should
+    // eventually be left to the browser, but the DOM host currently consumes
+    // the shortcuts, so the browser never sees them.
+    if (config.zoom == ALIA_SHELL_ZOOM_DEFAULT)
+        config.zoom = ALIA_SHELL_ZOOM_SMOOTH;
+    return config;
+}
+
+// Run one frame of the app that `user_data` points to. This is the frame
+// handler for apps that don't supply their own.
+void
+default_frame(void* user_data)
+{
+    alia_app_shell_frame(static_cast<alia_app*>(user_data));
+}
+
 } // namespace
 
 extern "C" {
@@ -144,7 +182,8 @@ alia_app_init(alia_app_config const* config, alia_app* app)
     if (!state->shell)
         return 1;
 
-    alia_shell_set_controller(state->shell, config->inner, config->shell);
+    alia_shell_set_controller(
+        state->shell, config->inner, resolve_shell_config(config->shell));
 
     alia_struct_spec const ui_spec = alia_ui_system_object_spec();
     state->ui_storage = alia_object_alloc(ui_spec);
@@ -180,6 +219,12 @@ alia_app_init(alia_app_config const* config, alia_app* app)
         return 1;
     }
 
+    if (config->stock_text != ALIA_SHELL_OFF && !setup_stock_text(state))
+    {
+        alia_app_destroy(app);
+        return 1;
+    }
+
     return 0;
 }
 
@@ -188,21 +233,24 @@ alia_app_run_loop(alia_app_config const* config, alia_app* app)
 {
     ALIA_ASSERT(config);
     ALIA_ASSERT(app);
-    ALIA_ASSERT(config->frame.fn);
 
     alia_app_state* state = as_state(app);
     ALIA_ASSERT(state->ui);
     ALIA_ASSERT(state->host);
 
     // Perform the initial layout refresh now (rather than at init time) so
-    // that any text setup done by the caller between `alia_app_init` and here
-    // - e.g. `alia_app_setup_stock_text`, which registers the shell's root
-    // font - is in place before the controller first runs.
+    // that any setup done by the caller between `alia_app_init` and here
+    // (e.g., registering the app's own fonts) is in place before the
+    // controller first runs.
     alia_shell_initial_refresh(state->ui);
+
+    alia_host_frame_handler const frame
+        = config->frame.fn ? config->frame
+                           : alia_host_frame_handler{default_frame, app};
 
     alia_host_run_config const run_config = {
         .ui = state->ui,
-        .frame = config->frame,
+        .frame = frame,
         .continuous = config->continuous,
         .on_window_state_changed = config->on_window_state_changed,
     };
@@ -281,23 +329,6 @@ alia_shell*
 alia_app_shell(alia_app* app)
 {
     return as_state(app)->shell;
-}
-
-bool
-alia_app_setup_stock_text(alia_app* app)
-{
-    alia_app_state* state = as_state(app);
-    bool ok = true;
-    if (state->renderer)
-        ok = alia_shell_setup_stock_gpu_text(state->shell, state->ui);
-#ifdef __EMSCRIPTEN__
-    alia_shell_setup_stock_dom_text(
-        state->shell,
-        state->ui,
-        alia_host_dom_text_engine(state->host),
-        k_web_font_prefix);
-#endif
-    return ok;
 }
 
 alia_typeface_id

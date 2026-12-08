@@ -1234,13 +1234,7 @@ main()
     the_app = &app;
     alia_app_config const config = {
         .inner = {the_demo_controller, nullptr},
-        .shell = {
-            .draw_foundation_underlay = true,
-            .surface_padding = {},
-            .enable_keyboard_zoom = true,
-            .enable_smooth_zoom = true,
-            .show_pass_overlay = true,
-        },
+        .shell = {.show_pass_overlay = true},
         .frame = {app_frame, nullptr},
         .continuous = false,
         .record_passes = true,
@@ -1253,7 +1247,6 @@ main()
     the_system = alia_app_ui(&app);
     install_crash_reports(the_system);
 
-    alia_app_setup_stock_text(&app);
     setup_source_sans();
 
     gallery_ensure_recipe();

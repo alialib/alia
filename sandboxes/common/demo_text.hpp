@@ -8,7 +8,7 @@
 #include <alia/ui/layout/flags.hpp>
 
 // SHARED DEMO HELPERS - pre-resolved stock typography plus a thin text emitter
-// Call `demo_setup_fonts` after `alia_app_setup_stock_text`.
+// Call `demo_setup_fonts` after `alia_app_init` (which sets up the stock text).
 
 struct demo_fonts
 {

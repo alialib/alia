@@ -17,6 +17,29 @@ be written once and behave like a web app everywhere. Terms are in
 
 ## Decisions
 
+### Configuration
+
+- **A zeroed config is a normal app.** Only the controller is required
+  (`alia_app_config::inner`). Hello world sets nothing else but its title and
+  its window size.
+- **What the shell does by default is controlled by settings whose zero value
+  selects the default** (`alia_shell_setting` and `alia_shell_zoom`), and
+  extras are flags that are off when they're zero. A default can then depend
+  on the host, or come to depend on it later, without changing the config.
+  Negated flags (e.g., `no_underlay`) were rejected because they can't express
+  that.
+- **`alia_app` resolves the defaults that depend on the host**, since the
+  shell depends only on the core and can't see the host. Used on its own, the
+  shell resolves them to its desktop behavior. No default differs by host yet.
+  (Zoom should. See "Deferring to the browser".)
+- **Zoom is one setting** (off, instant or smooth) rather than two flags,
+  because smoothing only applies to the shell's own shortcuts.
+- **The app sets up the stock text during init** unless it's turned off
+  (`alia_app_config::stock_text`), and init fails if that fails. There's no
+  separate call for it, so `alia_app_run` covers an app's whole lifecycle.
+- **An app that doesn't supply a frame handler gets the shell's**
+  (`alia_app_shell_frame`).
+
 ### On the web
 
 - **On the web, applications run on the DOM host (`alia_web_dom_host`)**, so the
@@ -235,6 +258,8 @@ top of it.
     done. The app's storage must outlive that, and teardown happens when the
     host says it's done, not when the run call returns. `alia_app` handles
     this, so applications don't need `#ifdef`s around their cleanup.
+  - **zoom** - whether the host zooms the content itself (as the browser
+    does) - If it does, the shell's zoom is off by default.
 - **Options for opening a host are partly generic** (e.g., the initial size)
   **and partly specific to the host** (e.g., the window title on the desktop
   and the root element's selector on the web). The specific ones are either
@@ -254,6 +279,11 @@ text selection) imitates the browser, so on the web the browser should just do
 it. What remains is input within GPU surfaces (which Alia already handles) and
 keeping canvases sharp (which the DOM host already does by rendering in device
 pixels).
+
+Zoom isn't deferred yet. The shell's zoom is on by default on the web, and the
+DOM host consumes every key that it recognizes, so the browser never sees its
+own zoom shortcuts. Deferring means letting those keys through and making the
+shell's zoom default to off where the host zooms the content itself.
 
 ### A primary GPU surface
 

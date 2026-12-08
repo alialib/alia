@@ -403,12 +403,6 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
     });
 }
 
-void
-app_frame(void*)
-{
-    alia_app_shell_frame(g_app.app);
-}
-
 } // namespace
 
 int
@@ -418,15 +412,6 @@ main()
     g_app.app = &app;
     alia_app_config const config = {
         .inner = {demo_controller, &g_app},
-        .shell =
-            {
-                .draw_foundation_underlay = true,
-                .surface_padding = {},
-                .enable_keyboard_zoom = true,
-                .enable_smooth_zoom = true,
-                .gpu_content = false,
-            },
-        .frame = {app_frame, nullptr},
         .continuous = false,
         .title = "Alia Surfaces Demo",
         .window_state = alia_window_state_make(960, 720),
@@ -435,8 +420,6 @@ main()
         return 1;
     g_app.ui = alia_app_ui(&app);
 
-    if (!alia_app_setup_stock_text(&app))
-        return 1;
     regenerate_demo_palette(g_app);
 
     alia_app_run_loop(&config, &app);
