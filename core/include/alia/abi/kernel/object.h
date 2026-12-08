@@ -32,6 +32,16 @@ alia_kernel_mark_dirty(alia_kernel* kernel);
 alia_instance_id_pool*
 alia_kernel_instance_ids(alia_kernel* kernel);
 
+// Mint a revision number that nothing else in `kernel` has been given.
+// Revisions are what value IDs are made from when a value is tracked by
+// counting its changes (e.g., `alia_text_with_revision`). Since the kernel's
+// revisions are unique, a consumer that's fed by different sources at
+// different times can't mistake one source's value for another's (as it could
+// if each source counted its own revisions). Revisions start at 1, so 0 can
+// mean "no revision". Note that this isn't thread-safe.
+uint64_t
+alia_kernel_mint_revision(alia_kernel* kernel);
+
 ALIA_EXTERN_C_END
 
 #endif /* ALIA_ABI_KERNEL_OBJECT_H */

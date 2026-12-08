@@ -101,6 +101,13 @@ alia_kernel_destroy(alia_kernel* kernel)
     kernel->~alia_kernel();
 }
 
+uint64_t
+alia_kernel_mint_revision(alia_kernel* kernel)
+{
+    ALIA_ASSERT(kernel);
+    return ++kernel->revision_counter;
+}
+
 void
 alia_kernel_mark_dirty(alia_kernel* kernel)
 {

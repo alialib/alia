@@ -37,7 +37,7 @@ alia_test_substrate_fixture_instance_ids(
 
 // Discovery mode requires a refresh event on the context; wire one from the
 // fixture into `ctx` before calling `alia_substrate_begin_block` with a
-// spec that needs discovery.
+// spec that needs discovery. This also wires the fixture's kernel into `ctx`.
 void
 alia_test_substrate_fixture_prepare_refresh_event(
     alia_test_substrate_fixture* fixture, alia_ui_context* ctx);

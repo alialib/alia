@@ -64,10 +64,13 @@ typedef struct alia_double_signal
 // A read-only text input signal: a run of UTF-8 bytes plus a `value_id` that
 // changes whenever the bytes change. Consumers key their prepared/shaped-text
 // cache on `value_id` (not on the bytes), so `value_id` must change when - and
-// only when - the content changes. It does NOT need to be globally unique:
-// each piece of text is identified by its call site, so `value_id` is just a
-// per-site change token (e.g. a revision counter that the app bumps on edit).
-// See the constructors below for the common cases.
+// only when - the content changes. It doesn't need to be globally unique,
+// since each consumer is identified by its call site, but a consumer that's
+// fed by different sources at different times (e.g., from the branches of a
+// conditional) must never see the same `value_id` for different text.
+// Revisions counted separately by each source can collide that way, so
+// revisions should come from `alia_kernel_mint_revision`. See the constructors
+// below for the common cases.
 
 // `length` sentinel meaning "text is null-terminated; the length is unknown".
 // Consumers resolve the actual length lazily - only when they must (re)prepare
@@ -110,8 +113,9 @@ alia_text_literal(char const* text)
         alia_id_view_make_string_literal(text));
 }
 
-// Construct a text input signal from bytes tagged with a revision counter. The
-// app bumps `revision` whenever the referenced bytes change.
+// Construct a text input signal from bytes tagged with a revision. The app
+// takes a new revision (see `alia_kernel_mint_revision`) whenever the
+// referenced bytes change.
 static inline alia_text_input_signal
 alia_text_with_revision(char const* text, size_t length, uint64_t revision)
 {

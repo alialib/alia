@@ -54,6 +54,9 @@ struct alia_kernel
     // belong to one incomplete refresh share a value.
     uint32_t refresh_counter = 0;
 
+    // last revision minted by `alia_kernel_mint_revision`
+    uint64_t revision_counter = 0;
+
     // pool IDs registered with `memory`
     alia_memory_pool_id stack_pool = 0;
     alia_memory_pool_id scratch_pool = 0;

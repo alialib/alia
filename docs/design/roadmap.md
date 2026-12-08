@@ -326,6 +326,11 @@ The design is described in [assets.md](assets.md).
 
 - [ ] Add substrate identity validation in development and test builds (see
       "Identity validation" in [substrate.md](substrate.md)).
+- [ ] Consider taking the revisions of state signals from the kernel's
+      revision counter. A state's revision is its value ID, so a consumer
+      that's fed by two states in turn can see the same value ID for
+      different values. (Their revisions are 32 bits, with the low bit used
+      as a dirty flag.) [cleanup] {discuss}
 - [ ] Make the memory pool caps configurable through `alia_memory_ops`
       (they're compile-time defaults in `base/memory.h`, and applications may
       need smaller caps on wasm or larger ones for very large UIs). [cleanup]

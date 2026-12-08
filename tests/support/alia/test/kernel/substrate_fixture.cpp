@@ -1,4 +1,5 @@
 #include <alia/abi/kernel/instance_ids.h>
+#include <alia/abi/kernel/object.h>
 #include <alia/abi/kernel/substrate.h>
 
 #include <alia/abi/base/arena.h>
@@ -68,6 +69,11 @@ struct alia_test_substrate_fixture
     // minimal event state so discovery mode can mark refresh incomplete
     alia_event_traversal event_traversal = {};
     alia_event refresh_event = {};
+
+    // kernel for the kernel-wide services that components use (e.g., minting
+    // revisions) - Its own substrate system is unused.
+    void* kernel_storage = nullptr;
+    alia_kernel* kernel = nullptr;
 };
 
 extern "C" {
@@ -93,6 +99,18 @@ alia_test_substrate_fixture_create(alia_general_allocator allocator)
         fixture->scratch_buffer,
         max_arena_capacity / 2u,
         alia_grow_callback{.user = nullptr, .grow = test_grow_fn});
+
+    alia_struct_spec const kernel_spec = alia_kernel_object_spec();
+    fixture->kernel_storage
+        = aligned_alloc_portable(kernel_spec.align, kernel_spec.size);
+    if (!fixture->kernel_storage)
+    {
+        aligned_free_portable(fixture->scratch_buffer);
+        std::free(fixture);
+        return nullptr;
+    }
+    fixture->kernel = alia_kernel_init(
+        fixture->kernel_storage, alia_memory_ops_system());
 
     // substrate system + traversal setup
     alia_instance_id_pool_init(&fixture->instance_ids);
@@ -124,6 +142,9 @@ alia_test_substrate_fixture_destroy(alia_test_substrate_fixture* fixture)
         aligned_free_portable(fixture->scratch_buffer);
         fixture->scratch_buffer = nullptr;
     }
+
+    alia_kernel_destroy(fixture->kernel);
+    aligned_free_portable(fixture->kernel_storage);
 
     std::free(fixture);
 }
@@ -163,6 +184,7 @@ alia_test_substrate_fixture_prepare_refresh_event(
     fixture->event_traversal.event = &fixture->refresh_event;
     ctx->kernel.events = &fixture->event_traversal;
     ctx->kernel.refresh = true;
+    ctx->kernel.object = fixture->kernel;
 }
 
 void
