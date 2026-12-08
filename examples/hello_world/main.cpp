@@ -1,7 +1,7 @@
 // This is the smallest complete Alia program. It opens a window (or, on the
 // web, takes over the page) and shows a line of text.
 
-#include <alia/shell/app.h>
+#include <alia/shell/app.hpp>
 #include <alia/ui/text.hpp>
 
 using namespace alia;
@@ -17,12 +17,8 @@ hello_world(ui_context ctx)
 int
 main()
 {
-    alia_app_config const config = {
-        .inner
-        = {[](void*, alia_ui_context* ctx) { hello_world(ui_context{ctx}); },
-           nullptr},
-        .title = "Hello, world!",
-        .window_state = alia_window_state_make(480, 240),
-    };
-    return alia_app_run(&config);
+    return run_app(
+        hello_world,
+        {.title = "Hello, world!",
+         .window_state = alia_window_state_make(480, 240)});
 }

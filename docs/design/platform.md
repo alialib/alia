@@ -20,8 +20,8 @@ be written once and behave like a web app everywhere. Terms are in
 ### Configuration
 
 - **A zeroed config is a normal app.** Only the controller is required
-  (`alia_app_config::inner`). Hello world sets nothing else but its title and
-  its window size.
+  (`alia_app_config::inner`). Hello world sets nothing but its title and its
+  window size (and `run_app` supplies the controller).
 - **What the shell does by default is controlled by settings whose zero value
   selects the default** (`alia_shell_setting` and `alia_shell_zoom`), and
   extras are flags that are off when they're zero. A default can then depend
@@ -39,6 +39,19 @@ be written once and behave like a web app everywhere. Terms are in
   separate call for it, so `alia_app_run` covers an app's whole lifecycle.
 - **An app that doesn't supply a frame handler gets the shell's**
   (`alia_app_shell_frame`).
+
+### The C++ entry point
+
+- **`run_app(component, config)` runs an app whose UI is a component
+  function** (`alia/shell/app.hpp`). It's `alia_app_run` with the component in
+  place of the config's controller, so a program like hello world is a
+  component function and one call.
+- **It only takes plain functions** (and lambdas with no captures). The
+  function pointer is carried in the controller's user data, so nothing has to
+  be kept alive for the app, which matters on the web. Callables with state
+  would need storage that outlives `main` there (tracked in the roadmap).
+- **The config is still the C struct**, passed by value with designated
+  initializers.
 
 ### The app's storage
 

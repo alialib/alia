@@ -124,10 +124,6 @@ Work on the applications and examples themselves.
 - Fix the sliders inside the surfaces lab's embedded GPU surface, which are
   much narrower than their rows (on the web, where the surface is embedded in
   the DOM). [demo:sandbox]
-- Make hello world need nothing beyond its UI function and a call to run it.
-  [demo:sandbox]
-  - Provide a C++ way to pass a component function as the app's controller,
-    instead of a lambda that wraps the raw context.
 - Clean up the widgets sandbox to human quality, so that it can seed the
   widget gallery. [demo:sandbox]
   - Remove its dependencies on internal headers (e.g., `alia/impl/context.hpp`
@@ -251,6 +247,12 @@ The design is described in [platform.md](platform.md).
 - Let an app give its palette in the app config rather than writing it into
   the UI system after init (see "The initial environment" in
   [style_environment.md](style_environment.md)). [cleanup]
+- Expose the adaptor from a component function to an `alia_ui_controller`
+  (which `run_app` has internally), so that programs that create the app
+  themselves (the sandboxes and labs) and embeddings don't each write their
+  own. Decide whether it (and `run_app`) should also take callables with
+  state, and what keeps them alive on the web, where the app outlives `main`.
+  [cleanup] {discuss}
 - Follow the system's light/dark preference by default. The host would report
   the preference and its changes (e.g., `prefers-color-scheme` on the web and
   the app theme setting on Windows), and `alia_app` would generate the default
