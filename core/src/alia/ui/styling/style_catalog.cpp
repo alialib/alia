@@ -201,6 +201,18 @@ generate_separator_style(
         static_cast<alia_separator_style*>(out), seeds, emitter);
 }
 
+void
+generate_swatch_style(
+    void* user_data,
+    void* out,
+    alia_style_seeds const* seeds,
+    alia_color_program_emitter* emitter)
+{
+    (void) user_data;
+    alia_swatch_style_generate(
+        static_cast<alia_swatch_style*>(out), seeds, emitter);
+}
+
 } // namespace
 
 namespace alia {
@@ -283,6 +295,13 @@ style_catalog_init(style_catalog& catalog, alia_ui_system* ui)
         alignof(alia_separator_style),
         generate_separator_style,
         nullptr);
+    bind_slot(
+        catalog,
+        ALIA_STYLE_SWATCH,
+        sizeof(alia_swatch_style),
+        alignof(alia_swatch_style),
+        generate_swatch_style,
+        nullptr);
 
     bind_builtin_resolver<
         alia_toggle_switch_style,
@@ -316,6 +335,10 @@ style_catalog_init(style_catalog& catalog, alia_ui_system* ui)
         alia_separator_style,
         alia_separator_resolved_style,
         alia_separator_style_resolve>(catalog, ALIA_STYLE_SEPARATOR);
+    bind_builtin_resolver<
+        alia_swatch_style,
+        alia_swatch_resolved_style,
+        alia_swatch_style_resolve>(catalog, ALIA_STYLE_SWATCH);
 }
 
 void
@@ -555,6 +578,14 @@ style_catalog_generate_defaults(
             reinterpret_cast<alia_separator_style*>(
                 static_cast<char*>(catalog.defaults)
                 + catalog.slots[ALIA_STYLE_SEPARATOR].offset));
+    }
+    if (catalog.slots[ALIA_STYLE_SWATCH].bound)
+    {
+        retarget_steps(
+            ALIA_STYLE_SWATCH,
+            reinterpret_cast<alia_swatch_style*>(
+                static_cast<char*>(catalog.defaults)
+                + catalog.slots[ALIA_STYLE_SWATCH].offset));
     }
 
     alia_memory_discard_bump(memory, scratch_pool);

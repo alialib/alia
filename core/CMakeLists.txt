@@ -66,6 +66,7 @@ add_library(alia_core STATIC
     src/alia/ui/library/nested_surface.cpp
     src/alia/ui/library/button.cpp
     src/alia/ui/library/separator.cpp
+    src/alia/ui/library/swatch.cpp
     src/alia/ui/viewport.cpp
     src/alia/ui/pass_sink.cpp
     src/alia/ui/system/api.cpp

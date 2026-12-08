@@ -793,6 +793,76 @@ alia_separator_style_resolved_active(alia_ui_context* ctx)
         ctx, ALIA_STYLE_SEPARATOR);
 }
 
+// swatch style (catalog slot ALIA_STYLE_SWATCH)
+typedef struct alia_swatch_style
+{
+    // step array for this style's color programs
+    alia_color_program_step const* steps;
+
+    alia_color_program_ref border_color;
+    // size along both axes, logical px
+    float size;
+    // corner radius, logical px
+    float corner_radius;
+    // border width, logical px - The border helps colors that are close to
+    // the background stand out from it.
+    float border_width;
+} alia_swatch_style;
+
+// Fill `out` with the swatch style for `seeds`.
+// Seeds can be `NULL` to use the default seeds.
+// Programs are emitted into `emitter`.
+// `out->steps` is set to the emitter region origin.
+void
+alia_swatch_style_generate(
+    alia_swatch_style* out,
+    alia_style_seeds const* seeds,
+    alia_color_program_emitter* emitter);
+
+// swatch style, resolved for a palette scope (see `alia_swatch_style`)
+typedef struct alia_swatch_resolved_style
+{
+    alia_srgba8 border_color;
+    // size along both axes, logical px (as in the style)
+    float size;
+    // corner radius, logical px (as in the style)
+    float corner_radius;
+    // border width, logical px (as in the style)
+    float border_width;
+} alia_swatch_resolved_style;
+
+// Fill `out` by resolving `style` against `palette` and `vars`.
+void
+alia_swatch_style_resolve(
+    alia_swatch_resolved_style* out,
+    alia_swatch_style const* style,
+    alia_palette const* palette,
+    float const* vars);
+
+// Return the default swatch style.
+static inline alia_swatch_style const*
+alia_swatch_style_default(alia_ui_system const* ui)
+{
+    return (alia_swatch_style const*) alia_style_default(
+        ui, ALIA_STYLE_SWATCH);
+}
+
+// Return the active swatch style.
+static inline alia_swatch_style const*
+alia_swatch_style_active(alia_ui_context* ctx)
+{
+    return (alia_swatch_style const*) alia_style_active(
+        ctx, ALIA_STYLE_SWATCH);
+}
+
+// Return the active swatch style, resolved for the active palette scope.
+static inline alia_swatch_resolved_style const*
+alia_swatch_style_resolved_active(alia_ui_context* ctx)
+{
+    return (alia_swatch_resolved_style const*) alia_style_resolved_active(
+        ctx, ALIA_STYLE_SWATCH);
+}
+
 typedef uint32_t alia_button_flags_t;
 
 enum
@@ -880,6 +950,19 @@ alia_separator(
     alia_layout_flags_t layout_flags,
     alia_vec2f content_size,
     alia_separator_resolved_style const* style);
+
+// Emit a swatch leaf, which shows `color` (e.g., to identify a series in a
+// legend). It's layout and draw only, not hittable. It's styled according to
+// `style`. (If `style` is NULL, the active swatch style is used.)
+// `content_size` is in logical px. A component `<= 0` uses the style's size on
+// that axis.
+void
+alia_swatch(
+    alia_ui_context* ctx,
+    alia_layout_flags_t layout_flags,
+    alia_vec2f content_size,
+    alia_srgba8 color,
+    alia_swatch_resolved_style const* style);
 
 // SCROLLING
 //
