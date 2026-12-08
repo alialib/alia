@@ -31,6 +31,8 @@ ids_tests(void);
 void
 effect_tests(void);
 void
+text_buffer_tests(void);
+void
 events_tests(void);
 void
 instance_ids_tests(void);
@@ -69,6 +71,7 @@ TEST_LIST = {
     {"kernel/ids", ids_tests},
     {"kernel/instance_ids", instance_ids_tests},
     {"kernel/effect", effect_tests},
+    {"kernel/text_buffer", text_buffer_tests},
     {"kernel/events", events_tests},
     {"kernel/substrate", substrate_tests},
     {"kernel/routing", routing_tests},

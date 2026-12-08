@@ -326,6 +326,9 @@ The design is described in [assets.md](assets.md).
 
 - [ ] Add substrate identity validation in development and test builds (see
       "Identity validation" in [substrate.md](substrate.md)).
+- [ ] Add a debug assertion for a substrate block that uses more memory than
+      its spec declares. Usages past the end write out of bounds silently.
+      [cleanup]
 - [ ] Consider taking the revisions of state signals from the kernel's
       revision counter. A state's revision is its value ID, so a consumer
       that's fed by two states in turn can see the same value ID for
@@ -366,7 +369,9 @@ The design is described in [assets.md](assets.md).
       consistent point in the data graph, and the call can be conditional
       without putting the wrapped content in a conditional block. Style
       overrides already follow this pattern (see
-      [resolved_styles.md](resolved_styles.md)). Palette pushes
+      [resolved_styles.md](resolved_styles.md)), and so do text buffers, whose
+      struct is exposed so that callers can embed it (`alia_text_buffer_init`,
+      which C++ `format` uses). Palette pushes
       (`alia_palette_push` and `alia_palette_push_elevated`) and context ID
       collapsing are the other candidates. Leaf calls can stay as single calls,
       since a block around a leaf doesn't catch any other content. Decide
@@ -892,6 +897,10 @@ The inspector is described in [inspection.md](inspection.md).
         equivalent.
   - [ ] Move `ui/system/os_interface.hpp` and `ui/system/window_interface.hpp`
         out of the ABI tree or give them C equivalents.
+  - [ ] Make `ui/drawing/primitives.h` valid C. `alia_box_paint` has default
+        member initializers, and `alia_draw_equilateral_triangle`,
+        `alia_draw_circle` and `alia_draw_squircle` have default arguments.
+        Nothing that's compiled as C includes it yet.
 - [ ] Define the core's internal C++ layer (currently `alia/impl/`), which
       the shell and drivers can use instead of the C++ API. It should only
       contain things that are free of cost, that don't bring in C++ idioms

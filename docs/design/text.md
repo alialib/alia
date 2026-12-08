@@ -25,6 +25,35 @@ existing engines. Terms are in [glossary.md](glossary.md).
   which the DOM driver turns into text nodes and the web DOM host renders as
   spans. The host gets each typeface's font from the engine, so text is always
   rendered in the font it was measured with.
+- **Formatted text is a text signal, not a component.** `alia_snprintf`
+  returns an `alia_text_input_signal`, as `printf` did in legacy Alia, so
+  formatted text can feed any consumer (e.g., a text leaf or a button label).
+  Rejected: a text component that formats its own text (`alia_textf`), which
+  composes worse.
+- **Formatted text lives in a text buffer, and using a buffer is separate from
+  writing to it.** `alia_use_text_buffer` uses the buffer (a substrate usage),
+  and the `alia_text_buffer_*` calls write to it, so the branches of a
+  conditional can write different text to one buffer, and a call site that
+  watches its own inputs can skip the write. `alia_snprintf` is the one-call
+  form.
+- **Buffers have a fixed capacity by default**, which must be the same on
+  every pass through a call site, so the text lives in the substrate block with
+  no allocation. Text that doesn't fit is an error (asserted in debug builds).
+  A growable buffer (`alia_sprintf`) is the special case, for text with no
+  sensible bound.
+- **Writes only take effect on refresh passes** (or while the buffer has no
+  text yet, e.g., after its cache was cleared). Text is measured on refresh
+  passes and drawn on later ones, so the bytes must not change between them.
+  Other passes return the stored text without formatting.
+- **The value ID of a buffer's text is a revision from the kernel's revision
+  counter** (`alia_kernel_mint_revision`), which is public, so anything that
+  versions values can take revisions without colliding with others. A buffer
+  only takes a new revision when its bytes change. Rejected: a revision per
+  call site, since a consumer that's fed by different call sites in turn
+  (e.g., from the branches of a conditional) could see the same value ID for
+  different text. (Revisions passed to `alia_text_with_revision` still have
+  this problem.) Also rejected: the call site's address paired with a revision,
+  which collides when the memory is reused.
 
 ## Goals for the interface
 
