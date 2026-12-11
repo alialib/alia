@@ -1,7 +1,10 @@
 # Inspection
 
-Status: partially implemented. Only the pass log (see "The pass log" below) and
-its overlay exist. Everything under "Proposals" is unbuilt.
+Status: partially implemented. The pass log (see "The pass log" below) and its
+overlay exist, and so do the walk of the substrate, a text dump of it (see
+"Walking the substrate") and the component markers and typed values that the
+blog's view presents (see "Presenting the substrate"). Of what's under
+"Proposals", only sites as values exist (see "Sites"). The rest is unbuilt.
 
 This covers how Alia plans to let developers see what a running UI consists of,
 what each part of it costs, and what changed in response to an event. Terms are
@@ -76,25 +79,430 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
 - **Memory statistics are secondary.** Per-pass memory figures (e.g., the
   high-water mark of the scratch pool) would be cheap to add, but timing comes
   first.
-- **The first tool is an overlay that shows the pass log**, drawn inside the
-  UI that it measures. It's meant to be glanced at: the latest frame's time
-  with a bar of its passes in the order they happened (which a click expands
-  into a listing), and a strip of the last few seconds
-  that marks frames over the app's budget (failures) and frames far above the
-  median (outliers). Detail only appears when something stands out. For now, it lives in the shell (which records passes
-  when its configuration asks it to), it's written with the C++ API, and F8
-  toggles it. Its own cost is included in what it shows, but toggling it off
-  removes that cost, so the difference is visible. It reads only the plain
-  data that the collector provides, so that it can later move into a separate
-  UI system without being rewritten (see "Inspecting the inspector" under
-  "Open questions").
+- **The first tool is an overlay that shows the pass log**, drawn inside the UI
+  that it measures. It's meant to be glanced at: the latest frame's time with a
+  bar of its passes in the order they happened (which a click expands into a
+  listing), and a strip of the last few seconds that marks frames over the
+  app's budget (failures) and frames far above the median (outliers). Detail
+  only appears when something stands out. For now, it lives in the shell (which
+  records passes when its configuration asks it to), it's written with the C++
+  API, and F8 toggles it. Its own cost is included in what it shows, but
+  toggling it off removes that cost, so the difference is visible. It reads
+  only the plain data that the collector provides, so that it can later move
+  into a separate UI system without being rewritten (see "Inspecting the
+  inspector" under "Open questions").
 - **On the web, timings are only as good as the browser's clock.** Browsers
   coarsen `performance.now()` (to 100 microseconds in Chrome, and more in
   others) unless the page is cross-origin isolated, which requires response
   headers that GitHub Pages can't set. A service worker can add them (e.g.,
   coi-serviceworker), as can a proxy in front of the domain. Until then, web
-  demos should show figures averaged over many frames. (The overlay currently shows
-  single frames, so its figures will be coarse there.)
+  demos should show figures averaged over many frames. (The overlay
+  currently shows single frames, so its figures will be coarse there.)
+
+### Walking the substrate
+
+- **The substrate's structure can be read without tracing**, by walking
+  blocks through their types (see "Block types" in
+  [substrate.md](substrate.md)). A block's type lists its fields in the order
+  of the code, so the walk finds child blocks at its anchors and key scopes.
+  It also reaches inactive blocks, which a trace of a pass can't.
+- **The walk is a set of read calls that tools pull from**, not a traversal
+  that the core drives (see "WALKING" in `alia/abi/kernel/substrate.h`). A
+  tool asks for the root block (`alia_substrate_root_block`), asks a block for
+  its fields (`alia_substrate_get_block_info` and
+  `alia_substrate_get_field_info`) and asks a field for its child blocks
+  (`alia_substrate_list_children`). Every call takes the substrate system,
+  which tools reach through `alia_ui_kernel` and `alia_kernel_substrate`.
+- **Children are a property of fields, not of particular field types.** A
+  field reports how many child blocks it holds, so a tool doesn't need to know
+  which field types hold blocks to find them. Anchors and key scopes are the
+  only ones now, but inline blocks or external retention could add more
+  without changing the walk. A field that holds no children (e.g., an empty
+  key scope or an anchor with no block) can't be told apart that way, and a
+  tool outside the core can't compare field type pointers with the core's,
+  so the blog's view compares type names (see the roadmap's item on a field
+  kind or flag for this).
+- **In development builds, every field has a site and a field type with a
+  name and (optionally) a describe function**, so the walk can label each
+  byte range of a block (e.g., an `int` of state named `clicks` in
+  `counter.c`, holding 3). Descriptions are recorded once for each type,
+  during discovery, so nothing is recorded on each pass. Describe functions
+  must handle objects that have been deactivated. An instance ID field
+  reports the ID that it holds. (See "Presenting the substrate" for what
+  they report.)
+  - The C++ API names its field types after the stored types (as the compiler
+    spells them), and it describes arithmetic types and types that describe
+    themselves with a `describe` member (e.g., state and caches, when their
+    values can be described). Raw memory isn't described, since it might not
+    be initialized.
+- **Release builds can walk the tree but not label it.** Their types only
+  keep the fields with cleanup functions, but those include every anchor and
+  key scope. A block says whether its fields are complete.
+- **A key scope lists its children in the order of the last refresh**, followed
+  by the entries that it didn't visit. Each child says whether it was visited
+  (`visited`), which means that it isn't stale (see "Keyed blocks" in
+  [substrate.md](substrate.md)), and which is separate from whether its block
+  is active. An unvisited entry stays until a sweep collects it, and in a table
+  that requires explicit deletion, it stays until it's deleted. Keyed blocks
+  are listed under the scope that owns them, so they appear where the scope is
+  in the code, not where the table is. Each child has its key, which tools can
+  show with `alia_id_view_format`. It prefixes numbers and pointers with their
+  types (e.g., `u64 126` or `ptr 0x19cc`), since the same digits can come from
+  different kinds of ID (e.g., a buffer's revision or a string literal's
+  address).
+- **The walk happens between passes**, on the thread that runs them. Every
+  pointer that it returns is valid until the next pass or substrate
+  operation. Development builds check that no traversal is in progress.
+  Mid-pass, a substrate holds blocks that are being discovered and blocks
+  that are partly initialized, and a walk shouldn't have to describe those.
+- **Tools copy what they need into a snapshot of their own** (plain data),
+  rather than holding pointers across passes. That suits an inspector that
+  runs as an Alia UI, since its own passes would otherwise walk the substrate
+  mid-traversal, and it matches the plain trace format that "Transport"
+  calls for.
+- **Snapshots are retaken every frame, with no versioning.** A tool should only
+  copy what it shows (the expanded blocks), plus totals for collapsed ones,
+  which need a full walk. That's proportional to the retained UI, which
+  virtualization keeps small. The blog's view doesn't do this yet. It copies
+  the whole tree under its entry on every frame and only limits raw bytes to
+  expanded rows (tracked in the roadmap). If a full walk turns out to be too
+  slow, the per-block stamps planned for the activity view (see
+  "Instrumentation") could tell a tool which subtrees haven't changed.
+- **Tools identify blocks by their paths from the root** (field indices and
+  keys) when they need to follow a block across snapshots (e.g., to keep it
+  expanded). Block addresses get reused, and not every block owns an instance
+  ID.
+- **The walk's calls are always compiled in.** They cost nothing unless
+  they're called. Release builds just report less.
+- **The first tool is a text dump of the walk.** In the shell, F9 writes one
+  to standard output at the end of the frame (on by default in development
+  builds). It lives in the shell until tools have a home of their own, and it
+  only uses the walk's ABI.
+- **The first live view is a blog demo's.** A blog program picks its entry from
+  the page on the web and from its first command-line argument natively (see
+  `sandboxes/blog/README.md`). An entry in the blog sandbox can show its own
+  block below it, updated as it's used (see
+  `sandboxes/blog/substrate_view.hpp`). The entry runs in a block of its own,
+  so that the view leaves out its own fields and the shell's. The app's frame
+  handler takes the snapshot after each frame and runs another frame when it
+  changes. That's the same arrangement that a tool inside the application's UI
+  system would need until tools get one of their own. Optimized builds for
+  demos like this turn on the development features with the
+  `ALIA_ENABLE_DEVELOPMENT` CMake option (see `scripts/build-emscripten.bat`).
+- **What only exists during a pass needs a query pass** (e.g., layout boxes,
+  elements and draw commands). That's a later layer: a pass with no side
+  effects that memoization never skips (though it can't enter content that
+  can't run, such as inactive blocks), possibly targeted at one subtree once
+  routing exists, with hooks that compile out of release builds. The walk
+  covers what's retained, including inactive blocks, and query passes cover
+  what's computed.
+- **Rejected:**
+  - a visitor (callbacks that the core calls as it recurses) - It forces the
+    whole walk at once, it's harder to bind, and a tool can build one from
+    the read calls in a few lines.
+  - exposing the block header and block types directly - That would freeze
+    internals in the ABI.
+  - a dump format (e.g., JSON) produced by the core - Formatting is the
+    tools' job (see "Where tooling lives").
+
+### Presenting the substrate
+
+- **Components mark themselves in the substrate.**
+  `alia_substrate_begin_component` and `alia_substrate_end_component` (see
+  "COMPONENTS" in `alia/abi/kernel/substrate.h`) use zero-size fields where a
+  component begins and ends, so a tool can nest the fields between them under
+  the component. Since they're fields, they follow the fields' rules:
+  discovery records them in the block type and development builds validate
+  them on every pass. They reach inactive blocks too. Outside development
+  builds, they compile to nothing.
+  - "Component" was chosen over "zone" (which sounds like memory) and "scope"
+    (which key scopes already use).
+  - *Rejected:* recording components only in traces of passes - That misses
+    inactive blocks, and it costs something on every traced pass.
+- **A component ends in the block that it began in.** Development builds panic
+  when a block ends with a component open or when a component ends that didn't
+  begin in the block. A component can still contain control flow, since its
+  blocks nest inside it. A component that's called in a loop has to begin
+  inside the loop's keyed block, and the field validation already catches one
+  that doesn't.
+- **A component has a module and a name.** The core marks its own components
+  with the module "alia" (`ALIA_BEGIN_CORE_COMPONENT`). Application code is
+  unmarked for now. Tools show a component's module and name with a spaced
+  slash (e.g., `alia / button` or `alia / format`).
+- **A site's label names what's at the site**: a field's variable (e.g.,
+  `ALIA_STATE(ctx, clicks, 0)`), a block's construct (e.g., `if (x)`) or a
+  component's name.
+- **For now, only explicit marks make components.** Application code that
+  wants a scope marks itself (as the blog's entry harness does for each
+  entry).
+  - *Rejected for now:* hints from call sites - A prototype
+    recorded each site's function and had the C++ wrappers pass their
+    callers' sites to the next component that began, so that tools could
+    show where a component was called from and label rows with "in
+    <function>". The labels added confusion once the code was marked, and the
+    extra parameters on every wrapper were a lot of complexity for a partial
+    answer. Native stacks (below) are the plan for structure that isn't
+    marked.
+- **Components can be inferred from native stacks (planned in the roadmap).** A
+  host hook would capture a stack when a site is discovered, and a resolver in
+  the tools would merge the stacks of a block's fields by common prefix into
+  inferred component nodes, with names from the platform's symbolization.
+  Inferred nodes look like marked ones except for their provenance, which shows
+  in a quieter label and in the detail line. Tools can hide them. The capture
+  hook isn't in the ABI yet.
+- **Field types have a role** (`alia_substrate_field_role`): state, cache,
+  identity or structure. Tools tint and group fields by it. A field type
+  can also carry a `doc` string that says what its fields are for, for tools
+  to show on hover.
+- **Field type names are the names in the code** (e.g., `alia_text_buffer` or
+  `state_storage<int>`), and tools leave out the `alia_` and `alia::`
+  prefixes. A C++ field type can take its name from a tag type when the
+  stored type is an unreadable template (e.g., `text_cache<int>` names the
+  storage behind `format`).
+- **Describe functions report typed values to a sink**
+  (`alia_substrate_value_sink`): the field's own value first (with no name),
+  then any named details (e.g., a text buffer's `revision`). A detail's
+  name is a single token in the style of an identifier, so that a column of
+  them reads like a form, and anything that qualifies a value (e.g., the kind
+  of an ID) belongs in the value. Values are
+  booleans, integers, floats, strings, symbols (e.g., `empty`) and instance
+  IDs. Tools do the formatting.
+  - *Rejected:* describing into a caller's text buffer (the first version) -
+    Tools can't align, tint or truncate text that they didn't format.
+  - Raw memory dumps need nothing more from the ABI, since the walk gives
+    each field's address and size.
+- **A resolver turns the walk into a tree for presentation**, with nodes for
+  control flow, marked components, inferred components (which nothing emits
+  yet) and fields. An anchor and the block that it holds share a node. The
+  resolver's output types live in the blog's view
+  (`sandboxes/blog/substrate_view.hpp`) until tools have a home of their own.
+- **The blog's view looks like a debugger's locals window**, in a monospace
+  font: a layout column (offsets and sizes), then Label and Value columns.
+  Sizes are numbers followed by a muted unit. A block's value is its totals
+  (its size and instance IDs, e.g., `176 B, 3 IDs`), since they include its
+  header, which no row accounts for. Control flow's keyword is muted, so
+  that its condition stands out (`if (n > 0)` shows as a muted `if` and
+  `n > 0`). For now, the view gets them by parsing the site's label, which
+  the macro built from the keyword and the condition. It would be cleaner
+  for the site to carry them separately, but how control flow should look
+  isn't settled.
+  - The tree starts at the entry's block. The block normally holds just the
+    entry's component, so the two share the root row, which shows the block's
+    totals. Other blocks keep their own rows, so that a conditional block with
+    one component in it still shows the condition. The view has no header,
+    except for a note in builds that can't find the entry's block.
+  - A collapsed component shows its totals (its fields' bytes and its nested
+    blocks' totals) in place of its value. An expanded one doesn't, since the
+    rows below it show where its bytes go. Totals line up with values, so the
+    totals of blocks and components line up with each other.
+  - The size column only holds a field's own bytes, so that the offset and
+    size columns describe the block's layout. Totals can include nested
+    blocks, which are separate allocations, so they go where values go.
+  - The layout column shows the blocks that each row is in as vertical
+    lines, one per level of nesting, and a row's offset sits just right of
+    the line of the innermost block, so it's clear what the offset is
+    relative to. When a nested block begins, its offsets restart at +0 next
+    to a new line, which starts below the row of the field that holds the
+    block. That field's own offset stays next to the parent's line, and the
+    field has a dot on the parent's line in the color of the nested block's
+    line, so nested blocks stand out even when they're collapsed. Sizes are
+    right-aligned at the column's right edge, since they don't depend on
+    the block.
+  - Every anchor has a dot, since an anchor is a place to attach a block,
+    whether or not one is attached. An anchor that holds no block has a
+    ring instead of a filled dot. The line breaks around a dot, so a ring
+    reads as empty.
+  - An inactive block fades: its rows and its line. The value still says
+    "inactive", for anyone who wonders why. A keyed block that its scope
+    didn't visit says ", not visited" in its value, and it isn't faded,
+    since that's distinct from being inactive. The field that holds the block
+    is still there, so its offset, size and dot fade with its own block, not
+    with the one it holds.
+  - Block lines cycle through the primary, secondary and tertiary colors by
+    level, since lines that are 10 pixels apart are easier to tell apart by
+    hue than by strength. Reusing the role colors (which also tint field
+    types) doesn't seem to confuse, since lines and names look so different.
+  - The column has room for four levels of lines at a fixed width, so
+    that nothing moves as rows expand and collapse. Deeper lines share the
+    last level's position. Four is what a list in a conditional block
+    needs (the entry's block, the conditional block, the key scope and the
+    list's items).
+  - A key scope is drawn like a field that holds blocks, since its field
+    holds the keyed blocks that it owns, not the block that it's in. The
+    scope's field has a filled square on its block's line, and the scope
+    starts a line of its own, below its row. The line is neutral and faint,
+    like the tree's guides. Each keyed block has a dot on the scope's line
+    and a line of its own. Scopes' lines don't take a color, so the keyed
+    blocks take the color that comes after their scope's block, and the
+    square has that color too. A scope's value reads "N keys, V not
+    visited, I inactive", where N counts every entry that the scope owns
+    (including ones without blocks), V counts the entries that it didn't
+    visit and I counts its inactive keyed blocks. Counts of zero are left
+    out.
+  - A diamond would suit a key scope better than a square, and a curve from
+    each keyed block's line to its dot on the scope's line would connect
+    them better, but there's no primitive for either. A box can't be
+    rotated, and two of the triangle primitive's equilateral triangles make
+    a tall diamond. (See the roadmap's item on paths.)
+  - The block that a key scope is in keeps its line through the scope's
+    keyed blocks, since it owns their lifetimes. (Deactivating it
+    deactivates them.) A key table has no mark or line. Its entries hold
+    the keyed blocks' anchors, but the walk lists the blocks under the
+    scopes that visit them.
+  - Indentation guides run down under each expanded row's expander, through
+    the rows below it. They start at the next row, so that they don't crowd
+    the expander. They're all faint, since the layout column shows where
+    blocks begin and end. Guides and block lines are drawn rather than laid
+    out, from masks of the depths and levels that each row is under.
+  - The expanders' triangles are smaller and lighter than the style's, so
+    that they don't crowd the guides. A chevron would suit the guides better,
+    but there's no stroked path primitive to draw one with.
+  - *Rejected:* rails for blocks in a gutter of their own - They looked like
+    column rules, and the gutter's width changed with the number of rails
+    shown. The block lines work in the layout column, where the offsets hang
+    off them and the width is fixed.
+  - *Rejected:* rules between the columns - With the guides, there were too
+    many lines for the blocks' guides to stand out.
+  - *Rejected:* a faint band behind the offset and size columns - Most rows
+    have no offset or size (components, control flow and instance IDs), so
+    the band was mostly empty, and the numbers looked lost in it.
+  - *Rejected:* a box for each block in a layout column on the right, with
+    the block's totals as its heading - It needed a value column of fixed
+    width (about 650 pixels in all), and the lines on the left do the same
+    job in less width.
+  - *Rejected:* a tick that branches off the parent's line to the nested
+    block's line - It said nothing that the line starting below the field's
+    row didn't, and it looked fussy. The dot says it while the block is
+    collapsed too.
+  - *Rejected:* coloring blocks' guides in the tree too - It drew the block
+    structure twice. Each block's line starts just below the block's row in
+    the tree, which connects them well enough for now.
+  - *Rejected:* the word `block` as a block's value, followed by its totals -
+    The totals didn't line up with those of components, and the guides
+    already show where blocks begin.
+  - *Rejected:* a dot on the parent's line for each keyed block - The
+    parent's block holds one field (the scope), not one per keyed block.
+  - *Rejected:* an open square for a key table - It read as an empty key
+    scope.
+  - *Rejected:* "key scope" and "key table" as the names of the C++
+    helpers' fields - They repeated the types, which made those rows two
+    lines tall (with the mark centered on the first).
+  - *Rejected:* a key scope's type as its label (`substrate_key_scope`) -
+    It read as the name of a type of field, but the scope is a parent in the
+    tree, and the other parents are labeled by what they are (`if` and its
+    condition), not by their types.
+  - *Rejected:* breaking or fading the parent's line beside a scope's keyed
+    blocks - The parent's block isn't their parent in the code, but it owns
+    their lifetimes, which the line shows.
+  - *Rejected:* a dot in a gutter for each component, solid if it's marked
+    and faint if it's inferred - Every component is marked for now, so the
+    dots said nothing that the label didn't.
+  - The label column shows what each row is: a component's or control flow's
+    name, a field's type (in its role's tint) or a detail's name. A field's
+    name, which is optional, goes below its type, and the row's expander
+    stays on the type's line. Types usually say enough (e.g., `alia / format`
+    holding a `text_cache<int>`), so names are for telling apart fields of the
+    same type, and nothing needs a placeholder.
+  - Instance IDs show as `instance_id` with a value like `#5` in the identity
+    tint, and no offset, since they take no bytes.
+  - Anchors and key scopes are places where blocks attach, so they're
+    shown as control flow rather than as fields with types. A key scope's
+    keyword is `keys`, and its name, if its code gives it one, takes the
+    place of a condition (e.g., `keys left`). The C++ `key_scope` gives
+    its scope no name, so that shows as `keys` alone, all muted, like
+    `else`. A key table is a field like any other, labeled by its type,
+    with its name below it if it has one. Its type is in the identity tint,
+    like instance IDs, since it holds the keys that identify keyed blocks.
+    (The kernel gives it the identity role.) Keyed blocks are labeled by
+    their keys as `alia_id_view_format` writes them (e.g., `[i32 2]` or
+    `[ptr 0x19cc]`). A pointer's address says little, but it's what the key
+    is, and the view's readers work at that level.
+  - The value column has a fixed width, which fits a line of bytes or a
+    string that's cut short (at 28 characters), and the label column takes
+    the rest of the view's width (with a minimum), with the indentation
+    inside it. The size's unit has a fixed width too. So the columns don't
+    move as rows expand and collapse. The view sits in a panel of
+    reasonable width (e.g., a post's column), so it's better to give the
+    tree the spare width than to size the value column to its contents.
+  - The view is at most 920 pixels wide, which gives the labels room for
+    the indentation of deep trees (e.g., a list's items in a conditional
+    block). Past that, spare width would only push values away from their
+    labels, so it's left empty to the right.
+  - The view scrolls (both ways) in an area with a fixed minimum height (400
+    pixels), which grows to fill any extra height in its frame. So the
+    height that the demo asks its post for is the entry's plus that minimum,
+    whatever the view shows, and a post that expands the demo to the height
+    of the window gives the view the rest of it. The scrollbars are Alia's
+    own, drawn over the edges of the rows without arrow buttons, since the
+    browser's took a gutter when they appeared, which moved the columns.
+    Their thumbs are thin, rounded and stronger than the stock ones, and
+    they don't hide when idle, so a reader can see that the view scrolls.
+  - *Rejected:* sizing the view to its content up to a cap, then scrolling -
+    Layout only reports a minimum size, and a scroll view's minimum has to
+    be small for it to scroll, so the demo couldn't ask for the height of
+    the view's content. The view also changes height as rows expand, which
+    moved the post's text under the reader.
+  - *Rejected:* shading rows (e.g., zebra stripes) to lead the eye from
+    labels to values in a wide view - Stripes would compete with the block
+    lines, the guides and the fading of inactive blocks, and the hover
+    highlight already spans the row.
+  - *Rejected:* sizing the label column to the widest row in the snapshot -
+    One deeply nested row would widen every row. Inspectors use a standard
+    width that the user can drag, and they clip or scroll what doesn't fit.
+  - *Rejected:* a label column of fixed width (250 pixels) - Deeply nested
+    rows outgrew it, so the value column moved as they expanded and
+    collapsed.
+  - *Rejected:* a column of names beside the types - Most fields are
+    unnamed, so names and types rarely share a row, and the two columns cost
+    width that a view beside an application doesn't have.
+  - *Rejected for now:* showing sites in the blog's view - A column of sites
+    (behind a toggle) mostly named files in the library (e.g., `row.cpp`),
+    and the application's own sites pointed at code that the post already
+    shows. How sites are presented needs more thought (e.g., as a detail on
+    hover or selection, and once call paths are settled).
+- **Rows in the blog's view expand.** A collapsed row shows only the field's
+  own value. Expanding it shows its details beneath it, followed by its raw
+  bytes (8 per line, after their right-aligned offsets, in a muted style,
+  since they're secondary to the details). So every field with bytes can be
+  expanded, including raw memory that can't be described. Fields that hold
+  blocks expand to show the blocks instead of their bytes. Nodes with
+  children are expanded and fields are collapsed until they're toggled, so
+  the view first reads as structure. That default is computed on every
+  frame rather than stored, since a block can appear a frame before its
+  contents do. Only rows with something to show have an expander.
+  - Details break down the field's value. They aren't part of the tree, so
+    their values are in the value column, and their names are tags (more
+    muted than other secondary text), right-aligned against the values,
+    like the labels of a form. Expanding a field reads as expanding its
+    value in place.
+  - *Rejected:* details as a form under the field's label, with their
+    values one gap past the longest name - It needed the names' widths
+    measured, it put details' values in a different column from every other
+    value, and it made details look like nodes of the tree.
+  - The whole row toggles it, along with its details while they're shown.
+    The row's expander is the element, and the view adds a hit region with
+    the expander's ID over the box around the row and its details, so a
+    click anywhere in them reaches the expander. They're highlighted
+    together when it's hovered or pressed, which ties the details (which
+    sit far from the field's label) to their field. The expander has no
+    highlight or flare of its own. It just shows the state and animates.
+  - *Rejected:* a display-only expander in the core library - The existing
+    expander already does it, with its ID covering the row.
+  - The view mirrors the tree in the substrate. Each node is a keyed block
+    that holds the row's flag, and an expanded node opens a key scope for its
+    details and children. Every scope shares one key table, so a collapsed
+    node's scope goes inactive with it, and the rows under it keep their
+    flags until it's expanded again (see "Keyed blocks" in
+    [substrate.md](substrate.md)).
+  - Rows are keyed by the inspected block's address and the field's index,
+    rather than by paths, since they only need to be unique within one
+    snapshot. A block that's created at a reused address can inherit an old
+    row's flag, which is harmless here.
+  - Snapshots only copy the bytes of expanded rows, so that a field whose
+    bytes change on every frame (e.g., a pointer to scratch memory) doesn't
+    force a new snapshot on every frame unless it's shown.
+  - Raw bytes include pointers and uninitialized memory, so they vary
+    between runs, and a post shouldn't quote them.
 
 ## Proposals
 
@@ -182,16 +590,21 @@ passes.
 - **There should be a single notion of a site**, so that the naming problem is
   solved once. The code tree needs a stable identity for each site in the
   code, and so do:
-  - identity validation, which tags substrate usage with a call site hash (see
-    "Identity validation" in [substrate.md](substrate.md))
-  - build-time block specs, where naming sites stably is the main open
-    question (see "Build-time block specs" in [substrate.md](substrate.md))
+  - identity validation, which compares each field's site with the one that
+    discovery recorded (see "Identity validation" in
+    [substrate.md](substrate.md))
+  - precompiled block types, which are found by a stable key derived from the
+    site (see "Precompiled block types" in [substrate.md](substrate.md))
   - debug information for component functions in bindings (a name, file and
     line), as mentioned under "Bindings" in [roadmap.md](roadmap.md)
 - **A node is identified by a short chain of sites (its call path), not just
   its own site.** A site inside a library function (e.g., the inside of
   `checkbox()`) is shared by every caller, and the inspector needs to show it
   either as one site or broken down by caller.
+- **A site is a value, not a static**: the file, line and column, and a
+  label. It's passed with each use of the substrate and each block, and
+  discovery records it in the block type (see "Fields and sites" in
+  [substrate.md](substrate.md)). This part exists.
 
 ### ABI calls
 
@@ -241,8 +654,8 @@ introspection walks the groups.
 In development builds, the core would record a trace of execution:
 
 - entering and leaving each instrumented site
-- each substrate usage (with its size, alignment and site, as in identity
-  validation)
+- where each node begins and ends within its block (Fields themselves are
+  described by block types. See "Walking the substrate".)
 - the positions in the layout, element and command streams at each node
   boundary, so that each node maps to ranges within them
 - the ABI calls made within each node
@@ -250,10 +663,9 @@ In development builds, the core would record a trace of execution:
 Notes on how it would work:
 
 - **Instrumentation would come from the places that already annotate the
-  code.** The control flow macros already mark conditionals and loops.
-  Component functions could mark themselves (e.g., with a macro, or with a
-  `std::source_location` default argument in C++), and bindings would pass the
-  file and line explicitly.
+  code.** The control flow macros already mark conditionals and loops, and
+  components already mark themselves in the substrate (see "Presenting the
+  substrate").
 - **Full traces are probably recorded on demand**, since recording one on
   every pass would be expensive: the inspector requests a traced pass, and the
   trace is written into a scratch buffer. The activity view needs something
@@ -276,12 +688,19 @@ Notes on how it would work:
 
 ## Open questions
 
+- **Release builds** - They don't record fields' sizes or sites, so the walk
+  can't say how much of a block each listed field takes up. Is that worth
+  recording (e.g., a size per cleanup field)?
+- **Visited entries** - Key scope stamps are recorded on every pass (see
+  "Known deviations from the rules" in [substrate.md](substrate.md)), so
+  `visited` means the last pass rather than the last refresh until key
+  scopes make their lifecycle decisions only on refresh.
 - **Call paths** - How long should the recorded chain of sites be, and how is
   it represented cheaply?
-- **C++ site naming** - Block specs are currently keyed by the types of
-  content lambdas, which can't be named from generated code. The inspector
-  only needs names at runtime, so it's less constrained than build-time specs,
-  but the two should still agree.
+- **C++ site naming** - With sites passed as values, the inspector and
+  precompiled block types both work from the file, line and column. What
+  remains is templates, where one location is many sites (see "Open
+  questions" in [substrate.md](substrate.md)).
 - **Granularity** - Which constructs other than component calls and control
   flow deserve nodes (e.g., containers, layout wrappers, signal adaptors)?
 - **Inspecting the inspector** - The tooling is built with the core widgets, so

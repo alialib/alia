@@ -1,9 +1,11 @@
 # The Substrate
 
-Status: partially implemented. Blocks, anchors, discovery with memoized block
-specs, objects with cleanup functions, deactivation, the deactivation log, and
-key tables with sweeping and explicit deletion exist. Identity validation,
-build-time block specs and the items under "Planned work" don't.
+Status: partially implemented. Blocks, anchors, block types, fields and sites,
+standalone blocks, identity validation, discovery (with most of its
+guarantee), deactivation, the deactivation log, and key tables with sweeping
+and explicit deletion exist. Checking branch decisions outside refresh,
+precompiled block types, inline blocks, collecting inactive blocks and the
+work tracked in the roadmap don't.
 
 The substrate holds the retained data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -17,19 +19,254 @@ Terms are in [glossary.md](glossary.md).
 
 - **Component code annotates its control flow, and the substrate traces each
   traversal**, building blocks for regions of code that run (or don't) as a
-  unit. Within a block, components use memory, instance IDs, objects (memory
-  plus a cleanup function), anchors and key tables in the same order on every
+  unit. Within a block, components use fields (memory, instance IDs, objects
+  with cleanup functions, anchors and key tables) in the same order on every
   traversal.
-- **Each block's layout and instance ID count are measured on its first
-  traversal (discovery)** and memoized in a static spec at the usage site, so
-  later instances are allocated at exactly the right size. A refresh pass that
+- **Each block's fields are recorded on its site's first traversal
+  (discovery)** in a block type, which the site's slot memoizes, so later
+  instances are allocated at exactly the right size. A refresh pass that
   discovers a block is marked incomplete, so another refresh follows.
-  Discovery uses a separate pool that's discarded afterward.
-- **All substrate memory comes from the memory system** (see
-  [principles.md](principles.md)).
-- **Objects with cleanup functions are expected to be rare**, so only blocks
-  that have them pay for tracking them. Cleanups run in reverse order of
-  initialization.
+  Discovery uses scratch memory that's discarded at the end of the pass.
+- **Substrate memory should all come from the memory system** (see
+  [principles.md](principles.md)). Blocks do. Block types are an exception by
+  design (see "Open questions"), and parts of key tables are one that remains
+  to be fixed (see "Known deviations from the rules").
+
+### Block types
+
+- **A block type describes every block at one site**, the way a struct type
+  describes its instances. It holds the size, alignment and instance ID
+  count, and the fields that need cleanup (each one's offset and field type,
+  run in reverse order). In development builds, it also holds the block's own
+  site and the list of all its fields (each one's offset, size, field type and
+  site). Blocks are its instances, and each block has a value in each field.
+  Block types also give the inspector a description of every block (see
+  "Walking the substrate" in [inspection.md](inspection.md)).
+- **Block types live in one table for the whole process**, since a type is a
+  property of the code, not of a UI system. The table only grows. It's stored
+  in chunks of 256 entries (up to 4096 of them), so entries never move, and an
+  index splits into a chunk and a position within it. Types are allocated
+  through a process-wide allocator
+  (`alia_substrate_set_block_type_allocator`), which defaults to the system
+  heap.
+- **Each site's slot holds the index of its type.** 0 means that the site
+  hasn't been discovered. Discovery appends the type and publishes its index
+  in the slot.
+- **A slot is published once.** The first type that's published for a site
+  is the one that every block at the site uses. If two threads discover the
+  same site at once, or a site is discovered inside itself (recursive
+  content), the other types are registered in the table and never used. With
+  `ALIA_THREADSAFE`, the count is advanced atomically, chunks are installed
+  with a compare-and-swap, and slots are read through `std::atomic_ref` and
+  published with a compare-and-swap. In the C ABI, a slot is a struct
+  holding a plain `uint32_t` (the rule that this needs is tracked in the
+  roadmap).
+- **Each block stores the index of its type.** The header is 16 bytes:
+  `id_base`, the type index (with the inactive flag in its high bit) and
+  `log_entry`. The size, alignment, ID count and cleanups come from the type.
+- **Cleanup comes from the type, not from records in the block.** Every
+  object, anchor and key table in the block is cleaned up, since nothing
+  registers itself. That makes the block invariant (a traversal that
+  initializes a block always runs it to its end) a matter of memory safety,
+  not just correctness. Blocks pay nothing for each object, and only their
+  types do.
+- **A traversal that doesn't reach all of a block's fields breaks the block
+  invariant.** Development builds panic when the block ends (see "Identity
+  validation"). Otherwise, with `ALIA_HARDENED`, a traversal that was
+  initializing the block has only initialized the fields that it reached, so
+  the block is destroyed (cleaning up only those) and a later pass recreates
+  it.
+- **`alia_substrate_begin_block` takes the anchor, the site's slot and the
+  site**, and the substrate updates the slot itself (in
+  `alia_substrate_end_block`, at the end of discovery, once the type is
+  complete), so the caller never handles a type. Beginning a block on an
+  anchor that holds a block of a different type panics with
+  `ALIA_HARDENED`, since it would otherwise corrupt memory.
+- **A type can be created with only its layout**
+  (`alia::substrate_create_block_type`), as a precompiled one would be. It
+  takes its fields from the first traversal that finishes a block of it, and
+  nothing can tell whether that record is complete. A traversal that
+  initializes a block of it before it has its fields records them instead of
+  being checked against them. The tests use these instead of discovery when
+  they need a pass to initialize blocks.
+- **Hot reloading discards the substrate before unloading the module whose
+  code its types describe**, since their cleanup and describe functions point
+  into it. The types of an unloaded module stay in the table, unreachable, so
+  each reload grows it a little, which is fine in development builds. Diffing
+  the old types with the new ones to migrate data is the ambitious option in
+  [state.md](state.md).
+
+### Fields and sites
+
+- **Everything that a block stores is a field, and each "use" of the substrate
+  is accessing one.** The usage site passes a pointer to a static field type,
+  which describes what the field stores (its alignment and cleanup function,
+  and optionally a name, a describe function, a role and a doc string, which
+  only development tooling reads), and the size of the field. The struct's
+  layout is the same in every build mode, so code built in one mode can be
+  linked with code built in another. "Use" stays the verb (e.g., `use_memory`
+  and `use_state`).
+  - **The terms follow a struct's.** A block type has fields, a field has a
+    field type (plus an offset, a size and a site), and each block has a value
+    for each field. A use is one traversal reaching a value, so a value gets
+    one use on every traversal of its block. A field type describes the
+    stored type at run time (the way `std::type_info` describes a C++ type),
+    with only what the substrate needs. It fixes the alignment but not the
+    size, as with a C struct that ends in a flexible array member.
+  - *Rejected:* "field kind" and "field descriptor" for the field type. A
+    kind would describe a family of types, and a field type is the field's
+    type, only represented at run time.
+  - `alia_substrate_use` replaces `alia_substrate_use_memory` and
+    `alia_substrate_use_object`. An object is a field type with a cleanup
+    function. Anchors and key scopes are built-in field types, and they're the
+    fields that hold child blocks. The walk reports how many children a field
+    holds, but a field that holds none (e.g., an empty key scope) looks like
+    any other, and a tool outside the core can't compare its type with the
+    core's field type statics, so the blog's substrate view compares type
+    names. (A field kind or flag in the walk that says a field holds child
+    blocks is tracked in the roadmap.)
+  - **Each use passes the size of its field**, since the size can depend on
+    the caller rather than on what's stored (e.g., a text buffer's capacity
+    or a color program's step count). The size is still fixed for each
+    field. Every use at a position must pass the same size, and discovery
+    records it like an offset. The C++ API passes `sizeof`, and C callers
+    pass it themselves.
+    - *Rejected:* two calls, one taking the size from the field type and one
+      taking it from the use. The field type's size would only have been a
+      default, and validation compares sizes per field either way.
+    - *Rejected:* a C macro in the ABI that passes `sizeof`. It wouldn't
+      check that the result is cast to the type that the field type
+      describes, so it would only save writing `sizeof(T)`. Typed wrappers
+      that do the use and the cast together belong in API layers (as in the
+      C++ API), and a C API layer could add one without changing the ABI.
+  - An instance ID is a field with no bytes, whose value is the next of the
+    block's instance IDs. That keeps one sequence of fields for each block
+    type, which identity validation checks.
+  - In C++, the field type is a variable template (one for each stored type),
+    and inline calls fold its constants. Across the C ABI, it costs the callee
+    one extra load. In C, `ALIA_FIELD_TYPE` initializes the static.
+  - *Rejected:* separate paths for plain memory and for introspection. They
+    would drift apart, and the single path costs nothing measurable.
+  - *Rejected:* calling these "usages". A usage could be read as either a use
+    within a block or a use of the block, and "usage site" already meant the
+    block's site. Fields and field types separate the type from its instances
+    the way struct types do.
+- **Every use (including an instance ID) and every block also passes its
+  site**, by value: the file, line and column, and a label, which names
+  what's at the site (e.g., the condition of an `ALIA_IF`, as written, or the
+  variable that holds a piece of state). The C++ functions take a
+  `std::source_location` that defaults to the caller's, and C uses
+  `ALIA_SITE`, which takes `__FILE__` and `__LINE__`. Outside development
+  builds, sites are empty. Discovery records sites in the block type, and
+  nothing else stores them, so there's no static for each site (and C doesn't
+  need C23).
+  - *Rejected:* putting the site in the field type. A field type is shared by
+    all its callers (e.g., every `use_state<int>`), and `std::source_location`
+    can't be a template argument, so a static can't carry the site of each
+    call.
+
+### Standalone blocks
+
+- **Content that's dispatched dynamically through one site gets a standalone
+  block** (`alia_substrate_begin_standalone_block`), whose owner holds its
+  type. The root block is one, since its contents are whatever the controller
+  does, and a site that dispatches to many things (e.g., in an interpreter) is
+  another. The owner keeps the type next to the anchor and discovers it once.
+  It survives resets of the anchor, so the next instance is created without
+  discovery. The owner releases it (`alia_substrate_release_block_type`)
+  after destroying the block.
+- **A standalone block carries a pointer to its type, just before its
+  header**, and the type index in the header holds a reserved value that says
+  so. Ordinary headers stay at 16 bytes, and finding a block's type costs a
+  branch. The type can be found from the block itself, so a standalone block
+  can sit behind another block's anchor.
+- **Only the outermost block is standalone.** The blocks within it have
+  ordinary types, from their own sites.
+- **An owner that has a slot (e.g., a precompiled one) passes it instead**,
+  and the block is an ordinary block.
+- **The root block is standalone.** Its type is kept in the substrate system
+  and released when the system is reset. Creating a UI system costs one
+  discovery refresh at startup, and creating many (as the tests do) doesn't
+  grow the table.
+- *Rejected:* table entries that belong to their owners and are freed with
+  them. Nothing else refers to a standalone block's type, so an entry in the
+  table would only add indices to manage and references that could dangle.
+- *Rejected:* finding the root's type by the controller's function pointer.
+  An object-oriented controller goes through one function whose structure
+  depends on its object.
+
+### Identity validation
+
+- **Development builds check every field against its block type.**
+  (`ALIA_DEVELOPMENT` is on by default in debug builds, and the
+  `ALIA_ENABLE_DEVELOPMENT` CMake option turns it on in optimized builds. It
+  must be the same for all the code that's linked into one program, since the
+  C++ API's inline functions depend on it, so the CMake build makes it a public
+  compile definition of `alia_core`, always 0 or 1, and everything that links
+  Alia through CMake agrees.) Each use must pass the field type that discovery
+  recorded at its position, with the same size, and its site must match.
+  Misannotated control flow otherwise silently attaches state to the wrong
+  component. A mismatch panics (`ALIA_PANIC_API_MISUSE`, from the "substrate"
+  subsystem) with a message that names both sites, and so does a block that
+  uses more fields than its type has. A traversal that doesn't reach all of a
+  block's fields panics too, naming the block's site.
+- **An empty site matches any site**, since it comes from code that doesn't
+  record sites. (Tests that write out each pass separately use it too.)
+- **A static in an inline function can be duplicated across DLLs**, so one
+  field type can arrive through two pointers. Field types whose contents are
+  equal match.
+- **Hardened builds check what keeps a cleanup from running on memory that
+  holds something else** (`ALIA_HARDENED`, which is on by default in every
+  build). For each block, they check three things, and a failure panics:
+  - that its uses stay within its type's size
+  - that an anchor's block has the type that the traversal expects
+  - that the fields with cleanup functions are where the type has them (at
+    the same offset, with the same cleanup), and that a traversal that
+    otherwise used the right number of fields didn't skip one of them
+- **Hardened builds don't check the rest.** Fields without cleanup functions,
+  their sizes within the block's bounds and sites are only checked in
+  development builds, which check all of it. The hardened checks need no
+  extra memory, since every build's block types keep their cleanup fields,
+  and each costs a comparison or two. An application that trusts its own
+  code can turn them off by defining `ALIA_HARDENED` as 0 when the core is
+  built. The fallback for an incomplete initialization (see "Block types")
+  and the check that a key is visited at most once per pass (see "Keyed
+  blocks") belong to this level too.
+- **`alia_substrate_use_id` past a type's instance ID count is only
+  asserted.** Hardening it is tracked in the roadmap.
+- **A binding for a memory-safe language needs more checked in release
+  builds**: the type and size of every field, not just the ones with cleanup
+  functions, but still without the site (see "One checked mode" in
+  [memory_safety.md](memory_safety.md)).
+
+### Discovery
+
+- **A discovery traversal should have no effects outside its own incomplete
+  pass.** Discovery doesn't add an assumption, since it measures a sequence
+  that the block invariant already requires to be fixed. It also remains with
+  precompiled block types: it produces them (in the instrumented run), covers
+  the sites they miss, and is how development builds work. It costs one extra
+  refresh each time new content first appears, not one for each level of
+  nesting, since nested blocks are discovered in the same pass.
+- **Discoveries begin only on refresh passes.** Development builds panic when
+  a block is discovered on another pass (see "Only refresh passes make
+  lifecycle decisions"). Otherwise, it's still traversed in discovery mode,
+  since its content has to run, and a refresh is requested instead of the
+  event being marked incomplete.
+- **The cleanup of discovered fields is deferred to the end of the pass**
+  (`substrate_traversal_finish`, which the dispatcher calls after running
+  effects), since other code may refer to them until then (e.g., layout nodes
+  that borrow an `alia_text` block). That includes the anchors in a
+  discovering block, so a child block that was created for real (because its
+  own type was known) is destroyed with them rather than leaked.
+- **Discovery's instance IDs come from a reserved range** (starting at 2^63)
+  that the pool never hands out, so anything that a refresh keys by instance
+  ID can't be attached to the wrong instance during a pass that discovers a
+  block. Shadow discovery (tracked in the roadmap) would mean that nothing
+  is given IDs.
+- **Discovery discards every write to state**, so a refresh must have no side
+  effects. The principle of explicit effects already requires that (see
+  [passes_and_effects.md](passes_and_effects.md)).
 
 ### Lifecycle
 
@@ -68,196 +305,279 @@ Terms are in [glossary.md](glossary.md).
   is the pass that re-specifies the UI. Other passes follow what the last
   refresh left behind, so they can skip anything (e.g., when routing or culling)
   without anything looking stale.
+- **Development builds panic when a block is created, discovered or
+  reactivated outside a refresh pass**, naming the block's site. It means that
+  the UI's structure changed without a refresh (e.g., state that changed in
+  place during a pass). `if_block` only deactivates on refresh passes, so its
+  anchor holds the last refresh's decision. Key scopes still don't follow
+  this rule (see "Known deviations from the rules").
 - **Within a refresh, only memoization skips content.** That's safe because
-  conditional blocks are deactivated explicitly, and key tables entirely
-  inside a skipped component don't record a visit either. The one exception
+  conditional blocks are deactivated explicitly, and key scopes inside a
+  skipped component don't advance their stamps either. The one exception
   is below.
 
 ### Keyed blocks
 
-- **A key table is a substrate object** (`alia_substrate_use_key_table`)
-  holding a hash map from captured keys to entries. An entry holds the anchor
-  for its keyed block, a captured copy of its key, a "last seen" stamp and
-  some flags. Every table is also registered in a system-wide registry.
+- **A key table owns keys, and a key scope owns the lifetime of what it
+  visits.** Both are fields of the block that uses them
+  (`alia_substrate_use_key_table` and `alia_substrate_begin_key_scope`). A
+  table holds a hash map from captured keys to entries, and many scopes can
+  share it. An entry holds the anchor for its keyed block, a captured copy of
+  its key, the scope that owns it, "last seen" stamps and some flags. Every
+  table is also registered in a system-wide registry.
 - **Keyed blocks are visited within a key scope**
   (`alia_substrate_begin_key_scope`/`end_key_scope`), and each is bracketed
-  by `alia_substrate_begin_keyed_block`/`end_keyed_block`.
-- **Key resolution tries a prediction list first.** The table links its
-  entries in last-visited order. If the next predicted entry matches, no hash
-  lookup is needed, so an unchanged list costs one key comparison per item.
-  Otherwise, the key is looked up (or created) and moved in the list. Only
-  refresh passes update the list.
-- **Sweeping destroys entries whose stamp doesn't match the table's.** Visiting
-  an entry stamps it with the current refresh counter, and beginning a key
-  scope stamps the table with the same counter. With
-  `REQUIRES_EXPLICIT_DELETE`, only unseen entries marked with
-  `alia_substrate_delete_key` are destroyed, and unmarked unseen entries are
-  left alone (not even deactivated).
+  by `alia_substrate_begin_keyed_block`/`end_keyed_block`. The C++
+  `key_scope` has a form that uses a table of its own, for the common case of
+  one scope per table.
+- **A scope owns the entries that it visited most recently, in last-visited
+  order.** On a refresh pass, visiting a key moves its entry after the one
+  that the scope visited before it, taking it from another scope of the same
+  table if it was there. So the entries that the most recent refresh visited
+  come first, in order, followed by the ones that it didn't visit. Partial
+  passes don't change which scope owns an entry or the order of a scope's
+  entries (except that a new entry needs an owner).
+- **Key resolution tries a prediction first.** The entry after the one that
+  the scope visited last is expected next. If it matches, no hash lookup is
+  needed, so an unchanged list costs one key comparison per item.
+- **Entries can move between scopes** and keep their blocks (e.g., an item
+  that's dragged from one list to another keeps its state). A key's block
+  must then have the same block type in every scope that visits it. In C++,
+  `keyed_block` memoizes its slot by the type of its content, so two lists
+  whose items' content has different types (e.g., two different lambdas)
+  can't share keys.
+- **A scope under discovery doesn't take entries from other scopes.** A
+  scope is under discovery when its block is being discovered or is nested
+  (at any depth) in a block that is. Such a scope is destroyed when the pass
+  finishes, so on that pass it leaves an entry with its owner. The entry is
+  still stamped as seen, and the scope takes it on a later pass, once it's
+  there to stay. A new key that's first visited under discovery belongs to
+  that scope, so its block is destroyed when the pass finishes and created
+  again on the next pass.
+- **Each key is visited at most once per pass, in any scope of its table.**
+  Each entry records the serial number of the last pass that visited it, and
+  a second visit panics with `ALIA_HARDENED` (and asserts otherwise), since it
+  would traverse the block twice, or enter it while it's open.
+- **Sweeping destroys the entries whose scopes have been traversed since they
+  were last seen.** Visiting an entry stamps it with the current refresh
+  counter, and beginning a scope stamps the scope. An entry is stale if its
+  scope has been traversed more recently than the entry was seen, so an entry
+  that a scope visited without taking it isn't stale. A scope that doesn't run
+  (because its block is inactive, or because a memoized component skipped it)
+  doesn't advance its stamp, so its entries live. With
+  `REQUIRES_EXPLICIT_DELETE`, only stale entries that were marked with
+  `alia_substrate_delete_key` are destroyed, and unmarked ones are left alone
+  (not even deactivated). That flag may become a hint to a table's collection
+  policy (see "Key table policies" under "Open questions").
+- **The UI system sweeps every table after each refresh**, between passes,
+  through the registry. Sweeping when each scope ends would destroy an entry
+  that moved to a scope later in the pass before that scope visited it.
+  Sweeping between passes also lets the registry make global decisions about
+  eviction later (e.g., under the inactive-block budget).
+- **A scope's lifecycle reaches its entries.** Deactivating the scope's block
+  (or clearing its caches) does the same to the blocks that the scope owns,
+  and destroying the scope destroys them. An entry that moved to another
+  scope isn't affected. A table only cleans up its entries when it's
+  destroyed, and by then its scopes have normally destroyed them.
+- **A scope must be in its table's block or in a block nested in it.**
+  Otherwise, destroying the table could leave a scope with entries that no
+  longer exist. Nothing enforces this yet.
+- **Entries are freed in two phases.** Freeing an entry destroys its block,
+  which can destroy scopes nested in it, which free their own entries
+  (possibly of the same table). So entries are first taken out of their
+  tables and scopes, and then freed.
+- **The walk lists keyed blocks under the scopes that own them**, where the
+  scopes are in the code, in each scope's order. A table's field has no
+  children.
+- *Rejected:* transient scopes, with the table deciding lifetimes from its own
+  stamp. A keyed block lived and died with its table's block, so keyed blocks
+  visited inside an `ALIA_IF` whose table was outside it weren't deactivated
+  with the `if`. They were just unseen, and the next sweep destroyed them.
+- *Rejected:* a key table for each nested scope. It handles nesting, but it
+  costs a hash map per scope (e.g., for each expanded node of a tree), and
+  keys can't move between scopes.
 
 ### Memoization and key scopes
 
 - **Memoization isn't allowed directly within a key scope** (inside the scope
-  but outside its keyed blocks). A key table infers that a block is gone from
-  not visiting it, so a memoized component between the scope and its blocks
-  would make the table drop live blocks. Memoizing around the whole table or
-  within a keyed block is fine. Development builds can check this by tracking
-  whether the innermost open scope is a key scope.
-- If memoizing at that level is ever needed, a scoped "lifetime guard" could
-  mark everything that a skipped region previously visited as seen.
+  but outside its keyed blocks). A scope infers that a block is gone from not
+  visiting it, so a memoized component between the scope and its blocks would
+  make the next sweep drop live blocks. Memoizing around the whole scope or
+  within a keyed block is fine. Development builds can check this.
+- If memoizing at that level is ever needed, the memoized region can open a
+  scope of its own (on the same table, if keys need to move in and out of
+  it), since a scope that doesn't run keeps its entries.
 
 ## Contracts
 
-- Every instance at a usage site has the same layout. That's what makes
-  memoized and build-time specs valid.
-- A usage site is whatever owns the spec that's passed to
+- Every block at a site has the same type (the same fields, in the same
+  order). That's what makes memoized and precompiled block types valid.
+- Every traversal of a block uses all of its fields.
+- A block's site is whatever owns the slot that's passed to
   `alia_substrate_begin_block`. In C and C++, that's normally a place in the
-  source. But a spec can also be kept with data (e.g., one for each node of an
+  source. But a slot can also be kept with data (e.g., one for each node of an
   interpreted UI description), so content that's dispatched dynamically
-  through one place in the source needs a spec for each thing it dispatches
-  to.
+  through one place in the source needs a slot for each thing it dispatches
+  to (or a standalone block).
+- Field types are statics, identified by their addresses, and they must
+  outlive every block type that records them.
 - A refresh pass that discovers a block is incomplete.
 - The refresh counter advances once per refresh (not per refresh pass), so it
-  doesn't change on the passes between refreshes. That's why sweeping on
+  doesn't change on the passes between refreshes. That's why stamping on
   non-refresh passes is currently harmless.
 
 ## Known deviations from the rules
 
-- `if_block` (in `alia/impl/kernel/substrate.hpp`) deactivates its anchor on
-  every pass where its condition is false, not only on refresh. That's
-  harmless as long as conditions can't change between a refresh and the
-  passes that follow it.
-- `key_scope` (same header) sweeps on every pass, and stamps are recorded on
-  every pass.
+- Key scopes and entries are stamped on every pass, not just on refresh
+  passes.
 - The passes of one refresh share a refresh counter value, so an entry that's
   seen in an incomplete pass but not in the pass after it survives the sweep.
   Stamps should come from a counter that advances on every refresh pass.
-
-## Known bugs
-
-- **Suspected leak in discovery.** An anchor used within a discovering block
-  gets no cleanup record (those are only added in INIT mode), but its child
-  block is allocated for real if its spec is known (e.g., a reusable
-  component within a newly discovered call site). That block and its
-  instance ID range appear never to be released. This needs a test. Shadow
-  discovery would fix it.
+- Not all of a key table's memory comes from the memory system. Its entries
+  and their captured keys do, but its map is a `std::unordered_map` with the
+  default allocator, and sweeping collects entries in `std::vector`s.
+- If the block of the scope that owns a key is deactivated in the same pass
+  in which a scope under discovery visits the key, the key's block is
+  deactivated for that pass. It keeps its state, and it's reactivated when
+  the new scope takes it on a later pass.
 
 ## Rejected
 
 - **A warmup pass** that runs discovery the first time a UI is seen was
-  replaced by build-time block specs.
-- **Computing specs at compile time directly** would need substrate usage in a
-  constant-evaluable form, which doesn't fit imperative component code or
-  other language bindings.
-- **Hashing a site's own source to detect stale specs** isn't enough, since a
-  spec depends on every widget and helper called within the block.
+  replaced by precompiled block types.
+- **Computing block types at compile time directly** would need substrate usage
+  in a constant-evaluable form, which doesn't fit imperative component code or
+  other language bindings. (Blocks also span calls across the C ABI.)
+- **Hashing a site's own source to detect stale types** isn't enough, since a
+  type depends on every widget and helper called within the block.
 
 ## Proposals
-
-### Identity validation
-
-- **Development builds should tag each usage with a small signature** (size,
-  alignment and a type or call site hash) and check it on every revisit.
-  Misannotated control flow otherwise silently attaches state to the wrong
-  component. A mismatch should name both the original and the current
-  requester. The checks should be on by default in debug and development
-  builds and in application tests. Sites use the same notion as the inspector
-  (see "Sites" in [inspection.md](inspection.md)), shared with build-time
-  block specs.
-- **A binding for a memory-safe language needs the size, alignment and type
-  checked in release builds too**, so the signature should separate that part
-  from the site (see "One checked mode" in
-  [memory_safety.md](memory_safety.md)).
 
 ### Checking branch decisions outside refresh
 
 - **Development builds should compare each condition on a non-refresh pass
-  with what the last refresh decided.** "Only refresh passes make lifecycle
-  decisions" currently holds by convention: `ALIA_IF` evaluates its condition
-  on every pass, and `if_block` acts on it. The anchor already records the
-  refresh's decision (whether its block is active), so a mismatch can be
-  reported where it happens. It means that state changed without a refresh in
-  between (e.g., an unreported change under `TRACKED`, or a write made in
-  place during a pass). Today, that fails far from its cause, when placements
-  are consumed.
+  with what the last refresh decided.** `ALIA_IF` evaluates its condition on
+  every pass. A condition that became true is already caught, since entering
+  a block that the refresh didn't leave active panics. A condition that
+  became false isn't: the branch is skipped, and nothing compares that with
+  the refresh's decision. The anchor records that decision (whether its block
+  is active), so a mismatch can be reported where it happens. It means that
+  state changed without a refresh in between (e.g., an unreported change
+  under `TRACKED`, or a write made in place during a pass). Today, that fails
+  far from its cause, when placements are consumed.
 - **The recorded decision can't simply be followed instead.** If the refresh
   took a branch and the condition is now false, the body may depend on what
   the condition guards. Skipping the body safely needs its placements to be
   skippable (see "Skipping and placement structure" in
   [layout.md](layout.md)).
-- **This depends on refresh-only lifecycle decisions** (see "Planned work").
-  While `if_block` deactivates on every pass, the anchor reflects the latest
-  pass rather than the last refresh.
 - Loops that aren't keyed could record their iteration count the same way.
 
-### Build-time block specs
+### Precompiled block types
 
-- **A spec is a property of the code, not of a run**, since every instance at
-  a site has the same layout. So release builds can compile specs in as
-  constants and skip discovery (and its extra refreshes) at every site that
-  has one.
-- **Specs are recorded and fed back into the build, as with PGO.** Build with
-  instrumentation, run the application or its tests, then rebuild with the specs
-  injected at their sites. A site without a constant falls back to runtime
-  discovery (or fails to compile in a strict mode). Ideally, the memoized
-  static is simply replaced by a constant, with no runtime table, and missing
-  constants are detected by the compiler.
-- **Constant block sizes make inline blocks much easier** and could allow
-  other layout optimizations.
+- **A block type is a property of the code, not of a run**, since every
+  instance at a site has the same layout. So release builds can carry types
+  as constants and skip discovery (and its extra refreshes) at every site
+  that has one.
+- **Types are recorded and fed back into the build, as with PGO.** Build with
+  instrumentation, run the application or its tests, then rebuild with the
+  types linked in as a generated array. They take the first indices of the
+  table at startup, without registering, and types that are discovered at
+  run time are appended after them.
+- **A site finds its precompiled type by a stable key** (e.g., a hash of its
+  file, line and column).
+  - Resolving it at run time means looking the key up in the generated table
+    on first use and memoizing the index. That works for `keyed_block`
+    lambdas, templates and bindings, since generated code never has to name a
+    site, only its key. It already removes discovery's extra refreshes, so
+    it's the place to start.
+  - Resolving it at compile time means that the site macro computes the hash
+    as a constant and initializes the slot from a generated lookup. That needs
+    the generated header in every translation unit.
+- **Field type pointers can't be precompiled**, since generated code can't
+  name the cleanup function for a lambda's type. The size, alignment, ID
+  count and field offsets can. The first traversal that initializes a block
+  fills in the pointers, and that traversal happens anyway.
+- **Precompiled types would let inline blocks cover more children** (see
+  "Inline blocks"), since a parent could include a child whose branch hasn't
+  run yet. They could also allow other layout optimizations.
 - **Discovery remains** for development builds and uncovered sites. Bindings
   that can't take generated constants could use a weaker alternative: a
-  persistent spec cache, keyed by build ID, saved at exit and loaded at
+  persistent cache of types, keyed by build ID, saved at exit and loaded at
   startup.
+
+### Inline blocks
+
+Parked until it's measured. Inlining saves one pool allocation for each child
+block and gains some locality, and neither has been shown to matter. The
+first step is to count child block allocations and time `block_allocate` in
+the widgets sandbox and the pass log overlay.
+
+- **A conditional block that the code hints at can be stored inside its
+  parent's memory** instead of being allocated on its own. Every child block
+  is conditional or keyed (an unconditional child's fields could just be its
+  parent's), so there's no easy case for a heuristic to start from, and the
+  code says which ones to try. The system can ignore a hint (e.g., when the
+  child's type isn't known yet).
+- **Inline children go after all of the parent's fields**, so the parent's
+  layout (and its type) is the same with or without them. Each instance
+  decides when it's allocated, from the child types that are known by then,
+  so later instances benefit once a child is discovered, without new types.
+  The anchor keeps its pointer, which points into the parent's memory, so
+  traversal and introspection are unaffected. The child's header needs a flag
+  saying that its memory isn't its own.
+- **An inline child is allocated with its parent but initialized on its own.**
+  The parent's initializing traversal points the anchor at the child's memory
+  and writes an unborn header there. The child's first
+  `alia_substrate_begin_block` initializes it in place and assigns its
+  instance IDs, as it does now for a new block. So a branch that never runs
+  costs memory but no IDs, and the deactivation log is unaffected. Destroying
+  or resetting an inline child cleans up its contents and returns it to
+  unborn, and the parent's memory is released once, after all of its fields
+  are cleaned up.
+- **A type that includes itself, directly or not, would be infinitely large**
+  (e.g., a tree view whose nodes hold nodes), so planning an allocation needs
+  cycle detection or a size limit.
+- **Storing a child at its anchor's position is the alternative, if the
+  anchor's pointer turns out to matter.** Uses align a running offset and
+  advance it past each field, so an inline anchor would advance past its
+  child too. That shifts every later field, so inlining would have to be fixed
+  in the parent's type, whose recorded fields would include the shift (which
+  keeps introspection working). It drops the pointer and the flag, but a child
+  whose branch didn't run during the parent's discovery (e.g., a collapsed
+  section) could only be included by upgrading the parent's type: registering
+  a new version and pointing the slot at it. That needs
+  `alia_substrate_begin_block` to take an existing block's type from its
+  header, a link from each version to the one it replaced (so that the check
+  for an anchor holding a block of a different type accepts it), and more
+  entries in the type table.
+- *Rejected:* inferring which children to inline. With no unconditional
+  children, a heuristic would have to guess how often each branch is active
+  and how much memory an inactive one may waste. Activation counts could
+  inform hints later.
+
+### Collecting inactive blocks
+
+- **Inactive blocks would be collected through the deactivation log.** Live
+  entries are exactly the inactive blocks, in LRU order, so a collector is
+  just another reader, and the log's cap becomes a memory budget for inactive
+  blocks (collecting the oldest instead of evicting entries). Persistent
+  state is saved on collection.
+- **This needs more in the log**: a reference from each entry to the block's
+  owner (anchor or key entry), a mark for entries of blocks that were
+  destroyed outright (which display list readers still need, but whose owner
+  references would dangle), trimming that follows the collector's cursor too,
+  and (for age-based policies) a timestamp in each entry's padding.
+- **Merging contiguous entries** (e.g., siblings created and deactivated
+  together) would shrink the log and let readers process fewer, larger
+  ranges. It complicates per-block retraction, which would need to split
+  entries. (Leaving a merged entry unretracted would break the guarantee that
+  non-empty entries refer to genuinely inactive blocks.) It also complicates
+  collection, which needs one owner reference per entry.
 
 ## Planned work
 
-- **Refresh-only lifecycle decisions.** Only refresh passes should stamp key
-  table entries, sweep tables and deactivate anchors, with stamps from a
-  counter that advances on every refresh pass (fixing the deviations above).
-- **Deactivating unseen key table entries** (and logging them), so that
-  retaining tables behave like the virtual list use case.
-- **Checking memoization within key scopes** in development builds.
-- **Sweeping at the end of each key scope on refresh.** If sweeping always
-  happens there, the system-wide table registry and
-  `alia_substrate_sweep_system_keys` are only needed for offline cleanup, and
-  they might be removed.
-- **Shadow discovery.** Content nested in a discovering block is currently
-  created for real (key tables with their hash maps, entries and captured keys
-  from the system allocator, and known-spec keyed blocks with instance IDs),
-  then destroyed when the discovering block ends. It should instead be
-  traversed in a shadow mode using scratch memory and no instance IDs,
-  whether or not its own spec is already known. This
-  still matters in development builds even with build-time specs.
-- **Collecting inactive blocks through the deactivation log.** Live entries
-  are exactly the inactive blocks, in LRU order, so a collector is just
-  another reader, and the log's cap becomes a memory budget for inactive
-  blocks (collecting the oldest instead of evicting entries). Persistent
-  state is saved on collection. This needs a reference from each entry to the
-  block's owner (anchor or key entry), a mark for entries of blocks that were
-  destroyed outright (which display list readers still need, but whose owner
-  references would dangle), trimming that
-  follows the collector's cursor too, and (for age-based policies) a
-  timestamp in each entry's padding.
-- **Sole ownership of instance IDs**, with explicit allocation and release
-  (logged in the deactivation log) for IDs needed outside any traversal (see
-  "The substrate owns instance ID lifetimes" in
-  [ids_and_routing.md](ids_and_routing.md)).
-- **Merging contiguous deactivation log entries** (e.g., siblings created and
-  deactivated together) would shrink the log and let readers process fewer,
-  larger ranges. It complicates per-block retraction, which would need to
-  split entries. (Leaving a merged entry unretracted would break the
-  guarantee that non-empty entries refer to genuinely inactive blocks.) It
-  also complicates collection, which needs one owner reference per entry.
-- **Offline cleanup** (clearing and deleting blocks outside traversals, e.g.,
-  when idle or in bulk).
-- **External retention** (keeping an inactive block alive from outside, e.g.,
-  for an exit animation). Exit animations may not need it, since the
-  component often can't run once its data is gone (see "Open questions" in
-  [animation.md](animation.md)).
-- **Inline blocks** (small fixed-layout conditional blocks stored in their
-  parent instead of through an anchor).
-- **Key table improvements**: inline keys and blocks, a specialized structure,
-  better discovery for keyed blocks, and an API that doesn't expose the
-  substrate system type.
+The planned work on the substrate is tracked under "Kernel" in
+[roadmap.md](roadmap.md).
 
 ## Retention use cases
 
@@ -291,23 +611,27 @@ DOM driver tests exercise them.
   anything else? What should the flags be called (`REQUIRES_EXPLICIT_DELETE`
   names the mechanism, not the behavior)?
 - **How much retained-but-inactive state should be allowed to accumulate?**
-  (See "Collecting inactive blocks" under "Planned work".)
-- **Build-time specs: naming sites.** Constants must be matched to sites by
-  names that are stable across builds. In C, a site macro could hash file,
-  line and column into a generated constexpr table. In C++, specs are keyed by
-  the content lambda's type, which generated code can't name, and
-  `std::source_location` can't be a template argument. So either C++ entry
-  points take a site macro (or an NTTP from one), or the key must be nameable.
-  This is probably the deciding API question.
-- **Build-time specs: staleness.** A missing constant is harmless, but a wrong
+  (See "Collecting inactive blocks" under "Proposals".)
+- **Where should block types be allocated?** They're shared by every system
+  in the process, so they can't come from any one system's memory, and the
+  core allocates them through a process-wide allocator, which goes against
+  "the core doesn't allocate on its own" (see [principles.md](principles.md)).
+  An application can replace the allocator, but only for the whole process.
+- **Inline blocks: hints and limits.** Where does the hint go (the slot, a
+  variant of `ALIA_IF`, or a flag to `alia_substrate_begin_block`)? Is there a
+  size limit for an inline child, and is it also what stops types that
+  include themselves?
+- **Precompiled types: templates.** One location in a template is many sites,
+  one for each instantiation, and they can have different layouts. The key
+  needs the instantiation too (e.g., a hash of
+  `std::source_location::function_name()`), but what that string contains
+  differs between compilers.
+- **Precompiled types: staleness.** A missing constant is harmless, but a wrong
   one corrupts memory. Constants could be tied to a whole build ID (as with
-  PGO). Development builds should check them with the identity validation
-  signatures.
-- **Thread safety of memoized specs.** Specs are mutable statics that are
-  written at the end of discovery, so UI systems running on different threads
-  would race on them. (There's a TODO in `alia/impl/kernel/substrate.hpp`.)
-  Build-time specs remove the write.
-- **Build-time specs: targets and coverage.** Constants are per target and
+  PGO). In development builds, the first traversal that initializes a block
+  should check each field's size and alignment against the precompiled
+  offsets.
+- **Precompiled types: targets and coverage.** Constants are per target and
   configuration (pointer size, alignment, validation fields). A strict mode
   turns coverage gaps into build errors, which might be a feature or a
   nuisance.
