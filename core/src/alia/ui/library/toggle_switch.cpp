@@ -132,7 +132,8 @@ render_toggle_switch(
         alia_z(ctx, ALIA_Z_PLANE_CONTENT),
         dot_center,
         dot_radius,
-        alia_srgba8_from_srgb8(dot_color));
+        alia_srgba8_from_srgb8(dot_color),
+        0.f);
 
     if ((interaction_status
          & (ALIA_INTERACTION_STATUS_ACTIVE | ALIA_INTERACTION_STATUS_HOVERED))
@@ -144,7 +145,8 @@ render_toggle_switch(
             alia_z(ctx, ALIA_Z_PLANE_ACCENT),
             dot_center,
             alia_px(ctx, style->highlight_radius),
-            style->highlight);
+            style->highlight,
+            0.f);
     }
 
     // The flares use the parts after the toggle switch's own (0 to 3).

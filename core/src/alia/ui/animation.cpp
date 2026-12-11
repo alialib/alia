@@ -106,7 +106,8 @@ render_click_flares(
                 position,
                 radius * radius_scale_factor,
                 alia_srgba8_from_srgb8_alpha(
-                    color, flare_alpha(intensity, peak)));
+                    color, flare_alpha(intensity, peak)),
+                0.f);
         }
     }
 
@@ -127,7 +128,8 @@ render_click_flares(
                 position,
                 radius,
                 alia_srgba8_from_srgb8_alpha(
-                    color, flare_alpha(intensity, peak)));
+                    color, flare_alpha(intensity, peak)),
+                0.f);
         }
     }
 
@@ -150,7 +152,8 @@ render_click_flares(
             position,
             scale_factor * radius,
             alia_srgba8_from_srgb8_alpha(
-                color, flare_alpha(scale_factor, peak)));
+                color, flare_alpha(scale_factor, peak)),
+            0.f);
     }
 
     return {first_id.instance, first_id.part + click_flare_part_count};

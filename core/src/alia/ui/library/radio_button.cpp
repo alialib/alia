@@ -121,7 +121,8 @@ render_radio_button(
             alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
             center,
             alia_px(ctx, style->highlight_radius),
-            style->highlight);
+            style->highlight,
+            0.f);
     }
 
     if (!is_disabled)
@@ -149,7 +150,8 @@ render_radio_button(
             alia_z(ctx, ALIA_Z_PLANE_CONTENT),
             center,
             dot_radius_px,
-            alia_srgba8_from_srgb8(dot_srgb));
+            alia_srgba8_from_srgb8(dot_srgb),
+            0.f);
     }
 }
 
