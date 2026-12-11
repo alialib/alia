@@ -80,9 +80,9 @@ static void
 gallery_load_float_defaults(alia_ui_lightness_mode mode)
 {
     alia_style_environment scratch{};
-    alia::style_vars_apply_core_defaults(&scratch, mode);
+    alia::style_vars_apply_core_defaults(&scratch);
     for (int i = 0; i < ALIA_STYLE_VAR_COUNT; ++i)
-        gallery_floats[i] = scratch.vars[i];
+        gallery_floats[i] = scratch.vars[mode][i];
     gallery_floats_ready = true;
 }
 
@@ -519,8 +519,19 @@ do_controls(
         ctx,
         "Reset style floats",
         callback([] {
-            gallery_load_float_defaults(gallery_lightness_mode());
-            gallery_apply_floats();
+            alia_ui_lightness_mode const mode = gallery_lightness_mode();
+            size_t count = 0;
+            alia_style_float_desc const* descs
+                = alia_style_var_descs(the_system, &count);
+            for (size_t i = 0; i < count; ++i)
+            {
+                alia_ui_set_style_var_for_mode(
+                    the_system,
+                    mode,
+                    uint8_t(descs[i].index),
+                    mode == ALIA_UI_DARK_MODE ? descs[i].default_dark
+                                              : descs[i].default_light);
+            }
         }),
         {.chrome = button_chrome::outline,
          .hue = channel_from_slot(ALIA_STYLE_COLOR_NEUTRAL),

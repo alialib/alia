@@ -847,7 +847,7 @@ resolve_override(
             record.storage,
             o.style,
             active->palette,
-            active->environment->vars);
+            active->vars);
         record.resolved_serial = record.environment_serial;
     }
     return record.storage;
@@ -912,7 +912,7 @@ alia_style_resolved_active(alia_ui_context* ctx, alia_style_slot_id slot)
             static_cast<char*>(table->storage) + info.resolved_offset,
             alia_style_active(ctx, slot),
             active->palette,
-            active->environment->vars);
+            active->vars);
         table->resolved |= bit;
     }
     return static_cast<char const*>(table->storage) + info.resolved_offset;

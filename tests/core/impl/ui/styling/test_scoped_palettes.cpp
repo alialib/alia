@@ -74,10 +74,14 @@ TEST_CASE("palette push and pop")
         CHECK(root_serial != 0);
         alia_srgba8 const root_text = alia_text_color_active(ctx);
         alia_srgba8 const root_focus = alia_focus_color_active(ctx);
+        // The root palette is dark, so it gets the dark vars.
+        CHECK(style->vars == style->environment->vars[ALIA_UI_DARK_MODE]);
 
         alia_palette_push(ctx, &pushed, pushed_serial);
         CHECK(alia_palette_active(ctx) == &pushed);
         CHECK(alia_palette_active_serial(ctx) == pushed_serial);
+        // The pushed palette is light, so it gets the light vars.
+        CHECK(style->vars == style->environment->vars[ALIA_UI_LIGHT_MODE]);
         // The text and focus colors follow the pushed palette.
         CHECK(same_srgba(
             alia_text_color_active(ctx),
@@ -89,6 +93,7 @@ TEST_CASE("palette push and pop")
 
         CHECK(alia_palette_active(ctx) == root);
         CHECK(alia_palette_active_serial(ctx) == root_serial);
+        CHECK(style->vars == style->environment->vars[ALIA_UI_DARK_MODE]);
         CHECK(same_srgba(alia_text_color_active(ctx), root_text));
         CHECK(same_srgba(alia_focus_color_active(ctx), root_focus));
     });
@@ -261,13 +266,16 @@ TEST_CASE("root style setters")
 
     // Setting a var to its current value changes nothing.
     uint8_t const var = ALIA_STYLE_VAR_MATCH_STEP;
-    float const value = alia_ui_style_environment(rig.ui)->vars[var];
-    alia_ui_set_style_var(rig.ui, var, value);
+    float const value
+        = alia_ui_style_environment(rig.ui)->vars[ALIA_UI_DARK_MODE][var];
+    alia_ui_set_style_var_for_mode(rig.ui, ALIA_UI_DARK_MODE, var, value);
     CHECK(!alia_ui_needs_tick(rig.ui));
 
     // Changing a var takes a new paint ID but leaves the palette alone.
     alia_ui_set_style_var(rig.ui, var, value + 0.01f);
-    CHECK(alia_ui_style_environment(rig.ui)->vars[var] == value + 0.01f);
+    CHECK(
+        alia_ui_style_environment(rig.ui)->vars[ALIA_UI_DARK_MODE][var]
+        == value + 0.01f);
     CHECK(alia_ui_needs_tick(rig.ui));
     seen.clear();
     alia_ui_system_update(rig.ui);

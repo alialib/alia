@@ -99,11 +99,20 @@ alia_ui_style_environment(alia_ui_system const* ui);
 void
 alia_ui_set_palette(alia_ui_system* ui, alia_palette const* palette);
 
-// Set style var `index` of `ui` to `value`. If this changes it, the next pass
-// sees a new paint ID, and `ui` is marked dirty. This must not be called
-// during a pass.
+// Set style var `index` of `ui` to `value` in both lightness modes. If this
+// changes it, the next pass sees a new paint ID, and `ui` is marked dirty.
+// This must not be called during a pass.
 void
 alia_ui_set_style_var(alia_ui_system* ui, uint8_t index, float value);
+
+// Set style var `index` of `ui` to `value` for palettes in the lightness mode
+// `mode` only. Otherwise, this is the same as `alia_ui_set_style_var`.
+void
+alia_ui_set_style_var_for_mode(
+    alia_ui_system* ui,
+    alia_ui_lightness_mode mode,
+    uint8_t index,
+    float value);
 
 ALIA_EXTERN_C_END
 

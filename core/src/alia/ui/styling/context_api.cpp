@@ -78,6 +78,7 @@ struct palette_scope
 {
     alia_palette const* palette;
     uint64_t palette_serial;
+    float const* vars;
     uint64_t environment_serial;
     alia_resolved_style_table* resolved_styles;
     alia_srgba8 text_color;
@@ -164,12 +165,14 @@ push_palette_scope(
     auto& scope = alia::stack_push<palette_scope>(alia_ctx_kernel(ctx));
     scope.palette = style->palette;
     scope.palette_serial = style->palette_serial;
+    scope.vars = style->vars;
     scope.environment_serial = style->environment_serial;
     scope.resolved_styles = style->resolved_styles;
     scope.text_color = style->text.color;
     scope.focus_color = style->focus.color;
     style->palette = palette;
     style->palette_serial = palette_serial;
+    style->vars = alia_style_vars_for_palette(style->environment, palette);
     style->environment_serial = record.environment_serial;
     style->resolved_styles = &record.resolved_styles;
     style->text.color
@@ -348,6 +351,7 @@ alia_palette_pop(alia_ui_context* ctx)
     auto& scope = alia::stack_pop<palette_scope>(alia_ctx_kernel(ctx));
     style->palette = scope.palette;
     style->palette_serial = scope.palette_serial;
+    style->vars = scope.vars;
     style->environment_serial = scope.environment_serial;
     style->resolved_styles = scope.resolved_styles;
     style->text.color = scope.text_color;

@@ -77,6 +77,9 @@ typedef struct alia_style_context
     alia_palette const* palette;
     // serial number of the active palette
     uint64_t palette_serial;
+    // style var values for the active palette's lightness mode (see
+    // `alia_style_vars_for_palette`)
+    float const* vars;
     // active environment serial number - This identifies everything that
     // resolving a style reads (the palette, the style vars, the style defaults
     // and the active overrides). (See docs/design/resolved_styles.md.)

@@ -102,6 +102,8 @@ invoke_controller(ui_system& sys, event_traversal& events)
     // initialized from its roles.
     ctx.style.palette = &sys.styling.environment.palette;
     ctx.style.palette_serial = sys.styling.palette_serial;
+    ctx.style.vars = alia_style_vars_for_palette(
+        &sys.styling.environment, &sys.styling.environment.palette);
     // The root resolved style table persists across passes, so it's checked
     // against the root environment here.
     ctx.style.environment_serial = sys.styling.environment_serial;

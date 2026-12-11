@@ -85,20 +85,18 @@ namespace {
 void
 apply_var_descs(
     alia_style_environment* out,
-    alia_ui_lightness_mode mode,
     alia_style_float_desc const* descs,
     size_t count)
 {
     ALIA_ASSERT(out);
-    for (int i = 0; i < ALIA_STYLE_VAR_COUNT; ++i)
-        out->vars[i] = 0.f;
+    std::memset(out->vars, 0, sizeof(out->vars));
     for (size_t i = 0; i < count; ++i)
     {
         alia_style_float_desc const& d = descs[i];
         if (d.index >= ALIA_STYLE_VAR_COUNT)
             continue;
-        out->vars[d.index]
-            = mode == ALIA_UI_DARK_MODE ? d.default_dark : d.default_light;
+        out->vars[ALIA_UI_LIGHT_MODE][d.index] = d.default_light;
+        out->vars[ALIA_UI_DARK_MODE][d.index] = d.default_dark;
     }
 }
 
@@ -107,18 +105,16 @@ apply_var_descs(
 namespace alia {
 
 void
-style_vars_apply_core_defaults(
-    alia_style_environment* out, alia_ui_lightness_mode mode)
+style_vars_apply_core_defaults(alia_style_environment* out)
 {
     apply_var_descs(
         out,
-        mode,
         core_var_descs,
         sizeof(core_var_descs) / sizeof(core_var_descs[0]));
 }
 
 void
-style_descriptors_init(style_system& styling, alia_ui_lightness_mode mode)
+style_descriptors_init(style_system& styling)
 {
     static_assert(
         sizeof(core_var_descs) / sizeof(core_var_descs[0])
@@ -137,7 +133,7 @@ style_descriptors_init(style_system& styling, alia_ui_lightness_mode mode)
     styling.color_desc_count = ALIA_STYLE_COLOR_CORE_COUNT;
 
     apply_var_descs(
-        &styling.environment, mode, styling.var_descs, styling.var_desc_count);
+        &styling.environment, styling.var_descs, styling.var_desc_count);
 }
 
 } // namespace alia

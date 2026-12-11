@@ -229,8 +229,7 @@ alia_color_program_resolve_active(
     alia_color_program_ref ref)
 {
     alia_style_context const* style = alia_ctx_style(ctx);
-    return alia_color_program_resolve(
-        style->palette, style->environment->vars, steps, ref);
+    return alia_color_program_resolve(style->palette, style->vars, steps, ref);
 }
 
 // Resolve the responsive color program `color` for `status` against the
@@ -244,7 +243,7 @@ alia_responsive_color_program_resolve_active(
 {
     alia_style_context const* style = alia_ctx_style(ctx);
     return alia_responsive_color_program_resolve(
-        style->palette, style->environment->vars, steps, color, status);
+        style->palette, style->vars, steps, color, status);
 }
 
 ALIA_EXTERN_C_END

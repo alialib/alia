@@ -179,7 +179,7 @@ TEST_CASE("resolved styles are cached for each palette scope")
 
     // A style var affects every scope.
     uint8_t const var = ALIA_STYLE_VAR_MATCH_STEP;
-    float const step = env->vars[var] + 0.01f;
+    float const step = env->vars[ALIA_UI_DARK_MODE][var] + 0.01f;
     alia_ui_set_style_var(rig.ui, var, step);
     run_pass(rig.ui);
     CHECK(resolutions == baseline + 3);
@@ -316,7 +316,7 @@ TEST_CASE("style overrides are cached")
 
     // A style var affects all of them.
     uint8_t const var = ALIA_STYLE_VAR_MATCH_STEP;
-    float const step = env->vars[var] + 0.01f;
+    float const step = env->vars[ALIA_UI_DARK_MODE][var] + 0.01f;
     alia_ui_set_style_var(rig.ui, var, step);
     run_pass(rig.ui);
     CHECK(resolutions == baseline + 5);
@@ -330,7 +330,7 @@ TEST_CASE("built-in widgets have resolvers")
     alia::test::ui_system_rig rig({100, 100}, [&](alia_ui_context* ctx) {
         ++passes;
         alia_palette const* palette = alia_palette_active(ctx);
-        float const* vars = alia_ctx_style(ctx)->environment->vars;
+        float const* vars = alia_ctx_style(ctx)->vars;
 
         alia_checkbox_resolved_style checkbox;
         alia_checkbox_style_resolve(

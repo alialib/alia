@@ -13,26 +13,30 @@
 using namespace alia::color;
 
 static alia_style_environment
-make_env(
-    alia_palette const& palette,
-    alia_ui_lightness_mode mode = ALIA_UI_DARK_MODE)
+make_env(alia_palette const& palette)
 {
     alia_style_environment env{};
     env.palette = palette;
-    alia::style_vars_apply_core_defaults(&env, mode);
+    alia::style_vars_apply_core_defaults(&env);
     env.seeds = alia_style_seeds_default();
     return env;
+}
+
+// Get the style vars that apply to the palette of `env`.
+static float const*
+vars_of(alia_style_environment const& env)
+{
+    return alia_style_vars_for_palette(&env, &env.palette);
 }
 
 static alia_srgba8
 resolve_env(
     alia_palette const& palette,
     alia_color_program_step const* steps,
-    alia_color_program_ref ref,
-    alia_ui_lightness_mode mode = ALIA_UI_DARK_MODE)
+    alia_color_program_ref ref)
 {
-    alia_style_environment env = make_env(palette, mode);
-    return alia_color_program_resolve(&env.palette, env.vars, steps, ref);
+    alia_style_environment env = make_env(palette);
+    return alia_color_program_resolve(&env.palette, vars_of(env), steps, ref);
 }
 
 TEST_CASE("button chrome uses color programs")
@@ -321,8 +325,8 @@ TEST_CASE("highlight alpha follows surface and accent")
     alia_palette dark;
     alia_palette_generate(&light, &recipe, ALIA_UI_LIGHT_MODE);
     alia_palette_generate(&dark, &recipe, ALIA_UI_DARK_MODE);
-    alia_style_environment light_env = make_env(light, ALIA_UI_LIGHT_MODE);
-    alia_style_environment dark_env = make_env(dark, ALIA_UI_DARK_MODE);
+    alia_style_environment light_env = make_env(light);
+    alia_style_environment dark_env = make_env(dark);
 
     float const highlight_l = 0.05f;
     float const light_a = alia_palette_overlay_alpha(
@@ -345,12 +349,12 @@ TEST_CASE("highlight alpha follows surface and accent")
 
     CHECK(
         alia_color_program_resolve(
-            &light_env.palette, light_env.vars, steps, prog)
+            &light_env.palette, vars_of(light_env), steps, prog)
             .a
         == (uint8_t) (light_a * 255.f + 0.5f));
     CHECK(
         alia_color_program_resolve(
-            &dark_env.palette, dark_env.vars, steps, prog)
+            &dark_env.palette, vars_of(dark_env), steps, prog)
             .a
         == (uint8_t) (dark_a * 255.f + 0.5f));
 }
@@ -462,7 +466,7 @@ TEST_CASE("ensure_contrast respects require and absolute direction")
 TEST_CASE("match and inverse use palette floats along SURFACE to TEXT")
 {
     alia_style_environment dark_env{};
-    alia::style_vars_apply_core_defaults(&dark_env, ALIA_UI_DARK_MODE);
+    alia::style_vars_apply_core_defaults(&dark_env);
     alia_palette& dark_page = dark_env.palette;
     dark_page.colors[ALIA_STYLE_COLOR_SURFACE]
         = alia_oklch_make(0.24f, 0.01f, 0.f);
@@ -472,7 +476,7 @@ TEST_CASE("match and inverse use palette floats along SURFACE to TEXT")
         = alia_oklch_make(0.78f, 0.18f, 4.5f);
 
     alia_style_environment light_env{};
-    alia::style_vars_apply_core_defaults(&light_env, ALIA_UI_LIGHT_MODE);
+    alia::style_vars_apply_core_defaults(&light_env);
     alia_palette& light_page = light_env.palette;
     light_page.colors[ALIA_STYLE_COLOR_SURFACE]
         = alia_oklch_make(0.96f, 0.01f, 0.f);
@@ -510,8 +514,8 @@ TEST_CASE("match and inverse use palette floats along SURFACE to TEXT")
 
     auto l_of = [&](alia_style_environment const& env,
                     alia_color_program_ref ref) {
-        alia_srgba8 const rgba
-            = alia_color_program_resolve(&env.palette, env.vars, steps, ref);
+        alia_srgba8 const rgba = alia_color_program_resolve(
+            &env.palette, vars_of(env), steps, ref);
         return alia_oklch_from_srgb8(alia_srgb8_make(rgba.r, rgba.g, rgba.b))
             .l;
     };
@@ -527,7 +531,7 @@ TEST_CASE("match and inverse use palette floats along SURFACE to TEXT")
     CHECK(match_light > inv_light + 0.2f);
 
     // Retuning match_step on the environment moves the fill without new steps.
-    dark_env.vars[ALIA_STYLE_VAR_MATCH_STEP] = 0.5f;
+    dark_env.vars[ALIA_UI_DARK_MODE][ALIA_STYLE_VAR_MATCH_STEP] = 0.5f;
     CHECK(l_of(dark_env, match) > match_dark + 0.1f);
 
     char dump[512];
@@ -582,7 +586,7 @@ TEST_CASE("solid on-color is white or black vs the fill")
     alia_style_environment env = make_env(palette);
     alia_srgba8 const rgba = alia_color_program_resolve(
         &env.palette,
-        env.vars,
+        vars_of(env),
         alia_color_program_emitter_steps(&emitter),
         label);
     alia_oklch const ink
@@ -595,7 +599,7 @@ TEST_CASE("solid on-color is white or black vs the fill")
     env.palette = palette;
     alia_srgba8 const light_rgba = alia_color_program_resolve(
         &env.palette,
-        env.vars,
+        vars_of(env),
         alia_color_program_emitter_steps(&emitter),
         label);
     alia_oklch const light_ink = alia_oklch_from_srgb8(

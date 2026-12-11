@@ -181,21 +181,28 @@ void
 alia_style_apply_seeds(
     alia_style_context* style, alia_style_seeds const* seeds);
 
+// lightness mode of a palette (ALIA_UI_*_MODE)
+typedef uint8_t alia_ui_lightness_mode;
+enum
+{
+    // dark text on a light background
+    ALIA_UI_LIGHT_MODE = 0,
+    // light text on a dark background
+    ALIA_UI_DARK_MODE = 1
+};
+
 // `alia_style_environment` is the resolve-time and generation-time styling
 // environment: palette colors, vars for LOAD_VAR, and seeds for generators.
 typedef struct alia_style_environment
 {
     alia_palette palette;
-    float vars[ALIA_STYLE_VAR_COUNT];
+    // style var values for each lightness mode (indexed by
+    // `alia_ui_lightness_mode`) - A palette is resolved with the values for
+    // its own mode (see `alia_style_vars_for_palette`), so a pushed palette of
+    // the opposite mode gets the right ones.
+    float vars[2][ALIA_STYLE_VAR_COUNT];
     alia_style_seeds seeds;
 } alia_style_environment;
-
-// Return a style var, or 0 if `index` is out of range.
-static inline float
-alia_style_var(alia_style_environment const* env, uint8_t index)
-{
-    return index < ALIA_STYLE_VAR_COUNT ? env->vars[index] : 0.f;
-}
 
 // Return the OKLCH color for `slot`.
 static inline alia_oklch
@@ -218,16 +225,6 @@ alia_palette_color_srgba(alia_palette const* p, uint8_t slot)
     return alia_srgba8_from_srgb8(alia_palette_color_srgb(p, slot));
 }
 
-// lightness mode of a palette (ALIA_UI_*_MODE)
-typedef uint8_t alia_ui_lightness_mode;
-enum
-{
-    // dark text on a light background
-    ALIA_UI_LIGHT_MODE = 0,
-    // light text on a dark background
-    ALIA_UI_DARK_MODE = 1
-};
-
 // Get the lightness mode of `p`. It's dark if the TEXT color is lighter than
 // the SURFACE color. Note that this comes from the colors themselves rather
 // than from how the palette was made, so it's right for any palette (e.g.,
@@ -239,6 +236,15 @@ alia_palette_lightness_mode(alia_palette const* p)
                  > alia_palette_color_oklch(p, ALIA_STYLE_COLOR_SURFACE).l
              ? ALIA_UI_DARK_MODE
              : ALIA_UI_LIGHT_MODE;
+}
+
+// Get the style var values in `env` that apply to the palette `p` (i.e., the
+// values for its lightness mode).
+static inline float const*
+alia_style_vars_for_palette(
+    alia_style_environment const* env, alia_palette const* p)
+{
+    return env->vars[alia_palette_lightness_mode(p)];
 }
 
 static inline alia_oklch

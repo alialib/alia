@@ -100,7 +100,7 @@ alia_ui_system_init(
     ui->typefaces.push_back(
         alia_resolved_typeface{ALIA_TYPEFACE_ID_INVALID, 0, nullptr, nullptr});
 
-    alia::style_descriptors_init(ui->styling, ALIA_UI_DARK_MODE);
+    alia::style_descriptors_init(ui->styling);
     // Start with the default palette, so that the default styles have colors
     // to resolve against even if the application never sets a palette.
     alia_palette_generate(
@@ -267,18 +267,30 @@ alia_ui_set_palette(alia_ui_system* ui, alia_palette const* palette)
 }
 
 void
-alia_ui_set_style_var(alia_ui_system* ui, uint8_t index, float value)
+alia_ui_set_style_var_for_mode(
+    alia_ui_system* ui,
+    alia_ui_lightness_mode mode,
+    uint8_t index,
+    float value)
 {
     ALIA_ASSERT(ui);
+    ALIA_ASSERT(mode == ALIA_UI_LIGHT_MODE || mode == ALIA_UI_DARK_MODE);
     ALIA_ASSERT(index < ALIA_STYLE_VAR_COUNT);
     ALIA_ASSERT(!ui->in_pass);
-    float& var = ui->styling.environment.vars[index];
+    float& var = ui->styling.environment.vars[mode][index];
     if (var == value)
         return;
     var = value;
     ui->styling.environment_serial = alia::new_style_serial(ui->styling);
     ++ui->paint_revision;
     alia_kernel_mark_dirty(&ui->kernel);
+}
+
+void
+alia_ui_set_style_var(alia_ui_system* ui, uint8_t index, float value)
+{
+    alia_ui_set_style_var_for_mode(ui, ALIA_UI_LIGHT_MODE, index, value);
+    alia_ui_set_style_var_for_mode(ui, ALIA_UI_DARK_MODE, index, value);
 }
 
 alia_native_ops

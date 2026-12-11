@@ -64,14 +64,14 @@ render_click_flares(
     float radius)
 {
 
-    alia_style_environment const* const env = alia_ctx_style(ctx)->environment;
+    float const* const vars = alia_ctx_style(ctx)->vars;
     // Peak flare coverage is the highlight overlay baseline times FLARE_PEAK.
     float const peak
         = alia_palette_overlay_alpha(
               alia_palette_active(ctx),
               ALIA_STYLE_COLOR_PRIMARY,
-              alia_style_var(env, ALIA_STYLE_VAR_HIGHLIGHT_L))
-        * alia_style_var(env, ALIA_STYLE_VAR_FLARE_PEAK);
+              vars[ALIA_STYLE_VAR_HIGHLIGHT_L])
+        * vars[ALIA_STYLE_VAR_FLARE_PEAK];
 
     // Relative to `first_id`, click flares use parts [0, 8), press-and-hold
     // flares use [8, 16), and the active accumulation uses part 16. (See
