@@ -1,6 +1,7 @@
 .gitignore text eol=lf
 .gitattributes text eol=lf
 .clang-format text eol=lf
+.editorconfig text eol=lf
 CNAME text eol=lf
 *.c text eol=lf
 *.cpp text eol=lf
@@ -18,8 +19,14 @@ CNAME text eol=lf
 *.html text eol=lf
 *.css text eol=lf
 *.glsl text eol=lf
+*.hlsl text eol=lf
+*.slang text eol=lf
 *.js text eol=lf
 *.json text eol=lf
 *.dot text eol=lf
 *.svg text eol=lf
+# Batch files are the one exception. cmd.exe can misread jumps to labels
+# (`goto :label` and `call :label`) in batch files that only have LF line
+# endings, so their working copies get CRLF. The repository still stores LF.
+*.bat text eol=crlf
 *.zip filter=lfs diff=lfs merge=lfs -text

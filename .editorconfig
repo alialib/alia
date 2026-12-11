@@ -1,0 +1,9 @@
+# Line endings are LF everywhere except in batch files (see .gitattributes).
+root = true
+
+[*]
+end_of_line = lf
+insert_final_newline = true
+
+[*.bat]
+end_of_line = crlf
