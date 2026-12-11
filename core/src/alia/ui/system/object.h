@@ -8,7 +8,7 @@
 #include <alia/abi/ui/pass_sink.h>
 #include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/system/api.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/abi/ui/text.h>
@@ -35,8 +35,8 @@ struct alia_ui_system
 
     alia_ui_controller controller{};
 
-    // interface to the host platform
-    alia_platform_ops platform{};
+    // interface to the native layer
+    alia_native_ops native_ops{};
 
     // renderers, indexed by surface kind
     alia_renderer_ops renderers[ALIA_SURFACE_KIND_COUNT]{};

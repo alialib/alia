@@ -3,7 +3,7 @@
 #include <alia/abi/base/geometry.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/geometry/api.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/impl/events.hpp>
 #include <alia/kernel/flow/dispatch.h>
 #include <alia/ui/display/builder.h>
@@ -160,7 +160,7 @@ find_element_box(
     return false;
 }
 
-// Hit-test `point` (in root surface coordinates) using the platform if it
+// Hit-test `point` (in root surface coordinates) using the native layer if it
 // provides hit testing, and the display list otherwise.
 void
 hit_test_point(
@@ -173,14 +173,14 @@ hit_test_point(
     alia_display_list const* list
         = ui.display.latest ? &ui.display.latest->list : nullptr;
 
-    if (ui.platform.hit_test)
+    if (ui.native_ops.hit_test)
     {
-        alia_platform_hit hit{};
-        ui.platform.hit_test(ui.platform.user, point, &hit);
+        alia_native_hit hit{};
+        ui.native_ops.hit_test(ui.native_ops.user, point, &hit);
         switch (hit.kind)
         {
-            case ALIA_PLATFORM_HIT_ELEMENT: {
-                // Platform hit regions only accept pointer interaction.
+            case ALIA_NATIVE_HIT_ELEMENT: {
+                // Native hit regions only accept pointer interaction.
                 for (int i = 0; i != slot_count; ++i)
                 {
                     if ((slots[i].required_flags & ~ALIA_REGION_MOUSE) != 0)
@@ -192,7 +192,7 @@ hit_test_point(
                 }
                 return;
             }
-            case ALIA_PLATFORM_HIT_SURFACE: {
+            case ALIA_NATIVE_HIT_SURFACE: {
                 if (!list)
                     return;
                 alia_surface_index const surface

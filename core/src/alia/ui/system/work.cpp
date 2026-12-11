@@ -252,8 +252,9 @@ finalize_update(ui_system& ui)
 
     // Speculatively build the display list (elements and draw commands)
     // assuming that the hot element hasn't changed. Building synchronizes the
-    // platform, so hit-testing afterward confirms the guess. If it was wrong,
-    // build it again so that hover styling matches what's under the pointer.
+    // native layer, so hit-testing afterward confirms the guess. If it was
+    // wrong, build it again so that hover styling matches what's under the
+    // pointer.
     alia_element_id const hot_before = ui.input.hot_element;
     build_display_list(ui, ALIA_OUTPUT_DRAW);
     update_hot_from_pointer(ui);

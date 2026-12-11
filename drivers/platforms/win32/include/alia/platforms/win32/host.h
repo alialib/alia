@@ -49,7 +49,7 @@ bool
 alia_win32_host_open(
     alia_win32_host* host, alia_win32_host_open_config const* config);
 
-// Route the window's input to `config->ui`, wire up the host's platform ops,
+// Route the window's input to `config->ui`, wire up the host's native ops,
 // and run until the window is closed.
 void
 alia_win32_host_run(

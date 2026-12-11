@@ -14,7 +14,7 @@ namespace alia::test {
 
 // Open a scroll scope directly, the same way the scroll region does. This
 // lets tests control the viewport, content size and offset exactly, without
-// going through layout. `platform_scrollbars` is as in
+// going through layout. `native_scrollbars` is as in
 // `alia::builder_push_scroll`.
 inline void
 push_scroll_scope(
@@ -24,7 +24,7 @@ push_scroll_scope(
     alia_vec2f content_size,
     alia_vec2f offset,
     uint8_t scrollable_axes,
-    alia_scrollbar_colors const* platform_scrollbars)
+    alia_scrollbar_colors const* native_scrollbars)
 {
     alia_geometry_context& g = *alia_ctx_geometry(ctx);
     alia::stack_push<alia_geometry_context>(alia_ctx_kernel(ctx)) = g;
@@ -41,7 +41,7 @@ push_scroll_scope(
             offset,
             scrollable_axes,
             native,
-            platform_scrollbars);
+            native_scrollbars);
     }
     g.offset.x += viewport.min.x - offset.x;
     g.offset.y += viewport.min.y - offset.y;

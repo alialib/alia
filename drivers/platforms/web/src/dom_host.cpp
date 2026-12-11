@@ -6,7 +6,7 @@
 #include <alia/abi/ui/input/constants.h>
 #include <alia/abi/ui/input/scroll.h>
 #include <alia/abi/ui/system/input_processing.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
 
@@ -838,7 +838,7 @@ dom_host_sync(void* user, alia_display_list const* list)
 }
 
 void
-dom_host_hit_test(void* user, alia_vec2f point, alia_platform_hit* out)
+dom_host_hit_test(void* user, alia_vec2f point, alia_native_hit* out)
 {
     auto* host = static_cast<alia_web_dom_host*>(user);
     *out = {};
@@ -856,13 +856,13 @@ dom_host_hit_test(void* user, alia_vec2f point, alia_platform_hit* out)
     alia_dom_node_id const node = static_cast<alia_dom_node_id>(result.node);
     if (kind == 1)
     {
-        out->kind = ALIA_PLATFORM_HIT_ELEMENT;
+        out->kind = ALIA_NATIVE_HIT_ELEMENT;
         out->element
             = alia_dom_driver_element_for_node(host->config.driver, node);
     }
     else if (kind == 2)
     {
-        out->kind = ALIA_PLATFORM_HIT_SURFACE;
+        out->kind = ALIA_NATIVE_HIT_SURFACE;
         out->surface
             = alia_dom_driver_surface_for_node(host->config.driver, node);
         out->surface_point = {result.x * host->scale, result.y * host->scale};
@@ -1473,9 +1473,9 @@ alia_web_dom_host_run(
 
         alia_dom_driver_attach(config->driver, config->ui);
 
-        // Extend the driver's platform ops with what only the browser can
+        // Extend the driver's native ops with what only the browser can
         // provide.
-        alia_platform_ops ops = alia_dom_driver_platform_ops(config->driver);
+        alia_native_ops ops = alia_dom_driver_native_ops(config->driver);
         ops.sync = dom_host_sync;
         ops.hit_test = dom_host_hit_test;
         ops.set_cursor = dom_host_set_cursor;
@@ -1484,26 +1484,26 @@ alia_web_dom_host_run(
         // forward to them through the host.
         ops.get_scrollbar_gutter = [](void* user, unsigned axis) {
             auto* h = static_cast<alia_web_dom_host*>(user);
-            alia_platform_ops const driver_ops
-                = alia_dom_driver_platform_ops(h->config.driver);
+            alia_native_ops const driver_ops
+                = alia_dom_driver_native_ops(h->config.driver);
             return driver_ops.get_scrollbar_gutter(driver_ops.user, axis);
         };
         ops.get_scroll_offset = [](void* user, alia_element_id id) {
             auto* h = static_cast<alia_web_dom_host*>(user);
-            alia_platform_ops const driver_ops
-                = alia_dom_driver_platform_ops(h->config.driver);
+            alia_native_ops const driver_ops
+                = alia_dom_driver_native_ops(h->config.driver);
             return driver_ops.get_scroll_offset(driver_ops.user, id);
         };
         ops.set_scroll_offset
             = [](void* user, alia_element_id id, alia_vec2f offset) {
                   auto* h = static_cast<alia_web_dom_host*>(user);
-                  alia_platform_ops const driver_ops
-                      = alia_dom_driver_platform_ops(h->config.driver);
+                  alia_native_ops const driver_ops
+                      = alia_dom_driver_native_ops(h->config.driver);
                   driver_ops.set_scroll_offset(driver_ops.user, id, offset);
                   // Apply the new offset on the next frame.
                   alia_ui_mark_dirty(h->config.ui);
               };
-        alia_ui_system_set_platform_ops(config->ui, &ops);
+        alia_ui_system_set_native_ops(config->ui, &ops);
 
         // If a GPU renderer is attached, wrap it so that GPU surfaces are
         // drawn into their canvases.

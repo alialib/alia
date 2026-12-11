@@ -15,7 +15,7 @@
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/input_processing.h>
 #include <alia/abi/ui/system/memory.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/impl/events.hpp>
@@ -170,10 +170,10 @@ struct display_test_rig : alia::test::ui_system_rig
     void
     use_native_root(alia_surface_caps_t caps)
     {
-        alia_platform_ops ops = alia_platform_ops_default();
+        alia_native_ops ops = alia_native_ops_default();
         ops.root_surface_kind = ALIA_SURFACE_KIND_NATIVE;
         ops.native_surface_caps = caps;
-        alia_ui_system_set_platform_ops(ui, &ops);
+        alia_ui_system_set_native_ops(ui, &ops);
     }
 
     void
@@ -1194,16 +1194,16 @@ TEST_CASE("display list: GPU surfaces are inlined on GPU surfaces")
 
 namespace {
 
-// platform hit tester that reports whatever the test tells it to
-struct scripted_platform
+// native hit tester that reports whatever the test tells it to
+struct scripted_native_layer
 {
-    alia_platform_hit next{};
+    alia_native_hit next{};
     int calls = 0;
 
     static void
-    hit_test(void* user, alia_vec2f /*point*/, alia_platform_hit* out)
+    hit_test(void* user, alia_vec2f /*point*/, alia_native_hit* out)
     {
-        auto* self = static_cast<scripted_platform*>(user);
+        auto* self = static_cast<scripted_native_layer*>(user);
         ++self->calls;
         *out = self->next;
     }
@@ -1211,7 +1211,7 @@ struct scripted_platform
 
 } // namespace
 
-TEST_CASE("display list: platform hit test results")
+TEST_CASE("display list: native hit test results")
 {
     alia_instance_id surface_id = ALIA_INSTANCE_ID_NONE;
     alia_element_id native_element = ALIA_ELEMENT_ID_NONE;
@@ -1235,31 +1235,31 @@ TEST_CASE("display list: platform hit test results")
         alia_geometry_pop_surface(ctx);
     });
 
-    scripted_platform platform;
-    alia_platform_ops ops = alia_platform_ops_default();
+    scripted_native_layer native_layer;
+    alia_native_ops ops = alia_native_ops_default();
     ops.root_surface_kind = ALIA_SURFACE_KIND_NATIVE;
-    ops.native_surface_caps = ALIA_SURFACE_CAP_PLATFORM_HIT_TEST;
-    ops.hit_test = scripted_platform::hit_test;
-    ops.user = &platform;
-    alia_ui_system_set_platform_ops(rig.ui, &ops);
+    ops.native_surface_caps = ALIA_SURFACE_CAP_NATIVE_HIT_TEST;
+    ops.hit_test = scripted_native_layer::hit_test;
+    ops.user = &native_layer;
+    alia_ui_system_set_native_ops(rig.ui, &ops);
     rig.update_and_render();
 
-    // The platform's answer wins, even where the core would disagree.
-    platform.next.kind = ALIA_PLATFORM_HIT_ELEMENT;
-    platform.next.element = native_element;
+    // The native layer's answer wins, even where the core would disagree.
+    native_layer.next.kind = ALIA_NATIVE_HIT_ELEMENT;
+    native_layer.next.element = native_element;
     CHECK(alia_element_id_equal(rig.hit({300.f, 10.f}), native_element));
-    CHECK(platform.calls > 0);
+    CHECK(native_layer.calls > 0);
 
     // For a GPU surface, the core resolves the point within the surface.
-    platform.next = {};
-    platform.next.kind = ALIA_PLATFORM_HIT_SURFACE;
-    platform.next.surface = surface_id;
-    platform.next.surface_point = {25.f, 25.f};
+    native_layer.next = {};
+    native_layer.next.kind = ALIA_NATIVE_HIT_SURFACE;
+    native_layer.next.surface = surface_id;
+    native_layer.next.surface_point = {25.f, 25.f};
     CHECK(alia_element_id_equal(rig.hit({0.f, 0.f}), gpu_element));
-    platform.next.surface_point = {5.f, 5.f};
+    native_layer.next.surface_point = {5.f, 5.f};
     CHECK(!alia_element_id_is_valid(rig.hit({0.f, 0.f})));
 
-    platform.next = {};
+    native_layer.next = {};
     CHECK(!alia_element_id_is_valid(rig.hit({125.f, 125.f})));
 }
 
@@ -1375,7 +1375,7 @@ TEST_CASE("display list: survives idle memory release")
     CHECK(alia_element_id_equal(rig.hit({60.f, 60.f}), target));
 }
 
-TEST_CASE("display list: platforms are synced according to their sync flags")
+TEST_CASE("display list: native layers are synced per their sync flags")
 {
     alia_element_id element = ALIA_ELEMENT_ID_NONE;
     display_test_rig rig({200, 200}, [&](alia_ui_context* ctx) {
@@ -1387,20 +1387,20 @@ TEST_CASE("display list: platforms are synced according to their sync flags")
         leaf(ctx, element, {{50.f, 50.f}, {100.f, 100.f}});
     });
 
-    // flags of each display list that the platform was synced with
+    // flags of each display list that the native layer was synced with
     std::vector<uint32_t> synced;
     auto const sync = [](void* user, alia_display_list const* list) {
         static_cast<std::vector<uint32_t>*>(user)->push_back(list->flags);
     };
 
-    alia_platform_ops ops = alia_platform_ops_default();
+    alia_native_ops ops = alia_native_ops_default();
     ops.sync = sync;
     ops.user = &synced;
 
-    SUBCASE("a platform that only needs elements is synced with every list")
+    SUBCASE("a native layer that only needs elements syncs with every list")
     {
         ops.sync_flags = 0;
-        alia_ui_system_set_platform_ops(rig.ui, &ops);
+        alia_ui_system_set_native_ops(rig.ui, &ops);
         rig.update_and_render();
         synced.clear();
 
@@ -1413,10 +1413,10 @@ TEST_CASE("display list: platforms are synced according to their sync flags")
         CHECK((synced[1] & ALIA_OUTPUT_DRAW) != 0);
     }
 
-    SUBCASE("a platform that needs draw commands only gets drawn lists")
+    SUBCASE("a native layer that needs draw commands only gets drawn lists")
     {
         ops.sync_flags = ALIA_OUTPUT_DRAW;
-        alia_ui_system_set_platform_ops(rig.ui, &ops);
+        alia_ui_system_set_native_ops(rig.ui, &ops);
         rig.update_and_render();
         synced.clear();
 

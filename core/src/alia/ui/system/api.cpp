@@ -11,7 +11,7 @@
 #include <alia/abi/ui/layout/system.h>
 #include <alia/abi/ui/styling/palette_generation.h>
 #include <alia/abi/ui/system/memory.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/kernel/flow/dispatch.h>
 #include <alia/kernel/timing.h>
@@ -92,7 +92,7 @@ alia_ui_system_init(
     ui->surface_size = surface_size;
 
     ui->next_material_id = ALIA_BUILTIN_MATERIAL_COUNT;
-    ui->platform = alia_platform_ops_default();
+    ui->native_ops = alia_native_ops_default();
     alia::init_display_system(*ui);
 
     // Reserve typeface ID 0 as the "invalid" sentinel so registered IDs map
@@ -274,28 +274,27 @@ alia_ui_set_style_var(alia_ui_system* ui, uint8_t index, float value)
     alia_kernel_mark_dirty(&ui->kernel);
 }
 
-alia_platform_ops
-alia_platform_ops_default(void)
+alia_native_ops
+alia_native_ops_default(void)
 {
-    alia_platform_ops ops{};
+    alia_native_ops ops{};
     ops.root_surface_kind = ALIA_SURFACE_KIND_GPU;
     return ops;
 }
 
 void
-alia_ui_system_set_platform_ops(
-    alia_ui_system* ui, alia_platform_ops const* ops)
+alia_ui_system_set_native_ops(alia_ui_system* ui, alia_native_ops const* ops)
 {
     ALIA_ASSERT(ui);
-    ui->platform = ops ? *ops : alia_platform_ops_default();
+    ui->native_ops = ops ? *ops : alia_native_ops_default();
     ui->kernel.dirty = true;
 }
 
-alia_platform_ops const*
-alia_ui_system_get_platform_ops(alia_ui_system const* ui)
+alia_native_ops const*
+alia_ui_system_get_native_ops(alia_ui_system const* ui)
 {
     ALIA_ASSERT(ui);
-    return &ui->platform;
+    return &ui->native_ops;
 }
 
 void

@@ -15,7 +15,7 @@
 #include <alia/abi/ui/library.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/input_processing.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/abi/ui/text.h>
@@ -864,10 +864,10 @@ TEST_CASE(
         bool const native = (alia_geometry_get_surface_caps(ctx)
                              & ALIA_SURFACE_CAP_NATIVE_SCROLL)
                          != 0;
-        alia_platform_ops const* platform
-            = alia_ui_system_get_platform_ops(alia_ctx_system(ctx));
+        alia_native_ops const* native_ops
+            = alia_ui_system_get_native_ops(alia_ctx_system(ctx));
         alia_vec2f const offset
-            = platform->get_scroll_offset(platform->user, scroll_id);
+            = native_ops->get_scroll_offset(native_ops->user, scroll_id);
         alia::test::push_scroll_scope(
             ctx,
             scroll_id,
@@ -922,9 +922,9 @@ TEST_CASE(
     CHECK(alia_element_id_equal(rig.ui->input.hot_element, target));
 
     // The core's own view of the element agrees with the DOM.
-    alia_platform_ops core_only = alia_dom_driver_platform_ops(rig.driver);
+    alia_native_ops core_only = alia_dom_driver_native_ops(rig.driver);
     core_only.sync = nullptr;
-    alia_ui_system_set_platform_ops(rig.ui, &core_only);
+    alia_ui_system_set_native_ops(rig.ui, &core_only);
     alia_ui_build_display_list(rig.ui, ALIA_OUTPUT_ELEMENTS);
     alia_mouse_hit_test_result result{};
     alia_ui_mouse_hit_test(rig.ui, 40.f, 95.f, &result);
@@ -1035,7 +1035,7 @@ TEST_CASE("DOM driver embeds GPU surfaces and the core hit-tests them")
     CHECK(alia_dom_driver_node_for_element(rig.driver, gpu_target) == 0);
     CHECK(alia_dom_driver_node_for_element(rig.driver, dom_target) != 0);
 
-    // Pointing into the surface goes through the platform (which finds the
+    // Pointing into the surface goes through the native layer (which finds the
     // surface) and then the core (which finds the element).
     rig.pointer_move(165.f, 135.f);
     rig.step_frame();

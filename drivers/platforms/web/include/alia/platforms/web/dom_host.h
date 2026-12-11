@@ -81,7 +81,7 @@ alia_web_dom_host_flush_ops(alia_web_dom_host* host);
 void
 alia_web_dom_host_request_frame(alia_web_dom_host* host);
 
-// Mount on `config->root_selector`, install the platform ops and the DOM
+// Mount on `config->root_selector`, install the native ops and the DOM
 // input/scroll/resize listeners, perform an initial sync, and schedule the
 // first frame. If a GPU renderer is attached to the UI system at this point,
 // the host takes care of drawing GPU surfaces into their canvases.

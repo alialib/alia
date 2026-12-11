@@ -12,7 +12,7 @@
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/types.h>
 #include <alia/abi/ui/system/api.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/text.h>
 
 #include <stddef.h>
@@ -213,18 +213,18 @@ alia_dom_driver*
 alia_dom_driver_init(void* object_storage);
 
 // Attach the driver to `ui`. This installs the driver as the renderer for
-// native surfaces, and it installs `alia_dom_driver_platform_ops` as the
-// platform ops. Hosts that provide more of the platform (e.g., hit testing or
-// cursors) can install an extended copy of those ops afterward.
+// native surfaces, and it installs `alia_dom_driver_native_ops` as the
+// native ops. Hosts that provide more of the native layer (e.g., hit testing
+// or cursors) can install an extended copy of those ops afterward.
 void
 alia_dom_driver_attach(alia_dom_driver* driver, alia_ui_system* ui);
 
-// Get platform ops that implement the DOM driver's part of the platform
-// interface: a native root surface with native scrolling and platform hit
-// testing, scroll offsets, scrollbar gutters, and synchronization of the DOM
-// nodes. `hit_test` and `set_cursor` are left NULL for the host to fill in.
-alia_platform_ops
-alia_dom_driver_platform_ops(alia_dom_driver* driver);
+// Get native ops that implement the DOM driver's part of the native layer: a
+// native root surface with native scrolling and native hit testing, scroll
+// offsets, scrollbar gutters, and synchronization of the DOM nodes. `hit_test`
+// and `set_cursor` are left NULL for the host to fill in.
+alia_native_ops
+alia_dom_driver_native_ops(alia_dom_driver* driver);
 
 void
 alia_dom_driver_destroy(alia_dom_driver* driver);
@@ -232,7 +232,7 @@ alia_dom_driver_destroy(alia_dom_driver* driver);
 // Bring the DOM nodes up to date with the native root surface of `list`. Do
 // nothing if `list` was already applied. `list` must include draw commands,
 // since the driver realizes elements and paint in the same DOM tree. (The
-// driver's platform ops ask for that through `sync_flags`.)
+// driver's native ops ask for that through `sync_flags`.)
 void
 alia_dom_driver_update(alia_dom_driver* driver, alia_display_list const* list);
 

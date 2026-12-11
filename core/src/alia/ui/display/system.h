@@ -68,7 +68,7 @@ init_display_system(alia_ui_system& ui);
 // Build a display list into the appropriate buffer and return it. `flags` is
 // a set of ALIA_OUTPUT_* flags. If the display list includes draw commands,
 // this also applies the cursor that the output pass requested and synchronizes
-// the platform.
+// the native layer.
 alia_display_list const&
 build_display_list(alia_ui_system& ui, alia_output_flags_t flags);
 

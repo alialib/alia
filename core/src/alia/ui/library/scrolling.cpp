@@ -19,7 +19,7 @@
 #include <alia/abi/ui/layout/utilities.h>
 #include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/impl/base/arena.hpp>
 #include <alia/impl/base/stack.hpp>
 #include <alia/impl/events.hpp>
@@ -37,7 +37,7 @@
 // whether it's along the region's edge), and a region doesn't know whether
 // the app draws scrollbars for it at all. The only things that a region knows
 // about scrollbars are how much room to set aside for them (which is part of
-// its layout) and whether to ask the platform to show its own.
+// its layout) and whether to ask the native layer to show its own.
 //
 // Positions and lengths are in physical pixels throughout, except for the
 // public configuration structures, which are in logical pixels (like styles).
@@ -481,12 +481,12 @@ alia_scroll_to(
     axis_of(state->offset, axis) = clamp_offset(*state, axis, offset);
     if (state->native)
     {
-        alia_platform_ops const* platform
-            = alia_ui_system_get_platform_ops(alia_ctx_system(ctx));
-        if (platform->set_scroll_offset)
+        alia_native_ops const* native_ops
+            = alia_ui_system_get_native_ops(alia_ctx_system(ctx));
+        if (native_ops->set_scroll_offset)
         {
-            platform->set_scroll_offset(
-                platform->user, state->id, state->offset);
+            native_ops->set_scroll_offset(
+                native_ops->user, state->id, state->offset);
         }
     }
 }
@@ -516,14 +516,14 @@ alia_scroll_region_begin(
 
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
 
-    // On surfaces with native scrolling, the platform owns the offset (and
+    // On surfaces with native scrolling, the native layer owns the offset (and
     // handles scroll input).
     bool const native = (alia_geometry_get_surface_caps(ctx)
                          & ALIA_SURFACE_CAP_NATIVE_SCROLL)
                      != 0;
-    bool const platform_scrollbars = native && config->platform_scrollbars;
-    alia_platform_ops const* platform
-        = alia_ui_system_get_platform_ops(alia_ctx_system(ctx));
+    bool const native_scrollbars = native && config->native_scrollbars;
+    alia_native_ops const* native_ops
+        = alia_ui_system_get_native_ops(alia_ctx_system(ctx));
 
     static alia_scroll_view_flags_t const scroll_axes
         = ALIA_SCROLL_VIEW_X | ALIA_SCROLL_VIEW_Y;
@@ -533,18 +533,18 @@ alia_scroll_region_begin(
     data->minimum_length = alia_px(ctx, config->minimum_length);
     for (unsigned axis = 0; axis != 2; ++axis)
     {
-        if (!platform_scrollbars)
+        if (!native_scrollbars)
             data->gutter[axis] = alia_px(ctx, config->gutter);
-        else if (platform->get_scrollbar_gutter)
+        else if (native_ops->get_scrollbar_gutter)
             data->gutter[axis]
-                = platform->get_scrollbar_gutter(platform->user, axis);
+                = native_ops->get_scrollbar_gutter(native_ops->user, axis);
         else
             data->gutter[axis] = 0.f;
     }
 
     state->id = id;
     state->native = native;
-    state->platform_scrollbars = platform_scrollbars;
+    state->native_scrollbars = native_scrollbars;
 
     if (is_refresh_event(*ctx))
     {
@@ -574,10 +574,10 @@ alia_scroll_region_begin(
 
     if (native)
     {
-        // The platform owns the offset, so just track it.
+        // The native layer owns the offset, so just track it.
         alia_vec2f const offset
-            = platform->get_scroll_offset
-                ? platform->get_scroll_offset(platform->user, id)
+            = native_ops->get_scroll_offset
+                ? native_ops->get_scroll_offset(native_ops->user, id)
                 : alia_vec2f{0.f, 0.f};
         for (unsigned axis = 0; axis != 2; ++axis)
         {
@@ -634,7 +634,8 @@ alia_scroll_region_begin(
     // local coordinates are shifted so that `(0, 0)` is the top-left corner of
     // the content, scrolled by the offset. This doesn't go through the public
     // clip and translation scopes, since the SCROLL scope does both itself
-    // (and when the platform scrolls natively, it applies the offset).
+    // (and when the region scrolls natively, the native layer applies the
+    // offset).
     alia_geometry_context& g = *alia_ctx_geometry(ctx);
     scope.saved_offset = g.offset;
     scope.saved_clip = g.clip;
@@ -653,7 +654,7 @@ alia_scroll_region_begin(
             state->offset,
             scrollable_axes,
             native,
-            platform_scrollbars ? config->platform_scrollbars : nullptr);
+            native_scrollbars ? config->native_scrollbars : nullptr);
     }
     g.offset += state->viewport.min - state->offset;
     return state;
@@ -723,7 +724,7 @@ alia_scrollbar_do(
 
     if (is_refresh_event(*ctx))
         return false;
-    if (!can_scroll(*state, axis) || state->platform_scrollbars)
+    if (!can_scroll(*state, axis) || state->native_scrollbars)
         return false;
 
     scrollbar_geometry const g
@@ -1036,7 +1037,7 @@ alia_scrollbar_style_generate(
     alia_style_seeds const s = seeds ? *seeds : alia_style_seeds_default();
     *out = alia_scrollbar_style{};
 
-    out->platform_scrollbars = true;
+    out->native_scrollbars = true;
     out->overlay = false;
     out->auto_hide = false;
 
@@ -1086,7 +1087,7 @@ alia_scrollbar_style_resolve(
         return alia_responsive_color_program_resolve_states(
             palette, vars, style->steps, &color);
     };
-    out->platform_scrollbars = style->platform_scrollbars;
+    out->native_scrollbars = style->native_scrollbars;
     out->overlay = style->overlay;
     out->auto_hide = style->auto_hide;
     out->track = resolve(style->track);
@@ -1129,18 +1130,18 @@ alia_scroll_view_begin(
     if (!style)
         style = alia_scrollbar_style_resolved_active(ctx);
 
-    // If the style leaves scrollbars to the platform (and the platform
+    // If the style leaves scrollbars to the native layer (and the region
     // scrolls natively), they get the rest colors that drawn ones would have.
-    alia_scrollbar_colors platform_scrollbars = {};
-    bool const use_platform_scrollbars
-        = style->platform_scrollbars
+    alia_scrollbar_colors native_scrollbars = {};
+    bool const use_native_scrollbars
+        = style->native_scrollbars
        && (alia_geometry_get_surface_caps(ctx)
            & ALIA_SURFACE_CAP_NATIVE_SCROLL)
               != 0;
-    if (use_platform_scrollbars)
+    if (use_native_scrollbars)
     {
-        platform_scrollbars.thumb = style->thumb.rest;
-        platform_scrollbars.track = style->track.rest;
+        native_scrollbars.thumb = style->thumb.rest;
+        native_scrollbars.track = style->track.rest;
     }
 
     alia_scroll_region_config const config = {
@@ -1149,8 +1150,8 @@ alia_scroll_view_begin(
         .minimum_length = style->minimum_thumb_length,
         .line_size = style->line_size,
         .scroll_sensitivity = style->scroll_sensitivity,
-        .platform_scrollbars
-        = use_platform_scrollbars ? &platform_scrollbars : nullptr,
+        .native_scrollbars
+        = use_native_scrollbars ? &native_scrollbars : nullptr,
     };
     alia_scroll_state* state
         = alia_scroll_region_begin(ctx, layout_flags, &config, nullptr);

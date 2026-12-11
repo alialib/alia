@@ -46,7 +46,7 @@ typedef struct alia_text_engine
     alia_text_engine_vtable const* vtable;
     // kinds of surfaces that the engine can draw text on (e.g., GPU surfaces
     // for an engine that draws glyph quads, or native surfaces for one that
-    // hands text to the platform)
+    // hands text to the native layer)
     alia_surface_kind_mask surface_kinds;
 } alia_text_engine;
 

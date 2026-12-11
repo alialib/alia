@@ -11,7 +11,7 @@
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/styling/context_api.h>
 #include <alia/abi/ui/system/api.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/abi/ui/text.h>
 #include <alia/impl/events.hpp>
@@ -445,9 +445,9 @@ TEST_CASE("text: each kind of surface has its own default font")
         after_font = active_typeface(ctx);
     });
 
-    alia_platform_ops ops = alia_platform_ops_default();
+    alia_native_ops ops = alia_native_ops_default();
     ops.root_surface_kind = ALIA_SURFACE_KIND_NATIVE;
-    alia_ui_system_set_platform_ops(rig.ui, &ops);
+    alia_ui_system_set_native_ops(rig.ui, &ops);
 
     alia_typeface_id const dom_typeface
         = alia_register_typeface(rig.ui, &dom_engine.base, nullptr);
@@ -540,9 +540,9 @@ TEST_CASE("text: only surfaces of a different kind reset the active font")
         alia_font_pop(ctx);
     });
 
-    alia_platform_ops ops = alia_platform_ops_default();
+    alia_native_ops ops = alia_native_ops_default();
     ops.root_surface_kind = ALIA_SURFACE_KIND_NATIVE;
-    alia_ui_system_set_platform_ops(rig.ui, &ops);
+    alia_ui_system_set_native_ops(rig.ui, &ops);
 
     dom_a = alia_register_typeface(rig.ui, &dom_engine.base, nullptr);
     dom_b = alia_register_typeface(rig.ui, &dom_engine.base, nullptr);
@@ -605,9 +605,9 @@ TEST_CASE("text: standard icons use the glyph for each kind of surface")
         alia_geometry_pop_surface(ctx);
     });
 
-    alia_platform_ops ops = alia_platform_ops_default();
+    alia_native_ops ops = alia_native_ops_default();
     ops.root_surface_kind = ALIA_SURFACE_KIND_NATIVE;
-    alia_ui_system_set_platform_ops(rig.ui, &ops);
+    alia_ui_system_set_native_ops(rig.ui, &ops);
 
     alia_typeface_id const dom_typeface
         = alia_register_typeface(rig.ui, &dom_engine.base, nullptr);

@@ -16,8 +16,8 @@ enum
 {
     // a surface that's drawn by a GPU renderer and hit-tested by the core
     ALIA_SURFACE_KIND_GPU = 0,
-    // a surface that's drawn and (optionally) hit-tested by the platform's
-    // native UI (e.g., the DOM)
+    // a surface that's drawn and (optionally) hit-tested by native UI (e.g.,
+    // the DOM)
     ALIA_SURFACE_KIND_NATIVE = 1,
     ALIA_SURFACE_KIND_COUNT = 2,
 };
@@ -37,13 +37,13 @@ typedef uint32_t alia_surface_caps_t;
 
 enum
 {
-    // The platform implements scroll containers natively. Scroll views on
-    // such a surface don't draw scrollbars or handle scroll input themselves,
-    // and their offsets are owned by the platform.
+    // The native layer implements scroll containers. Scroll views on such a
+    // surface don't draw scrollbars or handle scroll input themselves, and
+    // their offsets are owned by the native layer.
     ALIA_SURFACE_CAP_NATIVE_SCROLL = 1u << 0,
-    // The platform hit-tests pointer input on this surface (e.g., through DOM
-    // nodes that it creates for the surface's elements).
-    ALIA_SURFACE_CAP_PLATFORM_HIT_TEST = 1u << 1,
+    // The native layer hit-tests pointer input on this surface (e.g., through
+    // DOM nodes that it creates for the surface's elements).
+    ALIA_SURFACE_CAP_NATIVE_HIT_TEST = 1u << 1,
 };
 
 ALIA_EXTERN_C_END

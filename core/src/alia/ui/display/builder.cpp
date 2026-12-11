@@ -429,7 +429,7 @@ builder_push_scroll(
     alia_vec2f offset,
     uint8_t scrollable_axes,
     bool native,
-    alia_scrollbar_colors const* platform_scrollbars)
+    alia_scrollbar_colors const* native_scrollbars)
 {
     alia_display_scope& scope = append_scope(r, ALIA_SCOPE_KIND_SCROLL);
     alia_scope_index const index = r.current_scope;
@@ -446,10 +446,10 @@ builder_push_scroll(
             .scope = index,
             .scrollable_axes = scrollable_axes,
             .native = static_cast<uint8_t>(native ? 1 : 0),
-            .platform_scrollbars
-            = static_cast<uint8_t>(native && platform_scrollbars ? 1 : 0),
-            .scrollbar_colors = native && platform_scrollbars
-                                  ? *platform_scrollbars
+            .native_scrollbars
+            = static_cast<uint8_t>(native && native_scrollbars ? 1 : 0),
+            .scrollbar_colors = native && native_scrollbars
+                                  ? *native_scrollbars
                                   : alia_scrollbar_colors{},
         });
 

@@ -163,7 +163,7 @@ TEST_CASE("scroll view: a scrollbar can come before its region")
                .minimum_length = 20.f,
                .line_size = 40.f,
                .scroll_sensitivity = 1.f,
-               .platform_scrollbars = nullptr};
+               .native_scrollbars = nullptr};
         alia_scroll_region_begin(ctx, ALIA_GROW, &region, state);
         fixed_leaf(ctx, {100.f, 1000.f});
         alia_scroll_region_end(ctx);
@@ -193,7 +193,7 @@ TEST_CASE("scroll view: arrow buttons scroll by lines")
                .minimum_length = 20.f,
                .line_size = 40.f,
                .scroll_sensitivity = 1.f,
-               .platform_scrollbars = nullptr};
+               .native_scrollbars = nullptr};
         alia_scroll_state* state
             = alia_scroll_region_begin(ctx, ALIA_GROW, &region, nullptr);
         fixed_leaf(ctx, {100.f, 1000.f});
@@ -265,7 +265,7 @@ TEST_CASE("scroll view: scrollbars can hide while idle")
                .minimum_length = 20.f,
                .line_size = 40.f,
                .scroll_sensitivity = 1.f,
-               .platform_scrollbars = nullptr};
+               .native_scrollbars = nullptr};
         alia_scroll_state* state
             = alia_scroll_region_begin(ctx, ALIA_GROW, &region, nullptr);
         fixed_leaf(ctx, {100.f, 1000.f});

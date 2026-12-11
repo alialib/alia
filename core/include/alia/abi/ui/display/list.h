@@ -163,7 +163,7 @@ typedef struct alia_display_clip
     alia_scope_index scope;
 } alia_display_clip;
 
-// colors that the platform should give the scrollbars of a native scroll
+// colors that the native layer should give the scrollbars of a native scroll
 // container
 typedef struct alia_scrollbar_colors
 {
@@ -186,12 +186,12 @@ typedef struct alia_display_scroll
     alia_scope_index scope;
     // bit 0 = X scrollable, bit 1 = Y scrollable
     uint8_t scrollable_axes;
-    // whether the platform scrolls this container natively
+    // whether the native layer scrolls this container
     uint8_t native;
-    // whether the platform shows its own scrollbars for this container (which
-    // is only possible for native containers) - If not, they're hidden.
-    uint8_t platform_scrollbars;
-    // colors for the platform's scrollbars (if it shows them)
+    // whether the native layer shows its own scrollbars for this container
+    // (which is only possible for native containers) - If not, they're hidden.
+    uint8_t native_scrollbars;
+    // colors for the native layer's scrollbars (if it shows them)
     alia_scrollbar_colors scrollbar_colors;
 } alia_display_scroll;
 

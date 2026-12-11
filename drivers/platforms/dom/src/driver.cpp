@@ -6,7 +6,7 @@
 #include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/drawing/text_runs.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/renderer.h>
 
 #include <algorithm>
@@ -561,7 +561,7 @@ sync_scroll_config(
 {
     uint8_t const scrollable_axes
         = static_cast<uint8_t>(scroll.scrollable_axes);
-    bool const show_scrollbars = scroll.platform_scrollbars != 0;
+    bool const show_scrollbars = scroll.native_scrollbars != 0;
     if (!node.has_scroll_config || node.scrollable_axes != scrollable_axes
         || !vec2f_equal(node.scroll_content_size, scroll.content_size)
         || node.show_scrollbars != show_scrollbars
@@ -1193,7 +1193,7 @@ present_scroll_scope(
     // along a scrollable axis whenever the content overflows the viewport
     // along it.)
     alia_box scroll_box = viewport_in_container;
-    if (scroll.platform_scrollbars != 0)
+    if (scroll.native_scrollbars != 0)
     {
         if ((scroll.scrollable_axes & 2) != 0
             && scroll.content_size.y > scroll.viewport.size.y)
@@ -1495,14 +1495,14 @@ alia_dom_driver_init(void* object_storage)
     return driver;
 }
 
-alia_platform_ops
-alia_dom_driver_platform_ops(alia_dom_driver* driver)
+alia_native_ops
+alia_dom_driver_native_ops(alia_dom_driver* driver)
 {
     ALIA_ASSERT(driver);
-    alia_platform_ops ops = alia_platform_ops_default();
+    alia_native_ops ops = alia_native_ops_default();
     ops.root_surface_kind = ALIA_SURFACE_KIND_NATIVE;
     ops.native_surface_caps
-        = ALIA_SURFACE_CAP_NATIVE_SCROLL | ALIA_SURFACE_CAP_PLATFORM_HIT_TEST;
+        = ALIA_SURFACE_CAP_NATIVE_SCROLL | ALIA_SURFACE_CAP_NATIVE_HIT_TEST;
     ops.sync_flags = ALIA_OUTPUT_DRAW;
     ops.sync = dom_sync;
     ops.get_scrollbar_gutter = dom_get_scrollbar_gutter;
@@ -1519,8 +1519,8 @@ alia_dom_driver_attach(alia_dom_driver* driver, alia_ui_system* ui)
     ALIA_ASSERT(ui);
     driver->ui = ui;
 
-    alia_platform_ops const platform = alia_dom_driver_platform_ops(driver);
-    alia_ui_system_set_platform_ops(ui, &platform);
+    alia_native_ops const native = alia_dom_driver_native_ops(driver);
+    alia_ui_system_set_native_ops(ui, &native);
 
     alia_renderer_ops renderer{};
     renderer.render = dom_render;
@@ -1535,7 +1535,7 @@ alia_dom_driver_destroy(alia_dom_driver* driver)
         return;
     if (driver->ui)
     {
-        alia_ui_system_set_platform_ops(driver->ui, nullptr);
+        alia_ui_system_set_native_ops(driver->ui, nullptr);
         alia_ui_system_set_renderer(
             driver->ui, ALIA_SURFACE_KIND_NATIVE, nullptr);
         driver->ui = nullptr;

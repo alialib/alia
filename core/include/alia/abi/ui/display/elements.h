@@ -60,9 +60,10 @@ alia_element_box_region(
     alia_region_flags_t flags);
 
 // The following functions hit-test a point against the latest display list.
-// Points and boxes are in root surface coordinates. If the platform provides
-// its own hit testing, the platform decides what's under the point, and the
-// core only resolves points that land on surfaces it hit-tests itself.
+// Points and boxes are in root surface coordinates. If the native layer
+// provides its own hit testing, the native layer decides what's under the
+// point, and the core only resolves points that land on surfaces it hit-tests
+// itself.
 
 bool
 alia_ui_hit_test(

@@ -367,9 +367,9 @@ gallery_snap_hue(float degrees)
 // the ways that the gallery can show scrollbars
 enum gallery_scrollbar_mode
 {
-    // the platform's own (where it scrolls natively) or drawn ones
-    GALLERY_SCROLLBARS_PLATFORM,
-    // drawn ones in gutters, even where the platform scrolls natively
+    // the native layer's own (where it scrolls natively) or drawn ones
+    GALLERY_SCROLLBARS_NATIVE,
+    // drawn ones in gutters, even where the region scrolls natively
     GALLERY_SCROLLBARS_DRAWN,
     // drawn ones with arrow buttons
     GALLERY_SCROLLBARS_ARROWS,
@@ -381,7 +381,7 @@ enum gallery_scrollbar_mode
 void
 apply_gallery_scrollbar_mode(alia_scrollbar_style& style, int mode)
 {
-    style.platform_scrollbars = mode == GALLERY_SCROLLBARS_PLATFORM;
+    style.native_scrollbars = mode == GALLERY_SCROLLBARS_NATIVE;
     style.overlay = mode == GALLERY_SCROLLBARS_OVERLAY;
     style.auto_hide = mode == GALLERY_SCROLLBARS_OVERLAY;
     style.button_length
@@ -425,7 +425,7 @@ do_controls(
     radio_button(ctx, typography, 1, "Source Sans 3");
 
     do_subheading(ctx, "Scrollbars");
-    radio_button(ctx, scrollbars, GALLERY_SCROLLBARS_PLATFORM, "Platform");
+    radio_button(ctx, scrollbars, GALLERY_SCROLLBARS_NATIVE, "Native");
     radio_button(ctx, scrollbars, GALLERY_SCROLLBARS_DRAWN, "Drawn");
     radio_button(ctx, scrollbars, GALLERY_SCROLLBARS_ARROWS, "Drawn, arrows");
     radio_button(ctx, scrollbars, GALLERY_SCROLLBARS_OVERLAY, "Overlay");
@@ -1162,7 +1162,7 @@ the_demo(ui_context ctx)
     auto magnification = use_state(ctx, 1.f);
     auto typography = use_state(ctx, 0);
     apply_gallery_typeface(read_signal(typography));
-    auto scrollbars = use_state(ctx, int(GALLERY_SCROLLBARS_PLATFORM));
+    auto scrollbars = use_state(ctx, int(GALLERY_SCROLLBARS_NATIVE));
     alia_scrollbar_style scrollbar_override;
     push_gallery_scrollbars(ctx, read_signal(scrollbars), scrollbar_override);
 

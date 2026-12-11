@@ -200,7 +200,7 @@ Goals:
   "Proposals" for how the core would know.)
 - **Capabilities belong to a surface**, not the platform: native scrolling
   (`ALIA_SURFACE_CAP_NATIVE_SCROLL`), platform hit testing
-  (`ALIA_SURFACE_CAP_PLATFORM_HIT_TEST`), and later native focus and native
+  (`ALIA_SURFACE_CAP_NATIVE_HIT_TEST`), and later native focus and native
   text input. Widgets query them with `alia_geometry_get_surface_caps`, so the
   same scroll view is native in a DOM surface and emulated in a canvas.
 

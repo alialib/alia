@@ -6,7 +6,7 @@
 #include <alia/abi/ui/events.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/system/memory.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/impl/events.hpp>
 #include <alia/kernel/flow/dispatch.h>
@@ -59,10 +59,10 @@ commit_pool(
 }
 
 alia_surface_caps_t
-root_surface_caps(alia_platform_ops const& platform)
+root_surface_caps(alia_native_ops const& native_ops)
 {
-    return platform.root_surface_kind == ALIA_SURFACE_KIND_NATIVE
-             ? platform.native_surface_caps
+    return native_ops.root_surface_kind == ALIA_SURFACE_KIND_NATIVE
+             ? native_ops.native_surface_caps
              : 0;
 }
 
@@ -144,7 +144,7 @@ build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
         flags |= ALIA_OUTPUT_ELEMENTS;
     bool const drawing = (flags & ALIA_OUTPUT_DRAW) != 0;
     // The record covers the whole build (including finishing the list and
-    // syncing the platform), not just the output event.
+    // syncing the native layer), not just the output event.
     pass_record_builder pass(ui, ALIA_PASS_KIND_OUTPUT);
     display_buffer& buffer
         = drawing ? ui.display.drawn : ui.display.elements_only;
@@ -168,8 +168,8 @@ build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
         builder,
         flags,
         alia_vec2i_to_vec2f(ui.surface_size),
-        ui.platform.root_surface_kind,
-        root_surface_caps(ui.platform));
+        ui.native_ops.root_surface_kind,
+        root_surface_caps(ui.native_ops));
 
     alia_output_context output = {
         .flags = builder.flags,
@@ -239,16 +239,16 @@ build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
         if (ui.input.current_cursor != resolved_cursor)
         {
             ui.input.current_cursor = resolved_cursor;
-            if (ui.platform.set_cursor)
-                ui.platform.set_cursor(ui.platform.user, resolved_cursor);
+            if (ui.native_ops.set_cursor)
+                ui.native_ops.set_cursor(ui.native_ops.user, resolved_cursor);
         }
     }
 
-    if (ui.platform.sync
-        && (buffer.list.flags & ui.platform.sync_flags)
-               == ui.platform.sync_flags)
+    if (ui.native_ops.sync
+        && (buffer.list.flags & ui.native_ops.sync_flags)
+               == ui.native_ops.sync_flags)
     {
-        ui.platform.sync(ui.platform.user, &buffer.list);
+        ui.native_ops.sync(ui.native_ops.user, &buffer.list);
     }
 
     return buffer.list;

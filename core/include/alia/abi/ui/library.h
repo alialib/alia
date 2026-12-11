@@ -509,11 +509,11 @@ typedef struct alia_scrollbar_style
     // step array for this style's color programs
     alia_color_program_step const* steps;
 
-    // whether to leave the scrollbars to the platform where it scrolls
-    // natively - If this is set, the platform draws them (with the rest
-    // colors of `thumb` and `track`), and the rest of this style only applies
-    // on surfaces that don't scroll natively.
-    bool platform_scrollbars;
+    // whether to leave the scrollbars to the native layer where the region
+    // scrolls natively - If this is set, the native layer draws them (with the
+    // rest colors of `thumb` and `track`), and the rest of this style only
+    // applies on surfaces that don't scroll natively.
+    bool native_scrollbars;
     // whether scrollbars are drawn over the edges of the content rather than
     // in gutters beside it
     bool overlay;
@@ -569,7 +569,7 @@ alia_scrollbar_style_generate(
 // scrollbar style, resolved for a palette scope (see `alia_scrollbar_style`)
 typedef struct alia_scrollbar_resolved_style
 {
-    bool platform_scrollbars;
+    bool native_scrollbars;
     bool overlay;
     bool auto_hide;
 
@@ -991,15 +991,15 @@ alia_swatch(
 // that has the state can scroll the region, even if it comes before the
 // region in the component tree.
 //
-// On surfaces where the platform scrolls natively (e.g., the DOM), the
-// platform owns the scroll offset and handles scroll input. Scrollbars can
-// either be left to the platform (in which case the app only chooses their
-// colors) or drawn by the app, as they are on other surfaces.
+// On surfaces that scroll natively (e.g., the DOM), the native layer owns the
+// scroll offset and handles scroll input. Scrollbars can either be left to the
+// native layer (in which case the app only chooses their colors) or drawn by
+// the app, as they are on other surfaces.
 //
 // The scrollbar style (`alia_scrollbar_style`) decides between those. If it
-// leaves scrollbars to the platform where it can, the platform also decides
-// whether they take room beside the content or float over it. Otherwise, the
-// style decides that too:
+// leaves scrollbars to the native layer where it can, the native layer also
+// decides whether they take room beside the content or float over it.
+// Otherwise, the style decides that too:
 //
 // - Gutter scrollbars sit beside the content, in room that the region sets
 //   aside for them (`alia_scroll_gutter_box`), in the background plane.
@@ -1057,11 +1057,10 @@ typedef struct alia_scroll_state
     // which axes can scroll (bit 0 = X, bit 1 = Y) - An axis can scroll when
     // scrolling is enabled along it and the content overflows the viewport.
     uint8_t scrollable;
-    // whether the platform scrolls the region natively (and so owns the
-    // offset)
+    // whether the native layer scrolls the region (and so owns the offset)
     bool native;
-    // whether the platform shows its own scrollbars for the region
-    bool platform_scrollbars;
+    // whether the native layer shows its own scrollbars for the region
+    bool native_scrollbars;
     // element ID of the region
     alia_element_id id;
 } alia_scroll_state;
@@ -1108,8 +1107,8 @@ alia_scroll_state*
 alia_use_scroll_state(alia_ui_context* ctx);
 
 // Scroll the region of `state` along `axis` so that its offset is `offset`
-// (clamped to the content). If the platform scrolls the region natively, this
-// asks the platform to scroll it.
+// (clamped to the content). If the region scrolls natively, this asks the
+// native layer to scroll it.
 void
 alia_scroll_to(
     alia_ui_context* ctx,
@@ -1126,8 +1125,8 @@ typedef struct alia_scroll_region_config
     alia_scroll_view_flags_t flags;
     // thickness of the gutter to set aside for each of the app's own
     // scrollbars - This is 0 for scrollbars that are drawn over the content
-    // or placed elsewhere. It's ignored when the platform shows its own
-    // scrollbars, since the platform decides their thickness.
+    // or placed elsewhere. It's ignored when the native layer shows its own
+    // scrollbars, since the native layer decides their thickness.
     float gutter;
     // minimum length of the viewport along a scrollable axis
     float minimum_length;
@@ -1135,11 +1134,11 @@ typedef struct alia_scroll_region_config
     float line_size;
     // multiplier applied to scroll input - The default is 1.
     float scroll_sensitivity;
-    // colors for the platform's own scrollbars - If this is set and the
-    // platform scrolls the region natively, the platform shows its own
-    // scrollbars with these colors. Otherwise, the platform's scrollbars are
-    // hidden, and the app is expected to draw its own.
-    alia_scrollbar_colors const* platform_scrollbars;
+    // colors for the native layer's own scrollbars - If this is set and the
+    // region scrolls natively, the native layer shows its own scrollbars with
+    // these colors. Otherwise, its scrollbars are hidden, and the app is
+    // expected to draw its own.
+    alia_scrollbar_colors const* native_scrollbars;
 } alia_scroll_region_config;
 
 // Begin a scroll region. `state` is the region's scroll state, or NULL for
@@ -1166,7 +1165,7 @@ alia_scroll_overlay_box(
 {
     alia_box const v = state->viewport;
     float const corner = (state->scrollable & (1u << (1 - axis))) != 0
-                           && !state->platform_scrollbars
+                           && !state->native_scrollbars
                              ? thickness
                              : 0.f;
     alia_box box;
@@ -1249,11 +1248,11 @@ typedef struct alia_scrollbar
 
 // Do a scrollbar that scrolls the region of `state` along `axis`, occupying
 // `box` (e.g., `alia_scroll_gutter_box(state, axis)` or
-// `alia_scroll_overlay_box(state, axis, thickness)`). Call this on every
-// pass. Return true if the scrollbar should be painted now (i.e., it's
-// showing and this is a draw pass), in which case `out` describes it. A
-// scrollbar is showing when its axis can scroll and the platform isn't showing
-// its own scrollbars.
+// `alia_scroll_overlay_box(state, axis, thickness)`). Call this on every pass.
+// Return true if the scrollbar should be painted now (i.e., it's showing and
+// this is a draw pass), in which case `out` describes it. A scrollbar is
+// showing when its axis can scroll and the native layer isn't showing its own
+// scrollbars.
 bool
 alia_scrollbar_do(
     alia_ui_context* ctx,

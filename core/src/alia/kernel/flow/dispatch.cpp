@@ -80,10 +80,10 @@ invoke_controller(ui_system& sys, event_traversal& events)
         },
         .next_clip_id = 1,
         .z_base = ALIA_DEFAULT_Z_BASE,
-        .surface_kind = sys.platform.root_surface_kind,
+        .surface_kind = sys.native_ops.root_surface_kind,
         .surface_caps
-        = sys.platform.root_surface_kind == ALIA_SURFACE_KIND_NATIVE
-            ? sys.platform.native_surface_caps
+        = sys.native_ops.root_surface_kind == ALIA_SURFACE_KIND_NATIVE
+            ? sys.native_ops.native_surface_caps
             : 0,
         .surface_box = clip_box,
     };
@@ -97,7 +97,7 @@ invoke_controller(ui_system& sys, event_traversal& events)
     // one (see `alia_font_push`), and using text before then is a programming
     // error that triggers an assertion.
     ctx.style.text.font
-        = alia_ui_default_font(&sys, sys.platform.root_surface_kind);
+        = alia_ui_default_font(&sys, sys.native_ops.root_surface_kind);
     // The root palette starts out active, and the text and focus colors are
     // initialized from its roles.
     ctx.style.palette = &sys.styling.environment.palette;

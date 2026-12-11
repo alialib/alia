@@ -3,7 +3,7 @@
 #include <alia/abi/base/clock.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/system/input_processing.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/platforms/win32/input_glue.h>
 
@@ -1246,11 +1246,11 @@ alia_win32_host_run(
     host->on_window_state_changed = config->on_window_state_changed;
     host->running = true;
 
-    alia_platform_ops ops = alia_platform_ops_default();
+    alia_native_ops ops = alia_native_ops_default();
     ops.set_cursor = host_set_cursor_cb;
     ops.toggle_fullscreen = host_toggle_fullscreen_cb;
     ops.user = host;
-    alia_ui_system_set_platform_ops(host->ui, &ops);
+    alia_ui_system_set_native_ops(host->ui, &ops);
 
     // Present the first frame right away, so that event-driven apps aren't
     // blank until there's input. (This also shows the window.)

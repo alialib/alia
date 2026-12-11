@@ -7,7 +7,7 @@
 
 #include <alia/abi/base/object.h>
 #include <alia/abi/ui/system/api.h>
-#include <alia/abi/ui/system/platform.h>
+#include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/renderer.h>
 
 #include <alia/test/ui/ui_system_rig.hpp>
@@ -301,7 +301,7 @@ struct dom_test_rig : ui_system_rig
     }
 
     static void
-    hit_test_thunk(void* user, alia_vec2f point, alia_platform_hit* out)
+    hit_test_thunk(void* user, alia_vec2f point, alia_native_hit* out)
     {
         auto* self = static_cast<dom_test_rig*>(user);
         self->doc.apply(self->driver);
@@ -309,13 +309,13 @@ struct dom_test_rig : ui_system_rig
         fake_dom_hit const hit = self->doc.hit_test(point.x, point.y);
         if (hit.kind == ALIA_DOM_NODE_HIT_REGION)
         {
-            out->kind = ALIA_PLATFORM_HIT_ELEMENT;
+            out->kind = ALIA_NATIVE_HIT_ELEMENT;
             out->element
                 = alia_dom_driver_element_for_node(self->driver, hit.node);
         }
         else if (hit.kind == ALIA_DOM_NODE_SURFACE)
         {
-            out->kind = ALIA_PLATFORM_HIT_SURFACE;
+            out->kind = ALIA_NATIVE_HIT_SURFACE;
             out->surface
                 = alia_dom_driver_surface_for_node(self->driver, hit.node);
             out->surface_point = hit.local;
@@ -326,8 +326,7 @@ struct dom_test_rig : ui_system_rig
     get_scroll_offset_thunk(void* user, alia_element_id id)
     {
         auto* self = static_cast<dom_test_rig*>(user);
-        alia_platform_ops const ops
-            = alia_dom_driver_platform_ops(self->driver);
+        alia_native_ops const ops = alia_dom_driver_native_ops(self->driver);
         return ops.get_scroll_offset(ops.user, id);
     }
 
@@ -335,8 +334,7 @@ struct dom_test_rig : ui_system_rig
     set_scroll_offset_thunk(void* user, alia_element_id id, alia_vec2f offset)
     {
         auto* self = static_cast<dom_test_rig*>(user);
-        alia_platform_ops const ops
-            = alia_dom_driver_platform_ops(self->driver);
+        alia_native_ops const ops = alia_dom_driver_native_ops(self->driver);
         ops.set_scroll_offset(ops.user, id, offset);
         alia_ui_mark_dirty(self->ui);
     }
@@ -351,7 +349,7 @@ struct dom_test_rig : ui_system_rig
         REQUIRE(driver != nullptr);
         alia_dom_driver_attach(driver, ui);
 
-        alia_platform_ops ops = alia_dom_driver_platform_ops(driver);
+        alia_native_ops ops = alia_dom_driver_native_ops(driver);
         ops.sync = sync_thunk;
         ops.hit_test = hit_test_thunk;
         ops.set_cursor = set_cursor_thunk;
@@ -359,7 +357,7 @@ struct dom_test_rig : ui_system_rig
         ops.get_scroll_offset = get_scroll_offset_thunk;
         ops.set_scroll_offset = set_scroll_offset_thunk;
         ops.user = this;
-        alia_ui_system_set_platform_ops(ui, &ops);
+        alia_ui_system_set_native_ops(ui, &ops);
     }
 
     ~dom_test_rig()
