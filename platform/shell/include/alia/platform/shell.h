@@ -137,6 +137,10 @@ enum
     ALIA_SHELL_TYPEFACE_ROLE_COUNT
 };
 
+// Get the size of the stock default font, in pixels at 96 DPI.
+float
+alia_shell_stock_font_size(void);
+
 // Set the stock typefaces for surfaces of `kind`. `typefaces` has one entry
 // per role (`ALIA_TYPEFACE_ID_INVALID` for a role that has no typeface). This
 // also makes the sans typeface (at the stock size) the default font for

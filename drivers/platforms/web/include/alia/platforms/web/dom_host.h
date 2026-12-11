@@ -73,6 +73,11 @@ alia_web_dom_host_sync_surface(
 alia_dom_text_measurer
 alia_web_text_measurer(void);
 
+// Set the factor by which the UI is scaled beyond the page's DPI (see
+// `alia_host_set_ui_scale`). The default is 1.
+void
+alia_web_dom_host_set_ui_scale(alia_web_dom_host* host, float scale);
+
 // Set the title of the page (`document.title`) to `title`. Note that this is
 // the title of the whole page, so it shows in the browser's tab when the app
 // has the page to itself. When the app is embedded in an iframe, the host also

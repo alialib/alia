@@ -39,6 +39,10 @@ struct alia_web_dom_host
     // embedding page, or 0 if none has been
     float requested_height = 0;
 
+    // factor by which the UI is scaled beyond the page's DPI (see
+    // `alia_web_dom_host_set_ui_scale`)
+    float ui_scale = 1;
+
     // device pixels per CSS pixel (the browser's `devicePixelRatio`) - The UI
     // is laid out and rendered in device pixels, so everything that crosses
     // into or out of the DOM is converted by this factor.
@@ -1273,6 +1277,14 @@ alia_web_dom_host_destroy(alia_web_dom_host* host)
 }
 
 void
+alia_web_dom_host_set_ui_scale(alia_web_dom_host* host, float scale)
+{
+    ALIA_ASSERT(host);
+    ALIA_ASSERT(scale > 0);
+    host->ui_scale = scale;
+}
+
+void
 alia_web_dom_host_set_title(alia_web_dom_host* host, char const* title)
 {
     ALIA_ASSERT(host);
@@ -1354,7 +1366,7 @@ alia_web_dom_host_sync_surface(
     int const w = static_cast<int>(std::lround(css_w * host->scale));
     int const h = static_cast<int>(std::lround(css_h * host->scale));
     alia_ui_surface_set_size(ui, {w, h});
-    alia_ui_surface_set_dpi(ui, 96.f * host->scale);
+    alia_ui_surface_set_dpi(ui, 96.f * host->scale * host->ui_scale);
     // Measure the scrollbar gutters again, since their thickness in CSS
     // pixels changes with the scale. The thickness is rounded up to whole
     // device pixels, so that the space set aside for a scrollbar is never

@@ -148,6 +148,36 @@ resolve_shell_config(alia_shell_config config)
     return config;
 }
 
+// Scale the UI of `app` so that its stock text is the size of body text that
+// the host prefers (`size`, in pixels at 96 DPI). With no preference (0), the
+// UI isn't scaled. The UI scale is separate from the user's zoom, so the
+// shell's zoom keys still work relative to it.
+void
+apply_text_size(alia_app* app, float size)
+{
+    float scale = 1;
+    if (size > 0)
+    {
+        scale = size / alia_shell_stock_font_size();
+        // Guard against nonsensical sizes from outside (e.g., from an
+        // embedding page).
+        if (scale < 0.25f)
+            scale = 0.25f;
+        else if (scale > 8.f)
+            scale = 8.f;
+    }
+    alia_host_set_ui_scale(app->host, scale);
+    alia_host_sync_surface(app->host, app->ui);
+}
+
+// Handle a change in the text size that the host prefers. `user_data` points
+// to the app.
+void
+host_text_size_changed(void* user_data, float size)
+{
+    apply_text_size(static_cast<alia_app*>(user_data), size);
+}
+
 // Run one frame of the app that `user_data` points to. This is the frame
 // handler that the app gives to its host.
 void
@@ -201,6 +231,7 @@ init_app(alia_app_config const& config, alia_app* app)
     if (!bootstrap_host(config, app))
         return false;
 
+    apply_text_size(app, alia_host_text_size_preference(app->host));
     if (!attach_renderer(app))
         return false;
 
@@ -250,6 +281,7 @@ alia_app_run_loop(alia_app* app)
     ALIA_ASSERT(app->ui);
     ALIA_ASSERT(app->host);
 
+    apply_text_size(app, alia_host_text_size_preference(app->host));
     // Perform the initial layout refresh now (rather than when the app is
     // created) so that any setup done by the caller between
     // `alia_app_create` and here (e.g., registering the app's own fonts) is
@@ -261,6 +293,7 @@ alia_app_run_loop(alia_app* app)
         .frame = {host_frame, app},
         .continuous = app->continuous,
         .on_window_state_changed = app->on_window_state_changed,
+        .on_text_size_changed = {host_text_size_changed, app},
     };
     alia_host_run(app->host, &run_config);
 }

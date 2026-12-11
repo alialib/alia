@@ -70,8 +70,9 @@ namespace {
 alia_animated_transition const k_zoom_transition
     = {alia_default_curve, alia_milliseconds(200)};
 
-// size of the stock default font, in logical pixels
-float const k_default_font_size = 15.f;
+// size of the stock default font, in logical pixels - This is the browser's
+// default size for body text, and it's the same on every platform.
+float const k_default_font_size = 16.f;
 
 // sizes of the fonts in the pass log overlay, in logical pixels
 float const k_pass_overlay_headline_size = 14.f;
@@ -390,6 +391,12 @@ alia_shell_ui_controller(alia_shell* shell)
 {
     ALIA_ASSERT(shell);
     return alia_ui_controller{shell_controller, shell};
+}
+
+float
+alia_shell_stock_font_size(void)
+{
+    return k_default_font_size;
 }
 
 void

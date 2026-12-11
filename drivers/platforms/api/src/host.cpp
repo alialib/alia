@@ -173,6 +173,30 @@ alia_host_has_gpu(alia_host* host)
 #endif
 }
 
+float
+alia_host_text_size_preference(alia_host* host)
+{
+    ALIA_ASSERT(host);
+    return 0;
+}
+
+void
+alia_host_set_ui_scale(alia_host* host, float scale)
+{
+    ALIA_ASSERT(host);
+#ifndef __EMSCRIPTEN__
+#if defined(_WIN32)
+    ALIA_ASSERT(host->win32);
+    alia_win32_host_set_ui_scale(host->win32, scale);
+#else
+    (void) scale;
+#endif
+#else
+    ALIA_ASSERT(host->dom);
+    alia_web_dom_host_set_ui_scale(host->dom, scale);
+#endif
+}
+
 void
 alia_host_sync_surface(alia_host* host, alia_ui_system* ui)
 {

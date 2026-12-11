@@ -79,11 +79,12 @@ alia_shell_setup_stock_dom_text(
                 .display = display});
     };
 
-    // The weights describe the files rather than selecting anything from
-    // them. In particular, the icon font is a static instance of a variable
-    // font, with its axes pinned to the values in `shell/assets/ui_icons.yaml`
-    // (including its weight of 700). Fallback glyphs for icons would be
-    // meaningless, so icons stay hidden until their font loads.
+    // The weights describe the files rather than selecting anything from them.
+    // In particular, the icon font is a static instance of a variable font,
+    // with its axes pinned to the values in
+    // `platform/shell/assets/ui_icons.yaml` (including its weight of 700).
+    // Fallback glyphs for icons would be meaningless, so icons stay hidden
+    // until their font loads.
     alia_typeface_id typefaces[ALIA_SHELL_TYPEFACE_ROLE_COUNT];
     typefaces[ALIA_SHELL_TYPEFACE_SANS]
         = add("Roboto", "roboto_regular", 400, ALIA_DOM_FONT_DISPLAY_AUTO);

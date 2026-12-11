@@ -61,6 +61,11 @@ alia_win32_host_toggle_fullscreen(alia_win32_host* host);
 void
 alia_win32_host_sync_surface(alia_win32_host* host, alia_ui_system* ui);
 
+// Set the factor by which the UI is scaled beyond the window's DPI (see
+// `alia_host_set_ui_scale`). The default is 1.
+void
+alia_win32_host_set_ui_scale(alia_win32_host* host, float scale);
+
 ID3D11Device*
 alia_win32_host_device(alia_win32_host* host);
 

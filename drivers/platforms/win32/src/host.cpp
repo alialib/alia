@@ -60,6 +60,10 @@ struct alia_win32_host
     UINT width = 0;
     UINT height = 0;
 
+    // factor by which the UI is scaled beyond the window's DPI (see
+    // `alia_win32_host_set_ui_scale`)
+    float ui_scale = 1;
+
     // UI system that receives input and renders frames - This is null until
     // the host starts running.
     alia_ui_system* ui = nullptr;
@@ -1290,6 +1294,14 @@ alia_win32_host_toggle_fullscreen(alia_win32_host* host)
 }
 
 void
+alia_win32_host_set_ui_scale(alia_win32_host* host, float scale)
+{
+    ALIA_ASSERT(host);
+    ALIA_ASSERT(scale > 0);
+    host->ui_scale = scale;
+}
+
+void
 alia_win32_host_sync_surface(alia_win32_host* host, alia_ui_system* ui)
 {
     ALIA_ASSERT(host);
@@ -1297,7 +1309,7 @@ alia_win32_host_sync_surface(alia_win32_host* host, alia_ui_system* ui)
     ALIA_ASSERT(host->hwnd);
 
     UINT const dpi = GetDpiForWindow(host->hwnd);
-    alia_ui_surface_set_dpi(ui, float(dpi ? dpi : 96));
+    alia_ui_surface_set_dpi(ui, float(dpi ? dpi : 96) * host->ui_scale);
 
     // Prefer the active drawable size tracked by the composition swapchain.
     if (host->width > 0 && host->height > 0)
