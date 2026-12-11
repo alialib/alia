@@ -148,7 +148,8 @@ text_style_equal(
     return a.typeface == b.typeface && a.font_size == b.font_size
         && a.color.r == b.color.r && a.color.g == b.color.g
         && a.color.b == b.color.b && a.color.a == b.color.a
-        && a.baseline == b.baseline && a.direction == b.direction;
+        && a.baseline == b.baseline && a.direction == b.direction
+        && a.selectable == b.selectable;
 }
 
 inline bool
@@ -1074,7 +1075,8 @@ present_text_run_command(
             .font_size = run.font_size,
             .color = run.color,
             .baseline = run.baseline_origin.y - run.box.min.y,
-            .direction = run.direction});
+            .direction = run.direction,
+            .selectable = run.selectable});
 }
 
 void

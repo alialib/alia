@@ -173,6 +173,7 @@ fake_draw_block_range(
     size_t byte_end,
     alia_vec2f baseline_origin,
     alia_srgba8 color,
+    bool selectable,
     alia_text_direction direction)
 {
     fake_text_engine& e = fake_engine_from(engine);
@@ -188,6 +189,7 @@ fake_draw_block_range(
         .font_size = b.font_size,
         .color = color,
         .direction = direction,
+        .selectable = selectable,
         .baseline_origin = baseline_origin,
         .advance_width = b.advance * float(byte_end - byte_start),
         .ascender = b.font_size * 0.8f,

@@ -41,7 +41,9 @@ typedef struct alia_draw_text_run_command
     // length of the text, in bytes
     uint32_t length;
     alia_text_direction direction;
-    uint8_t reserved[7];
+    // whether the user can select the text (e.g., to copy it)
+    bool selectable;
+    uint8_t reserved[6];
 } alia_draw_text_run_command;
 
 // Get the text of `run`.
@@ -63,6 +65,8 @@ typedef struct alia_text_run_desc
     float font_size;
     alia_srgba8 color;
     alia_text_direction direction;
+    // whether the user can select the text (e.g., to copy it)
+    bool selectable;
     // start of the run's baseline, in the current frame's local space
     alia_vec2f baseline_origin;
     // horizontal advance of the run, in physical pixels

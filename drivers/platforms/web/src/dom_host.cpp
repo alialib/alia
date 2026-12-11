@@ -511,7 +511,8 @@ EM_JS(void, alia_js_dom_set_text_style, (
     int typeface,
     float font_size,
     int r, int g, int b, int a,
-    int direction), {
+    int direction,
+    int selectable), {
     var m = Module._aliaDomMounts.get(mount_id);
     var el = m.nodes.get(node_id);
     if (!el) return;
@@ -521,6 +522,10 @@ EM_JS(void, alia_js_dom_set_text_style, (
     s.fontSize = font_size + "px";
     s.color = "rgba(" + r + "," + g + "," + b + "," + (a / 255) + ")";
     el.dir = direction === 1 ? "rtl" : "ltr";
+    // Selectable text takes pointer input so that the browser can start a
+    // selection on it.
+    s.userSelect = selectable ? "text" : "none";
+    s.pointerEvents = selectable ? "auto" : "none";
 });
 
 // Set the font of `typeface`. `display` and `block_ms` follow
@@ -1495,7 +1500,8 @@ alia_web_dom_host_flush_ops(alia_web_dom_host* host)
                     op.text_style.color.g,
                     op.text_style.color.b,
                     op.text_style.color.a,
-                    int(op.text_style.direction));
+                    int(op.text_style.direction),
+                    op.text_style.selectable ? 1 : 0);
                 break;
             default:
                 break;

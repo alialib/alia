@@ -358,6 +358,8 @@ alia_button_begin(
             ctx,
             alia_resolved_responsive_color_pick(
                 &style->label, interaction_status));
+        // The button's label is part of the control, so it can't be selected.
+        alia_text_selection_push(ctx, ALIA_TEXT_SELECTION_NONE);
 
         if (get_event_category(*ctx) == ALIA_CATEGORY_INPUT && !is_disabled)
         {
@@ -409,7 +411,10 @@ alia_button_end(alia_ui_context* ctx)
     alia_layout_alignment_override_end(ctx);
 
     if (!is_refresh_event(*ctx))
+    {
+        alia_text_selection_pop(ctx);
         alia_text_color_pop(ctx);
+    }
 
     auto scope = stack_pop<button_scope>(alia_ctx_kernel(ctx));
 

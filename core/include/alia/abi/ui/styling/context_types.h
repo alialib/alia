@@ -12,13 +12,32 @@ typedef struct alia_style_environment alia_style_environment;
 typedef struct alia_style_override alia_style_override;
 typedef struct alia_resolved_style_table alia_resolved_style_table;
 
-// font and color for text
+// whether text can be selected (e.g., to be copied) - This is modeled on the
+// CSS `user-select` property. Text is selectable by default, and controls
+// turn selection off for their own labels.
+typedef uint8_t alia_text_selection;
+enum
+{
+    // In an explicit style (e.g., the one given to `alia_text`), this means
+    // that the active setting applies. As the active setting, it means that
+    // the text is selectable.
+    ALIA_TEXT_SELECTION_AUTO = 0,
+    // The text can't be selected.
+    ALIA_TEXT_SELECTION_NONE = 1,
+    // The text can be selected.
+    ALIA_TEXT_SELECTION_TEXT = 2
+};
+
+// font, color and selectability of text - Note that a style that's built
+// from scratch leaves `selection` as `ALIA_TEXT_SELECTION_AUTO`.
 typedef struct alia_text_style
 {
     // resolved font
     alia_resolved_font const* font;
     // text color - Resolved against the active palette (default: TEXT role).
     alia_srgba8 color;
+    // whether the text can be selected
+    alia_text_selection selection;
 } alia_text_style;
 
 // thickness and outset of the focus indicator

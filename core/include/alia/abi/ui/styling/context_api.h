@@ -40,6 +40,35 @@ alia_text_color_active(alia_ui_context* ctx)
     return alia_ctx_style(ctx)->text.color;
 }
 
+// Make `selection` the active text selection setting until the matching
+// pop. (See `alia_text_selection`.)
+void
+alia_text_selection_push(alia_ui_context* ctx, alia_text_selection selection);
+
+// Restore the text selection setting from the matching push.
+void
+alia_text_selection_pop(alia_ui_context* ctx);
+
+// Return the active text selection setting.
+static inline alia_text_selection
+alia_text_selection_active(alia_ui_context* ctx)
+{
+    ALIA_ASSERT(ctx);
+    return alia_ctx_style(ctx)->text.selection;
+}
+
+// Determine whether text with the style `style` is selectable. `style` may be
+// NULL, in which case the active setting applies.
+static inline bool
+alia_text_is_selectable(alia_ui_context* ctx, alia_text_style const* style)
+{
+    alia_text_selection selection
+        = style != NULL ? style->selection : ALIA_TEXT_SELECTION_AUTO;
+    if (selection == ALIA_TEXT_SELECTION_AUTO)
+        selection = alia_text_selection_active(ctx);
+    return selection != ALIA_TEXT_SELECTION_NONE;
+}
+
 // Make `style` the active text style until the matching pop.
 void
 alia_text_style_push(alia_ui_context* ctx, alia_text_style style);

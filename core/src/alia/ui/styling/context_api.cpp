@@ -234,11 +234,30 @@ alia_text_color_pop(alia_ui_context* ctx)
 }
 
 void
+alia_text_selection_push(alia_ui_context* ctx, alia_text_selection selection)
+{
+    ALIA_ASSERT(ctx);
+    push_text_field(ctx, &alia_text_style::selection, selection);
+}
+
+void
+alia_text_selection_pop(alia_ui_context* ctx)
+{
+    ALIA_ASSERT(ctx);
+    pop_text_field(ctx, &alia_text_style::selection);
+}
+
+void
 alia_text_style_push(alia_ui_context* ctx, alia_text_style style)
 {
     ALIA_ASSERT(ctx && style.font);
     auto& scope = alia::stack_push<text_style_scope>(alia_ctx_kernel(ctx));
     scope.parent = alia_ctx_style(ctx)->text;
+    // A style that doesn't say whether its text is selectable keeps the
+    // active setting (so, e.g., pushing a style inside a control doesn't make
+    // its label selectable).
+    if (style.selection == ALIA_TEXT_SELECTION_AUTO)
+        style.selection = scope.parent.selection;
     alia_ctx_style(ctx)->text = style;
 }
 

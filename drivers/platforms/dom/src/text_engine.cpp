@@ -229,6 +229,7 @@ dom_draw_block_range(
     size_t byte_end,
     alia_vec2f baseline_origin,
     alia_srgba8 color,
+    bool selectable,
     alia_text_direction direction)
 {
     dom_text_block const& block = block_from(block_opaque);
@@ -273,6 +274,7 @@ dom_draw_block_range(
         .font_size = block.font_size,
         .color = color,
         .direction = direction,
+        .selectable = selectable,
         .baseline_origin = baseline_origin,
         .advance_width = advance,
         .ascender = block.ascender,

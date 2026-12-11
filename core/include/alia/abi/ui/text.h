@@ -147,7 +147,8 @@ struct alia_text_engine_vtable
 
     // Draw the glyphs covering `[byte_start, byte_end)` with the baseline
     // starting at `baseline_origin`. Return the draw ID after the parts that
-    // the engine used.
+    // the engine used. `selectable` says whether the text can be selected.
+    // Engines that emit text runs pass it on (see `alia_text_run_desc`).
     //
     // `first_id` is the first draw ID of a block of parts that the engine can
     // assign to whatever it emits (e.g., one per run of text, so that a
@@ -166,6 +167,7 @@ struct alia_text_engine_vtable
         size_t byte_end,
         alia_vec2f baseline_origin,
         alia_srgba8 color,
+        bool selectable,
         alia_text_direction direction);
 
     // Draw the glyph for `codepoint` so that its em square fills `box` (which
@@ -315,8 +317,10 @@ alia_font_active_metrics(alia_ui_context* ctx)
 // TEXT COMPONENT
 
 // Emit a text element.
-// `flags` are layout flags.
-// `style` may be NULL, in which case the active font and text color are used.
+// `flags` are layout flags. The text is baseline-aligned (`ALIA_BASELINE_Y`)
+// unless they give it a Y alignment.
+// `style` may be NULL, in which case the active font, text color and selection
+// setting are used.
 void
 alia_text(
     alia_ui_context* ctx,

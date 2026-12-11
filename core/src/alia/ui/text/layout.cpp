@@ -358,6 +358,7 @@ alia_text(
         & alia_surface_kind_bit(alia_ctx_geometry(ctx)->surface_kind));
     alia_srgba8 const color
         = style != nullptr ? style->color : alia_text_color_active(ctx);
+    bool const selectable = alia_text_is_selectable(ctx, style);
     float const geometry_scale = alia_ctx_geometry(ctx)->scale;
     float const physical_size = font->size * geometry_scale;
     alia_text_engine* engine = font->typeface.engine;
@@ -446,8 +447,9 @@ alia_text(
     for (int i = 0; i < header->fragment_count; ++i)
     {
         auto const* frag = arena_alloc<text_placement_fragment>(*arena);
-        // Plain text does not participate in mouse hit testing.
-        // Selectable/copyable text can opt in when that exists.
+        // Plain text doesn't participate in Alia's own hit testing. Renderers
+        // that support selection (e.g., the DOM driver) let the user select
+        // it if it's selectable.
         if (drawing)
         {
             next_id = cache->engine->vtable->draw_block_range(
@@ -460,6 +462,7 @@ alia_text(
                 frag->byte_end,
                 frag->baseline_origin,
                 color,
+                selectable,
                 ALIA_TEXT_DIRECTION_LTR);
         }
     }

@@ -888,8 +888,8 @@ enum
 // the active button style is used.) Content goes between begin and end.
 // Return what happened on this pass. `begin` temporarily overrides the active
 // text style color to match the button label colors for the current
-// interaction state. Outer layout spacing matches leaves. Pass `ALIA_FLUSH` to
-// suppress it.
+// interaction state, and it turns text selection off for the label. Outer
+// layout spacing matches leaves. Pass `ALIA_FLUSH` to suppress it.
 alia_button_result_t
 alia_button_begin(
     alia_ui_context* ctx,

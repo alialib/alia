@@ -335,10 +335,13 @@ msdf_engine_draw_block_range(
     size_t byte_end,
     alia_vec2f baseline_origin,
     alia_srgba8 color,
+    bool selectable,
     alia_text_direction direction)
 {
-    // MSDF is LTR-only, so direction is ignored.
+    // MSDF is LTR-only, so direction is ignored. Selection isn't supported on
+    // GPU surfaces yet.
     (void) direction;
+    (void) selectable;
     auto const& eng = *reinterpret_cast<alia_msdf_text_engine*>(engine);
     auto const& block = *reinterpret_cast<msdf_text_block*>(block_opaque);
     msdf_font_data const& font = *block.font;

@@ -43,6 +43,7 @@ alia_draw_text_run(
         .color = run->color,
         .length = static_cast<uint32_t>(run->length),
         .direction = run->direction,
+        .selectable = run->selectable,
         .reserved = {},
     };
     std::memcpy(command + 1, run->text, run->length);

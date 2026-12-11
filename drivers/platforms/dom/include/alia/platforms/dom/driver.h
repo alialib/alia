@@ -57,9 +57,9 @@ enum
     // placeholder for an embedded GPU surface (e.g., a `<canvas>`)
     ALIA_DOM_NODE_SURFACE = 6,
     // run of text that Alia has laid out on a single line but that the host
-    // renders (e.g., a `<span>` with `white-space: pre` and
-    // `pointer-events: none`) - The node's bounds span the run's advance and
-    // the font's ascender and descender.
+    // renders (e.g., a `<span>` with `white-space: pre`) - The node's bounds
+    // span the run's advance and the font's ascender and descender. It only
+    // takes pointer input if it's selectable (see `alia_dom_text_style`).
     ALIA_DOM_NODE_TEXT = 7,
 };
 
@@ -127,6 +127,9 @@ typedef struct alia_dom_text_style
     // distance from the top of the node's bounds to the text's baseline
     float baseline;
     alia_text_direction direction;
+    // whether the user can select the text - The host lets the browser
+    // select it (and take pointer input over it) only if this is set.
+    bool selectable;
 } alia_dom_text_style;
 
 // single mutation record in the driver's output stream

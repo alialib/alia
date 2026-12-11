@@ -30,13 +30,17 @@ labeled_bool_control(
         [&]() {
             id = std::forward<Control>(control)();
 
+            // The label is part of the control (clicking it toggles the
+            // control), so it can't be selected.
             alia_layout_inset_begin(
                 ctx, alia_edge_offsets{0, spacing, spacing, spacing}, 0);
+            alia_text_selection_push(ctx, ALIA_TEXT_SELECTION_NONE);
             alia_text(
                 ctx,
                 raw_code(FLUSH | CENTER_Y),
                 alia_text_literal(label),
                 nullptr);
+            alia_text_selection_pop(ctx);
             alia_layout_inset_end(ctx);
 
             alia_element_box_region(
