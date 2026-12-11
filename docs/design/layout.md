@@ -70,6 +70,14 @@ Alia has its own box model, not CSS's, with four kinds of space:
 - **Content positioned independently of the main tree** (e.g., a dropdown or
   a tooltip) uses a detached layout tree, not a container (see "Detached
   layout and popups").
+- **Rows and columns are under the substrate contract**, as is any layout
+  container that marks itself as a component. A component's markers are
+  fields (see "Presenting the substrate" in [inspection.md](inspection.md)),
+  so each call has to happen at the same place in its block on every pass,
+  and plain C or C++ control flow that changes between passes can't choose
+  between them (e.g., `if (wide) row else column` needs `ALIA_IF`).
+  Development builds check this, and release builds don't, like every other
+  substrate rule.
 
 ### Sizing and alignment
 
@@ -88,6 +96,39 @@ Alia has its own box model, not CSS's, with four kinds of space:
   caller absolute flags, then caller cross-axis flags, then default absolute,
   then default cross-axis. With no alignment at all, a container fills its
   slot and a leaf goes to the top left.
+- **Text and inline controls default to baseline alignment** (`text` and
+  `button` set `DEFAULT_BASELINE_Y`), so a row of them lines up on the
+  baselines of their text, as earlier generations of Alia did.
+- **A container reports a baseline to its parent only if it's baseline-aligned
+  itself** (e.g., rows, columns, z-stacks, flows, block flows, grids,
+  `clamped` and alignment overrides). Otherwise it reports no ascent or
+  descent. So a component that wraps its content in containers of its own
+  must make them baseline-aligned for the content's baseline to get out
+  (e.g., the button's label row). Leaves, text and insets report their ascent and descent whether
+  or not they're baseline-aligned, and a row takes the largest ascent and
+  descent of all of its children, so a child that isn't baseline-aligned can
+  still move the row's baseline.
+- **A z-stack's layers share a baseline, as a row's children do.** A z-stack
+  is at least as tall as its layers' largest ascent plus their largest
+  descent, so that the layers that sit on the baseline fit together.
+- **A scroll region reports no baseline**, since its content scrolls, but
+  its content gets one of its own, as a row's children do.
+- **A leaf's ascent and descent are measured from the edges of its spaced
+  box**, so the spacing is added to both. They only add up to the leaf's
+  height if the content's ascent and descent add up to its size. Placement
+  measures from the same edges, so measuring without the spacing would put
+  the label of a button a spacing's width below its neighbors in a row.
+- **Baseline-aligned children are centered as a group when their row (or
+  z-stack) is taller than they are** (unless it has a
+  `BASELINE_GROUP_ALIGN_*` flag). That suits rows that are meant to be
+  taller than their content (e.g., a toolbar of fixed height). A row at the top level of an app would get the
+  whole window and put its text in the middle, which the shell's root column
+  prevents (see "Resolution"), so it doesn't call for a different default.
+- **A baseline-aligned container reports where its group's baseline lands in
+  its minimum height** as its ascent (and the rest of that height as its
+  descent), since that's the height it gets. So a row or a z-stack that's
+  taller than its group (because of a child that isn't baseline-aligned)
+  still lines up with its neighbors.
 - **Minimum sizes can be imposed by wrappers** (`min_size`, `min_axis_size`,
   `clamped`).
 - **Boxes can be reported back** to component code that must act on a region
@@ -111,6 +152,13 @@ Alia has its own box model, not CSS's, with four kinds of space:
 - **Content that depends on its own layout results** (e.g., responsive
   containers, virtual lists) would be handled by layout assumptions, which are
   a proposal (see "Layout assumptions").
+- **A layout tree has a single root node, which gets all of the available
+  space.** That's true of the main tree and of detached trees. The core adds
+  no container of its own, so content decides what happens at the top level.
+  Several top-level nodes are a mistake (only the first would be placed), and
+  Debug builds assert on it. By default, the shell wraps an app's content in
+  a column (see [platform.md](platform.md)), so its top-level nodes stack and
+  each one gets its natural height unless it grows.
 
 ### Detached layout and popups
 

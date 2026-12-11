@@ -332,3 +332,36 @@ TEST_CASE("scroll view: scrollbars can hide while idle")
     CHECK(latest.visibility == doctest::Approx(0.f));
     CHECK(latest.expansion == doctest::Approx(0.f));
 }
+
+// The views in the next test are 300x200 with a single leaf that's 100x20,
+// with an ascent of 16 and a descent of 4. With its default margin of 10
+// pixels, its ascent is 26 and its descent is 14, so it's 40 tall and the
+// region's content is as tall as the view (200).
+TEST_CASE("scroll view: its content gets a baseline of its own")
+{
+    auto box_in_view = [](alia_layout_flags_t layout_flags) {
+        alia_box box{};
+        scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
+            alia_scroll_view_begin(
+                ctx, layout_flags, ALIA_SCROLL_VIEW_Y, nullptr);
+            alia_layout_leaf(
+                ctx,
+                {.size = {100.f, 20.f}, .ascent = 16.f, .descent = 4.f},
+                ALIA_BASELINE_Y | ALIA_ALIGN_LEFT,
+                &box);
+            alia_scroll_view_end(ctx);
+        });
+        return box;
+    };
+
+    // By default, the baseline group is centered in the content, as it is in
+    // a row, which puts the baseline at y=106 and the leaf at y=90.
+    alia_box const centered = box_in_view(ALIA_GROW);
+    CHECK(centered.min.y == doctest::Approx(90.f));
+
+    // The region's baseline group flags move it, which puts the baseline at
+    // y=26 and the leaf at y=10.
+    alia_box const top
+        = box_in_view(ALIA_GROW | ALIA_BASELINE_GROUP_ALIGN_TOP);
+    CHECK(top.min.y == doctest::Approx(10.f));
+}

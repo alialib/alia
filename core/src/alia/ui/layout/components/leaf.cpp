@@ -63,11 +63,15 @@ leaf_measure_vertical(
     auto& leaf = *reinterpret_cast<layout_leaf_node*>(node);
     float const spacing = leaf_effective_spacing(leaf);
     alia_vec2f const size = leaf_absolute_size(leaf, main_axis);
+    // The content's ascent and descent are extended by the spacing, so that
+    // they're measured from the edges of the spaced box. (They only add up to
+    // the box's height if the content's ascent and descent add up to its
+    // height.)
     return alia_vertical_requirements{
         .min_size = size.y + spacing * 2,
         .growth_factor = alia_resolve_growth_factor(leaf.flags),
-        .ascent = leaf.content.ascent,
-        .descent = leaf.content.descent};
+        .ascent = leaf.content.ascent + spacing,
+        .descent = leaf.content.descent + spacing};
 }
 
 void

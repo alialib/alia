@@ -66,6 +66,109 @@ TEST_CASE("layout row baseline group align top")
         leaf2, alia_vec2f_make(20.f, 4.f), alia_vec2f_make(20.f, 12.f)));
 }
 
+TEST_CASE("layout baseline-aligned zstack joins its row's baseline group")
+{
+    alia_box leaf1;
+    alia_box leaf2;
+    run_layout_case(alia_vec2f_make(60.f, 50.f), [&](ui_context ctx) {
+        row(ctx, [&]() {
+            test_leaf(
+                ctx,
+                alia_vec2f_make(20.f, 10.f),
+                BASELINE_Y,
+                &leaf1,
+                8.f,
+                2.f);
+            zstack(ctx, BASELINE_Y, [&]() {
+                test_leaf(
+                    ctx,
+                    alia_vec2f_make(20.f, 12.f),
+                    BASELINE_Y | ALIGN_LEFT,
+                    &leaf2,
+                    4.f,
+                    8.f);
+            });
+        });
+    });
+    // The stack reports its layer's ascent and descent, so this is the same
+    // as "layout row shared baseline y".
+    CHECK(check_box_eq(
+        leaf1, alia_vec2f_make(0.f, 17.f), alia_vec2f_make(20.f, 10.f)));
+    CHECK(check_box_eq(
+        leaf2, alia_vec2f_make(20.f, 21.f), alia_vec2f_make(20.f, 12.f)));
+}
+
+// In the next two tests, a baseline-aligned container holds a 30-pixel leaf
+// that isn't baseline-aligned, so it's taller than its baseline group (whose
+// ascent is 4 and descent is 8), and it centers the group, with the baseline
+// at y=13. It has to report that as its ascent (and the remaining 17 as its
+// descent) for its group to line up with its neighbors. The outer row is
+// then 30 tall, and centering it in 50 puts the shared baseline at y=23.
+
+TEST_CASE("layout taller baseline-aligned row reports where its baseline is")
+{
+    alia_box leaf1;
+    alia_box leaf2;
+    run_layout_case(alia_vec2f_make(60.f, 50.f), [&](ui_context ctx) {
+        row(ctx, [&]() {
+            test_leaf(
+                ctx,
+                alia_vec2f_make(20.f, 10.f),
+                BASELINE_Y,
+                &leaf1,
+                8.f,
+                2.f);
+            row(ctx, BASELINE_Y, [&]() {
+                test_leaf(ctx, alia_vec2f_make(20.f, 30.f));
+                test_leaf(
+                    ctx,
+                    alia_vec2f_make(20.f, 12.f),
+                    BASELINE_Y,
+                    &leaf2,
+                    4.f,
+                    8.f);
+            });
+        });
+    });
+    CHECK(check_box_eq(
+        leaf1, alia_vec2f_make(0.f, 15.f), alia_vec2f_make(20.f, 10.f)));
+    CHECK(check_box_eq(
+        leaf2, alia_vec2f_make(40.f, 19.f), alia_vec2f_make(20.f, 12.f)));
+}
+
+TEST_CASE("layout taller baseline-aligned zstack reports where its baseline is")
+{
+    alia_box leaf1;
+    alia_box leaf2;
+    run_layout_case(alia_vec2f_make(60.f, 50.f), [&](ui_context ctx) {
+        row(ctx, [&]() {
+            test_leaf(
+                ctx,
+                alia_vec2f_make(20.f, 10.f),
+                BASELINE_Y,
+                &leaf1,
+                8.f,
+                2.f);
+            // This is a badge, with a background that's taller than its
+            // label.
+            zstack(ctx, BASELINE_Y, [&]() {
+                test_leaf(ctx, alia_vec2f_make(20.f, 30.f));
+                test_leaf(
+                    ctx,
+                    alia_vec2f_make(20.f, 12.f),
+                    BASELINE_Y | ALIGN_LEFT,
+                    &leaf2,
+                    4.f,
+                    8.f);
+            });
+        });
+    });
+    CHECK(check_box_eq(
+        leaf1, alia_vec2f_make(0.f, 15.f), alia_vec2f_make(20.f, 10.f)));
+    CHECK(check_box_eq(
+        leaf2, alia_vec2f_make(20.f, 19.f), alia_vec2f_make(20.f, 12.f)));
+}
+
 TEST_CASE("layout column baseline cross stacks children")
 {
     alia_box leaf1;

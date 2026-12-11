@@ -399,8 +399,8 @@ TEST_CASE("layout zstack layers share an internal baseline")
                 8.f);
         });
     });
-    // The stack reports no ascent to its parent, so layers share a baseline
-    // at the vertical center of the stack (y=40).
+    // The layers' baseline group is centered in the stack, as a row's is,
+    // which puts the baseline at y=40.
     CHECK(check_box_eq(
         leaf1, alia_vec2f_make(0.f, 32.f), alia_vec2f_make(20.f, 10.f)));
     CHECK(check_box_eq(

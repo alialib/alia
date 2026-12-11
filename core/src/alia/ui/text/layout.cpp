@@ -112,8 +112,8 @@ text_measure_vertical(
     return alia_vertical_requirements{
         .min_size = text.line_height + spacing * 2,
         .growth_factor = alia_resolve_growth_factor(text.flags),
-        .ascent = text.ascender,
-        .descent = -text.descender};
+        .ascent = text.ascender + spacing,
+        .descent = -text.descender + spacing};
 }
 
 static void
@@ -419,7 +419,10 @@ alia_text(
         emission.next_ptr = &node->base.next_sibling;
         *node = text_layout_node{
             .base = {.vtable = &text_layout_vtable, .next_sibling = nullptr},
-            .flags = flags,
+            // Text sits on the baseline unless the caller says otherwise.
+            .flags = (flags & ALIA_DEFAULT_Y_ALIGNMENT_MASK) != 0
+                       ? flags
+                       : flags | ALIA_DEFAULT_BASELINE_Y,
             .spacing = alia_px(ctx, alia_spacing_active(ctx)),
             .engine = engine,
             .block = cache->block,

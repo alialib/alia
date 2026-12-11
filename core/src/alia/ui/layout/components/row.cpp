@@ -84,17 +84,21 @@ row_measure_vertical(
         ascent = (std::max) (ascent, child_y.ascent);
         descent = (std::max) (descent, child_y.descent);
     }
-    scratch.height = height;
+    scratch.height = (std::max) (height, ascent + descent);
     scratch.ascent = ascent;
     scratch.descent = descent;
+    // A baseline-aligned row gets its minimum height, so its baseline is
+    // where its children's baseline group lands in that.
+    float const row_ascent
+        = alia_resolve_baseline(row.flags, scratch.height, ascent, descent);
     return alia_mask_reported_vertical_requirements(
         row.flags,
         main_axis,
         alia_vertical_requirements{
-            .min_size = (std::max) (height, ascent + descent),
+            .min_size = scratch.height,
             .growth_factor = alia_resolve_growth_factor(row.flags),
-            .ascent = ascent,
-            .descent = descent});
+            .ascent = row_ascent,
+            .descent = scratch.height - row_ascent});
 }
 
 void
@@ -115,7 +119,8 @@ row_assign_boxes(
         box.size,
         baseline,
         {scratch.total_width, scratch.height},
-        scratch.ascent);
+        alia_resolve_baseline(
+            row.flags, scratch.height, scratch.ascent, scratch.descent));
     if ((row.flags & ALIA_REPORT_BOX) != 0)
     {
         alia_box* reported_box = arena_alloc<alia_box>(ctx->arena);

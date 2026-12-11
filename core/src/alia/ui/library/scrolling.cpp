@@ -95,6 +95,9 @@ struct scroll_region_data
     float minimum_length = 0.f;
     // size of the content, as measured by layout
     alia_vec2f measured_size = {0.f, 0.f};
+    // ascent and descent of the content, as measured by layout
+    float measured_ascent = 0.f;
+    float measured_descent = 0.f;
     // which scrollbars were showing as of the last placement - This is used
     // to guess the width available to the content when measuring its height.
     bool scrollbars_on[2] = {false, false};
@@ -161,11 +164,15 @@ scroll_region_measure_vertical(
         required = d.minimum_length;
 
     d.measured_size.y = child.min_size;
+    d.measured_ascent = child.ascent;
+    d.measured_descent = child.descent;
+    // The content scrolls, so its baseline means nothing to the region's
+    // neighbors, and the region reports none.
     return {
         .min_size = required,
         .growth_factor = alia_resolve_growth_factor(n.base.flags),
-        .ascent = child.ascent,
-        .descent = required - child.ascent};
+        .ascent = 0.f,
+        .descent = 0.f};
 }
 
 void
@@ -232,7 +239,10 @@ scroll_region_assign_boxes(
         .scrollbar_on = {horizontal_on, vertical_on}};
 
     // Content is laid out in its own coordinates. The region's geometry scope
-    // maps those onto the viewport.
+    // maps those onto the viewport. The region reports no baseline, so the
+    // one that it's given isn't for its content, which gets a baseline of its
+    // own, as a row's children do.
+    (void) baseline;
     if (n.base.first_child)
     {
         alia_assign_boxes(
@@ -240,7 +250,11 @@ scroll_region_assign_boxes(
             main_axis,
             n.base.first_child,
             {.min = {0.f, 0.f}, .size = content_size},
-            baseline);
+            alia_resolve_baseline(
+                n.base.flags,
+                content_size.y,
+                d.measured_ascent,
+                d.measured_descent));
     }
 }
 
