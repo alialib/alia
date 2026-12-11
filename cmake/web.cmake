@@ -15,11 +15,11 @@ if(NOT ALIA_WEB_OUTPUT_DIR)
         CACHE PATH "Directory that holds one subdirectory per web app")
 endif()
 
-# Configure `target` (an executable that runs on the shell app) as a
-# self-contained web app. Its page (`index.html`), script and WebAssembly
+# Configure `target` (an executable that runs as a platform app, `alia_app`)
+# as a self-contained web app. Its page (`index.html`), script and WebAssembly
 # module are placed in `${ALIA_WEB_OUTPUT_DIR}/<target>`, along with a `fonts`
-# directory that holds the shell's stock web fonts (which is where the shell
-# app loads them from on the web). That directory can be served as is.
+# directory that holds the shell's stock web fonts (which is where the app
+# loads them from on the web). That directory can be served as is.
 #
 #   alia_configure_web_app(<target> [FONT_ASSETS <font assets target>])
 #
@@ -43,7 +43,7 @@ function(alia_configure_web_app target)
     endif()
 
     set(_dir "${ALIA_WEB_OUTPUT_DIR}/${target}")
-    set(_page_template "${ALIA_SOURCE_DIR}/shell/shell_dom.html")
+    set(_page_template "${ALIA_SOURCE_DIR}/platform/web/shell_dom.html")
 
     target_compile_options(${target} PRIVATE "-fwasm-exceptions")
     target_link_options(${target} PRIVATE

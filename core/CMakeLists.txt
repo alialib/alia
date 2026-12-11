@@ -85,5 +85,11 @@ add_library(alia_core STATIC
     src/alia/ui/context_ids.cpp)
 target_include_directories(alia_core PUBLIC
     include)
+# `ALIA_DEVELOPMENT` has to be the same for all of the code that's linked
+# into one program (see `alia/abi/prelude.h`), so everything that links to
+# the core gets the core's value.
+target_compile_definitions(alia_core PUBLIC
+    ALIA_DEVELOPMENT=$<IF:$<OR:$<CONFIG:Debug>,$<BOOL:${ALIA_ENABLE_DEVELOPMENT}>>,1,0>)
+
 target_include_directories(alia_core PUBLIC # TODO: PRIVATE
     src)

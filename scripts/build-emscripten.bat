@@ -5,8 +5,12 @@
 ::
 :: Each web app is written as a self-contained directory (its page, script,
 :: WebAssembly module and fonts) in build\Emscripten\web\<target>.
+::
+:: Passing "Development" as the second argument builds in
+:: build\EmscriptenDevelopment instead, with the development features turned
+:: on (see ALIA_ENABLE_DEVELOPMENT), for demos that show inspection.
 
-:: Usage: build-emscripten.bat [target]
+:: Usage: build-emscripten.bat [target] [Development]
 :: Default target: alia_widgets_sandbox
 
 @echo off
@@ -44,18 +48,24 @@ for %%T in (alia_asset_builder alia_shader_builder) do (
 :: CONFIGURE AND BUILD
 
 set "BUILD_DIR=build\Emscripten"
+set "DEVELOPMENT=OFF"
+if /I "%~2"=="Development" (
+    set "BUILD_DIR=build\EmscriptenDevelopment"
+    set "DEVELOPMENT=ON"
+)
 
 call "%EMSDK_ROOT%\emsdk_env.bat"
 if not exist "%BUILD_DIR%" mkdir "%BUILD_DIR%"
 
 if not exist "%BUILD_DIR%\build.ninja" (
     echo Configuring Emscripten build...
-    emcmake cmake -G Ninja -B "%BUILD_DIR%" ^
+    call emcmake cmake -G Ninja -B "%BUILD_DIR%" ^
         -DCMAKE_BUILD_TYPE=Release ^
         -DALIA_ENABLE_STOCK_FONTS=ON ^
         -DALIA_ENABLE_EXAMPLES=ON ^
         -DALIA_ENABLE_TESTING=OFF ^
-        -DALIA_ENABLE_BENCHMARKS=OFF
+        -DALIA_ENABLE_BENCHMARKS=OFF ^
+        -DALIA_ENABLE_DEVELOPMENT=%DEVELOPMENT%
     if errorlevel 1 exit /b 1
 )
 

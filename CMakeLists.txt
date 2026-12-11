@@ -70,6 +70,14 @@ option(
     "Generate and build the stock font atlas (UI icons + typography)"
     ${ALIA_ENABLE_ASSET_PIPELINE})
 
+# This turns on the development features (recording sites, describing the
+# substrate and checking substrate uses) in optimized builds, for demos that
+# show inspection. Debug builds always have them.
+option(
+    ALIA_ENABLE_DEVELOPMENT
+    "Turn on the development features in optimized builds"
+    OFF)
+
 # We can only declare the project after we've set the vcpkg manifest features.
 project(alia)
 

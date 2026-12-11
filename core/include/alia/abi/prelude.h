@@ -42,6 +42,39 @@
 #define ALIA_ASSERT(expr) assert(expr)
 #endif
 
+// DEVELOPMENT BUILDS
+
+// `ALIA_DEVELOPMENT` enables the features that are meant for development
+// rather than for release: recording sites, describing the substrate and
+// checking that substrate uses match the block types. It's on by default in
+// debug builds, and it can be defined as 1 to turn it on in optimized builds.
+// It doesn't change the layout of any ABI type, but the inline functions of
+// the C++ API depend on it, so all of the code that's linked into one program
+// has to agree on it. (The CMake build makes it a public definition of the
+// core, so that everything that links to the core does.) C code that's built
+// without it still works with a core that has it. Its sites are just empty.
+#ifndef ALIA_DEVELOPMENT
+#if defined(NDEBUG)
+#define ALIA_DEVELOPMENT 0
+#else
+#define ALIA_DEVELOPMENT 1
+#endif
+#endif
+
+// HARDENING
+
+// `ALIA_HARDENED` enables cheap checks that keep a contract violation from
+// corrupting memory (e.g., a block that uses more memory than its type
+// declares). Unlike the checks under `ALIA_DEVELOPMENT`, these are meant for
+// release builds too, so it's on by default in every build. Defining it as 0
+// removes them, for applications that would rather trust their own code.
+// Since the checks are in the core, that has to be done when the core is
+// built. Like `ALIA_DEVELOPMENT`, it doesn't change the layout of any ABI
+// type.
+#ifndef ALIA_HARDENED
+#define ALIA_HARDENED 1
+#endif
+
 // FORCED INLINING
 
 // Ask the compiler to inline a function even where its heuristics wouldn't.
