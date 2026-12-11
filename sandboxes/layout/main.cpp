@@ -269,7 +269,7 @@ void
 the_demo(ui_context ctx)
 {
     with_spacing(ctx, 0, [&] {
-        row(ctx, [&]() {
+        row(ctx, GROW, [&]() {
             raised_panel(ctx, FILL, [&]() {
                 with_spacing(ctx, 6, [&] {
                     column(ctx, margin(40), [&]() { do_controls(ctx); });

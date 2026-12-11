@@ -45,6 +45,10 @@ alia_layout_placement_resolve(
 {
     ALIA_ASSERT(system);
     ALIA_ASSERT(root);
+    // Only a single root node is placed (and given all of the available
+    // space). Content with several top-level nodes must put them in a
+    // container (as the shell does with a column).
+    ALIA_ASSERT(root->next_sibling == nullptr);
 
     alia_layout_placement_region const region
         = {.offset = (alia_offset) system->placement.high_water};

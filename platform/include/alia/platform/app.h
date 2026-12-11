@@ -42,6 +42,9 @@ typedef struct alia_app_frame_handler
 // otherwise gives a normal app (see `alia_shell_config` for the convention).
 typedef struct alia_app_config
 {
+    // controller for the app's content - By default, the shell wraps the
+    // content in a column (see `root_column` in `alia_shell_config`), so
+    // content that should fill the surface must grow (`GROW`).
     alia_ui_controller inner;
     // config for the shell - The app resolves the defaults that depend on the
     // host.

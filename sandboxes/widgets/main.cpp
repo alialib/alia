@@ -1168,7 +1168,7 @@ the_demo(ui_context ctx)
 
     alia_font_push(ctx, &demo_get_fonts(ctx).body_14);
     with_spacing(ctx, 0, [&] {
-        row(ctx, [&]() {
+        row(ctx, GROW, [&]() {
             column(ctx, width(340), [&] {
                 raised_panel(ctx, GROW | FILL, [&]() {
                     scroll_view(ctx, GROW | FILL, [&]() {

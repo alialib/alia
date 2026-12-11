@@ -316,7 +316,7 @@ shader_gallery_root(ui_context ctx)
     notargs_params const shader_params = make_notargs_params();
 
     with_spacing(ctx, 0, [&] {
-        row(ctx, [&]() {
+        row(ctx, GROW, [&]() {
             concrete_panel(ctx, 0, demo_surface(ctx), FILL, [&]() {
                 column(ctx, GROW, [&]() {
                     scroll_view(ctx, SCROLL_VIEW_Y, GROW, [&]() {

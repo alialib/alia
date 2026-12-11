@@ -322,6 +322,11 @@ if(ALIA_ENABLE_TESTING)
     add_test(NAME test_core_impl COMMAND test_core_impl)
     add_test(NAME test_apis_cpp COMMAND test_apis_cpp)
     add_test(NAME test_dom_platform COMMAND test_dom_platform)
+    # The shell is only built where there is a host for it.
+    if(TARGET alia_shell)
+        add_subdirectory(tests/shell)
+        add_test(NAME test_shell COMMAND test_shell)
+    endif()
 endif()
 
 if(ALIA_ENABLE_BENCHMARKS)

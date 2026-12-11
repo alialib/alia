@@ -57,6 +57,13 @@ typedef struct alia_shell_config
     alia_edge_offsets surface_padding;
     // handling of the UI magnification shortcuts
     alia_shell_zoom zoom;
+    // whether the shell wraps the app's content in a root column - It's on by
+    // default. The column lets the content have several top-level nodes, each
+    // with its natural height, so content that should fill the surface must
+    // grow (`GROW`). When it's off, the content is laid out directly in the
+    // root (inside any `surface_padding`), and the core only gives a single
+    // root node the whole surface.
+    alia_shell_setting root_column;
     // whether the app's content goes on a GPU surface that fills the root -
     // If the root surface is native (e.g., on the web DOM host), the shell
     // wraps the content in a GPU surface. Otherwise, the content is already
@@ -84,7 +91,9 @@ alia_shell_destroy(alia_shell* shell);
 
 // Configure the inner controller and shell wrapper behavior. Any setting in
 // `config` that's left at its default is resolved here, without regard to the
-// host. (A caller that knows the host can resolve them first.)
+// host. (A caller that knows the host can resolve them first.) Note that by
+// default, the shell wraps the content of `inner` in a column (see
+// `root_column`), so content that should fill the surface must grow (`GROW`).
 void
 alia_shell_set_controller(
     alia_shell* shell, alia_ui_controller inner, alia_shell_config config);

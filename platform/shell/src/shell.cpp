@@ -293,16 +293,23 @@ shell_controller(void* user_data, alia_ui_context* ctx)
     // that the content is on (set up through `alia_shell_set_typefaces`), so
     // it's already active.
 
-    if (edge_offsets_is_zero(shell->config.surface_padding))
+    // By default, the content goes in a column, so that it can have several
+    // top-level nodes and each one gets its natural height (unless it grows).
+    // The core only gives a single root node the whole surface.
+    bool const pad = !edge_offsets_is_zero(shell->config.surface_padding);
+    bool const column = shell->config.root_column == ALIA_SHELL_ON;
+    if (pad)
     {
-        shell->inner.fn(shell->inner.user_data, ctx);
+        alia_layout_inset_begin(
+            ctx, shell->config.surface_padding, ALIA_DEFAULT_LAYOUT);
     }
-    else
-    {
-        alia_layout_inset_begin(ctx, shell->config.surface_padding, 0);
-        shell->inner.fn(shell->inner.user_data, ctx);
+    if (column)
+        alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 0.f);
+    shell->inner.fn(shell->inner.user_data, ctx);
+    if (column)
+        alia_layout_column_end(ctx);
+    if (pad)
         alia_layout_inset_end(ctx);
-    }
 
     // The overlay goes on the same surface as the content, so that it can be
     // drawn above it.
@@ -354,6 +361,8 @@ alia_shell_set_controller(
         shell->config.underlay = ALIA_SHELL_ON;
     if (shell->config.zoom == ALIA_SHELL_ZOOM_DEFAULT)
         shell->config.zoom = ALIA_SHELL_ZOOM_SMOOTH;
+    if (shell->config.root_column == ALIA_SHELL_DEFAULT)
+        shell->config.root_column = ALIA_SHELL_ON;
     shell->pass_overlay_visible = config.show_pass_overlay;
 }
 

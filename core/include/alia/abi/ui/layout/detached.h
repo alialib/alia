@@ -54,6 +54,8 @@ alia_layout_detached_measure(
 // `size`.
 // Call this on non-refresh passes before `alia_layout_detached_begin`.
 // This caches the result for the current placement generation.
+// The tree must have a single root node, so content with several top-level
+// nodes must put them in a container. Debug builds check this.
 void
 alia_layout_detached_assign(
     alia_ui_context* ctx, alia_layout_detached* detached, alia_vec2f size);
