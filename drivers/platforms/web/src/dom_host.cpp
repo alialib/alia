@@ -551,6 +551,12 @@ EM_JS(void, alia_js_dom_set_typeface_font, (
     var loading = !!document.fonts && !document.fonts.check(spec);
     // Text is hidden while the font loads, unless the policy is SWAP.
     font.blocking = loading && display !== 2;
+    // Determine if text in the font was measured before the font loaded. If
+    // so, the load still has to be reported, even if it's already done.
+    var measured = Module._aliaMeasuredEarly;
+    var key = spec.replace("16px ", "");
+    var measuredEarly = !!measured && measured.has(key);
+    if (measuredEarly) measured.delete(key);
     m.fonts.set(typeface, font);
 
     // Restyle the text that's already in the typeface.
@@ -562,7 +568,7 @@ EM_JS(void, alia_js_dom_set_typeface_font, (
         });
     }
     restyle();
-    if (!loading) return;
+    if (!loading && !measuredEarly) return;
 
     // Determine if this font is still the one in use for the typeface.
     function current() {
@@ -577,7 +583,7 @@ EM_JS(void, alia_js_dom_set_typeface_font, (
     }
     // Ask the browser to load the font. Whenever it arrives, report it, since
     // text in it has to be measured again. (Until then, it's measured with a
-    // fallback font.)
+    // fallback font.) If it has already arrived, this reports it right away.
     document.fonts.load(spec).then(function() {
         if (!current()) return;
         unblock();
@@ -620,6 +626,22 @@ EM_JS(void, alia_js_text_init, (), {
         ? new OffscreenCanvas(1, 1)
         : document.createElement("canvas");
     Module._aliaTextContext = canvas.getContext("2d");
+    // the fonts (as CSS fonts without a size) that have been measured before
+    // they finished loading - Text in them was measured with a fallback font,
+    // so it has to be measured again once they load. This is checked when the
+    // host first sends a typeface's font (see `alia_js_dom_set_typeface_font`).
+    // It can't be left to the font's loading status at that point, since
+    // measuring text in a font starts loading it, and the font may have
+    // finished loading by the time its typeface is sent.
+    Module._aliaMeasuredEarly = new Set();
+    // Set the font of the measuring context to `css`, and note whether it's
+    // being measured before it has loaded.
+    Module._aliaSetMeasuredFont = function(ctx, css) {
+        if (document.fonts && !document.fonts.check(css)) {
+            Module._aliaMeasuredEarly.add(css.replace(/[0-9.]+px /, ""));
+        }
+        ctx.font = css;
+    };
 });
 
 EM_JS(void, alia_js_text_measure, (
@@ -630,7 +652,7 @@ EM_JS(void, alia_js_text_measure, (
     int count,
     float* widths), {
     var ctx = Module._aliaTextContext;
-    ctx.font = UTF8ToString(font_css);
+    Module._aliaSetMeasuredFont(ctx, UTF8ToString(font_css));
     for (var i = 0; i < count; ++i) {
         var start = HEAPU32[(starts >> 2) + i];
         var end = HEAPU32[(ends >> 2) + i];
@@ -642,7 +664,7 @@ EM_JS(void, alia_js_text_measure, (
 // Write the ascent, descent and cap height of `font_css` to `out`.
 EM_JS(void, alia_js_text_font_metrics, (char const* font_css, float* out), {
     var ctx = Module._aliaTextContext;
-    ctx.font = UTF8ToString(font_css);
+    Module._aliaSetMeasuredFont(ctx, UTF8ToString(font_css));
     var m = ctx.measureText("Hg");
     // The font bounding box is what CSS uses for the content area of the
     // text, so it's what puts a span's baseline in the right place. (Older
