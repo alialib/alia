@@ -228,7 +228,8 @@ alia_palette_color_srgba(alia_palette const* p, uint8_t slot)
 // Get the lightness mode of `p`. It's dark if the TEXT color is lighter than
 // the SURFACE color. Note that this comes from the colors themselves rather
 // than from how the palette was made, so it's right for any palette (e.g.,
-// one made from swatches, or one that's been patched for an inverse section).
+// one completed from a spec, or one that's been patched for an inverse
+// section).
 static inline alia_ui_lightness_mode
 alia_palette_lightness_mode(alia_palette const* p)
 {

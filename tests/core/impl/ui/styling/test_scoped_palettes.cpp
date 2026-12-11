@@ -26,13 +26,24 @@ same_srgba(alia_srgba8 a, alia_srgba8 b)
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 }
 
+// Complete the default palette for `mode` into `out`.
+void
+complete_default_palette(alia_palette* out, alia_ui_lightness_mode mode)
+{
+    alia_palette_spec spec;
+    alia_palette_spec_init(&spec);
+    spec.lightness = mode == ALIA_UI_DARK_MODE ? ALIA_LIGHTNESS_HINT_DARK
+                                               : ALIA_LIGHTNESS_HINT_LIGHT;
+    alia_palette_complete(out, &spec);
+}
+
 // Give the root palette of `ui` real colors (so that elevating it changes
 // something).
 void
 generate_root_palette(alia_ui_system* ui, alia_ui_lightness_mode mode)
 {
     alia_palette palette = alia_ui_style_environment(ui)->palette;
-    alia_palette_generate(&palette, nullptr, mode);
+    complete_default_palette(&palette, mode);
     alia_ui_set_palette(ui, &palette);
 }
 
@@ -50,16 +61,16 @@ struct elevated_observation
 TEST_CASE("the root palette starts as the default dark palette")
 {
     alia::test::ui_system_rig rig({100, 100}, [](alia_ui_context*) {});
-    // Generation only writes the core slots, and the rest start out zeroed.
+    // Completion only writes the core roles, and the rest start out zeroed.
     alia_palette expected = {};
-    alia_palette_generate(&expected, nullptr, ALIA_UI_DARK_MODE);
+    complete_default_palette(&expected, ALIA_UI_DARK_MODE);
     CHECK(same_colors(alia_ui_style_environment(rig.ui)->palette, expected));
 }
 
 TEST_CASE("palette push and pop")
 {
-    alia_palette pushed;
-    alia_palette_generate(&pushed, nullptr, ALIA_UI_LIGHT_MODE);
+    alia_palette pushed = {};
+    complete_default_palette(&pushed, ALIA_UI_LIGHT_MODE);
     uint64_t const pushed_serial = 0x1234;
 
     int passes = 0;

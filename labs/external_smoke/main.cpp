@@ -127,10 +127,15 @@ main()
 
     setup_demo_fonts(app);
 
-    alia_palette_recipe recipe = alia_palette_recipe_default();
-    alia_palette_recipe_seed_color(&recipe, hex_color("94c1fd"));
+    alia_palette_spec spec;
+    alia_palette_spec_init(&spec);
+    alia_palette_spec_give(
+        &spec,
+        ALIA_STYLE_COLOR_PRIMARY,
+        alia_oklch_from_srgb8(hex_color("94c1fd")),
+        ALIA_PALETTE_GIVEN_H | ALIA_PALETTE_GIVEN_C);
     alia_palette palette = alia_ui_style_environment(the_system)->palette;
-    alia_palette_generate(&palette, &recipe, ALIA_UI_DARK_MODE);
+    alia_palette_complete(&palette, &spec);
     alia_ui_set_palette(the_system, &palette);
     alia_style_generate_defaults(the_system, nullptr);
 

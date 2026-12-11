@@ -17,7 +17,6 @@ enum
     ALIA_STYLE_GROUP_TONE = 2,
     ALIA_STYLE_GROUP_INTERACTION = 3,
     ALIA_STYLE_GROUP_GEOMETRY = 4,
-    ALIA_STYLE_GROUP_RECIPE = 5,
 };
 
 // name, description, and group shared by style descriptors
@@ -28,8 +27,8 @@ typedef struct alia_style_meta
     uint8_t group;
 } alia_style_meta;
 
-// float knob descriptor - `index` selects `vars[i]` or a float field via
-// `offsetof` / `sizeof(float)` in an all-float struct (seeds, recipe).
+// float knob descriptor - `index` selects `vars[mode][i]` or a float field via
+// `offsetof` / `sizeof(float)` in an all-float struct (seeds).
 typedef struct alia_style_float_desc
 {
     alia_style_meta meta;
@@ -71,11 +70,6 @@ alia_style_var_descs(alia_ui_system* ui, size_t* count);
 // `count` is not null.
 alia_style_float_desc const*
 alia_style_seed_descs(size_t* count);
-
-// Return palette recipe field descriptors. Write the count to `*count` when
-// `count` is not null.
-alia_style_float_desc const*
-alia_style_recipe_descs(size_t* count);
 
 // Return style color descriptors for `ui` (core plus registered). Write the
 // count to `*count` when `count` is not null.

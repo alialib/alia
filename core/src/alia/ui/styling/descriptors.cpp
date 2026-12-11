@@ -2,7 +2,6 @@
 
 #include <alia/abi/ui/styling/descriptors.h>
 #include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/palette_generation.h>
 #include <alia/ui/system/object.h>
 
 #include <cstring>
@@ -33,19 +32,6 @@ alia_style_float_desc const seed_descs[] = {
      DD},
     ALIA_STYLE_SEEDS(ALIA_STYLE_SEED_DESC_X)
 #undef ALIA_STYLE_SEED_DESC_X
-};
-
-alia_style_float_desc const recipe_descs[] = {
-#define ALIA_STYLE_RECIPE_DESC_X(NAME, DESC, GROUP, MIN, MAX, STEP, DL, DD)   \
-    {{#NAME, DESC, ALIA_STYLE_GROUP_##GROUP},                                 \
-     (uint16_t) (offsetof(alia_palette_recipe, NAME) / sizeof(float)),        \
-     MIN,                                                                     \
-     MAX,                                                                     \
-     STEP,                                                                    \
-     DL,                                                                      \
-     DD},
-    ALIA_PALETTE_RECIPE_FIELDS(ALIA_STYLE_RECIPE_DESC_X)
-#undef ALIA_STYLE_RECIPE_DESC_X
 };
 
 alia_style_color_desc const core_color_descs[] = {
@@ -155,14 +141,6 @@ alia_style_seed_descs(size_t* count)
     if (count)
         *count = sizeof(seed_descs) / sizeof(seed_descs[0]);
     return seed_descs;
-}
-
-alia_style_float_desc const*
-alia_style_recipe_descs(size_t* count)
-{
-    if (count)
-        *count = sizeof(recipe_descs) / sizeof(recipe_descs[0]);
-    return recipe_descs;
 }
 
 alia_style_color_desc const*

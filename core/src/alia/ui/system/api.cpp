@@ -101,10 +101,10 @@ alia_ui_system_init(
         alia_resolved_typeface{ALIA_TYPEFACE_ID_INVALID, 0, nullptr, nullptr});
 
     alia::style_descriptors_init(ui->styling);
-    // Start with the default palette, so that the default styles have colors
-    // to resolve against even if the application never sets a palette.
-    alia_palette_generate(
-        &ui->styling.environment.palette, nullptr, ALIA_UI_DARK_MODE);
+    // Start with the default palette (completed from an empty spec), so that
+    // the default styles have colors to resolve against even if the
+    // application never sets a palette.
+    alia_palette_complete(&ui->styling.environment.palette, nullptr);
     alia::style_catalog_init(ui->styling.styles, ui);
     alia_style_generate_defaults(ui, nullptr);
 

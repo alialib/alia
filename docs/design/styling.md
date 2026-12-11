@@ -4,7 +4,7 @@ Status: proposal. The goals under "Decisions" are settled. Everything under
 "Proposals" is unbuilt, and most of it is direction rather than design.
 
 This covers what the style system is for and the direction that follows from
-that: the ladder of knobs, roles, promoting components and prebaking. The
+that: the ladder of knobs, treatments, promoting components and prebaking. The
 mechanisms are in [style_environment.md](style_environment.md) (palettes, vars
 and seeds), [resolved_styles.md](resolved_styles.md) (resolution and caching)
 and [style_programs.md](style_programs.md) (field definitions, states and
@@ -51,6 +51,10 @@ rules). Terms are in [glossary.md](glossary.md).
 
 ## Rejected
 
+- **A hand cursor over buttons and other controls.** Controls keep the normal
+  arrow (`ALIA_CURSOR_DEFAULT`), as they do in desktop toolkits. The hand
+  (`ALIA_CURSOR_HAND`, see "The native layer" in
+  [display_lists.md](display_lists.md)) is for links.
 - **Making resolved styles the whole normative interface, with color programs
   as one replaceable producer.** With promotion and inspection as goals,
   programs are part of the model. What survives is that the resolver may be
@@ -67,7 +71,7 @@ the narrowest:
 | Knob | Scope | Example |
 | ---- | ----- | ------- |
 | theme and lightness mode | the whole UI | picking a built-in theme |
-| seeds and the palette recipe | the whole UI's proportions and hues | rounder corners, a different accent hue |
+| seeds and the palette spec | the whole UI's proportions and colors | rounder corners, a different accent hue, a brand's colors |
 | vars | how colors are derived everywhere | how much hovering strengthens a color |
 | a slot's default (`alia_style_set_default`) | every instance of one kind of component | all buttons are outlined |
 | a scoped palette | a region | an elevated panel, an inverse section |
@@ -79,17 +83,22 @@ the narrowest:
 - **Inputs** (proposed in [style_programs.md](style_programs.md)) aren't a
   rung of their own. They're how the override and per-call rungs stay cheap.
 
-### Roles
+### Treatments
 
-- **A role is a shared field definition with a name** (e.g., an accent fill
-  with its states, a quiet outline, the content color on an accent fill).
+- **A treatment is a shared field definition with a name** (e.g., an accent
+  fill with its states, a quiet outline, the content color on an accent fill).
   [style_programs.md](style_programs.md) already shares definitions between
   variants, so the mechanism is there. What's missing is a standard, named set.
-- **Custom components reach for roles first**, palette slots second and
+- **Custom components reach for treatments first**, palette roles second and
   immediate colors last. Today, widgets repeat idioms from raw operations
   (the checkbox writes the same disabled fade four times).
-- **Roles are how a tweak stays in keeping with the theme**, since adjusting a
-  role's inputs keeps its derivation.
+- **Treatments are how a tweak stays in keeping with the theme**, since
+  adjusting a treatment's inputs keeps its derivation.
+- **"Role" means a palette entry** (e.g., PRIMARY or SURFACE), as it does in
+  other design systems. These were called roles here before, which collided
+  with that meaning. (See "Palette specs" in
+  [style_environment.md](style_environment.md) for the stages from a palette
+  spec down to a component's style.)
 
 ### Promotion
 
@@ -107,16 +116,17 @@ a generator, a resolver and three accessors (about 100 lines in
   the tooling (see "Let the style system describe itself" in
   [roadmap.md](roadmap.md)).
 - **There are no generators or resolvers per component.** Color defaults refer
-  to roles and geometry defaults are scalars on seeds, so the defaults are
+  to treatments and geometry defaults are scalars on seeds, so the defaults are
   data. One generic resolver walks the schema. (A custom resolver could
   remain as an escape hatch.)
-- **The same declaration serves three rungs.** A component can use roles
+- **The same declaration serves three rungs.** A component can use treatments
   inline (no style of its own), then use a local schema that caches its own
-  resolution, then register that schema as a slot. Promotion is the last
-  step, and it should be one line that brings overrides, inspection and
-  baking with it.
+  resolution, then register that schema as a slot. Promotion is the last step,
+  and it should be one line that brings overrides, inspection and baking with
+  it.
 - **Slot indices are assigned for the whole process on first registration and
-  kept in the schema object**, as block specs are kept at their sites. Tables
+  kept in the schema object**, as block type indices are kept in their
+  sites' slots. Tables
   in each UI system are indexed by them. This removes the bookkeeping of IDs
   per UI system and the fixed limit of 64 slots
   (`ALIA_STYLE_SLOT_MAX`), which a complete component set plus third-party
@@ -134,7 +144,7 @@ a generator, a resolver and three accessors (about 100 lines in
   const, and the resolver is a hook that's called on a miss. Without the
   hook, a miss is an error. There's one path for consuming styles, so
   development and release builds don't diverge.
-- **It's the same pattern as build-time block specs** (see
+- **It's the same pattern as precompiled block types** (see
   [substrate.md](substrate.md)): discover at run time in development, record,
   feed the results back as constants, and fall back (or fail, in a strict
   mode) on a miss.
@@ -170,11 +180,12 @@ What this requires:
 ### Tone vars that don't depend on the mode
 
 - **The system shouldn't need separate light and dark defaults for any var.**
-  Four do today (`MATCH_STEP`, `INVERSE_STEP`, `MATCH_CHROMA` and
-  `INVERSE_CHROMA`), which goes wrong when a palette of the opposite mode is
-  pushed (see "Open questions" in
-  [resolved_styles.md](resolved_styles.md)), so "light and dark modes both
-  work" fails for inverse sections.
+  Five do today (`MATCH_STEP`, `INVERSE_STEP`, `MATCH_CHROMA`,
+  `INVERSE_CHROMA` and `DARK_L`). Each var now holds a value for each mode,
+  and a palette is resolved with the values for its own mode (see "Style
+  vars" in [style_environment.md](style_environment.md)), so a pushed palette
+  of the opposite mode gets the right values. But every var with two values
+  is two things to tune, and a theme has to set both.
 - **The direction is already independent of the mode**, since the steps go
   from the surface toward the text. Only the magnitudes differ.
 - **Lightness steps could become contrast targets against the surface.** An
@@ -185,7 +196,7 @@ What this requires:
 
 ## Open questions
 
-- What's the standard set of roles, and how many are there?
+- What's the standard set of treatments, and how many are there?
 - Is the ladder right, and does every rung have a clean C++ form? (Scoped
   palettes and root changes don't have one yet. See
   [style_environment.md](style_environment.md).)
@@ -200,6 +211,6 @@ What this requires:
 - Does a derived palette have to exist at run time in a baked build? Custom
   drawing code that samples palette slots directly needs it, which is why a
   sheet includes its palette.
-- Process-wide slot indices are mutable statics, like memoized block specs,
-  and have the same thread-safety question (see "Open questions" in
-  [substrate.md](substrate.md)).
+- Process-wide slot indices are mutable statics, like block type slots. Can
+  they be published with an atomic store, as the indices of block types are
+  (see "Block types" in [substrate.md](substrate.md))?

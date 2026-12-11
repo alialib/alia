@@ -18,12 +18,23 @@ same_srgba(alia_srgba8 a, alia_srgba8 b)
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 }
 
+// Complete the default palette for `mode` into `out`.
+void
+complete_default_palette(alia_palette* out, alia_ui_lightness_mode mode)
+{
+    alia_palette_spec spec;
+    alia_palette_spec_init(&spec);
+    spec.lightness = mode == ALIA_UI_DARK_MODE ? ALIA_LIGHTNESS_HINT_DARK
+                                               : ALIA_LIGHTNESS_HINT_LIGHT;
+    alia_palette_complete(out, &spec);
+}
+
 // Give the root palette of `ui` real colors.
 void
 generate_root_palette(alia_ui_system* ui, alia_ui_lightness_mode mode)
 {
     alia_palette palette = alia_ui_style_environment(ui)->palette;
-    alia_palette_generate(&palette, nullptr, mode);
+    complete_default_palette(&palette, mode);
     alia_ui_set_palette(ui, &palette);
 }
 
@@ -111,8 +122,8 @@ TEST_CASE("resolved styles are cached for each palette scope")
     int resolutions = 0;
     alia_style_slot_id slot = 0;
 
-    alia_palette pushed;
-    alia_palette_generate(&pushed, nullptr, ALIA_UI_LIGHT_MODE);
+    alia_palette pushed = {};
+    complete_default_palette(&pushed, ALIA_UI_LIGHT_MODE);
     uint64_t pushed_serial = 0x1234;
 
     // what the most recent pass saw
@@ -187,7 +198,7 @@ TEST_CASE("resolved styles are cached for each palette scope")
     CHECK(seen.pushed_value.match_step == step);
 
     // A new pushed palette only affects its own scope.
-    alia_palette_generate(&pushed, nullptr, ALIA_UI_DARK_MODE);
+    complete_default_palette(&pushed, ALIA_UI_DARK_MODE);
     pushed_serial = 0x5678;
     run_pass(rig.ui);
     CHECK(resolutions == baseline + 4);
@@ -219,8 +230,8 @@ TEST_CASE("style overrides are cached")
     int resolutions = 0;
     alia_style_slot_id slot = 0;
 
-    alia_palette pushed;
-    alia_palette_generate(&pushed, nullptr, ALIA_UI_LIGHT_MODE);
+    alia_palette pushed = {};
+    complete_default_palette(&pushed, ALIA_UI_LIGHT_MODE);
 
     test_style override_style = {5.f};
     uint32_t override_revision = 1;

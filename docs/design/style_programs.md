@@ -2,7 +2,7 @@
 
 Status: proposal. This builds on [resolved_styles.md](resolved_styles.md),
 whose caching and overrides carry over. The goals that it serves, and the
-direction beyond it (roles, promotion and prebaking), are in
+direction beyond it (treatments, promotion and prebaking), are in
 [styling.md](styling.md).
 
 Today, a style owns its color program steps, so customizing a style (e.g., "a

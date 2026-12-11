@@ -125,8 +125,7 @@ embed_controller(void* /*user*/, alia_ui_context* ctx)
             16.f);
     }
 
-    alia_layout_inset_begin(
-        ctx, alia_edge_offsets_make_uniform(32.f), 0);
+    alia_layout_inset_begin(ctx, alia_edge_offsets_make_uniform(32.f), 0);
     alia_layout_column_begin(ctx, ALIA_GROW | ALIA_FILL, 24.f);
     {
         alia_double_signal signal{
@@ -208,10 +207,15 @@ main()
     }
 
     {
-        alia_palette_recipe recipe = alia_palette_recipe_default();
-        alia_palette_recipe_seed_color(&recipe, {70, 140, 255});
+        alia_palette_spec spec;
+        alia_palette_spec_init(&spec);
+        alia_palette_spec_give(
+            &spec,
+            ALIA_STYLE_COLOR_PRIMARY,
+            alia_oklch_from_srgb8({70, 140, 255}),
+            ALIA_PALETTE_GIVEN_H | ALIA_PALETTE_GIVEN_C);
         alia_palette palette = alia_ui_style_environment(g_ui)->palette;
-        alia_palette_generate(&palette, &recipe, ALIA_UI_DARK_MODE);
+        alia_palette_complete(&palette, &spec);
         alia_ui_set_palette(g_ui, &palette);
     }
 

@@ -7,86 +7,108 @@
 
 ALIA_EXTERN_C_BEGIN
 
-// recipe fields - Mode-symmetric generative knobs. Light/dark is chosen at
-// `alia_palette_generate` time. The same recipe flips to an analogous palette.
+// PALETTE SPECS
 //
-// `X(field, "description", GROUP, min, max, step, default, default)`
-// Both default columns match (descriptors share the light/dark slots).
+// A palette spec says what's known about a palette: any subset of its roles,
+// each given whole or channel by channel, and the lightness mode that it
+// should have. Completion (`alia_palette_complete`) fills in the rest. An
+// empty spec completes to the default palette. (See "Palette specs" in
+// docs/design/style_environment.md.)
 
-// clang-format off
-#define ALIA_PALETTE_RECIPE_FIELDS(X)                                         \
-    X(hue, "primary accent hue (degrees)", RECIPE,                            \
-      0.f, 360.f, 1.f, 210.f, 210.f)                                          \
-    X(chroma, "accent chroma", RECIPE,                                        \
-      0.f, 0.35f, 0.005f, 0.20f, 0.20f)                                       \
-    X(lightness, "page lightness toward the mode pole", RECIPE,               \
-      0.f, 1.f, 0.01f, 0.92f, 0.92f)                                          \
-    X(contrast, "ink separation from the page", RECIPE,                       \
-      0.f, 1.f, 0.01f, 0.85f, 0.85f)                                          \
-    X(hue_spacing, "secondary/tertiary hue offset (degrees)", RECIPE,         \
-      0.f, 180.f, 1.f, 35.f, 35.f)
-// clang-format on
-
-typedef struct alia_palette_recipe
+// which OKLCH channels of a role a palette spec gives (ALIA_PALETTE_GIVEN_*)
+typedef uint8_t alia_palette_channels;
+enum
 {
-#define ALIA_PALETTE_RECIPE_FIELD_X(                                          \
-    NAME, desc, group, min, max, step, dl, dd)                                \
-    float NAME;
-    ALIA_PALETTE_RECIPE_FIELDS(ALIA_PALETTE_RECIPE_FIELD_X)
-#undef ALIA_PALETTE_RECIPE_FIELD_X
-} alia_palette_recipe;
+    ALIA_PALETTE_GIVEN_NONE = 0,
+    ALIA_PALETTE_GIVEN_L = 1,
+    ALIA_PALETTE_GIVEN_C = 2,
+    ALIA_PALETTE_GIVEN_H = 4,
+    ALIA_PALETTE_GIVEN_ALL = 7
+};
 
-// how `alia_palette_from_swatches` assigns chromatic seeds
-typedef enum alia_swatch_assign
+// lightness mode that a palette spec asks for (ALIA_LIGHTNESS_HINT_*)
+typedef uint8_t alia_lightness_hint;
+enum
 {
-    // colors[] order: accents first, then optional neutrals
-    ALIA_SWATCH_ASSIGN_ORDER = 0,
-    // rank by chroma into primary / secondary / tertiary (neutrals by L)
-    ALIA_SWATCH_ASSIGN_AUTO = 1
-} alia_swatch_assign;
+    // The mode comes from the given colors or, failing that, the default
+    // (dark).
+    ALIA_LIGHTNESS_HINT_NONE = 0,
+    ALIA_LIGHTNESS_HINT_LIGHT = 1,
+    ALIA_LIGHTNESS_HINT_DARK = 2
+};
 
-// small recipe for swatch import
-typedef struct alia_swatch_recipe
+// `alia_palette_spec` describes a palette to complete. Initialize it with
+// `alia_palette_spec_init`, then give it colors. It only covers the roles
+// that Alia defines. An app sets its own roles on the palette itself.
+typedef struct alia_palette_spec
 {
-    alia_swatch_assign assign;
-    // synthesize danger near red when no swatch maps to it
-    bool synthesize_danger;
-} alia_swatch_recipe;
+    // colors given for each role - Only the channels in `given` are read.
+    // Hue is in radians, as in `alia_oklch`.
+    alia_oklch colors[ALIA_STYLE_COLOR_CORE_COUNT];
+    // channels given for each role
+    alia_palette_channels given[ALIA_STYLE_COLOR_CORE_COUNT];
+    // lightness mode to use if the given colors don't decide it - If they do
+    // and this disagrees, the colors win (and completion reports the palette
+    // as inverted).
+    alia_lightness_hint lightness;
+} alia_palette_spec;
 
-// Return the default mode-symmetric recipe.
-alia_palette_recipe
-alia_palette_recipe_default(void);
+// problems that completion found in a palette spec (ALIA_PALETTE_PROBLEM_*)
+//
+// Only the given colors can cause these. The colors that completion chooses
+// don't cause them on their own (and it moves an accent toward TEXT if it has
+// to in order to give it 3:1 contrast). Completion always fills in every
+// role, so a palette with problems is still usable, but a build step that
+// bakes palettes should treat any problem as an error.
+//
+typedef uint8_t alia_palette_problems;
+enum
+{
+    ALIA_PALETTE_PROBLEM_NONE = 0,
+    // The given colors decide the lightness mode, and the hint disagrees.
+    ALIA_PALETTE_PROBLEM_INVERTED = 1,
+    // TEXT has less contrast against SURFACE than body text needs (4.5:1).
+    ALIA_PALETTE_PROBLEM_LOW_TEXT_CONTRAST = 2,
+    // PRIMARY has less contrast against SURFACE than the parts of controls
+    // that identify them (e.g., focus rings) need (3:1).
+    ALIA_PALETTE_PROBLEM_LOW_ACCENT_CONTRAST = 4
+};
 
-// Set `recipe->hue` from `hue_degrees` (wrapped into [0, 360)).
+// Reset `spec` to give nothing.
 void
-alia_palette_recipe_seed_hue(alia_palette_recipe* recipe, float hue_degrees);
+alia_palette_spec_init(alia_palette_spec* spec);
 
-// Set `recipe->hue` and `recipe->chroma` from `color`. Chroma is capped; near-
-// gray seeds leave chroma unchanged. Other knobs are untouched.
+// Give the channels `channels` of `color` for `role` in `spec`. Channels of
+// `role` that were given before and aren't in `channels` stay given. `role`
+// must be one that Alia defines (below `ALIA_STYLE_COLOR_CORE_COUNT`).
 void
-alia_palette_recipe_seed_color(alia_palette_recipe* recipe, alia_srgb8 color);
+alia_palette_spec_give(
+    alia_palette_spec* spec,
+    alia_style_color_slot role,
+    alia_oklch color,
+    alia_palette_channels channels);
 
-// Fill the colors of `out` from `recipe` in the lightness mode `mode`.
-// `recipe` may be null to use `alia_palette_recipe_default()`. This doesn't
-// touch vars or seeds.
+// Give all channels of `color` for `role` in `spec`.
 void
-alia_palette_generate(
-    alia_palette* out,
-    alia_palette_recipe const* recipe,
-    alia_ui_lightness_mode mode);
+alia_palette_spec_give_srgb(
+    alia_palette_spec* spec, alia_style_color_slot role, alia_srgb8 color);
 
-// Return the default swatch recipe.
-alia_swatch_recipe
-alia_swatch_recipe_default(void);
-
-// Generate a palette using an array of seed colors and a basic recipe.
+// Give roles in `spec` from a list of `count` colors whose roles aren't known
+// (e.g., a row of colors copied from a palette tool). This guesses: the most
+// chromatic colors become the accents (in order of chroma), and near-grays
+// become SURFACE and TEXT. Which of two grays is the surface depends on
+// `spec->lightness` (with no hint, the darker one is). Up to 8 colors are
+// read.
 void
-alia_palette_from_swatches(
-    alia_palette* out,
-    alia_srgb8 const* colors,
-    int count,
-    alia_ui_lightness_mode mode,
-    alia_swatch_recipe const* recipe);
+alia_palette_spec_guess_roles(
+    alia_palette_spec* spec, alia_srgb8 const* colors, int count);
+
+// Complete the palette that `spec` describes into `out`, and return the
+// problems found in `spec`. `spec` may be null, which is the same as an empty
+// spec. Only the roles that Alia defines are written, so the app's own roles
+// in `out` are left as they are.
+alia_palette_problems
+alia_palette_complete(alia_palette* out, alia_palette_spec const* spec);
 
 // Shift SURFACE toward TEXT by `delta_l` (positive raises the surface). WELL
 // and NEUTRAL keep their lightness offset from SURFACE. Accents and text

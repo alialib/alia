@@ -9,32 +9,41 @@
 void
 environment_tests(void)
 {
-    /* Generated palettes report the mode that they were generated for. */
+    /* Completed palettes have the mode that their spec asks for. */
     {
+        alia_palette_spec spec;
         alia_palette palette;
-        alia_palette_generate(&palette, NULL, ALIA_UI_LIGHT_MODE);
+        alia_palette_spec_init(&spec);
+        spec.lightness = ALIA_LIGHTNESS_HINT_LIGHT;
+        alia_palette_complete(&palette, &spec);
         TEST_CHECK(
             alia_palette_lightness_mode(&palette) == ALIA_UI_LIGHT_MODE);
-        alia_palette_generate(&palette, NULL, ALIA_UI_DARK_MODE);
+        spec.lightness = ALIA_LIGHTNESS_HINT_DARK;
+        alia_palette_complete(&palette, &spec);
         TEST_CHECK(alia_palette_lightness_mode(&palette) == ALIA_UI_DARK_MODE);
     }
 
-    /* So do palettes made from swatches. */
+    /* So do palettes whose roles are guessed from a list of colors. */
     {
-        alia_srgb8 const swatches[] = {
+        alia_srgb8 const colors[] = {
             alia_srgb8_make(0xa5, 0x2e, 0x45),
             alia_srgb8_make(0xc9, 0x7b, 0x63),
             alia_srgb8_make(0xe8, 0xb8, 0x6d),
             alia_srgb8_make(0x2b, 0x1d, 0x1f),
             alia_srgb8_make(0xf5, 0xeb, 0xe0),
         };
+        alia_palette_spec spec;
         alia_palette palette;
-        alia_palette_from_swatches(
-            &palette, swatches, 5, ALIA_UI_LIGHT_MODE, NULL);
+        alia_palette_spec_init(&spec);
+        spec.lightness = ALIA_LIGHTNESS_HINT_LIGHT;
+        alia_palette_spec_guess_roles(&spec, colors, 5);
+        alia_palette_complete(&palette, &spec);
         TEST_CHECK(
             alia_palette_lightness_mode(&palette) == ALIA_UI_LIGHT_MODE);
-        alia_palette_from_swatches(
-            &palette, swatches, 5, ALIA_UI_DARK_MODE, NULL);
+        alia_palette_spec_init(&spec);
+        spec.lightness = ALIA_LIGHTNESS_HINT_DARK;
+        alia_palette_spec_guess_roles(&spec, colors, 5);
+        alia_palette_complete(&palette, &spec);
         TEST_CHECK(alia_palette_lightness_mode(&palette) == ALIA_UI_DARK_MODE);
     }
 
@@ -43,7 +52,10 @@ environment_tests(void)
     {
         alia_style_environment env;
         memset(&env, 0, sizeof(env));
-        alia_palette_generate(&env.palette, NULL, ALIA_UI_LIGHT_MODE);
+        alia_palette_spec spec;
+        alia_palette_spec_init(&spec);
+        spec.lightness = ALIA_LIGHTNESS_HINT_LIGHT;
+        alia_palette_complete(&env.palette, &spec);
         TEST_CHECK(alia_style_lightness_mode(&env) == ALIA_UI_LIGHT_MODE);
         alia_oklch const surface
             = env.palette.colors[ALIA_STYLE_COLOR_SURFACE];

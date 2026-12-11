@@ -84,14 +84,17 @@ alia_draw_material_id the_notargs_shader_id = 0;
 void
 apply_theme()
 {
-    alia_palette_recipe recipe = alia_palette_recipe_default();
-    alia_palette_recipe_seed_color(
-        &recipe, the_seed_primaries[the_seed_index]);
+    alia_palette_spec spec;
+    alia_palette_spec_init(&spec);
+    spec.lightness = the_light_theme_flag ? ALIA_LIGHTNESS_HINT_LIGHT
+                                          : ALIA_LIGHTNESS_HINT_DARK;
+    alia_palette_spec_give(
+        &spec,
+        ALIA_STYLE_COLOR_PRIMARY,
+        alia_oklch_from_srgb8(the_seed_primaries[the_seed_index]),
+        ALIA_PALETTE_GIVEN_H | ALIA_PALETTE_GIVEN_C);
     alia_palette palette = alia_ui_style_environment(the_system)->palette;
-    alia_palette_generate(
-        &palette,
-        &recipe,
-        the_light_theme_flag ? ALIA_UI_LIGHT_MODE : ALIA_UI_DARK_MODE);
+    alia_palette_complete(&palette, &spec);
     // Slightly tighter well step than the default generator.
     alia_oklch well = palette.colors[ALIA_STYLE_COLOR_WELL];
     alia_oklch const surface = palette.colors[ALIA_STYLE_COLOR_SURFACE];

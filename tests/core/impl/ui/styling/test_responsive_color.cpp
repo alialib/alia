@@ -9,8 +9,29 @@
 #include <doctest/doctest.h>
 
 #include <cstring>
+#include <initializer_list>
 
 using namespace alia::color;
+
+// Complete the palette for `mode` whose primary has the hue `hue` (in
+// radians), or the default hue if `hue` is negative.
+static void
+complete_palette(
+    alia_palette* out, alia_ui_lightness_mode mode, float hue = -1.f)
+{
+    alia_palette_spec spec;
+    alia_palette_spec_init(&spec);
+    spec.lightness = mode == ALIA_UI_DARK_MODE ? ALIA_LIGHTNESS_HINT_DARK
+                                               : ALIA_LIGHTNESS_HINT_LIGHT;
+    if (hue >= 0.f)
+    {
+        alia_oklch primary{};
+        primary.h = hue;
+        alia_palette_spec_give(
+            &spec, ALIA_STYLE_COLOR_PRIMARY, primary, ALIA_PALETTE_GIVEN_H);
+    }
+    CHECK(alia_palette_complete(out, &spec) == ALIA_PALETTE_PROBLEM_NONE);
+}
 
 static alia_style_environment
 make_env(alia_palette const& palette)
@@ -151,10 +172,8 @@ TEST_CASE("button chrome uses color programs")
 
 TEST_CASE("color programs push roles and contrast")
 {
-    alia_palette_recipe recipe = alia_palette_recipe_default();
-    alia_palette_recipe_seed_hue(&recipe, 4.5f * 180.f / 3.14159265f);
-    alia_palette palette;
-    alia_palette_generate(&palette, &recipe, ALIA_UI_LIGHT_MODE);
+    alia_palette palette = {};
+    complete_palette(&palette, ALIA_UI_LIGHT_MODE, 4.5f);
 
     alignas(alia_color_program_step) unsigned char storage[4096];
     alia_bump_allocator bump;
@@ -319,12 +338,10 @@ TEST_CASE("color program lightness delta and strengthen")
 
 TEST_CASE("highlight alpha follows surface and accent")
 {
-    alia_palette_recipe recipe = alia_palette_recipe_default();
-    alia_palette_recipe_seed_hue(&recipe, 4.5f * 180.f / 3.14159265f);
-    alia_palette light;
-    alia_palette dark;
-    alia_palette_generate(&light, &recipe, ALIA_UI_LIGHT_MODE);
-    alia_palette_generate(&dark, &recipe, ALIA_UI_DARK_MODE);
+    alia_palette light = {};
+    alia_palette dark = {};
+    complete_palette(&light, ALIA_UI_LIGHT_MODE, 4.5f);
+    complete_palette(&dark, ALIA_UI_DARK_MODE, 4.5f);
     alia_style_environment light_env = make_env(light);
     alia_style_environment dark_env = make_env(dark);
 
@@ -378,10 +395,8 @@ TEST_CASE("palette overlay alpha caps step to L headroom")
 
 TEST_CASE("elevate_palette shifts surface toward text")
 {
-    alia_palette_recipe recipe = alia_palette_recipe_default();
-    alia_palette_recipe_seed_hue(&recipe, 4.5f * 180.f / 3.14159265f);
-    alia_palette base;
-    alia_palette_generate(&base, &recipe, ALIA_UI_LIGHT_MODE);
+    alia_palette base = {};
+    complete_palette(&base, ALIA_UI_LIGHT_MODE, 4.5f);
 
     alia_palette raised;
     alia_palette_elevate(&raised, &base, 0.075f);
@@ -541,25 +556,138 @@ TEST_CASE("match and inverse use palette floats along SURFACE to TEXT")
     CHECK(std::strstr(dump, "LOAD_VAR") != nullptr);
 }
 
-TEST_CASE("palette_from_swatches maps accents and neutrals")
+// Check that `spec` gives all of `role`, and that it gives it as `hex`.
+static void
+check_guessed(
+    alia_palette_spec const& spec, alia_style_color_slot role, char const* hex)
 {
+    alia_oklch const expected
+        = alia_oklch_from_srgb8(alia_srgb8_from_hex(hex));
+    CAPTURE(hex);
+    CHECK(spec.given[role] == ALIA_PALETTE_GIVEN_ALL);
+    CHECK(spec.colors[role].l == expected.l);
+    CHECK(spec.colors[role].c == expected.c);
+    CHECK(spec.colors[role].h == expected.h);
+}
+
+TEST_CASE("guessing roles maps accents and neutrals")
+{
+    // four accents (a violet, a blue, a cyan and a muted red, from most to
+    // least chromatic) and two grays, in no particular order
     alia_srgb8 const colors[] = {
-        alia_srgb8_from_hex("ff2e63"),
-        alia_srgb8_from_hex("8338ec"),
         alia_srgb8_from_hex("08d9d6"),
         alia_srgb8_from_hex("252a34"),
+        alia_srgb8_from_hex("b5544a"),
+        alia_srgb8_from_hex("8338ec"),
         alia_srgb8_from_hex("eaeaea"),
+        alia_srgb8_from_hex("3a86ff"),
     };
-    alia_palette pal;
-    alia_palette_from_swatches(&pal, colors, 5, ALIA_UI_DARK_MODE, NULL);
+    alia_palette_spec spec;
+    alia_palette_spec_init(&spec);
+    alia_palette_spec_guess_roles(&spec, colors, 6);
 
+    // The accents go to the accent roles in order of chroma. With no hint,
+    // the palette is dark, so the darker gray is the page.
+    check_guessed(spec, ALIA_STYLE_COLOR_PRIMARY, "8338ec");
+    check_guessed(spec, ALIA_STYLE_COLOR_SECONDARY, "3a86ff");
+    check_guessed(spec, ALIA_STYLE_COLOR_TERTIARY, "08d9d6");
+    check_guessed(spec, ALIA_STYLE_COLOR_DANGER, "b5544a");
+    check_guessed(spec, ALIA_STYLE_COLOR_SURFACE, "252a34");
+    check_guessed(spec, ALIA_STYLE_COLOR_TEXT, "eaeaea");
+
+    // The guessed primary is a vivid violet with too little contrast against
+    // the near-black page, and completion says so. Nothing else is wrong.
+    alia_palette pal = {};
     CHECK(
-        pal.colors[ALIA_STYLE_COLOR_SURFACE].l
-        < pal.colors[ALIA_STYLE_COLOR_TEXT].l);
-    CHECK(pal.colors[ALIA_STYLE_COLOR_PRIMARY].c > 0.1f);
-    CHECK(pal.colors[ALIA_STYLE_COLOR_SECONDARY].c > 0.05f);
-    CHECK(pal.colors[ALIA_STYLE_COLOR_TERTIARY].c > 0.05f);
-    CHECK(pal.colors[ALIA_STYLE_COLOR_DANGER].c > 0.05f);
+        alia_palette_complete(&pal, &spec)
+        == ALIA_PALETTE_PROBLEM_LOW_ACCENT_CONTRAST);
+
+    // With a light hint, the lighter gray is the page.
+    alia_palette_spec_init(&spec);
+    spec.lightness = ALIA_LIGHTNESS_HINT_LIGHT;
+    alia_palette_spec_guess_roles(&spec, colors, 6);
+    check_guessed(spec, ALIA_STYLE_COLOR_SURFACE, "eaeaea");
+    check_guessed(spec, ALIA_STYLE_COLOR_TEXT, "252a34");
+}
+
+TEST_CASE("guessing roles prefers a red DANGER and reads only 8 colors")
+{
+    // Five accents are read. The fourth by chroma is the cyan, but the fifth
+    // is a red, so it becomes DANGER. The ninth color, which would be the
+    // primary if it were read, is ignored.
+    alia_srgb8 const colors[] = {
+        alia_srgb8_from_hex("8338ec"),
+        alia_srgb8_from_hex("3a86ff"),
+        alia_srgb8_from_hex("f9a826"),
+        alia_srgb8_from_hex("08d9d6"),
+        alia_srgb8_from_hex("b5544a"),
+        alia_srgb8_from_hex("252a34"),
+        alia_srgb8_from_hex("808080"),
+        alia_srgb8_from_hex("eaeaea"),
+        alia_srgb8_from_hex("ff00ff"),
+    };
+    alia_palette_spec spec;
+    alia_palette_spec_init(&spec);
+    alia_palette_spec_guess_roles(&spec, colors, 9);
+    check_guessed(spec, ALIA_STYLE_COLOR_PRIMARY, "8338ec");
+    check_guessed(spec, ALIA_STYLE_COLOR_SECONDARY, "3a86ff");
+    check_guessed(spec, ALIA_STYLE_COLOR_TERTIARY, "f9a826");
+    check_guessed(spec, ALIA_STYLE_COLOR_DANGER, "b5544a");
+    // Of three grays, the darkest and the lightest are the page and the ink.
+    check_guessed(spec, ALIA_STYLE_COLOR_SURFACE, "252a34");
+    check_guessed(spec, ALIA_STYLE_COLOR_TEXT, "eaeaea");
+}
+
+TEST_CASE("guessing roles from grays")
+{
+    // When everything is gray, the gray closest to mid-gray is a quiet
+    // primary, and the darkest and lightest are still the page and the ink.
+    // No other accents are given.
+    {
+        alia_srgb8 const colors[] = {
+            alia_srgb8_from_hex("f0f0f0"),
+            alia_srgb8_from_hex("808080"),
+            alia_srgb8_from_hex("202020"),
+        };
+        alia_palette_spec spec;
+        alia_palette_spec_init(&spec);
+        alia_palette_spec_guess_roles(&spec, colors, 3);
+        check_guessed(spec, ALIA_STYLE_COLOR_PRIMARY, "808080");
+        check_guessed(spec, ALIA_STYLE_COLOR_SURFACE, "202020");
+        check_guessed(spec, ALIA_STYLE_COLOR_TEXT, "f0f0f0");
+        CHECK(
+            spec.given[ALIA_STYLE_COLOR_SECONDARY] == ALIA_PALETTE_GIVEN_NONE);
+        CHECK(
+            spec.given[ALIA_STYLE_COLOR_TERTIARY] == ALIA_PALETTE_GIVEN_NONE);
+        CHECK(spec.given[ALIA_STYLE_COLOR_DANGER] == ALIA_PALETTE_GIVEN_NONE);
+    }
+
+    // A single gray is the primary, and it tints the page and the ink. It
+    // also sets the page's lightness when it's on the page's side of
+    // mid-gray.
+    {
+        alia_srgb8 const gray = alia_srgb8_from_hex("303438");
+        alia_oklch const expected = alia_oklch_from_srgb8(gray);
+        alia_palette_channels const tint
+            = ALIA_PALETTE_GIVEN_C | ALIA_PALETTE_GIVEN_H;
+
+        alia_palette_spec spec;
+        alia_palette_spec_init(&spec);
+        alia_palette_spec_guess_roles(&spec, &gray, 1);
+        check_guessed(spec, ALIA_STYLE_COLOR_PRIMARY, "303438");
+        check_guessed(spec, ALIA_STYLE_COLOR_SURFACE, "303438");
+        CHECK(spec.given[ALIA_STYLE_COLOR_TEXT] == tint);
+        CHECK(spec.colors[ALIA_STYLE_COLOR_TEXT].c == expected.c);
+        CHECK(spec.colors[ALIA_STYLE_COLOR_TEXT].h == expected.h);
+
+        alia_palette_spec_init(&spec);
+        spec.lightness = ALIA_LIGHTNESS_HINT_LIGHT;
+        alia_palette_spec_guess_roles(&spec, &gray, 1);
+        CHECK(spec.given[ALIA_STYLE_COLOR_SURFACE] == tint);
+        CHECK(spec.colors[ALIA_STYLE_COLOR_SURFACE].c == expected.c);
+        CHECK(spec.colors[ALIA_STYLE_COLOR_SURFACE].h == expected.h);
+        CHECK(spec.given[ALIA_STYLE_COLOR_TEXT] == tint);
+    }
 }
 
 TEST_CASE("solid on-color is white or black vs the fill")

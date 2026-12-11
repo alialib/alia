@@ -25,15 +25,15 @@
 #include <alia/kernel/signals/state.hpp>
 #include <alia/ui/layout/api.hpp>
 #include <alia/ui/library.hpp>
-#include <alia/ui/styling/descriptors_internal.h>
 #include <alia/ui/system/object.h>
 #include <alia/ui/text.hpp>
 
 using namespace alia;
 using namespace alia::operators;
 
-// Gallery palette sources - Generated uses `palette_generate` with a live
-// recipe. Wine / Neon / Ink import Coolors-style swatch rows.
+// Gallery palette sources - Generated gives the primary's hue and chroma from
+// the gallery's controls. Wine / Neon / Ink give rows of colors whose roles
+// Alia guesses.
 enum gallery_scheme
 {
     GALLERY_SCHEME_GENERATED = 0,
@@ -46,15 +46,9 @@ enum gallery_scheme
 static int scheme_index = GALLERY_SCHEME_GENERATED;
 static bool light_theme = false;
 
-// Panel B style floats - Survives palette regeneration. Reset copies
-// light/dark defaults for the current mode.
-static float gallery_floats[ALIA_STYLE_VAR_COUNT]{};
-static bool gallery_floats_ready = false;
-
-// Panel A generation recipe - Used only by Generated mode. Mode-symmetric; the
-// light/dark toggle only changes the lightness mode passed to generation.
-static alia_palette_recipe gallery_recipe{};
-static bool gallery_recipe_ready = false;
+// primary hue (degrees) and chroma for the Generated scheme
+static float gallery_hue = 262.f;
+static float gallery_chroma = 0.125f;
 
 alia_ui_system* the_system;
 
@@ -76,109 +70,71 @@ gallery_lightness_mode()
     return light_theme ? ALIA_UI_LIGHT_MODE : ALIA_UI_DARK_MODE;
 }
 
-static void
-gallery_load_float_defaults(alia_ui_lightness_mode mode)
-{
-    alia_style_environment scratch{};
-    alia::style_vars_apply_core_defaults(&scratch);
-    for (int i = 0; i < ALIA_STYLE_VAR_COUNT; ++i)
-        gallery_floats[i] = scratch.vars[mode][i];
-    gallery_floats_ready = true;
-}
-
-static void
-gallery_ensure_floats(alia_ui_lightness_mode mode)
-{
-    if (!gallery_floats_ready)
-        gallery_load_float_defaults(mode);
-}
-
-static void
-gallery_ensure_recipe()
-{
-    if (!gallery_recipe_ready)
-    {
-        gallery_recipe = alia_palette_recipe_default();
-        gallery_recipe_ready = true;
-    }
-}
-
-static void
-gallery_apply_floats()
-{
-    for (int i = 0; i < ALIA_STYLE_VAR_COUNT; ++i)
-        alia_ui_set_style_var(the_system, uint8_t(i), gallery_floats[i]);
-}
-
-// Build a palette from a Coolors-style swatch row via `palette_from_swatches`.
-static void
-gallery_fill_from_swatches(
-    alia_palette* out,
-    alia_ui_lightness_mode mode,
-    alia_srgb8 const* colors,
-    int count)
-{
-    alia_palette_from_swatches(out, colors, count, mode, nullptr);
-}
-
 // Regenerate the palette from the gallery's controls. This runs between passes
 // (at startup and from the controls' actions).
 static void
 apply_gallery_theme()
 {
-    alia_ui_lightness_mode const mode = gallery_lightness_mode();
-    gallery_ensure_floats(mode);
-    gallery_ensure_recipe();
-    alia_palette palette = alia_ui_style_environment(the_system)->palette;
+    alia_palette_spec spec;
+    alia_palette_spec_init(&spec);
+    spec.lightness
+        = light_theme ? ALIA_LIGHTNESS_HINT_LIGHT : ALIA_LIGHTNESS_HINT_DARK;
     switch (scheme_index)
     {
         case GALLERY_SCHEME_NEON: {
             // Coolors-style punchy row with magenta, violet, cyan, and
             // neutrals.
-            alia_srgb8 const swatches[] = {
+            alia_srgb8 const colors[] = {
                 hex_color("#ff2e63"),
                 hex_color("#8338ec"),
                 hex_color("#08d9d6"),
                 hex_color("#252a34"),
                 hex_color("#eaeaea"),
             };
-            gallery_fill_from_swatches(&palette, mode, swatches, 5);
+            alia_palette_spec_guess_roles(&spec, colors, 5);
             break;
         }
         case GALLERY_SCHEME_INK: {
             // Near-monochrome cool gray ramp with a soft blue accent.
-            alia_srgb8 const swatches[] = {
+            alia_srgb8 const colors[] = {
                 hex_color("#778da9"),
                 hex_color("#415a77"),
                 hex_color("#1b263b"),
                 hex_color("#0d1b2a"),
                 hex_color("#e0e1dd"),
             };
-            gallery_fill_from_swatches(&palette, mode, swatches, 5);
+            alia_palette_spec_guess_roles(&spec, colors, 5);
             break;
         }
         case GALLERY_SCHEME_WINE: {
-            // Warm swatch row mapped to primary / secondary / tertiary plus
+            // Warm row that maps to primary / secondary / tertiary plus
             // neutrals.
-            alia_srgb8 const swatches[] = {
+            alia_srgb8 const colors[] = {
                 hex_color("#a52e45"),
                 hex_color("#c97b63"),
                 hex_color("#e8b86d"),
                 hex_color("#2b1d1f"),
                 hex_color("#f5ebe0"),
             };
-            gallery_fill_from_swatches(&palette, mode, swatches, 5);
+            alia_palette_spec_guess_roles(&spec, colors, 5);
             break;
         }
         case GALLERY_SCHEME_GENERATED:
         default: {
-            alia_palette_generate(&palette, &gallery_recipe, mode);
+            alia_oklch primary{};
+            primary.c = gallery_chroma;
+            primary.h = gallery_hue * std::numbers::pi_v<float> / 180.f;
+            alia_palette_spec_give(
+                &spec,
+                ALIA_STYLE_COLOR_PRIMARY,
+                primary,
+                ALIA_PALETTE_GIVEN_H | ALIA_PALETTE_GIVEN_C);
             break;
         }
     }
+    alia_palette palette = alia_ui_style_environment(the_system)->palette;
+    alia_palette_complete(&palette, &spec);
     alia_ui_set_palette(the_system, &palette);
-    // Preserve Panel B knobs across regeneration.
-    gallery_apply_floats();
 }
 
 #include "common/allocation_probe.h"
@@ -305,31 +261,33 @@ do_labeled_slider(
     slider(ctx, value, minimum, maximum, step, FILL);
 }
 
-// Bind a gallery style float and refresh paint without regenerating roles.
+// Bind style var `index` for the gallery's lightness mode.
 static auto
-gallery_float_binding(uint16_t index)
-{
-    return lambda_binding(
-        [index] { return double(gallery_floats[index]); },
-        [index](double value) {
-            gallery_floats[index] = float(value);
-            gallery_apply_floats();
-        });
-}
-
-// Bind a generation-recipe float by descriptor index and mark the theme dirty.
-static auto
-gallery_recipe_binding(uint16_t index)
+gallery_var_binding(uint16_t index)
 {
     return lambda_binding(
         [index] {
-            float const* base
-                = reinterpret_cast<float const*>(&gallery_recipe);
-            return double(base[index]);
+            return double(alia_ui_style_environment(the_system)
+                              ->vars[gallery_lightness_mode()][index]);
         },
         [index](double value) {
-            float* base = reinterpret_cast<float*>(&gallery_recipe);
-            base[index] = float(value);
+            alia_ui_set_style_var_for_mode(
+                the_system,
+                gallery_lightness_mode(),
+                uint8_t(index),
+                float(value));
+        });
+}
+
+// Bind a float that the Generated scheme uses, and regenerate the palette
+// when it changes.
+static auto
+gallery_generation_binding(float* value)
+{
+    return lambda_binding(
+        [value] { return double(*value); },
+        [value](double new_value) {
+            *value = float(new_value);
             apply_gallery_theme();
         });
 }
@@ -359,8 +317,7 @@ do_float_desc_sliders(
 static void
 gallery_snap_hue(float degrees)
 {
-    gallery_ensure_recipe();
-    alia_palette_recipe_seed_hue(&gallery_recipe, degrees);
+    gallery_hue = degrees;
     apply_gallery_theme();
 }
 
@@ -449,22 +406,27 @@ do_controls(
             apply_gallery_theme();
         });
     radio_button(ctx, scheme, GALLERY_SCHEME_GENERATED, "Generated");
-    radio_button(ctx, scheme, GALLERY_SCHEME_WINE, "Wine (swatch)");
-    radio_button(ctx, scheme, GALLERY_SCHEME_NEON, "Neon (swatch)");
-    radio_button(ctx, scheme, GALLERY_SCHEME_INK, "Ink (swatch)");
+    radio_button(ctx, scheme, GALLERY_SCHEME_WINE, "Wine (guessed)");
+    radio_button(ctx, scheme, GALLERY_SCHEME_NEON, "Neon (guessed)");
+    radio_button(ctx, scheme, GALLERY_SCHEME_INK, "Ink (guessed)");
 
     alia_if (scheme_index == GALLERY_SCHEME_GENERATED)
     {
         do_subheading(ctx, "Generation");
-        {
-            size_t recipe_count = 0;
-            alia_style_float_desc const* recipe_descs
-                = alia_style_recipe_descs(&recipe_count);
-            do_float_desc_sliders(
-                ctx, recipe_descs, recipe_count, [](uint16_t index) {
-                    return gallery_recipe_binding(index);
-                });
-        }
+        do_labeled_slider(
+            ctx,
+            "primary hue",
+            gallery_generation_binding(&gallery_hue),
+            0.0,
+            360.0,
+            1.0);
+        do_labeled_slider(
+            ctx,
+            "primary chroma",
+            gallery_generation_binding(&gallery_chroma),
+            0.0,
+            0.35,
+            0.005);
         // Prefer row over flow here: outline chrome + label still fragment
         // incorrectly inside a wrapping flow. Hue is frozen via factory
         // outline recipes so chips keep their named color as the theme moves.
@@ -512,7 +474,7 @@ do_controls(
         alia_style_float_desc const* var_descs
             = alia_style_var_descs(the_system, &var_count);
         do_float_desc_sliders(ctx, var_descs, var_count, [](uint16_t index) {
-            return gallery_float_binding(index);
+            return gallery_var_binding(index);
         });
     }
     button(
@@ -1259,8 +1221,11 @@ main()
 
     setup_source_sans();
 
-    gallery_ensure_recipe();
-    alia_palette_recipe_seed_color(&gallery_recipe, hex_color("94c1fd"));
+    {
+        alia_oklch const sky = alia_oklch_from_srgb8(hex_color("94c1fd"));
+        gallery_hue = gallery_hue_degrees_of(hex_color("94c1fd"));
+        gallery_chroma = sky.c;
+    }
     apply_gallery_theme();
     alia_style_generate_defaults(the_system, nullptr);
 

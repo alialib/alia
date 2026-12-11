@@ -109,13 +109,14 @@ The code is in `alia/abi/ui/styling/paint.h` (resolved types),
   argument, per [cpp_api.md](cpp_api.md))?
 - Should a single C call push a button variant (e.g.,
   `alia_button_variant_push`) if C callers need one?
-- The light and dark defaults of four vars (`MATCH_STEP`, `INVERSE_STEP`,
-  `MATCH_CHROMA` and `INVERSE_CHROMA`) differ, which goes wrong when a palette
-  of the opposite mode is pushed. The system shouldn't need separate
-  defaults for each mode, so these should be replaced (see "Tone vars that
-  don't depend on the mode" in [styling.md](styling.md)) rather than given
-  two banks that the palette's lightness mode selects. Either way, the cache
-  is unaffected.
+- Some vars have different light and dark defaults. For now, each var has a
+  value for each mode, and the palette's lightness mode selects one (see
+  "Style vars" in [style_environment.md](style_environment.md)), so a pushed
+  palette of the opposite mode is resolved correctly. The direction is still
+  to replace these vars with ones that don't depend on the mode (see "Tone
+  vars that don't depend on the mode" in [styling.md](styling.md)). Either
+  way, the cache is unaffected, since the selected values follow the palette,
+  which the cache is already keyed on.
 - A palette push should eventually push a paint ID (see "Context IDs" in
   [style_environment.md](style_environment.md)). The environment serial number
   is the natural thing for it to reflect.

@@ -30,6 +30,7 @@
 #include <alia/ui/text.hpp>
 
 #include <cstdio>
+#include <numbers>
 #include <utility>
 
 using namespace alia;
@@ -50,13 +51,16 @@ static demo_app g_app{};
 void
 regenerate_demo_palette(demo_app& app)
 {
-    alia_palette_recipe recipe = alia_palette_recipe_default();
-    alia_palette_recipe_seed_hue(&recipe, app.hue_deg);
+    alia_palette_spec spec;
+    alia_palette_spec_init(&spec);
+    spec.lightness
+        = app.dark_mode ? ALIA_LIGHTNESS_HINT_DARK : ALIA_LIGHTNESS_HINT_LIGHT;
+    alia_oklch hue{};
+    hue.h = app.hue_deg * std::numbers::pi_v<float> / 180.f;
+    alia_palette_spec_give(
+        &spec, ALIA_STYLE_COLOR_PRIMARY, hue, ALIA_PALETTE_GIVEN_H);
     alia_palette palette = alia_ui_style_environment(app.ui)->palette;
-    alia_palette_generate(
-        &palette,
-        &recipe,
-        app.dark_mode ? ALIA_UI_DARK_MODE : ALIA_UI_LIGHT_MODE);
+    alia_palette_complete(&palette, &spec);
     alia_ui_set_palette(app.ui, &palette);
 }
 

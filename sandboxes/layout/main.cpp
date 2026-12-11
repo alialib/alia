@@ -341,13 +341,17 @@ main()
     static bool theme_initialized = false;
     if (!theme_initialized)
     {
-        alia_palette_recipe recipe = alia_palette_recipe_default();
-        alia_palette_recipe_seed_color(&recipe, primary_colors[primary_index]);
+        alia_palette_spec spec;
+        alia_palette_spec_init(&spec);
+        spec.lightness = light_theme ? ALIA_LIGHTNESS_HINT_LIGHT
+                                     : ALIA_LIGHTNESS_HINT_DARK;
+        alia_palette_spec_give(
+            &spec,
+            ALIA_STYLE_COLOR_PRIMARY,
+            alia_oklch_from_srgb8(primary_colors[primary_index]),
+            ALIA_PALETTE_GIVEN_H | ALIA_PALETTE_GIVEN_C);
         alia_palette palette = alia_ui_style_environment(the_system)->palette;
-        alia_palette_generate(
-            &palette,
-            &recipe,
-            light_theme ? ALIA_UI_LIGHT_MODE : ALIA_UI_DARK_MODE);
+        alia_palette_complete(&palette, &spec);
         alia_ui_set_palette(the_system, &palette);
         alia_style_generate_defaults(the_system, nullptr);
         theme_initialized = true;
