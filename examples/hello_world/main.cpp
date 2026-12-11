@@ -1,7 +1,7 @@
 // This is the smallest complete Alia program. It opens a window (or, on the
 // web, takes over the page) and shows a line of text.
 
-#include <alia/shell/app.hpp>
+#include <alia/platform/app.hpp>
 #include <alia/ui/text.hpp>
 
 using namespace alia;

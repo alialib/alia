@@ -1,4 +1,4 @@
-#include <alia/shell/fonts.h>
+#include <alia/platform/fonts.h>
 
 #include <alia/abi/ui/icons.h>
 #include <alia/platforms/dom/text_engine.h>

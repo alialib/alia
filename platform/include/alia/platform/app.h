@@ -1,19 +1,20 @@
-#ifndef ALIA_SHELL_APP_H
-#define ALIA_SHELL_APP_H
+#ifndef ALIA_PLATFORM_APP_H
+#define ALIA_PLATFORM_APP_H
 
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/host/host.h>
 #include <alia/host/window_state.h>
-#include <alia/shell/shell.h>
+#include <alia/platform/shell.h>
 
 #include <stdbool.h>
 #include <stddef.h>
 
 ALIA_EXTERN_C_BEGIN
 
-// Product bootstrap: host + renderer + shell + UI.
-// Link `alia_shell_app` (CMake selects D3D11 or GL).
+// This is the platform's composition of an application: a host, a renderer,
+// the shell and the UI system. Link `alia_platform` (CMake selects D3D11 or
+// GL).
 //
 // On the desktop, the app runs in a window whose root surface is a GPU
 // surface. On the web, it runs on the DOM host, so its root surface is native
@@ -24,7 +25,7 @@ ALIA_EXTERN_C_BEGIN
 // config.
 
 // `alia_app` is an application: a host, a UI system, a renderer and the shell,
-// wired together. The shell owns its storage (see `alia_app_create`).
+// wired together. The platform owns its storage (see `alia_app_create`).
 typedef struct alia_app alia_app;
 
 // function that runs one frame of `app`
@@ -59,6 +60,14 @@ typedef struct alia_app_config
     alia_window_state_handler on_window_state_changed;
 
     char const* title;
+    // initial state of the desktop window - Without a size, the window gets
+    // the host's default size. (Fitting a desktop window to its content isn't
+    // implemented.) This is ignored on the web. An embedded web app doesn't
+    // choose its size: the embedder owns the frame, gives it a width, and
+    // decides whether to follow the content height that the app reports. A
+    // standalone web page fills the viewport. (Every app reports its content
+    // height to the host, and the web host passes it on to the embedder, if
+    // there is one, when it changes.)
     alia_window_state window_state;
     alia_host_window_options const* window_options;
     // Web: CSS selector for the element that the UI is mounted in (or null for
@@ -128,11 +137,11 @@ alia_app_shell_frame(alia_app* app);
 void
 alia_app_shell_draw(alia_app* app);
 
-#if defined(ALIA_SHELL_BACKEND_D3D11)
+#if defined(ALIA_PLATFORM_BACKEND_D3D11)
 struct alia_d3d11_renderer;
 struct alia_d3d11_renderer*
 alia_app_d3d11_renderer(alia_app* app);
-#elif defined(ALIA_SHELL_BACKEND_GL)
+#elif defined(ALIA_PLATFORM_BACKEND_GL)
 struct alia_gl_renderer;
 struct alia_gl_renderer*
 alia_app_gl_renderer(alia_app* app);
@@ -140,4 +149,4 @@ alia_app_gl_renderer(alia_app* app);
 
 ALIA_EXTERN_C_END
 
-#endif /* ALIA_SHELL_APP_H */
+#endif /* ALIA_PLATFORM_APP_H */

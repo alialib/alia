@@ -14,10 +14,10 @@ if(NOT DEFINED ALIA_SOURCE_DIR)
 endif()
 
 set(ALIA_FONT_MANIFEST_UI_ICONS
-    "${ALIA_SOURCE_DIR}/shell/assets/ui_icons.yaml"
+    "${ALIA_SOURCE_DIR}/platform/shell/assets/ui_icons.yaml"
     CACHE FILEPATH "Stock UI icon font manifest (merged first into atlases)")
 set(ALIA_FONT_MANIFEST_TYPOGRAPHY
-    "${ALIA_SOURCE_DIR}/shell/assets/fonts.yaml"
+    "${ALIA_SOURCE_DIR}/platform/shell/assets/fonts.yaml"
     CACHE FILEPATH "Stock typography font manifest")
 
 if(NOT ALIA_FONT_CACHE_DIR)

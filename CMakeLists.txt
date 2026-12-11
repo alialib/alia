@@ -109,12 +109,11 @@ if(EMSCRIPTEN)
     add_subdirectory(drivers/platforms/web)
 endif()
 
-# Product shell: shared UI shell + app bootstrap (D3D11 on Win32, GL on web).
+# the platform - the app composition and the shell (D3D11 on Win32, GL on web)
 if((EMSCRIPTEN AND ALIA_ENABLE_OPENGL)
         OR (WIN32 AND NOT EMSCRIPTEN AND TARGET alia_win32_platform))
     alia_add_host_library()
-    add_subdirectory(shell)
-    add_subdirectory(shell/app)
+    add_subdirectory(platform)
 endif()
 
 add_subdirectory(apis/cpp)
@@ -179,20 +178,20 @@ if(ALIA_ENABLE_EXAMPLES)
         ${ALIA_SOURCE_DIR}/sandboxes/widgets/crash_reports.cpp
         ${ALIA_DEMO_COMMON_SOURCES})
     target_link_libraries(alia_widgets_sandbox PRIVATE
-        alia_cpp alia_shell_app alia_widgets_sandbox_fonts)
+        alia_cpp alia_platform alia_widgets_sandbox_fonts)
     target_include_directories(alia_widgets_sandbox PRIVATE
         ${ALIA_DEMO_COMMON_INCLUDE})
 
     add_executable(alia_hello_world
         ${ALIA_SOURCE_DIR}/examples/hello_world/main.cpp)
     target_link_libraries(alia_hello_world PRIVATE
-        alia_cpp alia_shell_app alia_font_assets)
+        alia_cpp alia_platform alia_font_assets)
 
     add_executable(alia_layout_sandbox
         ${ALIA_SOURCE_DIR}/sandboxes/layout/main.cpp
         ${ALIA_DEMO_COMMON_SOURCES})
     target_link_libraries(alia_layout_sandbox PRIVATE
-        alia_cpp alia_shell_app alia_font_assets)
+        alia_cpp alia_platform alia_font_assets)
     target_include_directories(alia_layout_sandbox PRIVATE
         ${ALIA_DEMO_COMMON_INCLUDE})
 
@@ -260,7 +259,7 @@ if(ALIA_ENABLE_EXAMPLES)
         ${ALIA_DEMO_COMMON_SOURCES}
         "${ALIA_NOTARGS_GEN_CPP}")
     target_link_libraries(alia_shaders_sandbox PRIVATE
-        alia_cpp alia_shell_app alia_font_assets)
+        alia_cpp alia_platform alia_font_assets)
     target_include_directories(alia_shaders_sandbox PRIVATE
         ${ALIA_DEMO_COMMON_INCLUDE}
         "${ALIA_GEN_DIR}"
@@ -269,7 +268,7 @@ if(ALIA_ENABLE_EXAMPLES)
     add_executable(alia_surfaces_lab
         ${ALIA_SOURCE_DIR}/labs/surfaces/main.cpp)
     target_link_libraries(alia_surfaces_lab PRIVATE
-        alia_cpp alia_shell_app alia_font_assets)
+        alia_cpp alia_platform alia_font_assets)
 
     if(ALIA_ENABLE_GLFW AND ALIA_ENABLE_OPENGL AND NOT EMSCRIPTEN
             AND TARGET alia_glfw)

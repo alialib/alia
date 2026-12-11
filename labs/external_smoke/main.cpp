@@ -2,7 +2,7 @@
 // ALIA_ENABLE_EXAMPLES=OFF, links a custom atlas (stock icons + typography +
 // Source Sans), and shows a checkbox (icon registry) plus labeled text.
 
-#include <alia/shell/app.h>
+#include <alia/platform/app.h>
 
 #include <alia/abi/base/color.h>
 #include <alia/abi/ui/styling/environment.h>

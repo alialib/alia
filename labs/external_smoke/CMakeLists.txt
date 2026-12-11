@@ -32,5 +32,5 @@ alia_add_font_assets(smoke_fonts
 add_executable(alia_external_smoke main.cpp)
 target_link_libraries(alia_external_smoke PRIVATE
     alia_cpp
-    alia_shell_app
+    alia_platform
     smoke_fonts)

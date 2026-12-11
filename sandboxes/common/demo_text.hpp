@@ -4,7 +4,7 @@
 #include <alia/abi/ui/styling/palette_generation.h>
 #include <alia/abi/ui/text.h>
 #include <alia/impl/context.hpp>
-#include <alia/shell/app.h>
+#include <alia/platform/app.h>
 #include <alia/ui/layout/flags.hpp>
 
 // SHARED DEMO HELPERS - pre-resolved stock typography plus a thin text emitter

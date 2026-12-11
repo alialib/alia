@@ -1,11 +1,11 @@
-#include <alia/shell/app.h>
+#include <alia/platform/app.h>
 
 #include <alia/abi/base/memory.h>
 #include <alia/abi/base/object.h>
 #include <alia/abi/prelude.h>
 #include <alia/host/host.h>
-#include <alia/shell/fonts.h>
-#include <alia/shell/shell.h>
+#include <alia/platform/fonts.h>
+#include <alia/platform/shell.h>
 
 #include <string>
 
@@ -13,14 +13,14 @@
 #include <alia/platforms/dom/text_engine.h>
 #endif
 
-#if defined(ALIA_SHELL_BACKEND_D3D11)
+#if defined(ALIA_PLATFORM_BACKEND_D3D11)
 #include <alia/platforms/win32/host.h>
 #include <alia/renderers/d3d11/renderer.h>
-#elif defined(ALIA_SHELL_BACKEND_GL)
+#elif defined(ALIA_PLATFORM_BACKEND_GL)
 #include <alia/renderers/gl/renderer.h>
 #else
 #error                                                                        \
-    "alia_shell_app requires ALIA_SHELL_BACKEND_D3D11 or ALIA_SHELL_BACKEND_GL"
+    "alia_platform requires ALIA_PLATFORM_BACKEND_D3D11 or ALIA_PLATFORM_BACKEND_GL"
 #endif
 
 struct alia_app
@@ -28,9 +28,9 @@ struct alia_app
     alia_shell* shell = nullptr;
     alia_ui_system* ui = nullptr;
     void* ui_storage = nullptr;
-#if defined(ALIA_SHELL_BACKEND_D3D11)
+#if defined(ALIA_PLATFORM_BACKEND_D3D11)
     alia_d3d11_renderer* renderer = nullptr;
-#elif defined(ALIA_SHELL_BACKEND_GL)
+#elif defined(ALIA_PLATFORM_BACKEND_GL)
     alia_gl_renderer* renderer = nullptr;
 #endif
     void* renderer_storage = nullptr;
@@ -85,7 +85,7 @@ attach_renderer(alia_app* app)
     ALIA_ASSERT(app->ui);
     ALIA_ASSERT(app->host);
 
-#if defined(ALIA_SHELL_BACKEND_D3D11)
+#if defined(ALIA_PLATFORM_BACKEND_D3D11)
     alia_win32_host* win32 = alia_host_as_win32(app->host);
     if (!win32)
         return false;
@@ -269,7 +269,7 @@ alia_app_destroy(alia_app* app)
 
     if (app->renderer)
     {
-#if defined(ALIA_SHELL_BACKEND_D3D11)
+#if defined(ALIA_PLATFORM_BACKEND_D3D11)
         alia_d3d11_renderer_destroy(app->renderer);
 #else
         alia_gl_renderer_destroy(app->renderer);
@@ -368,13 +368,13 @@ alia_app_shell_draw(alia_app* app)
     alia_shell_draw(app->ui);
 }
 
-#if defined(ALIA_SHELL_BACKEND_D3D11)
+#if defined(ALIA_PLATFORM_BACKEND_D3D11)
 alia_d3d11_renderer*
 alia_app_d3d11_renderer(alia_app* app)
 {
     return app->renderer;
 }
-#elif defined(ALIA_SHELL_BACKEND_GL)
+#elif defined(ALIA_PLATFORM_BACKEND_GL)
 alia_gl_renderer*
 alia_app_gl_renderer(alia_app* app)
 {

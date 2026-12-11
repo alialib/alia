@@ -4,7 +4,7 @@
 #include <cstring>
 #include <iostream>
 
-#include <alia/shell/app.h>
+#include <alia/platform/app.h>
 
 #include <alia/abi/base/arena.h>
 #include <alia/abi/base/color.h>

@@ -1,5 +1,5 @@
-#ifndef ALIA_SHELL_SHELL_H
-#define ALIA_SHELL_SHELL_H
+#ifndef ALIA_PLATFORM_SHELL_H
+#define ALIA_PLATFORM_SHELL_H
 
 #include <alia/abi/base/geometry/edge_offsets.h>
 #include <alia/abi/prelude.h>
@@ -206,4 +206,4 @@ alia_shell_initial_refresh(alia_ui_system* ui);
 
 ALIA_EXTERN_C_END
 
-#endif /* ALIA_SHELL_SHELL_H */
+#endif /* ALIA_PLATFORM_SHELL_H */

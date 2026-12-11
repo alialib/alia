@@ -24,7 +24,7 @@
 #include <alia/kernel/signals/basic.hpp>
 #include <alia/kernel/signals/lambdas.hpp>
 #include <alia/kernel/signals/state.hpp>
-#include <alia/shell/app.h>
+#include <alia/platform/app.h>
 #include <alia/ui/layout/api.hpp>
 #include <alia/ui/library.hpp>
 #include <alia/ui/text.hpp>

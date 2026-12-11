@@ -1,6 +1,6 @@
 #include <cstdio>
 
-#include <alia/shell/app.h>
+#include <alia/platform/app.h>
 
 #include <alia/abi/base/color.h>
 #include <alia/abi/base/geometry.h>

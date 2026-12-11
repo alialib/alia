@@ -1,10 +1,10 @@
 #pragma once
 
 #include <alia/impl/context.hpp>
-#include <alia/shell/app.h>
+#include <alia/platform/app.h>
 
-// This is the C++ entry point for an app. (See `alia/shell/app.h` for the app
-// itself and its configuration.)
+// This is the C++ entry point for an app. (See `alia/platform/app.h` for the
+// app itself and its configuration.)
 
 namespace alia {
 

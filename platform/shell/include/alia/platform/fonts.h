@@ -1,7 +1,7 @@
-#ifndef ALIA_SHELL_FONTS_H
-#define ALIA_SHELL_FONTS_H
+#ifndef ALIA_PLATFORM_FONTS_H
+#define ALIA_PLATFORM_FONTS_H
 
-#include <alia/shell/shell.h>
+#include <alia/platform/shell.h>
 
 #include <stdbool.h>
 
@@ -9,10 +9,10 @@ ALIA_EXTERN_C_BEGIN
 
 // The shell's stock fonts are Roboto (regular and bold), Roboto Mono and
 // Material Symbols (for icons). They're defined by the manifests in
-// `shell/assets`, which the asset builder turns into an MSDF atlas (for GPU
-// surfaces) and a web font file for each font (for DOM surfaces). Both are
-// generated from the same font files, with the same glyphs, so text and icons
-// look the same on both kinds of surface.
+// `platform/shell/assets`, which the asset builder turns into an MSDF atlas
+// (for GPU surfaces) and a web font file for each font (for DOM surfaces).
+// Both are generated from the same font files, with the same glyphs, so text
+// and icons look the same on both kinds of surface.
 
 typedef struct alia_dom_text_engine alia_dom_text_engine;
 
@@ -40,4 +40,4 @@ alia_shell_setup_stock_dom_text(
 
 ALIA_EXTERN_C_END
 
-#endif /* ALIA_SHELL_FONTS_H */
+#endif /* ALIA_PLATFORM_FONTS_H */
