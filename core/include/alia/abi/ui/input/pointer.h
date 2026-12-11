@@ -34,10 +34,10 @@ alia_input_button_is_down(alia_ui_context* ctx, alia_button_t button)
         != 0;
 }
 
-inline alia_nanosecond_count
+static inline alia_nanosecond_count
 alia_input_click_start_time(alia_ui_context* ctx, alia_button_t button)
 {
-    return alia_ctx_input(ctx)->last_mouse_press_time[unsigned(button)];
+    return alia_ctx_input(ctx)->last_mouse_press_time[(unsigned) button];
 }
 
 static inline alia_nanosecond_count

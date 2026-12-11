@@ -225,7 +225,8 @@ render_slider(
         alia_z(ctx, ALIA_Z_PLANE_CONTENT),
         thumb_center,
         thumb_r,
-        thumb_rgba);
+        thumb_rgba,
+        0.f);
 
     if ((thumb_status
          & (ALIA_INTERACTION_STATUS_ACTIVE | ALIA_INTERACTION_STATUS_HOVERED))
@@ -237,7 +238,8 @@ render_slider(
             alia_z(ctx, ALIA_Z_PLANE_ACCENT),
             thumb_center,
             alia_px(ctx, s->highlight_radius),
-            s->highlight);
+            s->highlight,
+            0.f);
     }
 
     // TODO: Draw focus

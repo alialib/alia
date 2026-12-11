@@ -142,7 +142,7 @@ static void
 separate_ui(alia_ui_context* ctx, void* user)
 {
     separate_state* state = (separate_state*) user;
-    alia_layout_row_begin(ctx, 0, 0.f);
+    alia_layout_row_begin(ctx, ALIA_DEFAULT_LAYOUT, 0.f);
     if (!alia_layout_context_is_refresh(ctx))
     {
         state->preferred = alia_layout_detached_measure(ctx, &state->data);
@@ -336,7 +336,7 @@ nesting_ui(alia_ui_context* ctx, void* user)
             ctx, &state->outer, state->outer_preferred);
     }
     alia_layout_detached_begin(ctx, &state->outer);
-    alia_layout_column_begin(ctx, 0, 0.f);
+    alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 0.f);
     test_leaf(ctx, alia_vec2f_make(20.f, 10.f), 0, &state->outer_box);
     if (!alia_layout_context_is_refresh(ctx))
     {

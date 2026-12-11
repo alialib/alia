@@ -104,7 +104,7 @@ void
 seed_flow_line_wrapper_state(flow_line_wrapper_state& state)
 {
     flow_context_stack_seed_root(state.context_stack, state.context_depth);
-    alia_flow_layout_run_stack_seed_root(state.run_stack, state.run_depth);
+    alia_flow_layout_run_stack_seed_root(state.run_stack, &state.run_depth);
 }
 
 static void
@@ -187,10 +187,10 @@ flow_apply_horizontal_control(
             break;
         case ALIA_FLOW_FRAGMENT_KIND_RUN_PUSH:
             alia_flow_layout_run_push(
-                run_stack, run_depth, fragment->run.offsets, current_x);
+                run_stack, &run_depth, fragment->run.offsets, &current_x);
             break;
         case ALIA_FLOW_FRAGMENT_KIND_RUN_POP:
-            alia_flow_layout_run_pop(run_stack, run_depth, current_x);
+            alia_flow_layout_run_pop(run_stack, &run_depth, &current_x);
             break;
         default:
             ALIA_ASSERT(false);
@@ -397,7 +397,7 @@ flow_measure_horizontal(
     float max_fragment_width = 0;
     alia_flow_layout_run_frame run_stack[ALIA_FLOW_LAYOUT_RUN_STACK_CAPACITY];
     int run_depth = 0;
-    alia_flow_layout_run_stack_seed_root(run_stack, run_depth);
+    alia_flow_layout_run_stack_seed_root(run_stack, &run_depth);
     float current_x = 0.f;
     for (int i = 0; i < totals.fragment_count; ++i)
     {
@@ -406,10 +406,10 @@ flow_measure_horizontal(
         {
             case ALIA_FLOW_FRAGMENT_KIND_RUN_PUSH:
                 alia_flow_layout_run_push(
-                    run_stack, run_depth, fragment.run.offsets, current_x);
+                    run_stack, &run_depth, fragment.run.offsets, &current_x);
                 break;
             case ALIA_FLOW_FRAGMENT_KIND_RUN_POP:
-                alia_flow_layout_run_pop(run_stack, run_depth, current_x);
+                alia_flow_layout_run_pop(run_stack, &run_depth, &current_x);
                 break;
             case ALIA_FLOW_FRAGMENT_KIND_CONTENT:
                 max_fragment_width = alia_max(
@@ -524,7 +524,7 @@ flow_place_line(
     alia_flow_layout_run_frame run_stack[ALIA_FLOW_LAYOUT_RUN_STACK_CAPACITY];
     int run_depth = 0;
     alia_flow_layout_replay_run_stack_until(
-        fragments, first_fragment_index, run_stack, run_depth);
+        fragments, first_fragment_index, run_stack, &run_depth);
     position.x += alia_flow_layout_run_line_start_offset(run_stack, run_depth);
 
     for (int i = first_fragment_index; i <= last_fragment_index; ++i)

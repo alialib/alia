@@ -88,6 +88,8 @@ typedef struct alia_draw_primitive_command
     alia_primitive_payload payload;
 } alia_draw_primitive_command;
 
+// paint for a box - Fields that a designated initializer leaves out are zero,
+// which gives a solid box with a hard edge.
 typedef struct alia_box_paint
 {
     alia_srgba8 fill_color;
@@ -97,11 +99,11 @@ typedef struct alia_box_paint
     alia_srgba8 fill_end_color;
     alia_srgba8 border_end_color;
     // See `alia_shape_style::gradient`.
-    bool gradient = false;
+    bool gradient;
     // See `alia_shape_style::gradient_angle`.
-    float gradient_angle = 0.f;
+    float gradient_angle;
     // See `alia_shape_style::sigma`.
-    float sigma = 0.f;
+    float sigma;
 } alia_box_paint;
 
 static inline alia_shape_style
@@ -112,9 +114,9 @@ alia_shape_style_solid(void)
     style.gradient = false;
     style.gradient_angle = 0.f;
     style.sigma = 0.f;
-    style.border_color = alia_srgba8{0, 0, 0, 0};
-    style.fill_end_color = alia_srgba8{0, 0, 0, 0};
-    style.border_end_color = alia_srgba8{0, 0, 0, 0};
+    style.border_color = alia_srgba8_make(0, 0, 0, 0);
+    style.fill_end_color = alia_srgba8_make(0, 0, 0, 0);
+    style.border_end_color = alia_srgba8_make(0, 0, 0, 0);
     return style;
 }
 
@@ -183,12 +185,16 @@ alia_draw_rounded_box(
         id,
         z_index,
         box,
-        {.fill_color = color,
-         .corner_radius = radius,
-         .border_width = 0,
-         .border_color = color});
+        ALIA_BRACED_INIT(
+            alia_box_paint,
+            .fill_color = color,
+            .corner_radius = radius,
+            .border_width = 0,
+            .border_color = color));
 }
 
+// Draw an equilateral triangle in `box`. Pass `alia_shape_style_solid()` as
+// `style` for a plain triangle.
 static inline void
 alia_draw_equilateral_triangle(
     alia_ui_context* ctx,
@@ -197,7 +203,7 @@ alia_draw_equilateral_triangle(
     alia_box box,
     alia_srgba8 color,
     float rotation_degrees,
-    alia_shape_style style = alia_shape_style_solid())
+    alia_shape_style style)
 {
     alia_draw_primitive_command* command = alia_draw_shape_alloc(
         ctx, id, z_index, box, ALIA_PRIMITIVE_EQUILATERAL_TRIANGLE, color);
@@ -205,6 +211,8 @@ alia_draw_equilateral_triangle(
     command->payload.triangle.style = style;
 }
 
+// Draw a circle. `sigma` is the edge falloff in physical pixels (see
+// `alia_shape_style::sigma`). Pass 0 for a hard edge.
 static inline void
 alia_draw_circle(
     alia_ui_context* ctx,
@@ -213,22 +221,26 @@ alia_draw_circle(
     alia_vec2f center,
     float radius,
     alia_srgba8 color,
-    float sigma = 0.f)
+    float sigma)
 {
     alia_draw_box(
         ctx,
         id,
         z_index,
-        alia_box{
-            alia_vec2f_sub(center, alia_vec2f{radius, radius}),
-            alia_vec2f{2 * radius, 2 * radius}},
-        {.fill_color = color,
-         .corner_radius = radius,
-         .border_width = 0,
-         .border_color = color,
-         .sigma = sigma});
+        alia_box_make(
+            alia_vec2f_sub(center, alia_vec2f_make(radius, radius)),
+            alia_vec2f_make(2 * radius, 2 * radius)),
+        ALIA_BRACED_INIT(
+            alia_box_paint,
+            .fill_color = color,
+            .corner_radius = radius,
+            .border_width = 0,
+            .border_color = color,
+            .sigma = sigma));
 }
 
+// Draw a squircle in `box`. Pass `alia_shape_style_solid()` as `style` for a
+// plain squircle.
 static inline void
 alia_draw_squircle(
     alia_ui_context* ctx,
@@ -237,7 +249,7 @@ alia_draw_squircle(
     alia_box box,
     float radius,
     alia_srgba8 color,
-    alia_shape_style style = alia_shape_style_solid())
+    alia_shape_style style)
 {
     alia_draw_primitive_command* command = alia_draw_shape_alloc(
         ctx, id, z_index, box, ALIA_PRIMITIVE_SQUIRCLE, color);

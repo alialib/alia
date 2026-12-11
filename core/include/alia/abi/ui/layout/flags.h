@@ -105,6 +105,13 @@ enum
 #undef ALIA_DEFINE_LAYOUT_FLAG
 };
 
+// layout flags that ask for nothing in particular - A node then gets its
+// default alignment (see the alignment flags above) and no other options.
+enum
+{
+    ALIA_DEFAULT_LAYOUT = 0
+};
+
 // bit offsets for groupings of flags within the set
 enum
 {

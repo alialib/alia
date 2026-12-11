@@ -195,6 +195,12 @@ if(ALIA_ENABLE_EXAMPLES)
     target_link_libraries(alia_hello_world PRIVATE
         alia_cpp alia_platform alia_font_assets)
 
+    # This is the same program, written against the C API.
+    add_executable(alia_hello_world_c
+        ${ALIA_SOURCE_DIR}/examples/hello_world_c/main.c)
+    target_link_libraries(alia_hello_world_c PRIVATE
+        alia_platform alia_font_assets)
+
     add_executable(alia_layout_sandbox
         ${ALIA_SOURCE_DIR}/sandboxes/layout/main.cpp
         ${ALIA_DEMO_COMMON_SOURCES})
@@ -296,8 +302,8 @@ if(ALIA_ENABLE_EXAMPLES)
         alia_configure_web_app(alia_widgets_sandbox
             FONT_ASSETS alia_widgets_sandbox_fonts)
         foreach(_alia_web_target
-                alia_hello_world alia_layout_sandbox alia_shaders_sandbox
-                alia_surfaces_lab)
+                alia_hello_world alia_hello_world_c alia_layout_sandbox
+                alia_shaders_sandbox alia_surfaces_lab)
             alia_configure_web_app(${_alia_web_target})
         endforeach()
     endif()

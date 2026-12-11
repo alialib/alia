@@ -254,7 +254,7 @@ TEST_CASE("text: changing a typeface invalidates fonts and prepared text")
     text_test_rig rig([&](alia_ui_context* ctx) {
         resolved_metrics
             = alia_resolve_font(ctx, alia_font{typeface, 10.f})->metrics;
-        alia_layout_column_begin(ctx, 0, 0.f);
+        alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 0.f);
         alia_text(
             ctx,
             0,

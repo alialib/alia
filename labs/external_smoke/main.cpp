@@ -72,7 +72,7 @@ emit_text(
         .font = font,
         .color = color,
     };
-    alia_text(ctx, 0, alia_text_literal(text), &style);
+    alia_text(ctx, ALIA_DEFAULT_LAYOUT, alia_text_literal(text), &style);
 }
 
 void

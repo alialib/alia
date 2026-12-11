@@ -54,7 +54,7 @@ struct alia_ui_system
 
     // std::shared_ptr<window_interface> window;
 
-    alia_input_state input;
+    alia_input_state input = alia_input_state_default();
 
     alia_layout_system layout;
 

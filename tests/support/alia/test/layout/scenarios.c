@@ -24,13 +24,13 @@ alia_layout_scenario_nested_grid_10(alia_ui_context* ctx, void* user_data)
 {
     (void) user_data;
 
-    alia_layout_row_begin(ctx, 0, 0);
+    alia_layout_row_begin(ctx, ALIA_DEFAULT_LAYOUT, 0);
     for (uint32_t i = 0; i < 10; ++i)
     {
-        alia_layout_column_begin(ctx, 0, 0);
+        alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 0);
         for (uint32_t j = 0; j < 10; ++j)
         {
-            alia_layout_row_begin(ctx, 0, 0);
+            alia_layout_row_begin(ctx, ALIA_DEFAULT_LAYOUT, 0);
             for (uint32_t k = 0; k < 10; ++k)
                 scenario_leaf(ctx, 100.f, 100.f, 0);
             alia_layout_row_end(ctx);
@@ -45,10 +45,10 @@ alia_layout_scenario_column_of_rows_100(alia_ui_context* ctx, void* user_data)
 {
     (void) user_data;
 
-    alia_layout_column_begin(ctx, 0, 0);
+    alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 0);
     for (uint32_t j = 0; j < 100; ++j)
     {
-        alia_layout_row_begin(ctx, 0, 0);
+        alia_layout_row_begin(ctx, ALIA_DEFAULT_LAYOUT, 0);
         scenario_leaf(ctx, 20.f, 20.f, 0);
         scenario_leaf(ctx, 20.f, (float) ((j & 7u) * 5u), 0);
         alia_layout_row_end(ctx);
@@ -61,7 +61,7 @@ alia_layout_scenario_growth_rows_100(alia_ui_context* ctx, void* user_data)
 {
     (void) user_data;
 
-    alia_layout_column_begin(ctx, 0, 0);
+    alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 0);
     for (uint32_t j = 0; j < 100; ++j)
     {
         alia_layout_row_begin(ctx, ALIA_GROW, 0);

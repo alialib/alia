@@ -68,7 +68,7 @@ alia_layout_read_fragment_placements(
     alia_layout_node* node,
     alia_flow_fragment_reader* reader)
 {
-    return node->vtable->read_fragment_placements(ctx, node, reader);
+    node->vtable->read_fragment_placements(ctx, node, reader);
 }
 
 ALIA_EXTERN_C_END

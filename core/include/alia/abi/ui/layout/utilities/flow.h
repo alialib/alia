@@ -20,11 +20,14 @@ typedef struct alia_flow_layout_run_frame
 
 static inline void
 alia_flow_layout_run_stack_seed_root(
-    alia_flow_layout_run_frame* stack, int& depth)
+    alia_flow_layout_run_frame* stack, int* depth)
 {
-    stack[0] = alia_flow_layout_run_frame{
-        .offsets = {0}, .total_left = 0.f, .total_right = 0.f};
-    depth = 1;
+    stack[0] = ALIA_BRACED_INIT(
+        alia_flow_layout_run_frame,
+        .offsets = {0},
+        .total_left = 0.f,
+        .total_right = 0.f);
+    *depth = 1;
 }
 
 static inline float
@@ -47,9 +50,7 @@ alia_flow_layout_run_line_start_offset(
 
 static inline float
 alia_flow_layout_content_horizontal_extent(
-    float content_width,
-    alia_flow_layout_run_frame const* stack,
-    int depth)
+    float content_width, alia_flow_layout_run_frame const* stack, int depth)
 {
     ALIA_ASSERT(depth >= 1);
     return content_width + stack[depth - 1].total_right
@@ -58,47 +59,48 @@ alia_flow_layout_content_horizontal_extent(
 
 static inline void
 alia_flow_layout_run_push_frame(
-    alia_flow_layout_run_frame* stack, int& depth, alia_edge_offsets offsets)
+    alia_flow_layout_run_frame* stack, int* depth, alia_edge_offsets offsets)
 {
-    ALIA_ASSERT(depth >= 1);
-    ALIA_ASSERT(depth < ALIA_FLOW_LAYOUT_RUN_STACK_CAPACITY);
-    float const parent_left = stack[depth - 1].total_left;
-    float const parent_right = stack[depth - 1].total_right;
-    stack[depth] = alia_flow_layout_run_frame{
+    int const d = *depth;
+    ALIA_ASSERT(d >= 1);
+    ALIA_ASSERT(d < ALIA_FLOW_LAYOUT_RUN_STACK_CAPACITY);
+    float const parent_left = stack[d - 1].total_left;
+    float const parent_right = stack[d - 1].total_right;
+    stack[d] = ALIA_BRACED_INIT(
+        alia_flow_layout_run_frame,
         .offsets = offsets,
         .total_left = parent_left + offsets.left,
-        .total_right = parent_right + offsets.right};
-    ++depth;
+        .total_right = parent_right + offsets.right);
+    ++*depth;
 }
 
 static inline void
-alia_flow_layout_run_pop_frame(
-    alia_flow_layout_run_frame* stack, int& depth)
+alia_flow_layout_run_pop_frame(alia_flow_layout_run_frame* stack, int* depth)
 {
     (void) stack;
-    ALIA_ASSERT(depth > 1);
-    --depth;
+    ALIA_ASSERT(*depth > 1);
+    --*depth;
 }
 
 static inline void
 alia_flow_layout_run_push(
     alia_flow_layout_run_frame* stack,
-    int& depth,
+    int* depth,
     alia_edge_offsets offsets,
-    float& current_x)
+    float* current_x)
 {
     alia_flow_layout_run_push_frame(stack, depth, offsets);
-    current_x += offsets.left;
+    *current_x += offsets.left;
 }
 
 static inline void
 alia_flow_layout_run_pop(
-    alia_flow_layout_run_frame* stack, int& depth, float& current_x)
+    alia_flow_layout_run_frame* stack, int* depth, float* current_x)
 {
-    ALIA_ASSERT(depth > 1);
-    alia_edge_offsets const offsets = stack[depth - 1].offsets;
+    ALIA_ASSERT(*depth > 1);
+    alia_edge_offsets const offsets = stack[*depth - 1].offsets;
     alia_flow_layout_run_pop_frame(stack, depth);
-    current_x += offsets.right;
+    *current_x += offsets.right;
 }
 
 static inline void
@@ -106,17 +108,17 @@ alia_flow_layout_replay_run_stack_until(
     alia_flow_fragment const* fragments,
     int end_index,
     alia_flow_layout_run_frame* stack,
-    int& depth)
+    int* depth)
 {
     alia_flow_layout_run_stack_seed_root(stack, depth);
     for (int i = 0; i < end_index; ++i)
     {
-        alia_flow_fragment const& fragment = fragments[i];
-        switch (fragment.kind)
+        alia_flow_fragment const* fragment = &fragments[i];
+        switch (fragment->kind)
         {
             case ALIA_FLOW_FRAGMENT_KIND_RUN_PUSH:
                 alia_flow_layout_run_push_frame(
-                    stack, depth, fragment.run.offsets);
+                    stack, depth, fragment->run.offsets);
                 break;
             case ALIA_FLOW_FRAGMENT_KIND_RUN_POP:
                 alia_flow_layout_run_pop_frame(stack, depth);
@@ -130,10 +132,11 @@ alia_flow_layout_replay_run_stack_until(
 static inline void
 alia_flow_emitter_run_stack_seed_root(alia_flow_fragment_emitter* emitter)
 {
-    emitter->run_stack[0] = alia_flow_emitter_run_frame{
+    emitter->run_stack[0] = ALIA_BRACED_INIT(
+        alia_flow_emitter_run_frame,
         .offsets = {0},
         .cumulative_top = 0.f,
-        .cumulative_bottom = 0.f};
+        .cumulative_bottom = 0.f);
     emitter->run_stack_depth = 1;
 }
 
@@ -147,10 +150,11 @@ alia_flow_emitter_run_stack_push(
     float const parent_top = emitter->run_stack[depth - 1].cumulative_top;
     float const parent_bottom
         = emitter->run_stack[depth - 1].cumulative_bottom;
-    emitter->run_stack[depth] = alia_flow_emitter_run_frame{
+    emitter->run_stack[depth] = ALIA_BRACED_INIT(
+        alia_flow_emitter_run_frame,
         .offsets = offsets,
         .cumulative_top = parent_top + offsets.top,
-        .cumulative_bottom = parent_bottom + offsets.bottom};
+        .cumulative_bottom = parent_bottom + offsets.bottom);
     ++emitter->run_stack_depth;
 }
 
@@ -213,10 +217,11 @@ alia_flow_emit_gap_control(alia_flow_fragment_emitter* emitter, float gap)
 {
     alia_layout_emit_flow_fragment_raw(
         emitter,
-        alia_flow_fragment{
+        ALIA_BRACED_INIT(
+            alia_flow_fragment,
             .flags = ALIA_FLOW_FRAGMENT_CONTROL_BASE_FLAGS,
             .kind = ALIA_FLOW_FRAGMENT_KIND_GAP,
-            .gap = {.gap = gap}});
+            .gap = {.gap = gap}));
 }
 
 static inline void
@@ -227,12 +232,13 @@ alia_flow_emit_context_push_control(
 {
     alia_layout_emit_flow_fragment_raw(
         emitter,
-        alia_flow_fragment{
+        ALIA_BRACED_INIT(
+            alia_flow_fragment,
             .flags = ALIA_FLOW_FRAGMENT_CONTROL_BASE_FLAGS,
             .kind = ALIA_FLOW_FRAGMENT_KIND_CONTEXT_PUSH,
             .context
             = {.line_gap = line_gap,
-               .minimum_line_height = minimum_line_height}});
+               .minimum_line_height = minimum_line_height}));
 }
 
 static inline void
@@ -240,9 +246,10 @@ alia_flow_emit_context_pop_control(alia_flow_fragment_emitter* emitter)
 {
     alia_layout_emit_flow_fragment_raw(
         emitter,
-        alia_flow_fragment{
+        ALIA_BRACED_INIT(
+            alia_flow_fragment,
             .flags = ALIA_FLOW_FRAGMENT_CONTROL_BASE_FLAGS,
-            .kind = ALIA_FLOW_FRAGMENT_KIND_CONTEXT_POP});
+            .kind = ALIA_FLOW_FRAGMENT_KIND_CONTEXT_POP));
 }
 
 static inline void
@@ -252,10 +259,11 @@ alia_flow_emit_run_push_control(
     alia_flow_emitter_run_stack_push(emitter, offsets);
     alia_layout_emit_flow_fragment_raw(
         emitter,
-        alia_flow_fragment{
+        ALIA_BRACED_INIT(
+            alia_flow_fragment,
             .flags = ALIA_FLOW_FRAGMENT_CONTROL_BASE_FLAGS,
             .kind = ALIA_FLOW_FRAGMENT_KIND_RUN_PUSH,
-            .run = {.offsets = offsets}});
+            .run = {.offsets = offsets}));
 }
 
 static inline void
@@ -263,9 +271,10 @@ alia_flow_emit_run_pop_control(alia_flow_fragment_emitter* emitter)
 {
     alia_layout_emit_flow_fragment_raw(
         emitter,
-        alia_flow_fragment{
+        ALIA_BRACED_INIT(
+            alia_flow_fragment,
             .flags = ALIA_FLOW_FRAGMENT_CONTROL_BASE_FLAGS,
-            .kind = ALIA_FLOW_FRAGMENT_KIND_RUN_POP});
+            .kind = ALIA_FLOW_FRAGMENT_KIND_RUN_POP));
     alia_flow_emitter_run_stack_pop(emitter);
 }
 

@@ -88,7 +88,8 @@ render_node_expander(
         alia_z(ctx, ALIA_Z_PLANE_CONTENT),
         triangle_box,
         triangle_rgba,
-        rotation_degrees);
+        rotation_degrees,
+        alia_shape_style_solid());
 
     if (is_disabled)
         return;
@@ -104,7 +105,8 @@ render_node_expander(
             alia_z(ctx, ALIA_Z_PLANE_ACCENT),
             center,
             alia_px(ctx, style->highlight_radius),
-            style->highlight);
+            style->highlight,
+            0.f);
     }
 
     alia_srgba8 flare_rgba = style->highlight;

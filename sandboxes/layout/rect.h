@@ -49,7 +49,8 @@ do_rect(
                 z_index,
                 box,
                 box.size.x / 2,
-                alia_srgba8_from_srgb8(color));
+                alia_srgba8_from_srgb8(color),
+                alia_shape_style_solid());
             break;
         }
     }

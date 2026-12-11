@@ -1022,7 +1022,8 @@ alia_scrollbar_paint(
             z,
             buttons[i],
             resolve(style->arrow, status),
-            rotations[scrollbar->axis][i]);
+            rotations[scrollbar->axis][i],
+            alia_shape_style_solid());
     }
 }
 

@@ -133,7 +133,8 @@ render_checkbox(
             alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
             center,
             alia_px(ctx, style->highlight_radius),
-            style->highlight);
+            style->highlight,
+            0.f);
     }
 }
 

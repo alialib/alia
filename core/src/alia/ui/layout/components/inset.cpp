@@ -197,7 +197,7 @@ report_flow_line_boxes(
         alia_flow_layout_run_frame stack[ALIA_FLOW_LAYOUT_RUN_STACK_CAPACITY];
         int depth = 0;
     } run_state;
-    alia_flow_layout_run_stack_seed_root(run_state.stack, run_state.depth);
+    alia_flow_layout_run_stack_seed_root(run_state.stack, &run_state.depth);
 
     for (int i = start; i < end; ++i)
     {
@@ -208,11 +208,11 @@ report_flow_line_boxes(
         {
             case ALIA_FLOW_FRAGMENT_KIND_RUN_PUSH:
                 alia_flow_layout_run_push_frame(
-                    run_state.stack, run_state.depth, fragment.run.offsets);
+                    run_state.stack, &run_state.depth, fragment.run.offsets);
                 continue;
             case ALIA_FLOW_FRAGMENT_KIND_RUN_POP:
                 alia_flow_layout_run_pop_frame(
-                    run_state.stack, run_state.depth);
+                    run_state.stack, &run_state.depth);
                 continue;
             default:
                 break;

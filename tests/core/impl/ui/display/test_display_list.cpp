@@ -325,7 +325,7 @@ TEST_CASE("display list: z-order, clip nesting, and translation")
 
         if (alia::is_refresh_event(*ctx))
         {
-            alia_layout_column_begin(ctx, 0, 8.f);
+            alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 8.f);
             alia_layout_leaf_emit(
                 ctx, alia_layout_content_metrics{.size = {80.f, 40.f}}, 0);
             alia_layout_leaf_emit(
@@ -338,7 +338,7 @@ TEST_CASE("display list: z-order, clip nesting, and translation")
             return;
         }
 
-        alia_layout_column_begin(ctx, 0, 8.f);
+        alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 8.f);
 
         // Background-plane leaf.
         {
@@ -541,7 +541,7 @@ TEST_CASE("display list: later equal-z element wins")
 
         if (alia::is_refresh_event(*ctx))
         {
-            alia_layout_zstack_begin(ctx, 0);
+            alia_layout_zstack_begin(ctx, ALIA_DEFAULT_LAYOUT);
             alia_layout_leaf_emit(
                 ctx, alia_layout_content_metrics{.size = {100.f, 100.f}}, 0);
             alia_layout_leaf_emit(
@@ -550,7 +550,7 @@ TEST_CASE("display list: later equal-z element wins")
             return;
         }
 
-        alia_layout_zstack_begin(ctx, 0);
+        alia_layout_zstack_begin(ctx, ALIA_DEFAULT_LAYOUT);
         {
             alia_box const a = alia_layout_consume_box(ctx);
             overlap = a;

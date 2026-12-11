@@ -44,7 +44,7 @@ animation_tests(void);
 void
 draw_ids_tests(void);
 void
-layout_abi_headers_tests(void);
+abi_headers_tests(void);
 void
 placement_tests(void);
 void
@@ -77,7 +77,7 @@ TEST_LIST = {
     {"kernel/routing", routing_tests},
     {"kernel/animation", animation_tests},
     {"ui/drawing/draw_ids", draw_ids_tests},
-    {"ui/layout/abi_headers", layout_abi_headers_tests},
+    {"abi_headers", abi_headers_tests},
     {"ui/layout/placement", placement_tests},
     {"ui/layout/line", line_tests},
     {"ui/layout/popup", popup_tests},

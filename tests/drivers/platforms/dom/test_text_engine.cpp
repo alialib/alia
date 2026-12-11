@@ -90,7 +90,7 @@ TEST_CASE("DOM text engine lays out text as text nodes")
     char const* flowed = "Hello wide world\nsecond";
     bool in_flow = true;
     dom_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
-        alia_layout_column_begin(ctx, 0, 0.f);
+        alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 0.f);
         if (in_flow)
         {
             alia_layout_flow_begin(ctx, ALIA_FILL_X, 0.f, 0.f, 0.f);
