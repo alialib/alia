@@ -41,7 +41,8 @@ alia_layout_placement_region
 alia_layout_placement_resolve(
     alia_layout_system* system,
     alia_layout_node* root,
-    alia_vec2f available_space)
+    alia_vec2f available_space,
+    float* required_height)
 {
     ALIA_ASSERT(system);
     ALIA_ASSERT(root);
@@ -62,6 +63,8 @@ alia_layout_placement_resolve(
     rewind_layout_scratch(measurement.scratch, scratch_high_water);
     alia_vertical_requirements const vertical = alia_measure_vertical(
         &measurement, ALIA_MAIN_AXIS_X, root, available_space.x);
+    if (required_height)
+        *required_height = vertical.min_size;
 
     alia_placement_context placement;
     placement.scratch = measurement.scratch;

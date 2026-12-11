@@ -137,6 +137,14 @@ alia_host_open(alia_host* host, alia_host_open_config const* config)
     if (!host->dom)
         return false;
 
+    // Without a title, the page keeps its own.
+    if (config->title)
+        alia_web_dom_host_set_title(host->dom, config->title);
+
+    // The window state is ignored here. The embedder (if there is one) owns
+    // the app's frame, and the app reports its content's height as it goes
+    // (see `alia_host_report_content_height`).
+
     // The driver is attached right away (rather than when the host runs) so
     // that the UI knows that its root surface is native before its first
     // refresh.
@@ -179,6 +187,18 @@ alia_host_sync_surface(alia_host* host, alia_ui_system* ui)
 #else
     ALIA_ASSERT(host->dom);
     alia_web_dom_host_sync_surface(host->dom, ui, host->root_selector);
+#endif
+}
+
+void
+alia_host_report_content_height(alia_host* host, float height)
+{
+    ALIA_ASSERT(host);
+#ifdef __EMSCRIPTEN__
+    ALIA_ASSERT(host->dom);
+    alia_web_dom_host_report_content_height(host->dom, height);
+#else
+    (void) height;
 #endif
 }
 

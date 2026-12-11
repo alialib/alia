@@ -35,6 +35,9 @@ struct alia_web_dom_host
     bool frame_scheduled = false;
     long animation_frame_handle = 0;
     int js_mount_id = 0;
+    // the frame height (in CSS pixels) that was last requested from the
+    // embedding page, or 0 if none has been
+    float requested_height = 0;
 
     // device pixels per CSS pixel (the browser's `devicePixelRatio`) - The UI
     // is laid out and rendered in device pixels, so everything that crosses
@@ -817,6 +820,31 @@ EM_JS(void, alia_js_dom_present_surface, (int mount_id, uint32_t node_id, int ca
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(source, 0, 0, w, h, 0, 0, w, h);
 });
+// Set the page's title, and tell the embedding page (if there is one), which
+// may show it with the app's frame.
+EM_JS(void, alia_js_dom_set_title, (char const* title_utf8), {
+    var title = UTF8ToString(title_utf8);
+    document.title = title;
+    if (window.parent !== window) {
+        window.parent.postMessage(
+            { protocol: "alia-embed", version: 1, type: "title", title: title },
+            "*");
+    }
+});
+
+// Ask the embedding page (if there is one) for a frame `height` CSS pixels
+// tall.
+EM_JS(void, alia_js_embed_request_height, (double height), {
+    if (window.parent === window) return;
+    window.parent.postMessage(
+        {
+            protocol: "alia-embed",
+            version: 1,
+            type: "preferred_height",
+            height: height
+        },
+        "*");
+});
 // clang-format on
 
 void
@@ -1242,6 +1270,34 @@ alia_web_dom_host_destroy(alia_web_dom_host* host)
     if (host->gpu_canvas_id != 0)
         alia_js_dom_destroy_gpu_canvas(host->gpu_canvas_id);
     delete host;
+}
+
+void
+alia_web_dom_host_set_title(alia_web_dom_host* host, char const* title)
+{
+    ALIA_ASSERT(host);
+    ALIA_ASSERT(title);
+    alia_js_dom_set_title(title);
+}
+
+void
+alia_web_dom_host_request_height(alia_web_dom_host* host, float height)
+{
+    ALIA_ASSERT(host);
+    // Whole CSS pixels are enough, and rounding up keeps the content from
+    // being clipped by a fraction of a pixel.
+    float const rounded = std::ceil(height - 0.01f);
+    if (rounded <= 0 || rounded == host->requested_height)
+        return;
+    host->requested_height = rounded;
+    alia_js_embed_request_height(rounded);
+}
+
+void
+alia_web_dom_host_report_content_height(alia_web_dom_host* host, float height)
+{
+    ALIA_ASSERT(host);
+    alia_web_dom_host_request_height(host, height / host->scale);
 }
 
 bool

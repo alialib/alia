@@ -30,6 +30,8 @@ struct alia_layout_system
     alia_layout_container root;
     // shared placement stream
     alia_layout_placement_state placement;
+    // height that the root content needed at the width of the last resolve
+    float content_height;
 };
 
 } // extern "C"

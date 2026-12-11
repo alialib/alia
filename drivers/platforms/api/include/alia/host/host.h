@@ -37,9 +37,17 @@ typedef struct alia_host_open_config
 {
     // the UI that the host serves
     alia_ui_system* ui;
-    // Desktop: window title. Ignored on web.
+    // Desktop: window title. Web: page title (`document.title`), which only
+    // shows when the app has the page to itself. On the web, a null title
+    // leaves the page's own title alone.
     char const* title;
-    // Desktop: initial/restored window state. Ignored on web.
+    // Desktop: initial/restored window state. Without a size, the window gets
+    // the host's default size. (Fitting a desktop window to its content isn't
+    // implemented.) Web: ignored. An embedded app doesn't choose its size: the
+    // embedder owns the frame, gives it a width, and decides whether to
+    // follow the content height that the app reports (see
+    // `alia_host_report_content_height`). A standalone page fills the
+    // viewport.
     alia_window_state window_state;
     // Desktop: optional window hints. Ignored on web.
     alia_host_window_options const* window_options;
@@ -77,6 +85,14 @@ alia_host_has_gpu(alia_host* host);
 // Update the UI surface size and DPI from the host surface.
 void
 alia_host_sync_surface(alia_host* host, alia_ui_system* ui);
+
+// Tell the host how tall the UI's content is (in surface pixels) at the
+// surface's current width (see `alia_ui_content_height`), so that it can fit
+// the surface to the content. Web: The host passes the height on to the
+// embedding page (if there is one), which may size the app's frame to it.
+// Desktop: ignored for now.
+void
+alia_host_report_content_height(alia_host* host, float height);
 
 // Install callbacks (if not already) and enter the host loop.
 // Desktop: blocks until the window closes.

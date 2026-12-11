@@ -33,12 +33,17 @@ alia_layout_placement_current_generation(alia_layout_system const* system);
 // Resolve `root` into the next placement region, appending to the shared
 // placement arena. Assigns `root` into a box at (0, 0) with size
 // `available_space`. Returns the start of the placement region for later
-// consumption.
+// consumption. If `required_height` isn't null, it receives the height that
+// `root` needs at the width of `available_space`.
+// `root` must be a single node (i.e., it must have no siblings). Content with
+// several top-level nodes must put them in a container. Debug builds check
+// this.
 alia_layout_placement_region
 alia_layout_placement_resolve(
     alia_layout_system* system,
     alia_layout_node* root,
-    alia_vec2f available_space);
+    alia_vec2f available_space,
+    float* required_height);
 
 // Redirect the context's placement consume cursor to `region`.
 // (This is nestable and should be paired with `alia_layout_placement_pop`.)

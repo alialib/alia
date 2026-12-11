@@ -55,6 +55,12 @@ alia_ui_surface_set_dpi(alia_ui_system* ui, float dpi);
 float
 alia_ui_surface_get_dpi(alia_ui_system* ui);
 
+// Get the height that the UI's content needs (in surface pixels) at the
+// surface's current width, as of the last layout. This is what a host needs
+// to fit its surface to the content.
+float
+alia_ui_content_height(alia_ui_system* ui);
+
 // Set the (DPI-independent) UI magnification factor.
 void
 alia_ui_set_magnification(alia_ui_system* ui, float magnification);

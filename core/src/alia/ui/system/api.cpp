@@ -183,6 +183,13 @@ alia_ui_surface_get_size(alia_ui_system* ui)
     return ui->surface_size;
 }
 
+float
+alia_ui_content_height(alia_ui_system* ui)
+{
+    ALIA_ASSERT(ui);
+    return ui->layout.content_height;
+}
+
 void
 alia_ui_surface_set_dpi(alia_ui_system* ui, float dpi)
 {

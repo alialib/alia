@@ -83,7 +83,7 @@ alia_layout_detached_assign(
     }
 
     detached->region
-        = alia_layout_placement_resolve(system, detached->root, size);
+        = alia_layout_placement_resolve(system, detached->root, size, nullptr);
     detached->size = size;
     detached->generation = system->placement.generation;
 }

@@ -158,6 +158,10 @@ host_frame(void* user_data)
         app->frame.fn(app->frame.user_data, app);
     else
         alia_app_shell_frame(app);
+    // The app always reports its content's height. It's up to the host (and,
+    // on the web, the embedder) what to do with it.
+    alia_host_report_content_height(
+        app->host, alia_ui_content_height(app->ui));
 }
 
 // Do the work of `alia_app_create` on a newly allocated `app`. If this fails,

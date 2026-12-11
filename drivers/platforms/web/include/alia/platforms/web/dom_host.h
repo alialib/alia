@@ -73,6 +73,28 @@ alia_web_dom_host_sync_surface(
 alia_dom_text_measurer
 alia_web_text_measurer(void);
 
+// Set the title of the page (`document.title`) to `title`. Note that this is
+// the title of the whole page, so it shows in the browser's tab when the app
+// has the page to itself. When the app is embedded in an iframe, the host also
+// sends the title to the embedding page (as the embedding protocol's `title`
+// message), which may show it with the app's frame.
+void
+alia_web_dom_host_set_title(alia_web_dom_host* host, char const* title);
+
+// Ask the embedding page (if there is one) for a frame `height` CSS pixels
+// tall, through the embedding protocol's `preferred_height` message. The page
+// may ignore it (e.g., if the embedder gives the frame a fixed height).
+// Repeating the last height sends nothing.
+void
+alia_web_dom_host_request_height(alia_web_dom_host* host, float height);
+
+// Ask the embedding page for a frame that fits the UI's content, which needs
+// `height` surface pixels at the surface's current width (see
+// `alia_ui_content_height`). This converts the height to CSS pixels and
+// requests it (see `alia_web_dom_host_request_height`).
+void
+alia_web_dom_host_report_content_height(alia_web_dom_host* host, float height);
+
 // Apply any pending `alia_dom_op` records from the driver to the live DOM.
 void
 alia_web_dom_host_flush_ops(alia_web_dom_host* host);

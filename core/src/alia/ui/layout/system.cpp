@@ -20,6 +20,7 @@ alia_layout_system_init(alia_layout_system* system, alia_memory_system* memory)
         .first_child = 0};
     system->placement.generation = 0;
     system->placement.high_water = 0;
+    system->content_height = 0;
 
     system->node_pool
         = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
@@ -35,11 +36,13 @@ alia_layout_system_resolve(
 {
     alia_layout_placement_clear(system);
 
+    system->content_height = 0;
     alia_layout_node* root_node = system->root.first_child;
     if (!root_node)
         return;
 
-    alia_layout_placement_resolve(system, root_node, available_space);
+    alia_layout_placement_resolve(
+        system, root_node, available_space, &system->content_height);
 }
 
 } // extern "C"
