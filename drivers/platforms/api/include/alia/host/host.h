@@ -3,6 +3,7 @@
 
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/system/api.h>
+#include <alia/host/colors.h>
 #include <alia/host/frame.h>
 #include <alia/host/text_size.h>
 #include <alia/host/window_state.h>
@@ -66,6 +67,9 @@ typedef struct alia_host_run_config
     bool continuous;
     // Desktop: window state persistence callback. Ignored on web.
     alia_window_state_handler on_window_state_changed;
+    // optional handler for changes in the preferred colors (see
+    // `alia_host_color_preference`)
+    alia_host_colors_handler on_colors_changed;
     // optional handler for changes in the preferred text size (see
     // `alia_host_text_size_preference`)
     alia_host_text_size_handler on_text_size_changed;
@@ -86,9 +90,15 @@ alia_host_open(alia_host* host, alia_host_open_config const* config);
 bool
 alia_host_has_gpu(alia_host* host);
 
+// Get the colors that the host prefers. Web: the embedding page's colors and
+// scheme if it has given them, and the browser's `prefers-color-scheme`
+// otherwise (see `alia_web_dom_host_colors`). Desktop: no preference for now.
+alia_host_colors
+alia_host_color_preference(alia_host* host);
+
 // Get the size of body text that the host prefers, in pixels at 96 DPI, or 0
-// if it has no preference. No host has a source for it yet, so it's always 0
-// for now.
+// if it has no preference. Web: the embedding page's text size if it has given
+// one (see `alia_web_dom_host_text_size`). Desktop: always 0 for now.
 float
 alia_host_text_size_preference(alia_host* host);
 

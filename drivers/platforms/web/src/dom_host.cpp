@@ -35,6 +35,13 @@ struct alia_web_dom_host
     bool frame_scheduled = false;
     long animation_frame_handle = 0;
     int js_mount_id = 0;
+    // JS-side ID of the watcher for the environment (see
+    // `alia_js_environment_watch`)
+    int js_environment_id = 0;
+    // the preferences that were last reported to the app - Changes are only
+    // reported when one of these actually changes.
+    alia_host_colors reported_colors{};
+    float reported_text_size = 0;
     // the frame height (in CSS pixels) that was last requested from the
     // embedding page, or 0 if none has been
     float requested_height = 0;
@@ -851,6 +858,118 @@ EM_JS(void, alia_js_dom_present_surface, (int mount_id, uint32_t node_id, int ca
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(source, 0, 0, w, h, 0, 0, w, h);
 });
+
+// Start watching the environment for `host_ptr`, and return an ID for the
+// watcher. The environment is what the browser and (if the page is embedded)
+// the embedding page say about the app's surroundings: the preferred colors
+// (see `alia_web_dom_host_colors`) and text size (see
+// `alia_web_dom_host_text_size`). `_alia_web_dom_on_environment_change` is
+// called whenever any of it may have changed.
+//
+// If the page is embedded, this speaks the embedding protocol (version 1 of
+// `alia-embed`, described in "Embedding on the web" in
+// docs/design/platform.md): it sends the handshake to the embedding page and
+// keeps the latest environment snapshot that comes back.
+EM_JS(int, alia_js_environment_watch, (void* host_ptr), {
+    if (!Module._aliaEnvironmentWatchers) {
+        Module._aliaEnvironmentWatchers = new Map();
+        Module._aliaEnvironmentNextId = 1;
+    }
+    var embedded = window.parent !== window;
+    var query = window.matchMedia
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+    var watcher = {
+        // the embedder's latest snapshot, or null if none has arrived - Each
+        // snapshot is complete and replaces the one before it.
+        snapshot: null
+    };
+
+    function onChange() {
+        _alia_web_dom_on_environment_change(host_ptr);
+    }
+
+    function onMessage(ev) {
+        if (!embedded || ev.source !== window.parent) return;
+        var data = ev.data;
+        if (!data || data.protocol !== "alia-embed" || data.version !== 1 ||
+            data.type !== "environment") {
+            return;
+        }
+        watcher.snapshot = data;
+        onChange();
+    }
+
+    if (query) query.addEventListener("change", onChange);
+    window.addEventListener("message", onMessage);
+    watcher.cleanup = function() {
+        if (query) query.removeEventListener("change", onChange);
+        window.removeEventListener("message", onMessage);
+    };
+
+    var id = Module._aliaEnvironmentNextId++;
+    Module._aliaEnvironmentWatchers.set(id, watcher);
+
+    // Now that this is listening, start the protocol. The embedder answers
+    // with a snapshot of its environment.
+    if (embedded) {
+        window.parent.postMessage(
+            { protocol: "alia-embed", version: 1, type: "handshake" }, "*");
+    }
+    return id;
+});
+
+EM_JS(void, alia_js_environment_unwatch, (int watcher_id), {
+    var watchers = Module._aliaEnvironmentWatchers;
+    var watcher = watchers && watchers.get(watcher_id);
+    if (!watcher) return;
+    watcher.cleanup();
+    watchers.delete(watcher_id);
+});
+
+// Get the preferred color scheme as an `alia_host_color_scheme`. The
+// embedder's scheme takes precedence over the browser's. Anything in a
+// snapshot other than a valid scheme (including an unknown value) means that
+// the embedder has no preference.
+EM_JS(int, alia_js_environment_color_scheme, (int watcher_id), {
+    var watchers = Module._aliaEnvironmentWatchers;
+    var watcher = watchers && watchers.get(watcher_id);
+    var scheme = watcher && watcher.snapshot
+        ? watcher.snapshot.color_scheme
+        : null;
+    if (scheme === "light") return 1;
+    if (scheme === "dark") return 2;
+    if (!window.matchMedia) return 0;
+    if (window.matchMedia("(prefers-color-scheme: dark)").matches) return 2;
+    if (window.matchMedia("(prefers-color-scheme: light)").matches) return 1;
+    return 0;
+});
+
+// Get the color named `name` (e.g., "background") from the embedder's
+// snapshot as 0xRRGGBB, or -1 if the snapshot doesn't give it. Only colors in
+// the form "#rrggbb" are accepted.
+EM_JS(int, alia_js_environment_color, (int watcher_id, char const* name_utf8), {
+    var watchers = Module._aliaEnvironmentWatchers;
+    var watcher = watchers && watchers.get(watcher_id);
+    var colors = watcher && watcher.snapshot ? watcher.snapshot.colors : null;
+    if (!colors || typeof colors !== "object") return -1;
+    var value = colors[UTF8ToString(name_utf8)];
+    if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value))
+        return -1;
+    return parseInt(value.slice(1), 16);
+});
+
+// Get the preferred text size in CSS pixels, or 0 if there's no preference.
+// Only the embedder gives one.
+EM_JS(double, alia_js_environment_text_size, (int watcher_id), {
+    var watchers = Module._aliaEnvironmentWatchers;
+    var watcher = watchers && watchers.get(watcher_id);
+    var size = watcher && watcher.snapshot
+        ? watcher.snapshot.font_size
+        : null;
+    return typeof size === "number" && isFinite(size) && size > 0 ? size : 0;
+});
+
 // Set the page's title, and tell the embedding page (if there is one), which
 // may show it with the app's frame.
 EM_JS(void, alia_js_dom_set_title, (char const* title_utf8), {
@@ -1269,6 +1388,42 @@ alia_web_dom_on_resolution_change(void* host_ptr)
 }
 
 EMSCRIPTEN_KEEPALIVE void
+alia_web_dom_on_environment_change(void* host_ptr)
+{
+    auto* host = static_cast<alia_web_dom_host*>(host_ptr);
+    if (!host)
+        return;
+    bool changed = false;
+
+    alia_host_colors const colors = alia_web_dom_host_colors(host);
+    if (!alia_host_colors_equal(&colors, &host->reported_colors))
+    {
+        host->reported_colors = colors;
+        alia_host_colors_handler const& handler
+            = host->config.on_colors_changed;
+        // Before the host runs, there are no handlers yet (here or below).
+        // The app reads the preferences when it starts instead.
+        if (handler.fn)
+            handler.fn(handler.user_data, &colors);
+        changed = true;
+    }
+
+    float const text_size = alia_web_dom_host_text_size(host);
+    if (text_size != host->reported_text_size)
+    {
+        host->reported_text_size = text_size;
+        alia_host_text_size_handler const& handler
+            = host->config.on_text_size_changed;
+        if (handler.fn)
+            handler.fn(handler.user_data, text_size);
+        changed = true;
+    }
+
+    if (changed && host->installed)
+        dom_host_schedule_frame(host);
+}
+
+EMSCRIPTEN_KEEPALIVE void
 alia_web_dom_on_font_loaded(void* host_ptr, int typeface)
 {
     auto* host = static_cast<alia_web_dom_host*>(host_ptr);
@@ -1284,6 +1439,11 @@ alia_web_dom_host_create(void)
 {
     auto* host = new (std::nothrow) alia_web_dom_host{};
     ALIA_ASSERT(host);
+    // This starts as early as possible so that the handshake with the
+    // embedding page goes out before the app's first frame.
+    host->js_environment_id = alia_js_environment_watch(host);
+    host->reported_colors = alia_web_dom_host_colors(host);
+    host->reported_text_size = alia_web_dom_host_text_size(host);
     return host;
 }
 
@@ -1296,11 +1456,55 @@ alia_web_dom_host_destroy(alia_web_dom_host* host)
         emscripten_cancel_animation_frame(host->animation_frame_handle);
     if (host->js_mount_id != 0)
         alia_js_dom_mount_destroy(host->js_mount_id);
+    if (host->js_environment_id != 0)
+        alia_js_environment_unwatch(host->js_environment_id);
     if (host->gpu_context)
         emscripten_webgl_destroy_context(host->gpu_context);
     if (host->gpu_canvas_id != 0)
         alia_js_dom_destroy_gpu_canvas(host->gpu_canvas_id);
     delete host;
+}
+
+alia_host_colors
+alia_web_dom_host_colors(alia_web_dom_host* host)
+{
+    ALIA_ASSERT(host);
+    alia_host_colors colors{};
+    colors.scheme = alia_host_color_scheme(
+        alia_js_environment_color_scheme(host->js_environment_id));
+    struct named_color
+    {
+        char const* name;
+        alia_host_color_mask bit;
+        alia_srgb8* color;
+    };
+    named_color const named[] = {
+        {"background", ALIA_HOST_COLOR_BACKGROUND, &colors.background},
+        {"text", ALIA_HOST_COLOR_TEXT, &colors.text},
+        {"accent", ALIA_HOST_COLOR_ACCENT, &colors.accent},
+        {"secondary", ALIA_HOST_COLOR_SECONDARY, &colors.secondary},
+        {"tertiary", ALIA_HOST_COLOR_TERTIARY, &colors.tertiary},
+    };
+    for (named_color const& n : named)
+    {
+        int const rgb
+            = alia_js_environment_color(host->js_environment_id, n.name);
+        if (rgb < 0)
+            continue;
+        *n.color = alia_srgb8{
+            uint8_t(rgb >> 16),
+            uint8_t((rgb >> 8) & 0xff),
+            uint8_t(rgb & 0xff)};
+        colors.given |= n.bit;
+    }
+    return colors;
+}
+
+float
+alia_web_dom_host_text_size(alia_web_dom_host* host)
+{
+    ALIA_ASSERT(host);
+    return float(alia_js_environment_text_size(host->js_environment_id));
 }
 
 void

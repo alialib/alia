@@ -173,11 +173,28 @@ alia_host_has_gpu(alia_host* host)
 #endif
 }
 
+alia_host_colors
+alia_host_color_preference(alia_host* host)
+{
+    ALIA_ASSERT(host);
+#ifdef __EMSCRIPTEN__
+    ALIA_ASSERT(host->dom);
+    return alia_web_dom_host_colors(host->dom);
+#else
+    return alia_host_colors{};
+#endif
+}
+
 float
 alia_host_text_size_preference(alia_host* host)
 {
     ALIA_ASSERT(host);
+#ifdef __EMSCRIPTEN__
+    ALIA_ASSERT(host->dom);
+    return alia_web_dom_host_text_size(host->dom);
+#else
     return 0;
+#endif
 }
 
 void
@@ -254,6 +271,8 @@ alia_host_run(alia_host* host, alia_host_run_config const* config)
         .root_selector = host->root_selector,
         .frame = config->frame,
         .continuous = config->continuous,
+        .on_colors_changed = config->on_colors_changed,
+        .on_text_size_changed = config->on_text_size_changed,
     };
     // This schedules an animation frame and returns. The app must not be torn
     // down afterward, since the Emscripten runtime stays alive for async

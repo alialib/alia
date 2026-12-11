@@ -3,10 +3,12 @@
 #include <alia/abi/base/memory.h>
 #include <alia/abi/base/object.h>
 #include <alia/abi/prelude.h>
+#include <alia/abi/ui/styling/palette_generation.h>
 #include <alia/host/host.h>
 #include <alia/platform/fonts.h>
 #include <alia/platform/shell.h>
 
+#include <cstring>
 #include <string>
 
 #ifdef __EMSCRIPTEN__
@@ -41,6 +43,10 @@ struct alia_app
     alia_window_state_handler on_window_state_changed{};
     // copy of the config's root selector - The host keeps a pointer to it.
     std::string root_selector;
+    // palette that the platform last gave the UI (see `apply_host_colors`) -
+    // The platform only replaces the UI's palette while it's still this one,
+    // so that a palette that the app sets is kept.
+    alia_palette platform_palette{};
 };
 
 namespace {
@@ -148,6 +154,79 @@ resolve_shell_config(alia_shell_config config)
     return config;
 }
 
+// Apply the colors that the host prefers to the palette of `app`. This
+// completes a palette spec that gives the host's colors (background as
+// SURFACE, text as TEXT, accent as PRIMARY, secondary as SECONDARY and
+// tertiary as TERTIARY) and asks for its scheme. If the app has set its own
+// palette, this leaves it alone. Note that this is all or nothing: an app that
+// sets its own palette, even to add one role, stops following the host's
+// colors and scheme. This must be called between passes.
+void
+apply_host_colors(alia_app* app, alia_host_colors const& colors)
+{
+    alia_style_environment const* env = alia_ui_style_environment(app->ui);
+    if (std::memcmp(
+            &env->palette, &app->platform_palette, sizeof(alia_palette))
+        != 0)
+    {
+        return;
+    }
+
+    alia_palette_spec spec;
+    alia_palette_spec_init(&spec);
+    switch (colors.scheme)
+    {
+        case ALIA_HOST_COLOR_SCHEME_LIGHT:
+            spec.lightness = ALIA_LIGHTNESS_HINT_LIGHT;
+            break;
+        case ALIA_HOST_COLOR_SCHEME_DARK:
+            spec.lightness = ALIA_LIGHTNESS_HINT_DARK;
+            break;
+        default:
+            break;
+    }
+    if (colors.given & ALIA_HOST_COLOR_BACKGROUND)
+    {
+        alia_palette_spec_give_srgb(
+            &spec, ALIA_STYLE_COLOR_SURFACE, colors.background);
+    }
+    if (colors.given & ALIA_HOST_COLOR_TEXT)
+        alia_palette_spec_give_srgb(&spec, ALIA_STYLE_COLOR_TEXT, colors.text);
+    if (colors.given & ALIA_HOST_COLOR_ACCENT)
+    {
+        alia_palette_spec_give_srgb(
+            &spec, ALIA_STYLE_COLOR_PRIMARY, colors.accent);
+    }
+    if (colors.given & ALIA_HOST_COLOR_SECONDARY)
+    {
+        alia_palette_spec_give_srgb(
+            &spec, ALIA_STYLE_COLOR_SECONDARY, colors.secondary);
+    }
+    if (colors.given & ALIA_HOST_COLOR_TERTIARY)
+    {
+        alia_palette_spec_give_srgb(
+            &spec, ALIA_STYLE_COLOR_TERTIARY, colors.tertiary);
+    }
+
+    // The palette starts as a copy of the current one, which is the one that
+    // the platform last set (since this returned above otherwise).
+    alia_palette palette = env->palette;
+    // The problems that completion reports are dropped. The palette is usable
+    // regardless, and the only things in the spec that can cause problems are
+    // the host's own colors.
+    alia_palette_complete(&palette, &spec);
+    alia_ui_set_palette(app->ui, &palette);
+    app->platform_palette = palette;
+}
+
+// Handle a change in the colors that the host prefers. `user_data` points to
+// the app.
+void
+host_colors_changed(void* user_data, alia_host_colors const* colors)
+{
+    apply_host_colors(static_cast<alia_app*>(user_data), *colors);
+}
+
 // Scale the UI of `app` so that its stock text is the size of body text that
 // the host prefers (`size`, in pixels at 96 DPI). With no preference (0), the
 // UI isn't scaled. The UI scale is separate from the user's zoom, so the
@@ -224,6 +303,7 @@ init_app(alia_app_config const& config, alia_app* app)
         alia_memory_ops_system());
     if (!app->ui)
         return false;
+    app->platform_palette = alia_ui_style_environment(app->ui)->palette;
 
     if (config.record_passes)
         alia_shell_record_passes(app->shell, app->ui);
@@ -231,7 +311,12 @@ init_app(alia_app_config const& config, alia_app* app)
     if (!bootstrap_host(config, app))
         return false;
 
+    // This happens now (rather than when the loop starts) so that any setup
+    // that the app does before running sees the look that it will start
+    // with.
+    apply_host_colors(app, alia_host_color_preference(app->host));
     apply_text_size(app, alia_host_text_size_preference(app->host));
+
     if (!attach_renderer(app))
         return false;
 
@@ -281,7 +366,11 @@ alia_app_run_loop(alia_app* app)
     ALIA_ASSERT(app->ui);
     ALIA_ASSERT(app->host);
 
+    // The host's preferences may have changed since the app was created, and
+    // the host only reports changes once it's running.
+    apply_host_colors(app, alia_host_color_preference(app->host));
     apply_text_size(app, alia_host_text_size_preference(app->host));
+
     // Perform the initial layout refresh now (rather than when the app is
     // created) so that any setup done by the caller between
     // `alia_app_create` and here (e.g., registering the app's own fonts) is
@@ -293,6 +382,7 @@ alia_app_run_loop(alia_app* app)
         .frame = {host_frame, app},
         .continuous = app->continuous,
         .on_window_state_changed = app->on_window_state_changed,
+        .on_colors_changed = {host_colors_changed, app},
         .on_text_size_changed = {host_text_size_changed, app},
     };
     alia_host_run(app->host, &run_config);

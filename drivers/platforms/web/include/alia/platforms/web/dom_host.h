@@ -4,7 +4,9 @@
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/text.h>
+#include <alia/host/colors.h>
 #include <alia/host/frame.h>
+#include <alia/host/text_size.h>
 #include <alia/platforms/dom/driver.h>
 #include <alia/platforms/dom/text_engine.h>
 
@@ -44,6 +46,12 @@ typedef struct alia_web_dom_host_config
     // standard `alia_ui_system_update` + `alia_ui_render` frame.
     alia_host_frame_handler frame;
     bool continuous;
+    // optional handler for changes in the preferred colors (see
+    // `alia_web_dom_host_colors`)
+    alia_host_colors_handler on_colors_changed;
+    // optional handler for changes in the preferred text size (see
+    // `alia_web_dom_host_text_size`)
+    alia_host_text_size_handler on_text_size_changed;
 } alia_web_dom_host_config;
 
 alia_web_dom_host*
@@ -61,8 +69,9 @@ alia_web_dom_host_init_gpu(alia_web_dom_host* host);
 
 // Measure `root_selector` and update the surface size and DPI of `ui`. The UI
 // is laid out and rendered in device pixels (with `dpi = 96 *
-// devicePixelRatio`), so that GPU surfaces are drawn at the display's full
-// resolution. The host converts to and from CSS pixels at the DOM boundary.
+// devicePixelRatio`, times the UI scale), so that GPU surfaces are drawn at
+// the display's full resolution. The host converts to and from CSS pixels at
+// the DOM boundary.
 void
 alia_web_dom_host_sync_surface(
     alia_web_dom_host* host, alia_ui_system* ui, char const* root_selector);
@@ -72,6 +81,27 @@ alia_web_dom_host_sync_surface(
 // rendered with).
 alia_dom_text_measurer
 alia_web_text_measurer(void);
+
+// Get the colors that the page prefers. If the page is embedded (e.g., in an
+// iframe) and the embedding page has said which scheme to use, that takes
+// precedence. Otherwise, the scheme is the browser's `prefers-color-scheme`.
+// Only an embedding page gives colors.
+//
+// The embedding page gives these through the embedding protocol (see
+// "Embedding on the web" in docs/design/platform.md). When the host is
+// created, it sends the protocol's handshake to the embedding page, and it
+// takes the scheme and colors from the environment snapshots that the page
+// sends back. Messages from anything other than the embedding page are
+// ignored.
+alia_host_colors
+alia_web_dom_host_colors(alia_web_dom_host* host);
+
+// Get the size of body text that the page prefers, in CSS pixels, or 0 if
+// there's no preference. Only an embedding page gives one (as `font_size` in
+// its environment snapshots), so a page that isn't embedded has no
+// preference.
+float
+alia_web_dom_host_text_size(alia_web_dom_host* host);
 
 // Set the factor by which the UI is scaled beyond the page's DPI (see
 // `alia_host_set_ui_scale`). The default is 1.
