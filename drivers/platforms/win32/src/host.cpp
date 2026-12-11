@@ -748,7 +748,7 @@ load_cursor(alia_cursor_t cursor)
         case ALIA_CURSOR_NOT_ALLOWED:
             id = IDC_NO;
             break;
-        case ALIA_CURSOR_POINTER:
+        case ALIA_CURSOR_HAND:
             id = IDC_HAND;
             break;
         case ALIA_CURSOR_MOVE:

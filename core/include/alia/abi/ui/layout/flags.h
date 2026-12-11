@@ -10,7 +10,7 @@ typedef uint32_t alia_layout_flags_t;
 #define ALIA_LAYOUT_PLACEMENT_FLAGS(X)                                        \
     /* alignment flags - Omitting alignment flags invokes "default" */        \
     /* alignment, which is FILL for containers and LEFT/TOP for most */       \
-    /* leaves. Text defaults to BASELINE_Y. */                                \
+    /* leaves. Text and buttons default to BASELINE_Y. */                     \
     /* X alignment flags */                                                   \
     X(0b0000000000000000000000000111, X_ALIGNMENT_MASK)                       \
     X(0b0000000000000000000000000001, CENTER_X)                               \

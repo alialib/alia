@@ -202,7 +202,9 @@ alia_toggle_switch_style_generate(
     out->layout_height = 30.f * s.scale;
     out->track_width = 26.f * s.scale;
     out->track_height = 12.f * s.scale;
-    out->track_corner_radius_fraction = 0.5f * s.roundness;
+    // The track is always pill-shaped, whatever the roundness. A square track
+    // with a round knob hanging past its ends looks wrong.
+    out->track_corner_radius_fraction = 0.5f;
     out->dot_center_x_off = 16.f * s.scale;
     out->dot_center_x_on = 39.f * s.scale;
     out->dot_radius_off = 10.f * s.scale;

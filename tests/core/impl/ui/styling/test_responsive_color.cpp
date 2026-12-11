@@ -73,31 +73,34 @@ TEST_CASE("button chrome uses color programs")
     alia_button_style_generate(&style, NULL, &emitter);
     CHECK(style.steps != nullptr);
 
-    // match fill: LOAD_COLOR + match_lightness + delta_float + scale_float
-    CHECK(style.paint.fill.rest.count == 21);
-    CHECK(
-        style.steps[style.paint.fill.rest.offset].op
-        == ALIA_COLOR_OP_LOAD_COLOR);
-    CHECK(
-        style.steps[style.paint.fill.rest.offset].u8
-        == ALIA_STYLE_COLOR_PRIMARY);
-    CHECK(
-        style.steps[style.paint.fill.rest.offset + 2].op == ALIA_COLOR_OP_GET);
-    CHECK(
-        style.steps[style.paint.fill.rest.offset + 2].u8
-        == (uint8_t) ALIA_COLOR_CHANNEL_L);
-    CHECK(
-        style.steps[style.paint.fill.rest.offset + 6].op
-        == ALIA_COLOR_OP_LOAD_VAR);
-    CHECK(
-        style.steps[style.paint.fill.rest.offset + 6].u8
-        == ALIA_STYLE_VAR_MATCH_STEP);
-    CHECK(
-        style.steps[style.paint.fill.rest.offset + 20].op
-        == ALIA_COLOR_OP_SET);
-    CHECK(
-        style.steps[style.paint.fill.rest.offset + 20].u8
-        == (uint8_t) ALIA_COLOR_CHANNEL_C);
+    // The default button is a solid accent fill with a slight gradient
+    // (lighter at the top) and a white label, in both modes.
+    CHECK(style.paint.gradient);
+    CHECK(style.paint.angle == doctest::Approx(90.f));
+    CHECK(style.paint.border_width == 0.f);
+    alia_color_program_step const* steps = style.steps;
+    for (alia_ui_lightness_mode mode : {ALIA_UI_DARK_MODE, ALIA_UI_LIGHT_MODE})
+    {
+        alia_palette palette = {};
+        complete_palette(&palette, mode);
+        alia_srgba8 const top
+            = resolve_env(palette, steps, style.paint.fill.rest);
+        alia_srgba8 const bottom
+            = resolve_env(palette, steps, style.paint.fill_end.rest);
+        alia_srgba8 const label
+            = resolve_env(palette, steps, style.label.rest);
+        // The fill is blue.
+        CHECK(top.b > top.r + 60);
+        CHECK(top.b > top.g + 40);
+        // The top is lighter than the bottom, but only slightly.
+        int const top_sum = top.r + top.g + top.b;
+        int const bottom_sum = bottom.r + bottom.g + bottom.b;
+        CHECK(top_sum > bottom_sum);
+        CHECK(top_sum - bottom_sum < 30);
+        CHECK(label.r == 0xff);
+        CHECK(label.g == 0xff);
+        CHECK(label.b == 0xff);
+    }
 
     // strengthen continuations expand to GET/LOAD_VAR/LOAD/arith/SET
     CHECK(style.paint.fill.hovered.count == 12);
@@ -123,14 +126,6 @@ TEST_CASE("button chrome uses color programs")
     CHECK(
         style.steps[style.paint.fill.disabled.offset].op
         == ALIA_COLOR_OP_LOAD_COLOR);
-
-    // fill + white seed + swap + contrast
-    CHECK(style.label.rest.count == 31);
-    CHECK(
-        style.steps[style.label.rest.offset + 30].op
-        == ALIA_COLOR_OP_CONTRAST);
-    CHECK(!style.paint.gradient);
-    CHECK(style.paint.border_width == 0.f);
 
     alia_color_program_emitter outline_emitter
         = alia_color_program_emitter_begin(&bump);

@@ -692,7 +692,7 @@ typedef struct alia_button_recipe
     alia_style_channel_ref chroma;
 } alia_button_recipe;
 
-// Return the default recipe (primary filled, match tone).
+// Return the default recipe (primary filled, dark tone).
 alia_button_recipe
 alia_button_recipe_default(void);
 
@@ -873,24 +873,14 @@ enum
     ALIA_BUTTON_SKIP_FOCUS = 1u << 1,
 };
 
-typedef uint8_t alia_button_result_t;
-
-enum
-{
-    ALIA_BUTTON_RESULT_NONE = 0,
-    // primary activation (left click, or keyboard activate later)
-    ALIA_BUTTON_RESULT_ACTIVATED = 1,
-    // secondary / context activation (right click)
-    ALIA_BUTTON_RESULT_CONTEXT = 2,
-};
-
 // Emit a button container, styled according to `style`. (If `style` is NULL,
 // the active button style is used.) Content goes between begin and end.
-// Return what happened on this pass. `begin` temporarily overrides the active
-// text style color to match the button label colors for the current
-// interaction state, and it turns text selection off for the label. Outer
-// layout spacing matches leaves. Pass `ALIA_FLUSH` to suppress it.
-alia_button_result_t
+// Return whether the button was activated (by a left click) on this pass.
+// `begin` temporarily overrides the active text style color to match the
+// button label colors for the current interaction state, and it turns text
+// selection off for the label. Outer layout spacing matches leaves. Pass
+// `ALIA_FLUSH` to suppress it.
+bool
 alia_button_begin(
     alia_ui_context* ctx,
     alia_button_flags_t flags,

@@ -129,27 +129,27 @@ with_button_variant(ui_context ctx, button_variant variant, Content&& content)
 }
 
 // Emit a button container.
-// Return what happened on this pass.
+// Return whether it was activated on this pass.
 template<layout_like Layout = layout_options, class Content>
-alia_button_result_t
+bool
 button(
     ui_context ctx,
     alia_button_flags_t flags,
     Layout layout,
     Content&& content)
 {
-    alia_button_result_t result = ALIA_BUTTON_RESULT_NONE;
+    bool activated = false;
     apply_layout(ctx, layout, [&](layout_flag_set layout_flags) {
-        result
+        activated
             = alia_button_begin(ctx, flags, raw_code(layout_flags), nullptr);
         std::forward<Content>(content)();
         alia_button_end(ctx);
     });
-    return result;
+    return activated;
 }
 
 template<layout_like Layout = layout_options, class Content>
-alia_button_result_t
+bool
 button(
     ui_context ctx,
     alia_button_flags_t flags,
@@ -157,11 +157,11 @@ button(
     button_variant variant,
     Content&& content)
 {
-    alia_button_result_t result = ALIA_BUTTON_RESULT_NONE;
+    bool activated = false;
     with_button_variant(ctx, variant, [&] {
-        result = button(ctx, flags, layout, std::forward<Content>(content));
+        activated = button(ctx, flags, layout, std::forward<Content>(content));
     });
-    return result;
+    return activated;
 }
 
 // Emit a button container that posts `on_click` when activated.
@@ -174,11 +174,8 @@ button(
     alia_button_flags_t flags = 0;
     if (!action_is_ready(on_click))
         flags |= ALIA_BUTTON_DISABLED;
-    if (button(ctx, flags, layout, std::forward<Content>(content))
-        == ALIA_BUTTON_RESULT_ACTIVATED)
-    {
+    if (button(ctx, flags, layout, std::forward<Content>(content)))
         post_action(ctx, on_click);
-    }
 }
 
 template<layout_like Layout = layout_options, class Content>

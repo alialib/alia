@@ -36,27 +36,27 @@ enum
 typedef uint8_t alia_cursor_t;
 
 // list of standard cursors that are expected to be supplied by the backend -
-// These are named after the web standard.
+// Each entry gives the cursor's name and a short description of it.
 #define ALIA_CURSORS(X)                                                       \
-    X(NONE)                                                                   \
-    X(DEFAULT)                                                                \
-    X(WAIT)                                                                   \
-    X(CROSSHAIR)                                                              \
-    X(TEXT)                                                                   \
-    X(NOT_ALLOWED)                                                            \
-    X(POINTER)                                                                \
-    X(MOVE)                                                                   \
-    X(EW_RESIZE)                                                              \
-    X(NS_RESIZE)                                                              \
-    X(NESW_RESIZE)                                                            \
-    X(NWSE_RESIZE)                                                            \
-    X(ZOOM_IN)                                                                \
-    X(ZOOM_OUT)
+    X(NONE, "no cursor at all (i.e., hidden)")                                \
+    X(DEFAULT, "the platform's normal arrow")                                 \
+    X(WAIT, "busy (e.g., a spinner or an hourglass)")                         \
+    X(CROSSHAIR, "crosshair for precise positioning")                         \
+    X(TEXT, "I-beam for selecting text")                                      \
+    X(NOT_ALLOWED, "sign that an action isn't allowed here")                  \
+    X(HAND, "pointing hand, as for links")                                    \
+    X(MOVE, "four-way arrows for moving something")                           \
+    X(EW_RESIZE, "horizontal (east-west) resize arrows")                      \
+    X(NS_RESIZE, "vertical (north-south) resize arrows")                      \
+    X(NESW_RESIZE, "diagonal (northeast-southwest) resize arrows")            \
+    X(NWSE_RESIZE, "diagonal (northwest-southeast) resize arrows")            \
+    X(ZOOM_IN, "magnifier with a plus")                                       \
+    X(ZOOM_OUT, "magnifier with a minus")
 
 // Define the enum for the standard cursors.
 enum
 {
-#define X(name) ALIA_CURSOR_##name,
+#define X(name, description) ALIA_CURSOR_##name,
     ALIA_CURSORS(X)
 #undef X
 };

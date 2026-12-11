@@ -89,10 +89,11 @@ button_accent_toned(color_program_expr seed, color::tone t)
     }
 }
 
-// Black/white on-color against a toned accent fill.
+// Black/white on-color against a toned accent fill. The label only needs the
+// standard contrast target (4.5:1 by default), so a vivid fill can still carry
+// a white label.
 static color_program_expr
-button_accent_on_color(
-    color_program_expr toned_fill, float contrast_scale = 1.5f)
+button_accent_on_color(color_program_expr toned_fill)
 {
     color_program_expr e = toned_fill;
     e.push_step(alia_color_step_dup_color());
@@ -100,8 +101,6 @@ button_accent_on_color(
     emit_set_channel_immediate(e, ALIA_COLOR_CHANNEL_L, 1.f);
     e.push_step(alia_color_step_swap_color());
     emit_load_var(e, ALIA_STYLE_VAR_CONTRAST_TARGET);
-    emit_immediate(e, contrast_scale);
-    e.push_step(alia_color_step_mul());
     e.push_step(alia_color_step_contrast_ex(
         ALIA_COLOR_L_AUTO, ALIA_COLOR_CONTRAST_REQUIRE));
     return e;
@@ -117,20 +116,33 @@ button_style_apply_filled(
     color_program_expr const fill
         = button_accent_toned(button_accent_seed(recipe), t);
 
+    // The fill runs from slightly lighter at the top to slightly darker at the
+    // bottom. The spread is in OKLCH lightness, and it's meant to be barely
+    // visible.
+    float const half_spread = 0.0075f;
     style->paint.fill = emit_responsive(
         emitter,
-        {.rest = fill,
+        {.rest = fill | lighten(half_spread),
+         .hovered = color_program_expr{}
+                  | strengthen_var(ALIA_STYLE_VAR_HOVER_STRENGTHEN),
+         .active = color_program_expr{}
+                 | strengthen_var(ALIA_STYLE_VAR_ACTIVE_STRENGTHEN),
+         .disabled = sample(well)});
+    style->paint.fill_end = emit_responsive(
+        emitter,
+        {.rest = fill | darken(half_spread),
          .hovered = color_program_expr{}
                   | strengthen_var(ALIA_STYLE_VAR_HOVER_STRENGTHEN),
          .active = color_program_expr{}
                  | strengthen_var(ALIA_STYLE_VAR_ACTIVE_STRENGTHEN),
          .disabled = sample(well)});
 
-    style->paint.border = emit_responsive(emitter, {.rest = fill});
-    style->paint.fill_end = style->paint.fill;
-    style->paint.border_end = style->paint.border;
-    style->paint.gradient = false;
-    style->paint.angle = 0.f;
+    style->paint.border = style->paint.fill;
+    style->paint.border_end = style->paint.fill_end;
+    style->paint.gradient = true;
+    // Point the gradient down (from `fill` at the top to `fill_end` at the
+    // bottom).
+    style->paint.angle = 90.f;
     style->paint.border_width = 0.f;
 
     style->label = emit_responsive(
@@ -248,7 +260,9 @@ alia_button_recipe_default(void)
 {
     alia_button_recipe recipe{};
     recipe.chrome = ALIA_BUTTON_CHROME_FILLED;
-    recipe.tone = ALIA_COLOR_TONE_MATCH;
+    // A solid accent fill (at an absolute lightness that carries a white
+    // label), so that a button reads as something that does something.
+    recipe.tone = ALIA_COLOR_TONE_DARK;
     recipe.hue = alia_style_channel_from_slot(ALIA_STYLE_COLOR_PRIMARY);
     recipe.chroma = alia_style_channel_from_slot(ALIA_STYLE_COLOR_PRIMARY);
     return recipe;
@@ -302,7 +316,7 @@ alia_button_style_resolve(
     out->corner_radius = style->corner_radius;
 }
 
-alia_button_result_t
+bool
 alia_button_begin(
     alia_ui_context* ctx,
     alia_button_flags_t flags,
@@ -314,7 +328,7 @@ alia_button_begin(
     if (!style)
         style = alia_button_style_resolved_active(ctx);
     bool const is_disabled = (flags & ALIA_BUTTON_DISABLED) != 0;
-    alia_button_result_t pass_result = ALIA_BUTTON_RESULT_NONE;
+    bool activated = false;
 
     auto& scope = stack_push<button_scope>(alia_ctx_kernel(ctx));
     scope = button_scope{
@@ -323,14 +337,16 @@ alia_button_begin(
         .box = {},
     };
 
-    // Default LEFT/TOP so content-sized buttons do not stretch in columns
-    // (containers fill when no alignment is set). Callers can still pass FILL.
+    // Default to LEFT and BASELINE_Y so that content-sized buttons don't
+    // stretch in columns (containers fill when no alignment is set) and so
+    // that their labels line up with neighboring text in rows. Callers can
+    // still pass FILL.
     // Alignment and GROW live on an outer override, so the insets are pure
     // insets (margin = leaf spacing, padding = chrome, REPORT_BOX on
     // padding).
     ALIA_ASSERT((layout_flags & ALIA_DEFAULT_X_ALIGNMENT_MASK) == 0);
     ALIA_ASSERT((layout_flags & ALIA_DEFAULT_Y_ALIGNMENT_MASK) == 0);
-    layout_flags |= ALIA_DEFAULT_ALIGN_LEFT | ALIA_DEFAULT_ALIGN_TOP;
+    layout_flags |= ALIA_DEFAULT_ALIGN_LEFT | ALIA_DEFAULT_BASELINE_Y;
     float const layout_spacing
         = (layout_flags & ALIA_FLUSH) != 0 ? 0.f : alia_spacing_active(ctx);
     alia_edge_offsets const margin
@@ -342,8 +358,10 @@ alia_button_begin(
     alia_layout_inset_begin(ctx, margin, 0);
     alia_layout_inset_begin(ctx, padding, ALIA_REPORT_BOX);
     // Row keeps label/content as one flow fragment so REPORT_BOX is a single
-    // box (insets alone pass children through to the outer flow).
-    alia_layout_row_begin(ctx, 0, 0.f);
+    // box (insets alone pass children through to the outer flow). The row is
+    // baseline-aligned so that it passes the label's baseline out to the
+    // button's parent.
+    alia_layout_row_begin(ctx, ALIA_BASELINE_Y, 0.f);
 
     if (!is_refresh_event(*ctx))
     {
@@ -366,16 +384,11 @@ alia_button_begin(
             // TODO: Wire focus order / keyboard activate once set_focus
             // is implemented. Honor ALIA_BUTTON_SKIP_FOCUS when that
             // lands.
-            if (alia_element_detect_click(ctx, id, ALIA_BUTTON_LEFT))
-                pass_result = ALIA_BUTTON_RESULT_ACTIVATED;
-            else if (alia_element_detect_click(ctx, id, ALIA_BUTTON_RIGHT))
-                pass_result = ALIA_BUTTON_RESULT_CONTEXT;
+            activated = alia_element_detect_click(ctx, id, ALIA_BUTTON_LEFT);
         }
 
         if (alia_is_draw_pass(ctx))
         {
-            if (!is_disabled)
-                alia_element_set_cursor(ctx, id, ALIA_CURSOR_POINTER);
             float const corner = alia_px(ctx, style->corner_radius);
             alia_z_index const z = alia_z(ctx, ALIA_Z_PLANE_BACKGROUND);
             alia_resolved_box_paint const paint
@@ -399,7 +412,7 @@ alia_button_begin(
         }
     }
 
-    return pass_result;
+    return activated;
 }
 
 void

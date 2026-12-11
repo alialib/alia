@@ -20,7 +20,7 @@ enum class button : alia_button_t
 
 enum class cursor : alia_cursor_t
 {
-#define X(name) name = ALIA_CURSOR_##name,
+#define X(name, description) name = ALIA_CURSOR_##name,
     ALIA_CURSORS(X)
 #undef X
 };

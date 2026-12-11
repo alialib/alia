@@ -81,7 +81,7 @@ css_cursor_name(alia_cursor_t cursor)
 {
     switch (cursor)
     {
-        case ALIA_CURSOR_POINTER:
+        case ALIA_CURSOR_HAND:
             return "pointer";
         case ALIA_CURSOR_TEXT:
             return "text";

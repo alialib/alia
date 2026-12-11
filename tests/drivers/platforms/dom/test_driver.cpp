@@ -53,8 +53,7 @@ TEST_CASE(
     dom_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_layout_column_begin(ctx, ALIA_GROW, 8.f);
 
-        if (alia_button_begin(ctx, 0, 0, nullptr)
-            == ALIA_BUTTON_RESULT_ACTIVATED)
+        if (alia_button_begin(ctx, 0, 0, nullptr))
             ++clicks;
         if (alia::is_refresh_event(*ctx))
         {
@@ -130,9 +129,10 @@ TEST_CASE(
     float const cx = btn_hit->bounds.min.x + btn_hit->bounds.size.x * 0.5f;
     float const cy = btn_hit->bounds.min.y + btn_hit->bounds.size.y * 0.5f;
 
+    // Buttons keep the default cursor.
     rig.pointer_move(cx, cy);
     rig.step_frame();
-    CHECK(rig.last_cursor == ALIA_CURSOR_POINTER);
+    CHECK(rig.last_cursor == ALIA_CURSOR_DEFAULT);
 
     rig.pointer_down(cx, cy);
     rig.pointer_up(cx, cy);

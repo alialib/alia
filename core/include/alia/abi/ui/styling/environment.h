@@ -108,11 +108,11 @@ typedef struct alia_palette
     X(INVERSE_CHROMA, "chroma scale for inverse tone", TONE,                  \
       0.f, 1.5f, 0.01f, 0.90f, 0.92f)                                         \
     X(DARK_L, "absolute L for dark tone", TONE,                               \
-      0.f, 1.f, 0.01f, 0.42f, 0.42f)                                          \
+      0.f, 1.f, 0.005f, 0.51f, 0.485f)                                        \
     X(LIGHT_L, "absolute L for light tone", TONE,                             \
       0.f, 1.f, 0.01f, 0.88f, 0.88f)                                          \
     X(ABSOLUTE_CHROMA, "chroma scale for absolute dark/light tones", TONE,    \
-      0.f, 1.5f, 0.01f, 0.85f, 0.85f)                                         \
+      0.f, 1.5f, 0.01f, 1.f, 1.f)                                             \
     X(DISABLED_FADE, "lerp toward SURFACE when disabled", INTERACTION,        \
       0.f, 1.f, 0.01f, 0xa0 / 255.f, 0xa0 / 255.f)                            \
     X(HOVER_STRENGTHEN, "hover L strengthen toward TEXT", INTERACTION,        \
@@ -158,7 +158,7 @@ enum
     X(scale, "control chrome size multiplier", GEOMETRY,                      \
       0.25f, 3.f, 0.05f, 1.f, 1.f)                                            \
     X(roundness, "corner language from square (0) to round (1)", GEOMETRY,    \
-      0.f, 1.f, 0.05f, 1.f, 1.f)                                              \
+      0.f, 1.f, 0.05f, 0.f, 0.f)                                              \
     X(outline_width, "outline chrome stroke, logical px", GEOMETRY,           \
       0.f, 8.f, 0.25f, 1.5f, 1.5f)
 // clang-format on
