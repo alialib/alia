@@ -51,8 +51,13 @@ alia_do_viewport(
     alia_layout_flags_t layout_flags,
     alia_viewport_style const* style)
 {
-    alia_substrate_usage_result result = alia_substrate_use_memory(
-        alia_ctx_kernel(ctx), sizeof(viewport_data), alignof(viewport_data));
+    static constexpr alia_substrate_field_type viewport_data_field
+        = ALIA_FIELD_TYPE(viewport_data, "viewport_data");
+    alia_substrate_use_result result = alia_substrate_use(
+        alia_ctx_kernel(ctx),
+        &viewport_data_field,
+        sizeof(viewport_data),
+        ALIA_SITE(nullptr));
     viewport_data* data = (viewport_data*) result.ptr;
     if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
         data->reserved = 0;

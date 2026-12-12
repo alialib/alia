@@ -122,19 +122,25 @@ invoke_controller(ui_system& sys, event_traversal& events)
     ctx.id.metrics = alia_id_view_make_u64(sys.metrics_revision);
     ctx.id.paint = alia_id_view_make_u64(sys.paint_revision);
 
-    alia_substrate_begin_block(
+    // The root block is standalone, since its contents are whatever the
+    // controller does.
+    alia_substrate_begin_standalone_block(
         alia_ctx_kernel(&ctx),
         &sys.kernel.substrate.root_anchor,
-        &sys.kernel.substrate.root_block_spec);
+        &sys.kernel.substrate.root_type,
+        ALIA_SITE("root"));
 
     sys.in_pass = true;
     sys.controller.fn(sys.controller.user_data, &ctx);
     sys.in_pass = false;
 
-    sys.kernel.substrate.root_block_spec
-        = alia_substrate_end_block(alia_ctx_kernel(&ctx));
+    alia_substrate_end_block(alia_ctx_kernel(&ctx));
 
     alia_run_effects(alia_ctx_kernel(&ctx));
+
+    // This cleans up the fields of any blocks that were discovered in this
+    // pass, so it has to come after anything that might refer to them.
+    substrate_traversal_finish(substrate_traversal);
 
     if (refresh)
     {

@@ -41,17 +41,15 @@ test_free(void* user_data, void* ptr, size_t size, size_t alignment)
 #endif
 }
 
-// spec for the root block - The substrate updates this as it learns the
-// block's layout, so it isn't const.
-static alia_substrate_block_spec root_spec
-    = {.memory = {.size = 4096u, .align = 16u}, .identity_count = 0};
-
 typedef struct buffer_fixture
 {
     alia_test_substrate_fixture* fixture;
     alia_stack stack;
     void* stack_buffer;
     void* scratch_buffer;
+    // slot for the root block's type - Each fixture gets a new type, since
+    // each test's root block holds different fields.
+    alia_substrate_block_type_slot root_slot;
     alia_ui_context ctx;
     // event for passes that aren't refresh passes
     alia_event input_event;
@@ -80,6 +78,7 @@ buffer_fixture_init(buffer_fixture* t)
         64u * 1024u,
         alia_grow_callback_none());
     t->input_event.category = ALIA_CATEGORY_INPUT;
+    t->root_slot.index = alia_test_substrate_create_block_type(4096u, 16u, 0);
 }
 
 static void
@@ -97,11 +96,11 @@ kernel(buffer_fixture* t)
     return alia_ctx_kernel(&t->ctx);
 }
 
-// Begin a pass over the root block with `spec` (which is updated if the pass
-// discovers the block's layout).
+// Begin a pass over the root block with the type in `slot` (which is filled
+// in if the pass discovers the block's type).
 static void
-begin_pass_with_spec(
-    buffer_fixture* t, bool refresh, alia_substrate_block_spec* spec)
+begin_pass_with_slot(
+    buffer_fixture* t, bool refresh, alia_substrate_block_type_slot* slot)
 {
     alia_test_substrate_fixture_prepare_refresh_event(t->fixture, &t->ctx);
     if (refresh)
@@ -116,20 +115,24 @@ begin_pass_with_spec(
     alia_test_substrate_fixture_reset_traversal(t->fixture, true);
     alia_stack_reset(&t->stack);
     alia_arena_reset(&t->ctx.kernel.scratch);
+    alia_substrate_site const site = {0};
     alia_substrate_begin_block(
-        kernel(t), alia_test_substrate_fixture_root_anchor(t->fixture), spec);
+        kernel(t),
+        alia_test_substrate_fixture_root_anchor(t->fixture),
+        slot,
+        site);
 }
 
 static void
 begin_pass(buffer_fixture* t, bool refresh)
 {
-    begin_pass_with_spec(t, refresh, &root_spec);
+    begin_pass_with_slot(t, refresh, &t->root_slot);
 }
 
 static void
 end_pass(buffer_fixture* t)
 {
-    (void) alia_substrate_end_block(kernel(t));
+    alia_substrate_end_block(kernel(t));
 }
 
 static bool
@@ -333,20 +336,19 @@ test_discovery_passes(void)
     buffer_fixture t;
     buffer_fixture_init(&t);
 
-    // A spec with no alignment makes the first pass a discovery pass, where
-    // the substrate hands out scratch memory.
-    alia_substrate_block_spec spec;
-    memset(&spec, 0, sizeof(spec));
-    begin_pass_with_spec(&t, true, &spec);
+    // An empty slot makes the first pass a discovery pass, where the
+    // substrate hands out scratch memory.
+    alia_substrate_block_type_slot slot = {0};
+    begin_pass_with_slot(&t, true, &slot);
     alia_text_input_signal fixed = alia_snprintf(kernel(&t), 16, "%d", 5);
     alia_text_input_signal growable = alia_sprintf(kernel(&t), "%s", "grown");
     // A growable buffer's text is only valid until the end of a discovery
     // pass, so it's checked here.
     TEST_CHECK(text_is(fixed, "5"));
     TEST_CHECK(text_is(growable, "grown"));
-    spec = alia_substrate_end_block(kernel(&t));
+    alia_substrate_end_block(kernel(&t));
 
-    begin_pass_with_spec(&t, true, &spec);
+    begin_pass_with_slot(&t, true, &slot);
     fixed = alia_snprintf(kernel(&t), 16, "%d", 5);
     growable = alia_sprintf(kernel(&t), "%s", "grown");
     end_pass(&t);

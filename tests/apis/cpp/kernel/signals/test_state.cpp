@@ -92,11 +92,11 @@ TEST_CASE("use_state persists across traversals")
 {
     substrate_fixture t;
 
-    alia_substrate_block_spec spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
 
     t.reset_traversal();
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), t.root_anchor(), &spec);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
     {
         auto s = use_state(t.ctx, 42);
         CHECK(signal_has_value(s));
@@ -105,17 +105,18 @@ TEST_CASE("use_state persists across traversals")
         t.run_effects();
         CHECK(read_signal(s) == 100);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.advance_refresh();
     t.reset_traversal();
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), t.root_anchor(), &spec);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
     {
         auto s = use_state(t.ctx, 42);
         CHECK(signal_has_value(s));
         CHECK(read_signal(s) == 100);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }

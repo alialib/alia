@@ -20,7 +20,8 @@ namespace alia {
 // measure/place callbacks - which only receive a measurement/placement context
 // - never have to reach back for the active font or geometry scale. The
 // prepared `block` and `engine` are borrowed from the per-call-site substrate
-// cache (see `text_block_cache`), which outlives any single layout resolution.
+// handle (see `text_block_handle`), which outlives any single layout
+// resolution.
 struct text_layout_node
 {
     alia_layout_node base;
@@ -279,14 +280,15 @@ static alia_layout_node_vtable text_layout_vtable
        text_emit_flow_fragments,
        text_read_fragment_placements};
 
-// PER-CALL-SITE BLOCK CACHE (Tier B)
+// PER-CALL-SITE TEXT BLOCK HANDLE
 
-// One of these lives in the substrate at each `alia_text` call site. It holds
-// the engine's prepared block across frames and the keys that determine when
-// it must be rebuilt: the content (`value_id`), the typeface
+// One of these lives in the substrate at each `alia_text` call site. It's a
+// handle to the engine's prepared block, which it keeps across frames (and
+// releases on cleanup), along with the keys that determine when the block
+// must be rebuilt: the content (`value_id`), the typeface
 // (`engine_handle`), and the physical size (which folds in the geometry scale,
 // since the block is prepared - and drawn - in physical pixels).
-struct text_block_cache
+struct text_block_handle
 {
     alia_text_engine* engine;
     alia_text_block* block;
@@ -301,23 +303,23 @@ struct text_block_cache
 };
 
 static void
-text_block_cache_cleanup(
+text_block_handle_cleanup(
     alia_substrate_system*, void* payload, alia_substrate_cleanup_mode mode)
 {
-    auto* cache = reinterpret_cast<text_block_cache*>(payload);
-    if (cache->block && cache->engine)
+    auto* handle = reinterpret_cast<text_block_handle*>(payload);
+    if (handle->block && handle->engine)
     {
-        cache->engine->vtable->release_block(cache->engine, cache->block);
-        cache->block = nullptr;
+        handle->engine->vtable->release_block(handle->engine, handle->block);
+        handle->block = nullptr;
     }
-    alia_captured_id_release(&cache->value_id);
+    alia_captured_id_release(&handle->value_id);
     if (mode != ALIA_SUBSTRATE_DESTROY)
     {
         // Reset regenerable fields so a later NORMAL visit rebuilds.
-        cache->engine = nullptr;
-        cache->engine_handle = nullptr;
-        cache->physical_size = 0.f;
-        cache->text_length = 0;
+        handle->engine = nullptr;
+        handle->engine_handle = nullptr;
+        handle->physical_size = 0.f;
+        handle->text_length = 0;
     }
 }
 
@@ -336,17 +338,22 @@ alia_text(
 {
     // The text's draw IDs come from this instance ID, so it's used on every
     // pass to keep the block's identity slots consistent.
-    alia_instance_id const id = alia_substrate_use_id(alia_ctx_kernel(ctx));
+    alia_instance_id const id
+        = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
 
-    alia_substrate_usage_result const result = alia_substrate_use_object(
+    static constexpr alia_substrate_field_type text_block_handle_field
+        = {.alignment = alignof(text_block_handle),
+           .cleanup = text_block_handle_cleanup,
+           .name = "text_block_handle"};
+    alia_substrate_use_result const result = alia_substrate_use(
         alia_ctx_kernel(ctx),
-        sizeof(text_block_cache),
-        alignof(text_block_cache),
-        text_block_cache_cleanup);
-    auto* cache = reinterpret_cast<text_block_cache*>(result.ptr);
+        &text_block_handle_field,
+        sizeof(text_block_handle),
+        ALIA_SITE(nullptr));
+    auto* handle = reinterpret_cast<text_block_handle*>(result.ptr);
     bool const fresh = result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
     if (fresh)
-        *cache = text_block_cache{};
+        *handle = text_block_handle{};
 
     alia_resolved_font const* const style_font
         = style != nullptr ? style->font : nullptr;
@@ -374,24 +381,25 @@ alia_text(
     // `run_layout_resolve` still walks via the previous emission.
     if (category == ALIA_CATEGORY_REFRESH)
     {
-        if (fresh || cache->engine_handle != engine_handle
-            || cache->typeface_generation != font->typeface.generation
-            || cache->physical_size != physical_size
-            || !alia_captured_id_matches_view(&cache->value_id, text.value_id))
+        if (fresh || handle->engine_handle != engine_handle
+            || handle->typeface_generation != font->typeface.generation
+            || handle->physical_size != physical_size
+            || !alia_captured_id_matches_view(
+                &handle->value_id, text.value_id))
         {
-            if (cache->block && cache->engine)
-                cache->engine->vtable->release_block(
-                    cache->engine, cache->block);
-            alia_captured_id_release(&cache->value_id);
+            if (handle->block && handle->engine)
+                handle->engine->vtable->release_block(
+                    handle->engine, handle->block);
+            alia_captured_id_release(&handle->value_id);
 
             // Capture the ID.
             // TODO: Support arbitrary IDs.
             alia_struct_spec const spec = alia_captured_id_spec(text.value_id);
             ALIA_ASSERT(
-                spec.size <= sizeof(cache->value_id)
+                spec.size <= sizeof(handle->value_id)
                 && spec.align <= alignof(alia_captured_id));
             alia_captured_id_capture_into(
-                text.value_id, &cache->value_id, sizeof(cache->value_id));
+                text.value_id, &handle->value_id, sizeof(handle->value_id));
 
             // Resolve the length.
             size_t const length
@@ -399,12 +407,12 @@ alia_text(
                     ? (text.text ? strlen(text.text) : 0)
                     : text.length;
 
-            cache->engine = engine;
-            cache->engine_handle = engine_handle;
-            cache->typeface_generation = font->typeface.generation;
-            cache->physical_size = physical_size;
-            cache->text_length = length;
-            cache->block = engine->vtable->prepare_block(
+            handle->engine = engine;
+            handle->engine_handle = engine_handle;
+            handle->typeface_generation = font->typeface.generation;
+            handle->physical_size = physical_size;
+            handle->text_length = length;
+            handle->block = engine->vtable->prepare_block(
                 engine,
                 engine_handle,
                 physical_size,
@@ -425,8 +433,8 @@ alia_text(
                        : flags | ALIA_DEFAULT_BASELINE_Y,
             .spacing = alia_px(ctx, alia_spacing_active(ctx)),
             .engine = engine,
-            .block = cache->block,
-            .text_length = cache->text_length,
+            .block = handle->block,
+            .text_length = handle->text_length,
             .font_size = physical_size,
             .line_height = font->metrics.line_height * geometry_scale,
             .ascender = font->metrics.ascender * geometry_scale,
@@ -455,12 +463,12 @@ alia_text(
         // it if it's selectable.
         if (drawing)
         {
-            next_id = cache->engine->vtable->draw_block_range(
-                cache->engine,
+            next_id = handle->engine->vtable->draw_block_range(
+                handle->engine,
                 ctx,
                 next_id,
                 z,
-                cache->block,
+                handle->block,
                 frag->byte_start,
                 frag->byte_end,
                 frag->baseline_origin,

@@ -91,7 +91,7 @@ do_draw_target_demo(ui_context ctx)
         target = alia_draw_target_create(alia_ctx_system(ctx));
 
     alia_instance_id const base_id
-        = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
 
     alia_vec2f const size{160.f, 96.f};
     if (get_event_category(ctx) == ALIA_CATEGORY_REFRESH)

@@ -8,6 +8,8 @@
 #include <alia/abi/kernel/instance_ids.h>
 #include <alia/abi/prelude.h>
 
+#include <string.h>
+
 // This file defines the data retrieval library used for associating mutable
 // state and cached data with Alia components. It is designed so that each
 // component emitted by an application is associated with a unique instance of
@@ -80,51 +82,52 @@ enum alia_substrate_block_traversal_mode
     // allocated block.
     ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT = 1,
     // discovery mode - This is used to discover the shape of the graph.
-    // Specifically, when traversing a block, this is used to measure the
-    // memory layout and identity slot count of the block.
+    // Specifically, when traversing a block, this is used to record the
+    // block's fields and measure its memory layout and identity slot count.
     ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY = 2,
 };
 
-// `alia_substrate_block_spec` is the memoized layout of a substrate block.
-// It combines the opaque memory layout with the number of identity slots the
-// block consumes from the instance ID pool.
-typedef struct alia_substrate_block_spec
+// SITES
+
+// `alia_substrate_site` identifies a place in the code that uses the
+// substrate or begins a block. Sites are passed by value, and they're only
+// recorded (in the block's type, during discovery) in development builds. In
+// other builds, `ALIA_SITE` produces an empty site.
+typedef struct alia_substrate_site
 {
-    // contiguous memory layout of the block payload
-    alia_struct_spec memory;
-    // number of instance IDs owned by this block
-    uint32_t identity_count;
-} alia_substrate_block_spec;
+    // source file - This is null if the site is empty.
+    char const* file;
+    // name of what's at the site, or null - For a field, this is the name of
+    // the variable that holds it. For a block, it's the construct that begins
+    // the block (e.g., the condition of an `ALIA_IF`, as written). For a
+    // component, it's the component's name.
+    char const* label;
+    // line within `file`
+    uint32_t line;
+    // column within the line, or 0 if it's unknown
+    uint32_t column;
+} alia_substrate_site;
 
-typedef struct alia_substrate_usage_result
-{
-    // pointer to the used memory
-    void* ptr;
-    enum alia_substrate_block_traversal_mode mode;
-} alia_substrate_usage_result;
+// Make the site of the code where this appears, with `label` as its label.
+// (`label` must be a string with static storage duration, or null.)
+#if ALIA_DEVELOPMENT
+#define ALIA_SITE(label)                                                      \
+    ALIA_BRACED_INIT(alia_substrate_site, __FILE__, (label), __LINE__, 0)
+#else
+#define ALIA_SITE(label)                                                      \
+    ALIA_BRACED_INIT(alia_substrate_site, NULL, NULL, 0, 0)
+#endif
 
-// 'Use' memory from the current substrate block.
+// FIELDS
 //
-// The `mode` field in the result indicates how the memory should be treated:
-// - `NORMAL`: This is a normal usage. The pointer points to an existing node
-//   that has been seen before.
-// - `INIT`: This is a new usage. The pointer points to newly allocated memory
-//   that should be initialized.
-// - `DISCOVERY`: This is a discovery usage. The pointer points to newly
-//   allocated memory that will be discarded once discovery is complete. You
-//   only need to initialize the memory to the extent that the calling function
-//   and/or the associated destructor require it.
-//
-alia_substrate_usage_result
-alia_substrate_use_memory(
-    alia_kernel_context* ctx, size_t size, size_t alignment);
+// Each use of the substrate reaches a field in the current block. A field's
+// type describes what it stores. The block's type records the offset, size and
+// type of each of its fields when the block is discovered, and every later
+// traversal of a block of that type has to use the same fields, with the same
+// sizes, in the same order. (Development builds check this.)
 
-// 'Use' a single instance ID (with no associated memory).
-alia_instance_id
-alia_substrate_use_id(alia_kernel_context* ctx);
-
-// the level of cleanup that an object is asked to perform - Each level
-// includes everything that the levels before it do.
+// the level of cleanup that a field is asked to perform - Each level includes
+// everything that the levels before it do.
 typedef enum
 {
     // Drop data that can be regenerated. The object stays live and keeps its
@@ -137,22 +140,70 @@ typedef enum
     ALIA_SUBSTRATE_DESTROY
 } alia_substrate_cleanup_mode;
 
-// 'Use' an 'object' from the current substrate block.
+// function that cleans up a field at the given level
+typedef void (*alia_substrate_cleanup_fn)(
+    alia_substrate_system* system,
+    void* field,
+    alia_substrate_cleanup_mode mode);
+
+// `alia_substrate_field_type` describes what a field stores. Field types are
+// identified by their addresses, so each one must have static storage
+// duration, and every use of a field must pass the same one. A field type
+// doesn't include a size, since one type can describe values of different
+// sizes (e.g., a struct that ends in a flexible array member). Each use passes
+// the size of its field instead.
+typedef struct alia_substrate_field_type
+{
+    // alignment of the field in bytes
+    uint32_t alignment;
+    // cleanup function, or null if the field doesn't need cleaning up - Note
+    // that it's called on every field of the type that was initialized,
+    // including fields in blocks that are being discovered.
+    alia_substrate_cleanup_fn cleanup;
+    // name of the type (for inspection), or null - This should be the name of
+    // the type in the code that defines it (e.g., `alia_text_buffer`). Tools
+    // can leave out the `alia_` prefix.
+    char const* name;
+} alia_substrate_field_type;
+
+// Make a field type that stores a `T`, with no cleanup function.
+#ifdef __cplusplus
+#define ALIA_FIELD_TYPE(T, name)                                              \
+    ALIA_BRACED_INIT(                                                         \
+        alia_substrate_field_type, (uint32_t) alignof(T), NULL, (name))
+#else
+#define ALIA_FIELD_TYPE(T, name) {(uint32_t) _Alignof(T), NULL, (name)}
+#endif
+
+typedef struct alia_substrate_use_result
+{
+    // pointer to the field
+    void* ptr;
+    enum alia_substrate_block_traversal_mode mode;
+} alia_substrate_use_result;
+
+// Use a field of type `type` whose size is `size` bytes in the current
+// substrate block. Every use of the field must pass the same size.
 //
-// By using an object, you are both using memory to store that object and
-// providing a cleanup function that will be called when the memory is freed.
+// The `mode` field in the result indicates how the field should be treated:
+// - `NORMAL`: The field has been seen before.
+// - `INIT`: The field is new and should be initialized.
+// - `DISCOVERY`: The field is in a block that's being discovered. It's new,
+//   and it will be cleaned up (if its type has a cleanup function) and
+//   discarded at the end of the pass. You only need to initialize it to the
+//   extent that the calling function and the cleanup function require it.
 //
-// Note that currently, the cleanup function is called even when cleaning up
-// after discovery. TODO: Maybe the caller can pass a null cleanup function to
-// disable this.
-//
-alia_substrate_usage_result
-alia_substrate_use_object(
+alia_substrate_use_result
+alia_substrate_use(
     alia_kernel_context* ctx,
+    alia_substrate_field_type const* type,
     size_t size,
-    size_t alignment,
-    void (*cleanup)(
-        alia_substrate_system*, void*, alia_substrate_cleanup_mode mode));
+    alia_substrate_site site);
+
+// Use a single instance ID. The ID is a field with no bytes, whose value is
+// the next of the block's instance IDs.
+alia_instance_id
+alia_substrate_use_id(alia_kernel_context* ctx, alia_substrate_site site);
 
 // An anchor is a point of attachment for a substrate block. - Technically it's
 // just a pointer to a block, but it tends to act as a slot where blocks
@@ -162,9 +213,9 @@ typedef struct alia_substrate_anchor
     alia_substrate_block* block;
 } alia_substrate_anchor;
 
-// 'Use' an anchor from the current substrate block.
+// Use an anchor in the current substrate block.
 alia_substrate_anchor*
-alia_substrate_use_anchor(alia_kernel_context* ctx);
+alia_substrate_use_anchor(alia_kernel_context* ctx, alia_substrate_site site);
 
 // Reset an anchor, detaching any block that was attached to it.
 void
@@ -244,28 +295,72 @@ void
 alia_substrate_set_deactivation_log_capacity(
     alia_substrate_system* system, uint32_t capacity);
 
-// Determine if a block needs to be discovered.
-// `spec` is the memoized block layout specification.
-inline bool
-alia_substrate_block_needs_discovery(alia_substrate_block_spec* spec)
+// BLOCK TYPES
+//
+// A block type describes every block at one site: its size, alignment and
+// instance ID count, and its fields. Block types are discovered the first
+// time a site's block is traversed (during a refresh pass), and they're kept
+// in a table for the whole process.
+
+// opaque block type
+typedef struct alia_substrate_block_type alia_substrate_block_type;
+
+// memoized index of a site's block type - Each site that begins a block keeps
+// one of these (normally as a static), zero-initialized. An index of 0 means
+// that the site hasn't been discovered yet.
+typedef struct alia_substrate_block_type_slot
 {
-    return spec->memory.align == 0;
+    uint32_t index;
+} alia_substrate_block_type_slot;
+
+// Set the allocator that the table of block types uses for the types that it
+// holds. This must be called before the first block type is created. By
+// default, the table uses the system heap.
+void
+alia_substrate_set_block_type_allocator(alia_general_allocator allocator);
+
+// Determine if the block type in `slot` needs to be discovered.
+static inline bool
+alia_substrate_block_needs_discovery(
+    alia_substrate_block_type_slot const* slot)
+{
+    return slot->index == 0;
 }
 
-// Begin the scope of a child substrate block.
-// `spec` is the memoized block layout specification.
-// If `alia_substrate_block_needs_discovery` returns true on the spec, the
-// traversal will enter discovery mode for the block.
+// Begin the scope of a child substrate block attached to `anchor`.
+// `slot` holds the index of the block's type (and is updated by discovery),
+// and `site` is where the block begins. If the slot hasn't been discovered,
+// the traversal enters discovery mode for the block. (That's only allowed on
+// refresh passes. On other passes, the block is still traversed in discovery
+// mode, but a refresh is requested instead.)
 void
 alia_substrate_begin_block(
     alia_kernel_context* ctx,
     alia_substrate_anchor* anchor,
-    alia_substrate_block_spec* spec);
+    alia_substrate_block_type_slot* slot,
+    alia_substrate_site site);
+
+// Begin a standalone block attached to `anchor`. A standalone block's type
+// belongs to its owner rather than to a site, so it suits content that's
+// dispatched dynamically through one place in the code (e.g., the root
+// block). `*type` holds the type. It's null until the block is discovered,
+// and it's owned by the caller, who must release it (with
+// `alia_substrate_release_block_type`) after destroying the block.
+void
+alia_substrate_begin_standalone_block(
+    alia_kernel_context* ctx,
+    alia_substrate_anchor* anchor,
+    alia_substrate_block_type** type,
+    alia_substrate_site site);
+
+// Release a standalone block type. Every block of the type must have been
+// destroyed. `type` can be null.
+void
+alia_substrate_release_block_type(
+    alia_substrate_system* system, alia_substrate_block_type* type);
 
 // End the scope of the current substrate block.
-// Returns the layout specification of the block. - If the block was in
-// discovery mode, this should be used to update the memoized spec value.
-alia_substrate_block_spec
+void
 alia_substrate_end_block(alia_kernel_context* ctx);
 
 // Get the structural path to `object` as an ID view.
@@ -311,10 +406,12 @@ enum
     ALIA_SUBSTRATE_KEY_EXPLICITLY_DELETED = 1u << 0,
 };
 
-// 'Use' a key table from the substrate.
+// Use a key table in the current substrate block.
 alia_substrate_key_table*
 alia_substrate_use_key_table(
-    alia_kernel_context* ctx, alia_substrate_key_table_flags flags);
+    alia_kernel_context* ctx,
+    alia_substrate_key_table_flags flags,
+    alia_substrate_site site);
 
 // Begin a key scope.
 // This marks the beginning of the traversal through the keys in the table.
@@ -327,17 +424,18 @@ void
 alia_substrate_end_key_scope(
     alia_kernel_context* ctx, alia_substrate_key_scope* scope);
 
+// Begin the keyed block for `key` within `scope`. `slot` and `site` are as
+// for `alia_substrate_begin_block`.
 void
 alia_substrate_begin_keyed_block(
     alia_kernel_context* ctx,
     alia_substrate_key_scope* scope,
     alia_id_view key,
-    alia_substrate_block_spec* spec);
+    alia_substrate_block_type_slot* slot,
+    alia_substrate_site site);
 
-// End a keyed block and return the layout specification of the block. - If the
-// block was in discovery mode, this should be used to update the memoized
-// spec value.
-alia_substrate_block_spec
+// End a keyed block.
+void
 alia_substrate_end_keyed_block(alia_kernel_context* ctx);
 
 // Remove stale entries from a key table.

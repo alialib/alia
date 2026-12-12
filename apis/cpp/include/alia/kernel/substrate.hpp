@@ -1,11 +1,17 @@
 #pragma once
 
 #include <alia/impl/context.hpp>
+#include <alia/impl/kernel/substrate.hpp>
 
 #include <alia/abi/kernel/substrate.h>
+#include <alia/base/type_name.hpp>
 
+#include <concepts>
+#include <cstdio>
 #include <new>
 #include <optional>
+#include <source_location>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -105,23 +111,39 @@ struct cache_storage
     }
 };
 
+// field type for raw memory that holds a `T`
+template<class T>
+inline constexpr alia_substrate_field_type memory_field_type
+    = {.alignment = alignof(T), .cleanup = nullptr, .name = type_name<T>()};
+
+// field type for a C++ object of type `T`, which is named `Named` (since the
+// object can be a wrapper around the type that the caller asked for)
+template<class T, class Named = T>
+inline constexpr alia_substrate_field_type object_field_type
+    = {.alignment = alignof(T),
+       .cleanup = object_cleanup<T>,
+       .name = type_name<Named>()};
+
 } // namespace detail
 
 // Use raw memory for a `T` from the current substrate block. The caller is
 // responsible for initializing fresh nodes.
 template<class T>
 use_result<T>
-use_memory(kernel_context ctx)
+use_memory(
+    kernel_context ctx,
+    std::source_location const& location = std::source_location::current())
 {
-    alia_substrate_usage_result usage
-        = alia_substrate_use_memory(ctx, sizeof(T), alignof(T));
+    alia_substrate_use_result usage = alia_substrate_use(
+        ctx, &detail::memory_field_type<T>, sizeof(T), make_site(location));
     bool const fresh = usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
     return {static_cast<T*>(usage.ptr), usage.mode, fresh};
 }
 
-// Use a persistent C++ object of type `T` from the current substrate block.
-// Fresh nodes are default-constructed. `T` can opt into the cleanup levels
-// below `ALIA_SUBSTRATE_DESTROY` by defining these members:
+// Use a persistent C++ object of type `T` from the current substrate block,
+// named `name` (or null) for inspection. Fresh nodes are default-constructed.
+// `T` can opt into the cleanup levels below `ALIA_SUBSTRATE_DESTROY` by
+// defining these members:
 //
 // - `clear_cache()` drops data that can be regenerated. It's called on
 //   `ALIA_SUBSTRATE_CLEAR_CACHE` and `ALIA_SUBSTRATE_DEACTIVATE`.
@@ -134,12 +156,18 @@ use_memory(kernel_context ctx)
 // runs.
 template<class T>
 use_result<T>
-use_object(kernel_context ctx)
+use_object(
+    kernel_context ctx,
+    std::source_location const& location = std::source_location::current(),
+    char const* name = nullptr)
 {
     static_assert(std::is_default_constructible_v<T>);
 
-    alia_substrate_usage_result usage = alia_substrate_use_object(
-        ctx, sizeof(T), alignof(T), detail::object_cleanup<T>);
+    alia_substrate_use_result usage = alia_substrate_use(
+        ctx,
+        &detail::object_field_type<T>,
+        sizeof(T),
+        make_site(location, name));
 
     use_result<T> result{
         static_cast<T*>(usage.ptr),
@@ -155,15 +183,17 @@ use_object(kernel_context ctx)
 // (`is_fresh()` is true when it was just constructed).
 template<class T>
 use_result<T>
-use_cache(kernel_context ctx)
+use_cache(
+    kernel_context ctx,
+    std::source_location const& location = std::source_location::current())
 {
     static_assert(std::is_default_constructible_v<T>);
 
-    alia_substrate_usage_result usage = alia_substrate_use_object(
+    alia_substrate_use_result usage = alia_substrate_use(
         ctx,
+        &detail::object_field_type<detail::cache_storage<T>, T>,
         sizeof(detail::cache_storage<T>),
-        alignof(detail::cache_storage<T>),
-        detail::object_cleanup<detail::cache_storage<T>>);
+        make_site(location));
 
     auto* storage = static_cast<detail::cache_storage<T>*>(usage.ptr);
     if (usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
@@ -178,9 +208,20 @@ use_cache(kernel_context ctx)
 
 // Use an anchor from the current substrate block.
 inline alia_substrate_anchor*
-use_anchor(kernel_context ctx)
+use_anchor(
+    kernel_context ctx,
+    std::source_location const& location = std::source_location::current())
 {
-    return alia_substrate_use_anchor(ctx);
+    return alia_substrate_use_anchor(ctx, make_site(location));
+}
+
+// Use an instance ID from the current substrate block.
+inline alia_instance_id
+use_id(
+    kernel_context ctx,
+    std::source_location const& location = std::source_location::current())
+{
+    return alia_substrate_use_id(ctx, make_site(location));
 }
 
 } // namespace alia

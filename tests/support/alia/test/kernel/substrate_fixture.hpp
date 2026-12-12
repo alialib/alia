@@ -60,6 +60,16 @@ test_block_free(void* user_data, void* ptr, size_t size, size_t alignment)
         aligned_free_portable(ptr);
 }
 
+// Make a slot for a new block type that has only a layout. (Its fields are
+// recorded by the first traversal that initializes a block of it.)
+inline alia_substrate_block_type_slot
+layout_slot(size_t size, size_t align, uint32_t identity_count)
+{
+    return alia_substrate_block_type_slot{
+        .index
+        = alia_test_substrate_create_block_type(size, align, identity_count)};
+}
+
 struct substrate_fixture
 {
     alia_test_substrate_fixture* fixture = nullptr;

@@ -438,7 +438,7 @@ TEST_CASE("text: each kind of surface has its own default font")
     alia_typeface_id after_font = ALIA_TYPEFACE_ID_INVALID;
     text_test_rig rig([&](alia_ui_context* ctx) {
         alia_instance_id const id
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         root_font = active_typeface(ctx);
         alia_geometry_push_surface(
             ctx, id, {{0.f, 0.f}, {100.f, 100.f}}, ALIA_SURFACE_KIND_GPU);
@@ -509,9 +509,9 @@ TEST_CASE("text: only surfaces of a different kind reset the active font")
         alia_resolved_font const* const gb
             = alia_resolve_font(ctx, alia_font{gpu_b, 14.f});
         alia_instance_id const outer_id
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         alia_instance_id const inner_id
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
 
         alia_font_push(ctx, fb);
 
@@ -578,9 +578,9 @@ TEST_CASE("text: standard icons use the glyph for each kind of surface")
 
     text_test_rig rig([&](alia_ui_context* ctx) {
         alia_instance_id const surface_id
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         alia_instance_id const icon_id
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         if (!alia_is_draw_pass(ctx))
             return;
 

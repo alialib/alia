@@ -333,11 +333,15 @@ alia_palette_push(
     alia_ui_context* ctx, alia_palette const* palette, uint64_t serial)
 {
     ALIA_ASSERT(ctx && palette);
-    alia_substrate_usage_result const r = alia_substrate_use_object(
+    static constexpr alia_substrate_field_type palette_scope_record_field
+        = {.alignment = alignof(palette_scope_record),
+           .cleanup = palette_scope_record_cleanup,
+           .name = "palette_scope_record"};
+    alia_substrate_use_result const r = alia_substrate_use(
         alia_ctx_kernel(ctx),
+        &palette_scope_record_field,
         sizeof(palette_scope_record),
-        alignof(palette_scope_record),
-        palette_scope_record_cleanup);
+        ALIA_SITE(nullptr));
     palette_scope_record* record = static_cast<palette_scope_record*>(r.ptr);
     init_palette_scope_record(ctx, *record, r.mode);
     push_palette_scope(ctx, palette, serial, *record);
@@ -369,11 +373,15 @@ void
 alia_palette_push_elevated(alia_ui_context* ctx, float delta_l)
 {
     ALIA_ASSERT(ctx);
-    alia_substrate_usage_result const r = alia_substrate_use_object(
+    static constexpr alia_substrate_field_type elevated_palette_field
+        = {.alignment = alignof(elevated_palette),
+           .cleanup = elevated_palette_cleanup,
+           .name = "elevated_palette"};
+    alia_substrate_use_result const r = alia_substrate_use(
         alia_ctx_kernel(ctx),
+        &elevated_palette_field,
         sizeof(elevated_palette),
-        alignof(elevated_palette),
-        elevated_palette_cleanup);
+        ALIA_SITE(nullptr));
     elevated_palette* e = static_cast<elevated_palette*>(r.ptr);
     if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         e->serial = 0;

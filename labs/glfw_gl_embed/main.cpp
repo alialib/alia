@@ -77,7 +77,7 @@ void
 embed_controller(void* /*user*/, alia_ui_context* ctx)
 {
     alia_instance_id const base_id
-        = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
 
     if (alia_is_draw_pass(ctx))
     {

@@ -261,10 +261,13 @@ alia_toggle_switch(
     alia_toggle_switch_resolved_style const* style)
 {
     // TODO: Use C++ API for this.
-    alia_substrate_usage_result result = alia_substrate_use_memory(
+    static constexpr alia_substrate_field_type toggle_switch_data_field
+        = ALIA_FIELD_TYPE(toggle_switch_data, "toggle_switch_data");
+    alia_substrate_use_result result = alia_substrate_use(
         alia_ctx_kernel(ctx),
+        &toggle_switch_data_field,
         sizeof(toggle_switch_data),
-        alignof(toggle_switch_data));
+        ALIA_SITE(nullptr));
     toggle_switch_data* data = (toggle_switch_data*) result.ptr;
     if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
     {

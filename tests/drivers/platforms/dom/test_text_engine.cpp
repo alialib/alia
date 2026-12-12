@@ -231,7 +231,7 @@ TEST_CASE("DOM text engine draws icons as square text nodes")
     alia_typeface_id icons = ALIA_TYPEFACE_ID_INVALID;
     dom_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const id
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         if (alia_is_draw_pass(ctx))
         {
             alia_draw_icon(

@@ -86,7 +86,7 @@ padded_card(
     Content&& body)
 {
     alia_instance_id const card_id
-        = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
     alia_layout_box_reader_begin(ctx);
     if (!is_refresh_event(*ctx))
     {
@@ -132,7 +132,8 @@ card_panel(
 void
 color_pill(ui_context ctx, alia_vec2f size, alia_srgba8 fill, float radius)
 {
-    alia_instance_id const id = alia_substrate_use_id(alia_ctx_kernel(ctx));
+    alia_instance_id const id
+        = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
     if (is_refresh_event(*ctx))
     {
         alia_layout_leaf_emit(
@@ -314,16 +315,19 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                     alia_layout_min_size_begin(raw_ctx, {0.f, 140.f});
                     scroll_view(ctx, SCROLL_VIEW_Y, FILL_X, [&] {
                         column(ctx, gap(8.f), FILL_X, [&] {
-                            static alia_substrate_block_spec gpu_row_spec = {};
+                            static alia_substrate_block_type_slot gpu_row_slot
+                                = {};
                             for (int i = 0; i < 8; ++i)
                             {
                                 alia_substrate_anchor* row_anchor
                                     = alia_substrate_use_anchor(
-                                        alia_ctx_kernel(raw_ctx));
+                                        alia_ctx_kernel(raw_ctx),
+                                        ALIA_SITE(nullptr));
                                 alia_substrate_begin_block(
                                     alia_ctx_kernel(raw_ctx),
                                     row_anchor,
-                                    &gpu_row_spec);
+                                    &gpu_row_slot,
+                                    ALIA_SITE("GPU row"));
                                 auto row_value
                                     = use_state(ctx, 10.0 + i * 10.0);
                                 row(ctx, gap(10.f), FILL_X, [&] {
@@ -341,7 +345,7 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                                         1.0,
                                         GROW | CENTER_Y);
                                 });
-                                gpu_row_spec = alia_substrate_end_block(
+                                alia_substrate_end_block(
                                     alia_ctx_kernel(raw_ctx));
                             }
                         });
@@ -351,13 +355,17 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
 
                 // Repeating cards inside the scroll view, so that native
                 // browser scrolling and scrolled hit testing are testable.
-                static alia_substrate_block_spec row_card_spec = {};
+                static alia_substrate_block_type_slot row_card_slot = {};
                 for (int i = 0; i < 12; ++i)
                 {
                     alia_substrate_anchor* row_anchor
-                        = alia_substrate_use_anchor(alia_ctx_kernel(raw_ctx));
+                        = alia_substrate_use_anchor(
+                            alia_ctx_kernel(raw_ctx), ALIA_SITE(nullptr));
                     alia_substrate_begin_block(
-                        alia_ctx_kernel(raw_ctx), row_anchor, &row_card_spec);
+                        alia_ctx_kernel(raw_ctx),
+                        row_anchor,
+                        &row_card_slot,
+                        ALIA_SITE("row card"));
                     card_panel(ctx, card_surface, card_border, 12.f, [&] {
                         auto row_on = use_state(ctx, (i % 2) == 0);
                         auto row_val = use_state(ctx, 15.0 + i * 7.0);
@@ -397,8 +405,7 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                         }
                         ALIA_END
                     });
-                    row_card_spec
-                        = alia_substrate_end_block(alia_ctx_kernel(raw_ctx));
+                    alia_substrate_end_block(alia_ctx_kernel(raw_ctx));
                 }
             });
         });

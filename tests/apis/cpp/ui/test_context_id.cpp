@@ -108,7 +108,7 @@ struct collapse_pass
 {
     alia_test_substrate_fixture* fixture = nullptr;
     id_pass pass;
-    alia_substrate_block_spec root_spec{};
+    alia_substrate_block_type_slot root_slot{};
 
     collapse_pass()
     {
@@ -138,9 +138,10 @@ struct collapse_pass
         alia_substrate_begin_block(
             alia_ctx_kernel(&pass.ctx),
             alia_test_substrate_fixture_root_anchor(fixture),
-            &root_spec);
+            &root_slot,
+            alia_substrate_site{});
         body();
-        root_spec = alia_substrate_end_block(alia_ctx_kernel(&pass.ctx));
+        alia_substrate_end_block(alia_ctx_kernel(&pass.ctx));
     }
 };
 
@@ -148,7 +149,9 @@ TEST_CASE("context id collapse")
 {
     collapse_pass host;
 
-    // Discover a block large enough for two collapse scopes.
+    // Discover a block with two collapse scopes. Every pass through a block
+    // has to use the same fields, so passes that only need one scope end with
+    // an empty one.
     alia_test_substrate_fixture_prepare_refresh_event(
         host.fixture, &host.pass.ctx);
     host.visit([&] {
@@ -198,6 +201,7 @@ TEST_CASE("context id collapse")
                 alia_context_metrics_id(&host.pass.ctx) == published_metrics));
             CHECK((alia_context_paint_id(&host.pass.ctx) == published_paint));
         });
+        context_id_collapse(ui_context{&host.pass.ctx}, [] {});
     });
 
     host.pass.ctx.id.paint = alia_id_view_make_u64(5);
@@ -208,6 +212,7 @@ TEST_CASE("context id collapse")
             CHECK((alia_context_paint_id(&host.pass.ctx) != published_paint));
             published_paint = alia_context_paint_id(&host.pass.ctx);
         });
+        context_id_collapse(ui_context{&host.pass.ctx}, [] {});
     });
 
     alia_event draw = alia_make_output_event(alia_nil{});
@@ -222,6 +227,7 @@ TEST_CASE("context id collapse")
                 alia_context_metrics_id(&host.pass.ctx) == published_metrics));
             CHECK((alia_context_paint_id(&host.pass.ctx) == published_paint));
         });
+        context_id_collapse(ui_context{&host.pass.ctx}, [] {});
     });
 
     alia_test_substrate_fixture_prepare_refresh_event(
@@ -233,6 +239,7 @@ TEST_CASE("context id collapse")
             CHECK((alia_context_paint_id(&host.pass.ctx) == published_paint));
             published_metrics = alia_context_metrics_id(&host.pass.ctx);
         });
+        context_id_collapse(ui_context{&host.pass.ctx}, [] {});
     });
 
     char const long_metrics[] = "metrics-id-value";
@@ -245,6 +252,7 @@ TEST_CASE("context id collapse")
             CHECK((alia_context_paint_id(&host.pass.ctx) == published_paint));
             published_metrics = alia_context_metrics_id(&host.pass.ctx);
         });
+        context_id_collapse(ui_context{&host.pass.ctx}, [] {});
     });
     host.visit([&] {
         context_id_collapse(ui_context{&host.pass.ctx}, [&] {
@@ -252,5 +260,6 @@ TEST_CASE("context id collapse")
                 alia_context_metrics_id(&host.pass.ctx) == published_metrics));
             CHECK((alia_context_paint_id(&host.pass.ctx) == published_paint));
         });
+        context_id_collapse(ui_context{&host.pass.ctx}, [] {});
     });
 }

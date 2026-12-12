@@ -6,6 +6,8 @@
 
 #include <doctest/doctest.h>
 
+#include <source_location>
+
 #include <string>
 
 using namespace alia;
@@ -17,7 +19,7 @@ template<class Content>
 void
 traverse_until_complete(
     substrate_fixture& t,
-    alia_substrate_block_spec& root_spec,
+    alia_substrate_block_type_slot& root_slot,
     Content&& content)
 {
     for (;;)
@@ -25,9 +27,12 @@ traverse_until_complete(
         t.reset_traversal();
         ui_context ctx = t.ctx;
         alia_substrate_begin_block(
-            alia_ctx_kernel(ctx), t.root_anchor(), &root_spec);
+            alia_ctx_kernel(ctx),
+            t.root_anchor(),
+            &root_slot,
+            alia_substrate_site{});
         content(ctx);
-        (void) alia_substrate_end_block(alia_ctx_kernel(ctx));
+        alia_substrate_end_block(alia_ctx_kernel(ctx));
         if (!as_refresh_event(*ctx).incomplete)
             break;
     }
@@ -37,9 +42,11 @@ traverse_until_complete(
 TEST_CASE("use_object persists across traversals")
 {
     substrate_fixture t;
+    // The passes are written out separately, so they pass the same site for
+    // each use.
+    auto const site = std::source_location::current();
 
-    alia_substrate_block_spec spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
 
     struct counted
     {
@@ -47,26 +54,28 @@ TEST_CASE("use_object persists across traversals")
     };
 
     t.reset_traversal();
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), t.root_anchor(), &spec);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
     {
-        auto obj = use_object<counted>(t.ctx);
+        auto obj = use_object<counted>(t.ctx, site);
         CHECK(obj.is_init());
         CHECK(obj.is_fresh());
         CHECK(obj->n == 0);
         obj->n = 11;
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.advance_refresh();
     t.reset_traversal();
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), t.root_anchor(), &spec);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
     {
-        auto obj = use_object<counted>(t.ctx);
+        auto obj = use_object<counted>(t.ctx, site);
         CHECK_FALSE(obj.is_fresh());
         CHECK_FALSE(obj.is_init());
         CHECK(obj->n == 11);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }
@@ -74,28 +83,32 @@ TEST_CASE("use_object persists across traversals")
 TEST_CASE("use_memory persists across traversals")
 {
     substrate_fixture t;
+    // The passes are written out separately, so they pass the same site for
+    // each use.
+    auto const site = std::source_location::current();
 
-    alia_substrate_block_spec spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
 
     t.reset_traversal();
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), t.root_anchor(), &spec);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
     {
-        auto mem = use_memory<int>(t.ctx);
+        auto mem = use_memory<int>(t.ctx, site);
         CHECK(mem.is_fresh());
         *mem = 7;
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.advance_refresh();
     t.reset_traversal();
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), t.root_anchor(), &spec);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
     {
-        auto mem = use_memory<int>(t.ctx);
+        auto mem = use_memory<int>(t.ctx, site);
         CHECK_FALSE(mem.is_fresh());
         CHECK(*mem == 7);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }
@@ -103,11 +116,12 @@ TEST_CASE("use_memory persists across traversals")
 TEST_CASE("use_object clear_cache is a no-op without the member")
 {
     substrate_fixture t;
+    // The passes are written out separately, so they pass the same site for
+    // each use.
+    auto const site = std::source_location::current();
 
-    alia_substrate_block_spec root_spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
-    alia_substrate_block_spec child_spec
-        = {.memory = {.size = 256u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u, 0);
 
     struct persist_only
     {
@@ -118,16 +132,20 @@ TEST_CASE("use_object clear_cache is a no-op without the member")
 
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &root_spec);
-    child = use_anchor(t.ctx);
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), child, &child_spec);
+        alia_ctx_kernel(t.ctx),
+        t.root_anchor(),
+        &root_slot,
+        alia_substrate_site{});
+    child = use_anchor(t.ctx, site);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
-        auto obj = use_object<persist_only>(t.ctx);
+        auto obj = use_object<persist_only>(t.ctx, site);
         CHECK(obj.is_init());
         obj->n = 42;
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     alia_substrate_deactivate_anchor(
         alia_test_substrate_fixture_system(t.fixture), child);
@@ -135,16 +153,20 @@ TEST_CASE("use_object clear_cache is a no-op without the member")
     t.advance_refresh();
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &root_spec);
-    CHECK(use_anchor(t.ctx) == child);
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), child, &child_spec);
+        alia_ctx_kernel(t.ctx),
+        t.root_anchor(),
+        &root_slot,
+        alia_substrate_site{});
+    CHECK(use_anchor(t.ctx, site) == child);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
-        auto obj = use_object<persist_only>(t.ctx);
+        auto obj = use_object<persist_only>(t.ctx, site);
         CHECK_FALSE(obj.is_fresh());
         CHECK(obj->n == 42);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }
@@ -152,11 +174,12 @@ TEST_CASE("use_object clear_cache is a no-op without the member")
 TEST_CASE("use_object clear_cache runs the member")
 {
     substrate_fixture t;
+    // The passes are written out separately, so they pass the same site for
+    // each use.
+    auto const site = std::source_location::current();
 
-    alia_substrate_block_spec root_spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
-    alia_substrate_block_spec child_spec
-        = {.memory = {.size = 256u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u, 0);
 
     struct with_cache
     {
@@ -174,16 +197,20 @@ TEST_CASE("use_object clear_cache runs the member")
 
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &root_spec);
-    child = use_anchor(t.ctx);
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), child, &child_spec);
+        alia_ctx_kernel(t.ctx),
+        t.root_anchor(),
+        &root_slot,
+        alia_substrate_site{});
+    child = use_anchor(t.ctx, site);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
-        auto obj = use_object<with_cache>(t.ctx);
+        auto obj = use_object<with_cache>(t.ctx, site);
         obj->persist = 7;
         obj->cached = 99;
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     alia_substrate_deactivate_anchor(
         alia_test_substrate_fixture_system(t.fixture), child);
@@ -191,17 +218,21 @@ TEST_CASE("use_object clear_cache runs the member")
     t.advance_refresh();
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &root_spec);
-    CHECK(use_anchor(t.ctx) == child);
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), child, &child_spec);
+        alia_ctx_kernel(t.ctx),
+        t.root_anchor(),
+        &root_slot,
+        alia_substrate_site{});
+    CHECK(use_anchor(t.ctx, site) == child);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
-        auto obj = use_object<with_cache>(t.ctx);
+        auto obj = use_object<with_cache>(t.ctx, site);
         CHECK_FALSE(obj.is_fresh());
         CHECK(obj->persist == 7);
         CHECK(obj->cached == 0);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }
@@ -209,13 +240,14 @@ TEST_CASE("use_object clear_cache runs the member")
 TEST_CASE("use_object resets transient state only on deactivation")
 {
     substrate_fixture t;
+    // The passes are written out separately, so they pass the same site for
+    // each use.
+    auto const site = std::source_location::current();
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
 
-    alia_substrate_block_spec root_spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
-    alia_substrate_block_spec child_spec
-        = {.memory = {.size = 256u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u, 0);
 
     // This records the order in which its hooks are called, as a string of
     // 'c' (for `clear_cache`) and 't' (for `reset_transient_state`).
@@ -243,12 +275,16 @@ TEST_CASE("use_object resets transient state only on deactivation")
     auto traverse = [&]() {
         t.reset_traversal();
         alia_substrate_begin_block(
-            alia_ctx_kernel(t.ctx), t.root_anchor(), &root_spec);
-        child = use_anchor(t.ctx);
-        alia_substrate_begin_block(alia_ctx_kernel(t.ctx), child, &child_spec);
-        obj = &*use_object<with_both>(t.ctx);
-        (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
-        (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+            alia_ctx_kernel(t.ctx),
+            t.root_anchor(),
+            &root_slot,
+            alia_substrate_site{});
+        child = use_anchor(t.ctx, site);
+        alia_substrate_begin_block(
+            alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
+        obj = &*use_object<with_both>(t.ctx, site);
+        alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+        alia_substrate_end_block(alia_ctx_kernel(t.ctx));
     };
 
     traverse();
@@ -270,11 +306,12 @@ TEST_CASE("use_object resets transient state only on deactivation")
 TEST_CASE("use_cache recreates after deactivate")
 {
     substrate_fixture t;
+    // The passes are written out separately, so they pass the same site for
+    // each use.
+    auto const site = std::source_location::current();
 
-    alia_substrate_block_spec root_spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
-    alia_substrate_block_spec child_spec
-        = {.memory = {.size = 256u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u, 0);
 
     struct cached_value
     {
@@ -285,17 +322,21 @@ TEST_CASE("use_cache recreates after deactivate")
 
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &root_spec);
-    child = use_anchor(t.ctx);
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), child, &child_spec);
+        alia_ctx_kernel(t.ctx),
+        t.root_anchor(),
+        &root_slot,
+        alia_substrate_site{});
+    child = use_anchor(t.ctx, site);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
-        auto cache = use_cache<cached_value>(t.ctx);
+        auto cache = use_cache<cached_value>(t.ctx, site);
         CHECK(cache.is_fresh());
         CHECK(cache.is_init());
         cache->n = 5;
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     alia_substrate_deactivate_anchor(
         alia_test_substrate_fixture_system(t.fixture), child);
@@ -303,32 +344,40 @@ TEST_CASE("use_cache recreates after deactivate")
     t.advance_refresh();
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &root_spec);
-    CHECK(use_anchor(t.ctx) == child);
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), child, &child_spec);
+        alia_ctx_kernel(t.ctx),
+        t.root_anchor(),
+        &root_slot,
+        alia_substrate_site{});
+    CHECK(use_anchor(t.ctx, site) == child);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
-        auto cache = use_cache<cached_value>(t.ctx);
+        auto cache = use_cache<cached_value>(t.ctx, site);
         CHECK(cache.is_fresh());
         CHECK_FALSE(cache.is_init());
         CHECK(cache->n == 0);
         cache->n = 8;
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.advance_refresh();
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &root_spec);
-    CHECK(use_anchor(t.ctx) == child);
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), child, &child_spec);
+        alia_ctx_kernel(t.ctx),
+        t.root_anchor(),
+        &root_slot,
+        alia_substrate_site{});
+    CHECK(use_anchor(t.ctx, site) == child);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
-        auto cache = use_cache<cached_value>(t.ctx);
+        auto cache = use_cache<cached_value>(t.ctx, site);
         CHECK_FALSE(cache.is_fresh());
         CHECK(cache->n == 8);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }
@@ -337,8 +386,7 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
 {
     substrate_fixture t;
 
-    alia_substrate_block_spec root_spec
-        = {.memory = {.size = 2048u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u, 0);
 
     struct with_cache
     {
@@ -358,7 +406,7 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
     int else_visits = 0;
 
     auto run = [&](bool take_then) {
-        traverse_until_complete(t, root_spec, [&](ui_context ctx) {
+        traverse_until_complete(t, root_slot, [&](ui_context ctx) {
             alia_if (take_then)
             {
                 auto visits = use_memory<int>(ctx);
@@ -431,12 +479,62 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
     t.cleanup_root_block();
 }
 
+TEST_CASE("alia_if only deactivates its branch on refresh passes")
+{
+    substrate_fixture t;
+    alia_substrate_block_type_slot root_slot = layout_slot(256u, 16u, 0);
+    alia_substrate_system* const system
+        = alia_test_substrate_fixture_system(t.fixture);
+    // Deactivations are observed through the log, which only records blocks
+    // that have instance IDs.
+    alia_substrate_set_deactivation_log_capacity(system, 16);
+
+    bool condition = true;
+    auto content = [&](ui_context ctx) {
+        alia_if (condition)
+        {
+            use_id(ctx);
+        }
+        alia_end
+    };
+
+    traverse_until_complete(t, root_slot, content);
+    uint32_t const log_end = alia_substrate_deactivation_log_end(system);
+
+    // An input pass that sees the condition change leaves the branch as the
+    // last refresh decided.
+    condition = false;
+    {
+        t.reset_traversal();
+        alia_event input_event{};
+        input_event.category = ALIA_CATEGORY_INPUT;
+        alia_event_traversal input_traversal{};
+        input_traversal.event = &input_event;
+        ui_context ctx = t.ctx;
+        alia_ctx_kernel(ctx)->events = &input_traversal;
+        alia_ctx_kernel(ctx)->refresh = false;
+        alia_substrate_begin_block(
+            alia_ctx_kernel(ctx),
+            t.root_anchor(),
+            &root_slot,
+            alia_substrate_site{});
+        content(ctx);
+        alia_substrate_end_block(alia_ctx_kernel(ctx));
+    }
+    CHECK(alia_substrate_deactivation_log_end(system) == log_end);
+
+    // The next refresh deactivates it.
+    traverse_until_complete(t, root_slot, content);
+    CHECK(alia_substrate_deactivation_log_end(system) == log_end + 1);
+
+    t.cleanup_root_block();
+}
+
 TEST_CASE("alia_if/alia_else_if/alia_else share one chain")
 {
     substrate_fixture t;
 
-    alia_substrate_block_spec root_spec
-        = {.memory = {.size = 2048u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u, 0);
 
     int visited = -1;
     int branch_value = -1;
@@ -444,7 +542,7 @@ TEST_CASE("alia_if/alia_else_if/alia_else share one chain")
     auto run = [&](int which) {
         visited = -1;
         branch_value = -1;
-        traverse_until_complete(t, root_spec, [&](ui_context ctx) {
+        traverse_until_complete(t, root_slot, [&](ui_context ctx) {
             alia_if (which == 0)
             {
                 auto n = use_memory<int>(ctx);
@@ -502,4 +600,31 @@ TEST_CASE("alia_if/alia_else_if/alia_else share one chain")
     CHECK(branch_value == 200);
 
     t.cleanup_root_block();
+}
+
+namespace {
+
+struct named_thing
+{
+    int value = 0;
+};
+
+} // namespace
+
+TEST_CASE("C++ field types are named")
+{
+    CHECK(std::string(type_name<int>()) == "int");
+    // The keywords that some compilers add before class names are left out.
+    CHECK(std::string(type_name<named_thing>()).ends_with("named_thing"));
+    CHECK(
+        std::string(type_name<named_thing>()).find("struct")
+        == std::string::npos);
+
+    CHECK(std::string(detail::object_field_type<int>.name) == "int");
+    // A cache is named after what it holds.
+    CHECK(
+        std::string(
+            detail::object_field_type<detail::cache_storage<int>, int>.name)
+        == "int");
+    CHECK(std::string(detail::memory_field_type<int>.name) == "int");
 }

@@ -10,6 +10,7 @@
 #include <alia/test/kernel/substrate_fixture.h>
 
 #include <cstdlib>
+#include <new>
 
 #if defined(_MSC_VER)
 #include <malloc.h>
@@ -81,8 +82,9 @@ extern "C" {
 alia_test_substrate_fixture*
 alia_test_substrate_fixture_create(alia_general_allocator allocator)
 {
-    auto* fixture = static_cast<alia_test_substrate_fixture*>(
-        std::malloc(sizeof(alia_test_substrate_fixture)));
+    // The fixture is constructed (rather than just allocated) so that its
+    // default member initializers run.
+    auto* fixture = new (std::nothrow) alia_test_substrate_fixture();
     if (!fixture)
         return nullptr;
 
@@ -90,7 +92,7 @@ alia_test_substrate_fixture_create(alia_general_allocator allocator)
         = aligned_alloc_portable(ALIA_MAX_ALIGN, max_arena_capacity);
     if (!fixture->scratch_buffer)
     {
-        std::free(fixture);
+        delete fixture;
         return nullptr;
     }
 
@@ -106,7 +108,7 @@ alia_test_substrate_fixture_create(alia_general_allocator allocator)
     if (!fixture->kernel_storage)
     {
         aligned_free_portable(fixture->scratch_buffer);
-        std::free(fixture);
+        delete fixture;
         return nullptr;
     }
     fixture->kernel
@@ -132,10 +134,10 @@ alia_test_substrate_fixture_destroy(alia_test_substrate_fixture* fixture)
     if (!fixture)
         return;
 
-    // Run destructor lists and free substrate block storage if root still
-    // exists (tests may have explicitly cleaned it already).
-    if (fixture->system.root_anchor.block)
-        alia::substrate_system_destroy(fixture->system);
+    // Clean up anything that the last traversal discovered, then the
+    // substrate itself. (Tests may have already cleaned up the root block.)
+    alia::substrate_traversal_finish(fixture->traversal);
+    alia::substrate_system_destroy(fixture->system);
 
     if (fixture->scratch_buffer)
     {
@@ -146,7 +148,7 @@ alia_test_substrate_fixture_destroy(alia_test_substrate_fixture* fixture)
     alia_kernel_destroy(fixture->kernel);
     aligned_free_portable(fixture->kernel_storage);
 
-    std::free(fixture);
+    delete fixture;
 }
 
 alia_substrate_traversal*
@@ -194,8 +196,10 @@ alia_test_substrate_fixture_reset_traversal(
     if (!fixture)
         return;
 
-    // Reset scratch arena and traversal state so discovery allocations start
+    // Clean up anything that the last traversal discovered, then reset the
+    // scratch arena and traversal state so that discovery allocations start
     // from a clean offset each time.
+    alia::substrate_traversal_finish(fixture->traversal);
     alia_arena_reset(&fixture->scratch);
     alia::substrate_traversal_init(
         fixture->traversal,
@@ -203,6 +207,16 @@ alia_test_substrate_fixture_reset_traversal(
         &fixture->scratch,
         fixture->refresh_counter,
         allow_prediction_updates);
+}
+
+void
+alia_test_substrate_fixture_finish_traversal(
+    alia_test_substrate_fixture* fixture)
+{
+    if (!fixture)
+        return;
+
+    alia::substrate_traversal_finish(fixture->traversal);
 }
 
 void
@@ -224,6 +238,31 @@ alia_test_substrate_fixture_advance_refresh(
         return;
 
     ++fixture->refresh_counter;
+}
+
+uint32_t
+alia_test_substrate_create_block_type(
+    size_t size, size_t align, uint32_t identity_count)
+{
+    return alia::substrate_create_block_type(size, align, identity_count);
+}
+
+size_t
+alia_test_substrate_block_type_size(uint32_t index)
+{
+    return alia::substrate_block_type(index)->size;
+}
+
+size_t
+alia_test_substrate_block_type_align(uint32_t index)
+{
+    return alia::substrate_block_type(index)->align;
+}
+
+uint32_t
+alia_test_substrate_block_type_identity_count(uint32_t index)
+{
+    return alia::substrate_block_type(index)->identity_count;
 }
 
 } // extern "C"

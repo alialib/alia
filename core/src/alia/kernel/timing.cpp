@@ -87,8 +87,13 @@ alia_timer_use(alia_kernel_context* ctx)
     ALIA_ASSERT(ctx);
     ALIA_ASSERT(alia_ctx_substrate(ctx));
 
-    alia_substrate_usage_result result = alia_substrate_use_memory(
-        ctx, sizeof(alia_timer_state), alignof(alia_timer_state));
+    static constexpr alia_substrate_field_type alia_timer_state_field
+        = ALIA_FIELD_TYPE(alia_timer_state, "alia_timer_state");
+    alia_substrate_use_result result = alia_substrate_use(
+        ctx,
+        &alia_timer_state_field,
+        sizeof(alia_timer_state),
+        ALIA_SITE(nullptr));
     ALIA_ASSERT(result.ptr);
 
     auto* state = static_cast<alia_timer_state*>(result.ptr);

@@ -2,18 +2,40 @@
 
 #include <alia/impl/context.hpp>
 
+#include <alia/abi/kernel/events.h>
 #include <alia/abi/kernel/substrate.h>
 
+#include <source_location>
+#include <type_traits>
 #include <utility>
 
 namespace alia {
 
+// Get the memoized block type slot for the site identified by `Tag`.
 template<typename Tag>
-inline alia_substrate_block_spec*
-get_memoized_block_spec()
+inline alia_substrate_block_type_slot*
+get_memoized_block_type_slot()
 {
-    static alia_substrate_block_spec value{};
+    static alia_substrate_block_type_slot value{};
     return &value;
+}
+
+// Make the substrate site for `location`, with `label` as its label. (Outside
+// of development builds, this is an empty site.)
+inline alia_substrate_site
+make_site(std::source_location const& location, char const* label = nullptr)
+{
+#if ALIA_DEVELOPMENT
+    return alia_substrate_site{
+        .file = location.file_name(),
+        .label = label,
+        .line = static_cast<uint32_t>(location.line()),
+        .column = static_cast<uint32_t>(location.column())};
+#else
+    (void) location;
+    (void) label;
+    return alia_substrate_site{};
+#endif
 }
 
 #define ALIA_CONCAT_(a, b) a##b
@@ -76,11 +98,14 @@ struct if_block
     // substrate anchor for this branch
     alia_substrate_anchor* anchor = nullptr;
 
-    if_block(ui_context ctx_arg, bool condition)
+    if_block(
+        ui_context ctx_arg, bool condition, alia_substrate_site const& site)
         : ctx(ctx_arg),
-          anchor(alia_substrate_use_anchor(alia_ctx_kernel(ctx_arg)))
+          anchor(alia_substrate_use_anchor(alia_ctx_kernel(ctx_arg), site))
     {
-        if (!condition)
+        // Only refresh passes decide which branches are active. Other passes
+        // follow what the last refresh decided.
+        if (!condition && alia_is_refresh_pass(alia_ctx_kernel(ctx_arg)))
         {
             alia_substrate_deactivate_anchor(
                 alia_ctx_substrate_system(alia_ctx_kernel(ctx_arg)), anchor);
@@ -92,25 +117,23 @@ struct if_block
     operator=(if_block const&) = delete;
 };
 
-// TODO: Address thread-safety of memoized specs.
-
 struct scoped_conditional_block
 {
     alia_ui_context* ctx_ = nullptr;
-    alia_substrate_block_spec* spec_ = nullptr;
 
     scoped_conditional_block(
         ui_context ctx,
         alia_substrate_anchor* anchor,
-        alia_substrate_block_spec* spec)
-        : ctx_(ctx), spec_(spec)
+        alia_substrate_block_type_slot* slot,
+        alia_substrate_site const& site)
+        : ctx_(ctx)
     {
-        alia_substrate_begin_block(alia_ctx_kernel(ctx_), anchor, spec_);
+        alia_substrate_begin_block(alia_ctx_kernel(ctx_), anchor, slot, site);
     }
 
     ~scoped_conditional_block()
     {
-        *spec_ = alia_substrate_end_block(alia_ctx_kernel(ctx_));
+        alia_substrate_end_block(alia_ctx_kernel(ctx_));
     }
 
     scoped_conditional_block(scoped_conditional_block const&) = delete;
@@ -136,14 +159,17 @@ struct scoped_conditional_block
                 = ::alia::condition_is_strictly_true(_alia_condition);        \
             _alia_else_condition                                              \
                 = ::alia::condition_is_strictly_false(_alia_condition);       \
-            ::alia::if_block _alia_if_block((ctx), _alia_if_condition);       \
+            ::alia::if_block _alia_if_block(                                  \
+                (ctx), _alia_if_condition, ALIA_SITE("if (" #condition ")")); \
             if (_alia_if_condition)                                           \
             {                                                                 \
                 ::alia::scoped_conditional_block ALIA_UNUSED _alia_scope(     \
                     (ctx),                                                    \
                     _alia_if_block.anchor,                                    \
-                    ::alia::get_memoized_block_spec<struct ALIA_UNIQUE_ID(    \
-                        alia_if_block_spec_memo_tag_)>());                    \
+                    ::alia::get_memoized_block_type_slot<                     \
+                        struct ALIA_UNIQUE_ID(                                \
+                            alia_if_block_type_memo_tag_)>(),                 \
+                    ALIA_SITE("if (" #condition ")"));                        \
                 ALIA_REENABLE_MACRO_WARNINGS
 
 #define ALIA_IF(condition) ALIA_IF_ (ctx, condition)
@@ -160,14 +186,18 @@ struct scoped_conditional_block
         _alia_else_condition                                                  \
             = _alia_else_condition                                            \
            && ::alia::condition_is_strictly_false(_alia_condition);           \
-        ::alia::if_block _alia_if_block((ctx), _alia_else_if_condition);      \
+        ::alia::if_block _alia_if_block(                                      \
+            (ctx),                                                            \
+            _alia_else_if_condition,                                          \
+            ALIA_SITE("else if (" #condition ")"));                           \
         if (_alia_else_if_condition)                                          \
         {                                                                     \
             ::alia::scoped_conditional_block ALIA_UNUSED _alia_scope(         \
                 (ctx),                                                        \
                 _alia_if_block.anchor,                                        \
-                ::alia::get_memoized_block_spec<struct ALIA_UNIQUE_ID(        \
-                    alia_if_block_spec_memo_tag_)>());                        \
+                ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(   \
+                    alia_if_block_type_memo_tag_)>(),                         \
+                ALIA_SITE("else if (" #condition ")"));                       \
             ALIA_REENABLE_MACRO_WARNINGS
 
 #define ALIA_ELSE_IF(condition) ALIA_ELSE_IF_ (ctx, condition)
@@ -177,14 +207,16 @@ struct scoped_conditional_block
     }                                                                         \
     }                                                                         \
     {                                                                         \
-        ::alia::if_block _alia_if_block((ctx), _alia_else_condition);         \
+        ::alia::if_block _alia_if_block(                                      \
+            (ctx), _alia_else_condition, ALIA_SITE("else"));                  \
         if (_alia_else_condition)                                             \
         {                                                                     \
             ::alia::scoped_conditional_block ALIA_UNUSED _alia_scope(         \
                 (ctx),                                                        \
                 _alia_if_block.anchor,                                        \
-                ::alia::get_memoized_block_spec<struct ALIA_UNIQUE_ID(        \
-                    alia_if_block_spec_memo_tag_)>());                        \
+                ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(   \
+                    alia_if_block_type_memo_tag_)>(),                         \
+                ALIA_SITE("else"));                                           \
             ALIA_REENABLE_MACRO_WARNINGS
 
 #define ALIA_ELSE ALIA_ELSE_ (ctx)
@@ -204,8 +236,10 @@ struct scoped_conditional_block
 #define alia_end ALIA_END
 #endif
 
-// Run `content` inside a key scope for `table`, then sweep stale keys.
-// `content` is invoked as `content(scope)`.
+// Run `content` inside a key scope that visits keys of `table` (which other
+// scopes can share). `content` is invoked as `content(scope)`. Keys that
+// `content` stops visiting are destroyed by the next sweep (which the UI
+// system does after each refresh).
 template<class Content>
 void
 key_scope(ui_context ctx, alia_substrate_key_table* table, Content&& content)
@@ -214,24 +248,28 @@ key_scope(ui_context ctx, alia_substrate_key_table* table, Content&& content)
         = alia_substrate_begin_key_scope(alia_ctx_kernel(ctx), table);
     std::forward<Content>(content)(scope);
     alia_substrate_end_key_scope(alia_ctx_kernel(ctx), scope);
-    alia_substrate_sweep_table_keys(alia_ctx_kernel(ctx), table);
 }
 
 // Run `content` inside a keyed substrate block for `key`.
-// The block's memoized layout spec is keyed by the type of `content`, so each
-// call site (typically a unique lambda type) gets its own discovered layout.
+// The block's type is memoized by the type of `content`, so each call site
+// (typically a unique lambda type) gets its own discovered type.
 template<class Content>
 void
 keyed_block(
     ui_context ctx,
     alia_substrate_key_scope* scope,
     alia_id_view key,
-    Content&& content)
+    Content&& content,
+    std::source_location const& location = std::source_location::current())
 {
-    alia_substrate_block_spec* spec = get_memoized_block_spec<Content>();
-    alia_substrate_begin_keyed_block(alia_ctx_kernel(ctx), scope, key, spec);
+    alia_substrate_begin_keyed_block(
+        alia_ctx_kernel(ctx),
+        scope,
+        key,
+        get_memoized_block_type_slot<std::remove_cvref_t<Content>>(),
+        make_site(location, "keyed block"));
     std::forward<Content>(content)();
-    *spec = alia_substrate_end_keyed_block(alia_ctx_kernel(ctx));
+    alia_substrate_end_keyed_block(alia_ctx_kernel(ctx));
 }
 
 } // namespace alia

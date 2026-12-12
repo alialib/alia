@@ -519,7 +519,8 @@ far_side(alia_srgba8 base, alia_srgba8 away_from)
 void
 do_pipeline_bar(ui_context ctx, pass_overlay_pipeline const& pipeline)
 {
-    alia_instance_id const id = alia_substrate_use_id(alia_ctx_kernel(ctx));
+    alia_instance_id const id
+        = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
     std::optional<alia_box> const leaf_box = leaf(
         ctx, width(k_bar_size.x) | height(k_bar_size.y) | FLUSH | CENTER_Y);
     if (!leaf_box || !alia_is_draw_pass(ctx) || pipeline.total_ns == 0)
@@ -613,7 +614,8 @@ do_timeline(
     pass_overlay_state const& state,
     pass_overlay_thresholds const& thresholds)
 {
-    alia_instance_id const id = alia_substrate_use_id(alia_ctx_kernel(ctx));
+    alia_instance_id const id
+        = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
     std::optional<alia_box> const leaf_box
         = leaf(ctx, height(k_strip_height) | FLUSH | FILL_X);
     if (!leaf_box || !alia_is_draw_pass(ctx) || state.count == 0)

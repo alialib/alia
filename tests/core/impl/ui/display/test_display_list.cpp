@@ -313,7 +313,7 @@ TEST_CASE("display list: z-order, clip nesting, and translation")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         draw_bg = alia_draw_id_make(base, 0);
         draw_fg = alia_draw_id_make(base, 1);
         draw_clipped = alia_draw_id_make(base, 2);
@@ -535,7 +535,7 @@ TEST_CASE("display list: later equal-z element wins")
 
     display_test_rig rig({200, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         first = alia_element_id_make(base, 0, 0);
         second = alia_element_id_make(base, 1, 0);
 
@@ -586,7 +586,7 @@ TEST_CASE("display list: scroll input goes to what's under its own position")
 
     display_test_rig rig({200, 100}, [&](alia_ui_context* ctx) {
         alia_instance_id const id
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         left = alia_element_id_make(id, 0, 0);
         right = alia_element_id_make(id, 1, 0);
         if (alia::is_refresh_event(*ctx))
@@ -683,8 +683,8 @@ TEST_CASE(
         alia_box const inner_box = {{10.f, 60.f}, {50.f, 20.f}};
 
         display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
-            alia_instance_id const base
-                = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            alia_instance_id const base = alia_substrate_use_id(
+                alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
             scroll_id = alia_element_id_make(base, 0, 0);
             inner_id = alia_element_id_make(base, 1, 0);
             if (alia::is_refresh_event(*ctx))
@@ -836,21 +836,22 @@ TEST_CASE("display list: both kinds report deactivated blocks")
 {
     bool show = true;
     alia_instance_id box_id = ALIA_INSTANCE_ID_NONE;
-    static alia_substrate_block_spec spec = {};
+    static alia_substrate_block_type_slot slot = {};
     display_test_rig rig({200, 100}, [&](alia_ui_context* ctx) {
         alia_kernel_context* const kernel = alia_ctx_kernel(ctx);
         alia_substrate_anchor* const anchor
-            = alia_substrate_use_anchor(kernel);
+            = alia_substrate_use_anchor(kernel, ALIA_SITE(nullptr));
         if (!show)
         {
             alia_substrate_deactivate_anchor(
                 alia_ctx_substrate_system(kernel), anchor);
             return;
         }
-        alia_substrate_begin_block(kernel, anchor, &spec);
-        box_id = alia_substrate_use_id(kernel);
+        alia_substrate_begin_block(
+            kernel, anchor, &slot, alia_substrate_site{});
+        box_id = alia_substrate_use_id(kernel, ALIA_SITE(nullptr));
         leaf(ctx, alia_element_id_here(kernel, box_id), {{0, 0}, {20, 20}});
-        spec = alia_substrate_end_block(kernel);
+        alia_substrate_end_block(kernel);
     });
 
     auto reported = [&](alia_display_list const& list) {
@@ -902,7 +903,7 @@ TEST_CASE("display list: nested scroll containers restore their frames")
 
     display_test_rig rig({400, 400}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         outer = alia_element_id_make(base, 0, 0);
         inner = alia_element_id_make(base, 1, 0);
         inner_leaf = alia_element_id_make(base, 2, 0);
@@ -959,7 +960,7 @@ TEST_CASE("display list: overlays escape clips and scroll containers")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         scroll_id = alia_element_id_make(base, 0, 0);
         popup_id = alia_element_id_make(base, 1, 0);
         if (alia::is_refresh_event(*ctx))
@@ -1018,7 +1019,7 @@ TEST_CASE("display list: content interrupted by a scope forms separate runs")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         before = alia_element_id_make(base, 0, 0);
         inside = alia_element_id_make(base, 1, 0);
         popup = alia_element_id_make(base, 2, 0);
@@ -1100,7 +1101,7 @@ TEST_CASE("display list: GPU surfaces embedded in a native surface")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         surface_id = base;
         scroll_id = alia_element_id_make(base, 1, 0);
         inside = alia_element_id_make(base, 2, 0);
@@ -1172,7 +1173,7 @@ TEST_CASE("display list: GPU surfaces are inlined on GPU surfaces")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         inside = alia_element_id_make(base, 1, 0);
         if (alia::is_refresh_event(*ctx))
             return;
@@ -1219,7 +1220,7 @@ TEST_CASE("display list: native hit test results")
 
     display_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         surface_id = base;
         native_element = alia_element_id_make(base, 1, 0);
         gpu_element = alia_element_id_make(base, 2, 0);
@@ -1273,7 +1274,7 @@ TEST_CASE("display list: hover is confirmed before an update finishes")
     alia_element_id hot_while_drawing = ALIA_ELEMENT_ID_NONE;
     display_test_rig rig({200, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         target = alia_element_id_make(base, 0, 0);
         if (alia::is_refresh_event(*ctx))
             return;
@@ -1347,8 +1348,8 @@ TEST_CASE("display list: survives idle memory release")
     display_test_rig rig(
         {200, 200},
         [&](alia_ui_context* ctx) {
-            alia_instance_id const base
-                = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            alia_instance_id const base = alia_substrate_use_id(
+                alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
             target = alia_element_id_make(base, 0, 0);
             if (alia::is_refresh_event(*ctx))
                 return;
@@ -1380,7 +1381,7 @@ TEST_CASE("display list: native layers are synced per their sync flags")
     alia_element_id element = ALIA_ELEMENT_ID_NONE;
     display_test_rig rig({200, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         element = alia_element_id_make(base, 0, 0);
         if (alia::is_refresh_event(*ctx))
             return;

@@ -66,15 +66,18 @@ TEST_CASE(
         }
         alia_button_end(ctx);
 
-        static alia_substrate_block_spec cond_spec = {};
-        alia_substrate_anchor* anchor
-            = alia_substrate_use_anchor(alia_ctx_kernel(ctx));
+        static alia_substrate_block_type_slot cond_slot = {};
+        alia_substrate_anchor* anchor = alia_substrate_use_anchor(
+            alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         if (show_extra)
         {
             alia_substrate_begin_block(
-                alia_ctx_kernel(ctx), anchor, &cond_spec);
-            alia_instance_id const box_id
-                = alia_substrate_use_id(alia_ctx_kernel(ctx));
+                alia_ctx_kernel(ctx),
+                anchor,
+                &cond_slot,
+                alia_substrate_site{});
+            alia_instance_id const box_id = alia_substrate_use_id(
+                alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
             if (alia::is_refresh_event(*ctx))
             {
                 alia_layout_leaf_emit(
@@ -94,7 +97,7 @@ TEST_CASE(
                         6.f);
                 }
             }
-            cond_spec = alia_substrate_end_block(alia_ctx_kernel(ctx));
+            alia_substrate_end_block(alia_ctx_kernel(ctx));
         }
 
         alia_layout_column_end(ctx);
@@ -266,13 +269,15 @@ TEST_CASE("DOM driver reorders stable paint nodes with PLACE ops")
     // order, so the driver must move the existing nodes rather than recreate
     // them.
     bool order = true;
-    static alia_substrate_block_spec keyed_specs[2] = {};
+    static alia_substrate_block_type_slot keyed_slot = {};
 
     dom_test_rig rig({200, 120}, [&](alia_ui_context* ctx) {
         alia_layout_column_begin(ctx, ALIA_GROW, 4.f);
 
         alia_substrate_key_table* table = alia_substrate_use_key_table(
-            alia_ctx_kernel(ctx), ALIA_SUBSTRATE_KEY_TABLE_NORMAL);
+            alia_ctx_kernel(ctx),
+            ALIA_SUBSTRATE_KEY_TABLE_NORMAL,
+            ALIA_SITE(nullptr));
         alia_substrate_key_scope* scope
             = alia_substrate_begin_key_scope(alia_ctx_kernel(ctx), table);
 
@@ -281,9 +286,10 @@ TEST_CASE("DOM driver reorders stable paint nodes with PLACE ops")
                 alia_ctx_kernel(ctx),
                 scope,
                 alia_id_view_make_u64(key),
-                &keyed_specs[key]);
-            alia_instance_id const box_id
-                = alia_substrate_use_id(alia_ctx_kernel(ctx));
+                &keyed_slot,
+                ALIA_SITE("box"));
+            alia_instance_id const box_id = alia_substrate_use_id(
+                alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
             if (alia::is_refresh_event(*ctx))
             {
                 alia_layout_leaf_emit(
@@ -303,8 +309,7 @@ TEST_CASE("DOM driver reorders stable paint nodes with PLACE ops")
                         2.f);
                 }
             }
-            keyed_specs[key]
-                = alia_substrate_end_keyed_block(alia_ctx_kernel(ctx));
+            alia_substrate_end_keyed_block(alia_ctx_kernel(ctx));
         };
 
         if (order)
@@ -360,9 +365,8 @@ TEST_CASE("DOM driver reorders stable paint nodes with PLACE ops")
             paints_after.push_back(cid);
     }
     REQUIRE(paints_after.size() == 2);
-    CHECK(
-        std::is_permutation(
-            paints_before.begin(), paints_before.end(), paints_after.begin()));
+    CHECK(std::is_permutation(
+        paints_before.begin(), paints_before.end(), paints_after.begin()));
     CHECK(paints_before != paints_after);
 
     // No CREATE/REMOVE for the reorder - only PLACE (and possibly bounds).
@@ -396,13 +400,15 @@ TEST_CASE("DOM driver inserts and removes children without moving others")
     // The boxes are keyed, so each one keeps its identity as others come and
     // go around it.
     std::vector<uint64_t> keys = {0, 1, 2, 3};
-    static alia_substrate_block_spec keyed_specs[8] = {};
+    static alia_substrate_block_type_slot keyed_slot = {};
 
     dom_test_rig rig({200, 300}, [&](alia_ui_context* ctx) {
         alia_layout_column_begin(ctx, ALIA_GROW, 4.f);
 
         alia_substrate_key_table* table = alia_substrate_use_key_table(
-            alia_ctx_kernel(ctx), ALIA_SUBSTRATE_KEY_TABLE_NORMAL);
+            alia_ctx_kernel(ctx),
+            ALIA_SUBSTRATE_KEY_TABLE_NORMAL,
+            ALIA_SITE(nullptr));
         alia_substrate_key_scope* scope
             = alia_substrate_begin_key_scope(alia_ctx_kernel(ctx), table);
         for (uint64_t const key : keys)
@@ -411,9 +417,10 @@ TEST_CASE("DOM driver inserts and removes children without moving others")
                 alia_ctx_kernel(ctx),
                 scope,
                 alia_id_view_make_u64(key),
-                &keyed_specs[key]);
-            alia_instance_id const box_id
-                = alia_substrate_use_id(alia_ctx_kernel(ctx));
+                &keyed_slot,
+                ALIA_SITE("box"));
+            alia_instance_id const box_id = alia_substrate_use_id(
+                alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
             if (alia::is_refresh_event(*ctx))
             {
                 alia_layout_leaf_emit(
@@ -433,8 +440,7 @@ TEST_CASE("DOM driver inserts and removes children without moving others")
                         2.f);
                 }
             }
-            keyed_specs[key]
-                = alia_substrate_end_keyed_block(alia_ctx_kernel(ctx));
+            alia_substrate_end_keyed_block(alia_ctx_kernel(ctx));
         }
         alia_substrate_end_key_scope(alia_ctx_kernel(ctx), scope);
 
@@ -513,8 +519,8 @@ TEST_CASE("DOM driver discards content from deactivated blocks incrementally")
     // When this is set, the block is deactivated and then traversed anyway,
     // so its deactivation is logged and then retracted.
     bool reactivate_block = false;
-    static alia_substrate_block_spec outer_spec = {};
-    static alia_substrate_block_spec inner_spec = {};
+    static alia_substrate_block_type_slot outer_slot = {};
+    static alia_substrate_block_type_slot inner_slot = {};
 
     auto box = [](alia_ui_context* ctx, alia_instance_id id) {
         if (alia::is_refresh_event(*ctx))
@@ -542,40 +548,47 @@ TEST_CASE("DOM driver discards content from deactivated blocks incrementally")
         alia_kernel_context* const kernel = alia_ctx_kernel(ctx);
         alia_layout_column_begin(ctx, ALIA_GROW, 4.f);
 
-        box(ctx, alia_substrate_use_id(kernel));
+        box(ctx, alia_substrate_use_id(kernel, ALIA_SITE(nullptr)));
 
         alia_substrate_anchor* const inserted_anchor
-            = alia_substrate_use_anchor(kernel);
-        static alia_substrate_block_spec inserted_spec = {};
+            = alia_substrate_use_anchor(kernel, ALIA_SITE(nullptr));
+        static alia_substrate_block_type_slot inserted_slot = {};
         if (insert_box)
         {
             alia_substrate_begin_block(
-                kernel, inserted_anchor, &inserted_spec);
-            box(ctx, alia_substrate_use_id(kernel));
-            inserted_spec = alia_substrate_end_block(kernel);
+                kernel,
+                inserted_anchor,
+                &inserted_slot,
+                alia_substrate_site{});
+            box(ctx, alia_substrate_use_id(kernel, ALIA_SITE(nullptr)));
+            alia_substrate_end_block(kernel);
         }
 
         // The block holds two boxes of its own and one in a nested block.
-        alia_substrate_anchor* const outer = alia_substrate_use_anchor(kernel);
-        if (!show_block || reactivate_block)
+        alia_substrate_anchor* const outer
+            = alia_substrate_use_anchor(kernel, ALIA_SITE(nullptr));
+        // As with `if_block`, only refresh passes deactivate.
+        if ((!show_block || reactivate_block) && alia::is_refresh_event(*ctx))
         {
             alia_substrate_deactivate_anchor(
                 alia_ctx_substrate_system(kernel), outer);
         }
         if (show_block)
         {
-            alia_substrate_begin_block(kernel, outer, &outer_spec);
-            box(ctx, alia_substrate_use_id(kernel));
-            box(ctx, alia_substrate_use_id(kernel));
+            alia_substrate_begin_block(
+                kernel, outer, &outer_slot, alia_substrate_site{});
+            box(ctx, alia_substrate_use_id(kernel, ALIA_SITE(nullptr)));
+            box(ctx, alia_substrate_use_id(kernel, ALIA_SITE(nullptr)));
             alia_substrate_anchor* const inner
-                = alia_substrate_use_anchor(kernel);
-            alia_substrate_begin_block(kernel, inner, &inner_spec);
-            box(ctx, alia_substrate_use_id(kernel));
-            inner_spec = alia_substrate_end_block(kernel);
-            outer_spec = alia_substrate_end_block(kernel);
+                = alia_substrate_use_anchor(kernel, ALIA_SITE(nullptr));
+            alia_substrate_begin_block(
+                kernel, inner, &inner_slot, alia_substrate_site{});
+            box(ctx, alia_substrate_use_id(kernel, ALIA_SITE(nullptr)));
+            alia_substrate_end_block(kernel);
+            alia_substrate_end_block(kernel);
         }
 
-        box(ctx, alia_substrate_use_id(kernel));
+        box(ctx, alia_substrate_use_id(kernel, ALIA_SITE(nullptr)));
 
         alia_layout_column_end(ctx);
     });
@@ -648,7 +661,7 @@ TEST_CASE("DOM driver realizes text runs as text nodes")
 
     dom_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const id
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         if (!alia_is_draw_pass(ctx))
             return;
         for (uint32_t i = 0; i != runs.size(); ++i)
@@ -750,8 +763,8 @@ TEST_CASE("DOM driver stress: 1000-row scroll_view unchanged frame is zero-op")
         alia_layout_column_begin(ctx, ALIA_FILL_X, 0.f);
         for (int i = 0; i < k_rows; ++i)
         {
-            alia_instance_id const box_id
-                = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            alia_instance_id const box_id = alia_substrate_use_id(
+                alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
             if (alia::is_refresh_event(*ctx))
             {
                 alia_layout_leaf_emit(
@@ -855,7 +868,7 @@ TEST_CASE(
 
     dom_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         scroll_id = alia_element_id_make(base, 0, 0);
         target = alia_element_id_make(base, 1, 0);
         if (alia::is_refresh_event(*ctx))
@@ -941,7 +954,7 @@ TEST_CASE("DOM driver makes room for native scrollbars")
 
     dom_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         scroll_id = alia_element_id_make(base, 0, 0);
         if (alia::is_refresh_event(*ctx))
             return;
@@ -992,7 +1005,7 @@ TEST_CASE("DOM driver embeds GPU surfaces and the core hit-tests them")
 
     dom_test_rig rig({400, 300}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         surface_id = base;
         gpu_target = alia_element_id_make(base, 1, 0);
         dom_target = alia_element_id_make(base, 2, 0);
@@ -1058,7 +1071,7 @@ TEST_CASE("DOM driver places overlays in the root container")
 
     dom_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         scroll_id = alia_element_id_make(base, 0, 0);
         popup = alia_element_id_make(base, 1, 0);
         if (alia::is_refresh_event(*ctx))
@@ -1147,7 +1160,7 @@ TEST_CASE("DOM driver moves nodes out of clip containers that go away")
 
     dom_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
-            = alia_substrate_use_id(alia_ctx_kernel(ctx));
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         target = alia_element_id_make(base, 0, 0);
         if (alia::is_refresh_event(*ctx))
             return;

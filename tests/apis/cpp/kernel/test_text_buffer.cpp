@@ -21,8 +21,7 @@ namespace {
 struct format_fixture
 {
     substrate_fixture t;
-    alia_substrate_block_spec spec
-        = {.memory = {.size = 4096u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot slot = layout_slot(4096u, 16u, 0);
     alia_event input_event = {.category = ALIA_CATEGORY_INPUT};
 
     ~format_fixture()
@@ -42,9 +41,12 @@ struct format_fixture
             t.storage.kernel.refresh = false;
         }
         alia_substrate_begin_block(
-            alia_ctx_kernel(t.ctx), t.root_anchor(), &spec);
+            alia_ctx_kernel(t.ctx),
+            t.root_anchor(),
+            &slot,
+            alia_substrate_site{});
         content(t.ctx);
-        (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+        alia_substrate_end_block(alia_ctx_kernel(t.ctx));
         if (refresh)
             t.advance_refresh();
     }

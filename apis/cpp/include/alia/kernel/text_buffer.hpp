@@ -12,6 +12,7 @@
 #include <cstring>
 #include <limits>
 #include <new>
+#include <source_location>
 #include <system_error>
 #include <tuple>
 #include <type_traits>
@@ -29,6 +30,11 @@
 // as signals, so that they're compared by value ID rather than by content.
 
 namespace alia {
+
+// `text_cache<Values...>` names the substrate fields that keep text that's a
+// function of values of types `Values` (for inspection). It's never defined.
+template<class... Values>
+struct text_cache;
 
 namespace detail {
 
@@ -138,30 +144,31 @@ struct cached_text_storage
     char chars[Capacity];
 };
 
-// Use the storage for a call site. Storage that doesn't need destruction is
-// used as plain memory, which is cheaper.
-template<class Storage, std::size_t Capacity>
+// field type for the storage of a call site whose text is a function of
+// `Args` - Storage that doesn't need destruction has no cleanup function,
+// which is cheaper.
+template<class Storage, class... Args>
+inline constexpr alia_substrate_field_type cached_text_field_type
+    = {.alignment = alignof(Storage),
+       .cleanup = std::is_trivially_destructible_v<Storage>
+                    ? nullptr
+                    : object_cleanup<Storage>,
+       .name = type_name<text_cache<text_value_t<Args>...>>()};
+
+// Use the storage for a call site whose text is a function of `Args`.
+template<class Storage, std::size_t Capacity, class... Args>
 ALIA_ALWAYS_INLINE Storage&
 use_cached_text_storage(kernel_context ctx)
 {
-    Storage* storage;
-    bool fresh;
-    if constexpr (std::is_trivially_destructible_v<Storage>)
+    alia_substrate_use_result const usage = alia_substrate_use(
+        ctx,
+        &cached_text_field_type<Storage, Args...>,
+        sizeof(Storage),
+        make_site(std::source_location::current()));
+    auto* const storage = static_cast<Storage*>(usage.ptr);
+    if (usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
-        auto usage = use_memory<Storage>(ctx);
-        storage = usage.ptr;
-        fresh = usage.is_fresh();
-        if (fresh)
-            new (storage) Storage();
-    }
-    else
-    {
-        auto usage = use_object<Storage>(ctx);
-        storage = usage.ptr;
-        fresh = usage.is_fresh();
-    }
-    if (fresh)
-    {
+        new (storage) Storage();
         alia_text_buffer_init(
             &storage->buffer, storage->chars, uint32_t(Capacity));
     }
@@ -197,7 +204,7 @@ cached_text(kernel_context ctx, Write const& write, Args const&... args)
     static_assert(Capacity >= 1 && Capacity <= UINT32_MAX);
     using storage_type = cached_text_storage<Capacity, Args...>;
     storage_type& storage
-        = use_cached_text_storage<storage_type, Capacity>(ctx);
+        = use_cached_text_storage<storage_type, Capacity, Args...>(ctx);
     alia_text_buffer& buffer = storage.buffer;
     if (is_refresh_event(ctx) || buffer.revision == 0)
     {

@@ -25,17 +25,10 @@ namespace {
 size_t const stack_buffer_size = 64 * 1024;
 size_t const substrate_scratch_capacity = 16 * 1024;
 
-// Initial spec for the root substrate block. A zero alignment means that the
-// block's memory and ID requirements are unknown, so the first refresh pass
-// runs in discovery mode.
-alia_substrate_block_spec const undiscovered_root_block_spec
-    = {.memory = {.size = 0u, .align = 0u}, .identity_count = 0};
-
-// Fallback spec for the root block when a spatial pass runs before any refresh
-// pass has discovered the real spec. It is large enough for layout UI that
-// uses a modest amount of substrate state but reserves no IDs.
-alia_substrate_block_spec const fallback_root_block_spec
-    = {.memory = {.size = 4096u, .align = 16u}, .identity_count = 0};
+// size of the fallback type for the root block - This is used when a spatial
+// pass runs before any refresh pass has discovered the root block's type. It's
+// large enough for layout UI that uses a modest amount of substrate state.
+size_t const fallback_root_block_size = 4096;
 
 void*
 aligned_alloc_portable(size_t align, size_t size)
@@ -104,9 +97,9 @@ struct layout_fixture
     alia_bump_allocator substrate_scratch{};
     bool substrate_ready = false;
 
-    // memoized spec of the root substrate block - This is updated by the
+    // type slot of the root substrate block - This is filled in by the
     // discovery pass of the first refresh.
-    alia_substrate_block_spec root_block_spec = undiscovered_root_block_spec;
+    alia_substrate_block_type_slot root_block_slot{};
 };
 
 static void
@@ -146,6 +139,7 @@ wire_context(layout_fixture& fixture, bool refresh)
 
     if (fixture.substrate_ready)
     {
+        alia::substrate_traversal_finish(fixture.substrate_traversal);
         alia_arena_reset(&fixture.substrate_scratch);
         alia::substrate_traversal_init(
             fixture.substrate_traversal,
@@ -184,10 +178,10 @@ run_with_substrate_root(
         alia_substrate_begin_block(
             alia_ctx_kernel(&fixture.context),
             &fixture.substrate_system.root_anchor,
-            &fixture.root_block_spec);
+            &fixture.root_block_slot,
+            alia_substrate_site{});
         fn(&fixture.context, user);
-        fixture.root_block_spec
-            = alia_substrate_end_block(alia_ctx_kernel(&fixture.context));
+        alia_substrate_end_block(alia_ctx_kernel(&fixture.context));
     }
     else
     {
@@ -261,8 +255,8 @@ layout_fixture_destroy(layout_fixture* fixture)
 
     if (fixture->substrate_ready)
     {
-        if (fixture->substrate_system.root_anchor.block)
-            alia::substrate_system_destroy(fixture->substrate_system);
+        alia::substrate_traversal_finish(fixture->substrate_traversal);
+        alia::substrate_system_destroy(fixture->substrate_system);
         fixture->substrate_ready = false;
     }
 
@@ -342,10 +336,10 @@ layout_fixture_run_refresh_impl(
 
     fixture->layout.root.first_child = nullptr;
 
-    // If the root block's spec hasn't been discovered yet, run a throwaway
+    // If the root block's slot hasn't been discovered yet, run a throwaway
     // discovery pass first and discard everything it emitted.
     if (fixture->substrate_ready
-        && alia_substrate_block_needs_discovery(&fixture->root_block_spec))
+        && alia_substrate_block_needs_discovery(&fixture->root_block_slot))
     {
         wire_context(*fixture, true);
         run_with_substrate_root(*fixture, fn, user);
@@ -380,9 +374,12 @@ layout_fixture_run_spatial_impl(
         return;
 
     // Discovery is only possible during a refresh pass, so fall back to a
-    // fixed spec if no refresh pass has run yet.
-    if (alia_substrate_block_needs_discovery(&fixture->root_block_spec))
-        fixture->root_block_spec = fallback_root_block_spec;
+    // type with a fixed layout if no refresh pass has run yet.
+    if (alia_substrate_block_needs_discovery(&fixture->root_block_slot))
+    {
+        fixture->root_block_slot.index = alia::substrate_create_block_type(
+            fallback_root_block_size, 16, 0);
+    }
 
     wire_context(*fixture, false);
     run_with_substrate_root(*fixture, fn, user);

@@ -11,43 +11,91 @@ struct alia_substrate_system;
 struct alia_substrate_key_map;
 struct alia_substrate_key_table;
 
-struct alia_substrate_cleanup_record
+// a field of a block type that needs cleaning up
+struct alia_substrate_cleanup_field
 {
-    alia_substrate_cleanup_record* next;
-    void (*cleanup)(
-        alia_substrate_system*, void*, alia_substrate_cleanup_mode mode);
-    void* ptr;
+    // offset of the field within the block
+    uint32_t offset;
+    // the field's type (whose cleanup function isn't null)
+    alia_substrate_field_type const* type;
 };
+
+// a field of a block type, as recorded in development builds
+struct alia_substrate_recorded_field
+{
+    // offset of the field within the block
+    uint32_t offset;
+    // size of the field in bytes
+    uint32_t size;
+    alia_substrate_field_type const* type;
+    alia_substrate_site site;
+    // library that the component belongs to (for a component's beginning),
+    // or null
+    char const* module;
+};
+
+// `alia_substrate_block_type` describes every block at one site. (See
+// "Block types" in `docs/design/substrate.md`.) A block type is immutable once
+// it's published, except that the fields of a type that was created with only
+// its layout (e.g., a precompiled one) are recorded by the first traversal
+// that initializes a block of it.
+struct alia_substrate_block_type
+{
+    // size and alignment of a block of this type, including its header
+    uint32_t size;
+    uint32_t align;
+    // number of instance IDs owned by each block of this type
+    uint32_t identity_count;
+    // number of fields in a block of this type, including instance IDs
+    uint32_t field_count;
+    // fields that need cleaning up, in the order of their offsets - Cleanup
+    // runs them in reverse.
+    uint32_t cleanup_count;
+    alia_substrate_cleanup_field* cleanups;
+    // all fields, in order - This is only recorded in development builds.
+    // Otherwise, it's null.
+    alia_substrate_recorded_field* fields;
+    // where blocks of this type begin (empty outside of development builds)
+    alia_substrate_site site;
+    // whether the fields have been recorded - A type that was created with
+    // only its layout has no fields until a block of it is initialized.
+    bool fields_recorded;
+    // whether this is a standalone type (owned by the caller rather than the
+    // table)
+    bool standalone;
+    // size of the allocation that holds this type (and its arrays)
+    uint32_t allocation_size;
+};
+
+// Block type indices with this bit set refer to inactive blocks (see the
+// `type_bits` field of `alia_substrate_block`).
+#define ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT 0x80000000u
+
+// This block type index means that the block is standalone, so a pointer to
+// its type is stored just before the block's header.
+#define ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX 0x7fffffffu
 
 // An `alia_substrate_block` represents the basic block of the substrate
 // system. During a single traversal of the substrate system:
-// 1. Either all nodes in the block are executed or all nodes are bypassed.
-// 2. If executed, they are always executed in the same order.
+// 1. Either all fields in the block are used or all fields are bypassed.
+// 2. If used, they are always used in the same order.
 //
 // The block is a contiguous region of memory allocated from the substrate's
-// allocator. It stores the data for nodes in the block as well as any
-// destructors registered for those nodes.
-//
+// allocator. It stores the block's header and then its fields. Everything
+// else about the block (its size, its instance ID count and the fields that
+// need cleaning up) comes from its type.
 struct alia_substrate_block
 {
-    // linked list of cleanup records for nodes in the block
-    alia_substrate_cleanup_record* cleanup_records;
     // first instance ID owned by this block - This is assigned on INIT from
-    // the memoized identity count. Identity slot `i` within the block has ID
+    // the type's identity count. Identity slot `i` within the block has ID
     // `alia_instance_id_at(id_base, i)`. Discovery blocks leave this as NONE.
     alia_instance_id id_base;
-    // size and alignment of the block's memory - These are stored compactly
-    // so that the block header stays at 32 bytes.
-    // TODO: We should be able to squeeze these into 32 bits: 24 bits for the
-    // size, 8 bits for the alignment (in powers of 2).
-    uint32_t size;
-    uint16_t align;
-    // whether the block has been deactivated since it was last traversed -
-    // This keeps repeated deactivations from clearing the block's caches (and
-    // logging its IDs) again.
-    bool inactive;
-    // number of instance IDs owned by this block (starting at `id_base`)
-    uint32_t identity_count;
+    // the index of the block's type, with `ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT`
+    // set if the block has been deactivated since it was last traversed -
+    // The flag keeps repeated deactivations from clearing the block's caches
+    // (and logging its IDs) again. Blocks that are being discovered have an
+    // index of 0.
+    uint32_t type_bits;
     // sequence number of the block's most recent entry in the deactivation
     // log - This is used to retract the entry if the block is reactivated
     // before the entry is trimmed. It's only meaningful while the block is
@@ -55,9 +103,8 @@ struct alia_substrate_block
     uint32_t log_entry;
 };
 
-// TODO: The size could be smaller!
 static_assert(
-    sizeof(alia_substrate_block) == 32, "substrate block header size changed");
+    sizeof(alia_substrate_block) == 16, "substrate block header size changed");
 
 struct alia_substrate_key_entry
 {
@@ -100,12 +147,48 @@ struct alia_substrate_deactivation_log
 struct alia_substrate_system
 {
     alia_general_allocator allocator;
+    // the root block, which is standalone, and its type
     alia_substrate_anchor root_anchor;
-    alia_substrate_block_spec root_block_spec;
+    alia_substrate_block_type* root_type;
     // instance ID pool used by this system - This is owned by the kernel.
     alia_instance_id_pool* instance_ids;
     alia_substrate_key_table* key_table_registry;
     alia_substrate_deactivation_log deactivation_log;
+    // serial number of the most recent traversal - Each traversal takes the
+    // next one.
+    uint32_t pass_serial;
+    // whether a traversal is in progress - Development builds check this
+    // before walking the system.
+    bool traversing;
+};
+
+// a field recorded while a block is traversed for discovery (or while the
+// fields of a type that only has its layout are recorded) - These live in
+// the traversal's scratch memory.
+struct alia_substrate_field_record
+{
+    alia_substrate_recorded_field field;
+    // the field's memory - In discovery, fields aren't contiguous, so this is
+    // needed to clean them up.
+    void* ptr;
+    // previous record in the block
+    alia_substrate_field_record* prev;
+};
+
+// `alia_substrate_type_recorder` records the fields of a block as it's
+// traversed. It lives in the traversal's scratch memory.
+struct alia_substrate_type_recorder
+{
+    // the most recently recorded field
+    alia_substrate_field_record* last;
+    uint32_t field_count;
+    uint32_t cleanup_count;
+    // layout measured so far (only used in discovery)
+    size_t size;
+    size_t align;
+    // next recorder in the traversal's list of discovered blocks, whose
+    // cleanup is deferred to the end of the pass
+    alia_substrate_type_recorder* next_discovered;
 };
 
 struct alia_substrate_block_traversal_state
@@ -114,15 +197,42 @@ struct alia_substrate_block_traversal_state
 
     alia_substrate_block_traversal_mode mode;
 
-    // the spec for the block
-    // In discovery mode, this is calculated as the traversal progresses.
-    alia_substrate_block_spec spec;
+    // the block's type - This is null in discovery mode.
+    alia_substrate_block_type* type;
+
+    // recorder for the block's fields - This is used in discovery mode and
+    // when recording the fields of a type that only has its layout.
+    // Otherwise, it's null.
+    alia_substrate_type_recorder* recorder;
+
+    // where the block's type is memoized - Exactly one of these is set.
+    alia_substrate_block_type_slot* slot;
+    alia_substrate_block_type** standalone_type;
+
+    // the anchor that holds the block
+    alia_substrate_anchor* anchor;
+
+    // where the block begins
+    alia_substrate_site site;
 
     // used for assigning memory in non-discovery passes
     size_t current_offset;
 
     // next identity slot index within this block
     uint32_t identity_index;
+
+    // index of the next field within this block
+    uint32_t field_index;
+
+    // index of the next field with a cleanup function within this block
+    uint32_t cleanup_index;
+
+    // whether this block or one of its ancestors is being discovered - What's
+    // created under such a block is destroyed when the pass finishes.
+    bool under_discovery;
+
+    // number of components that began in this block and haven't ended
+    uint32_t component_depth;
 
     // used for reconstructing the full path to nodes in this block
     alia_substrate_block_traversal_state* parent;
@@ -144,9 +254,19 @@ struct alia_substrate_traversal
     alia_substrate_system* system;
     alia_substrate_block_traversal_state block;
     uint32_t current_refresh;
-    // When true, keyed lookups update each table's prediction list.
-    // This should be disabled on partial passes.
+    // serial number of this traversal (from the system's `pass_serial`)
+    uint32_t pass;
+    // whether this is a refresh pass, which can change which scope owns a
+    // keyed block and the order of a scope's entries - This is false on
+    // partial passes.
     bool allow_prediction_updates;
+    // blocks that were discovered in this pass, whose fields are cleaned up
+    // at the end of the pass (see `substrate_traversal_finish`)
+    alia_substrate_type_recorder* discovered;
+    // next instance ID to hand out to blocks that are being discovered -
+    // These come from a range that the instance ID pool never reaches, so
+    // they can't alias real IDs.
+    uint64_t next_discovery_id;
 };
 
 namespace alia {
@@ -160,7 +280,7 @@ substrate_system_init(
 void
 substrate_system_destroy(alia_substrate_system& system);
 
-// Reset the system, destroying the root block if it exists.
+// Reset the system, destroying the root block (and its type) if it exists.
 // This is mainly intended for test/harness usage.
 void
 substrate_system_reset(alia_substrate_system& system);
@@ -173,8 +293,29 @@ substrate_traversal_init(
     uint32_t current_refresh,
     bool allow_prediction_updates);
 
+// Finish a traversal. This cleans up the fields of the blocks that were
+// discovered during it, so it must be called at the end of every pass
+// (before the traversal's scratch memory is released).
+void
+substrate_traversal_finish(alia_substrate_traversal& traversal);
+
 void
 substrate_reset_anchor(
     alia_substrate_system* system, alia_substrate_anchor* anchor);
+
+// Create a block type that has only its layout (as a precompiled one would),
+// and return its index. Its fields are recorded by the first traversal that
+// initializes a block of it.
+uint32_t
+substrate_create_block_type(
+    size_t size, size_t align, uint32_t identity_count);
+
+// Get the block type with the given index (which must be valid).
+alia_substrate_block_type const*
+substrate_block_type(uint32_t index);
+
+// Get the type of `block`.
+alia_substrate_block_type const*
+substrate_block_type_of(alia_substrate_block const* block);
 
 } // namespace alia

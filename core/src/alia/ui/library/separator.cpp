@@ -53,7 +53,8 @@ alia_separator(
     ALIA_ASSERT((layout_flags & ALIA_DEFAULT_CROSS_ALIGNMENT_MASK) == 0);
     layout_flags |= ALIA_DEFAULT_FILL_CROSS;
 
-    alia_instance_id const id = alia_substrate_use_id(alia_ctx_kernel(ctx));
+    alia_instance_id const id
+        = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
 
     if (content_size.x <= 0.f || content_size.y <= 0.f)
     {

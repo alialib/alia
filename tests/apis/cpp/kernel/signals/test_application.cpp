@@ -18,11 +18,12 @@ using namespace alia::test;
 namespace {
 
 void
-begin_refresh_block(substrate_fixture& t, alia_substrate_block_spec& spec)
+begin_refresh_block(substrate_fixture& t, alia_substrate_block_type_slot& slot)
 {
     alia_test_substrate_fixture_prepare_refresh_event(t.fixture, t.ctx);
     t.reset_traversal();
-    alia_substrate_begin_block(alia_ctx_kernel(t.ctx), t.root_anchor(), &spec);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
 }
 
 struct counting_int_view
@@ -105,15 +106,14 @@ TEST_CASE("lazy_bidirectional_apply with empty arg")
 TEST_CASE("apply caches across refreshes")
 {
     substrate_fixture t;
-    alia_substrate_block_spec spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
     int calls = 0;
     auto f = [&calls](int x, int y) {
         ++calls;
         return x + y;
     };
 
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto s = apply(t.ctx, f, value(2), value(3));
         CHECK(signal_has_value(s));
@@ -122,25 +122,25 @@ TEST_CASE("apply caches across refreshes")
         CHECK(read_signal(s) == 5);
         CHECK(calls == 1);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.advance_refresh();
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto s = apply(t.ctx, f, value(2), value(3));
         CHECK(read_signal(s) == 5);
         CHECK(calls == 1);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.advance_refresh();
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto s = apply(t.ctx, f, value(4), value(3));
         CHECK(read_signal(s) == 7);
         CHECK(calls == 2);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }
@@ -148,21 +148,20 @@ TEST_CASE("apply caches across refreshes")
 TEST_CASE("apply with empty argument")
 {
     substrate_fixture t;
-    alia_substrate_block_spec spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
     int calls = 0;
     auto f = [&calls](int x) {
         ++calls;
         return x * 2;
     };
 
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto s = apply(t.ctx, f, empty<int>());
         CHECK_FALSE(signal_has_value(s));
         CHECK(calls == 0);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }
@@ -170,15 +169,14 @@ TEST_CASE("apply with empty argument")
 TEST_CASE("apply recomputes after destructive move")
 {
     substrate_fixture t;
-    alia_substrate_block_spec spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
     int calls = 0;
     auto f = [&calls](int x) {
         ++calls;
         return x + 1;
     };
 
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto s = apply(t.ctx, f, value(10));
         static_assert(signal_with<decltype(s), view_caps<signal_movable>>);
@@ -187,16 +185,16 @@ TEST_CASE("apply recomputes after destructive move")
         CHECK(std::move(s.durable_ref()) == 11);
         CHECK(calls == 1);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.advance_refresh();
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto s = apply(t.ctx, f, value(10));
         CHECK(read_signal(s) == 11);
         CHECK(calls == 2);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }
@@ -204,13 +202,12 @@ TEST_CASE("apply recomputes after destructive move")
 TEST_CASE("apply feeds by-value args via read_into and refs via read")
 {
     substrate_fixture t;
-    alia_substrate_block_spec spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
 
     int reads = 0;
     int read_intos = 0;
 
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto by_value = apply(
             t.ctx,
@@ -230,7 +227,7 @@ TEST_CASE("apply feeds by-value args via read_into and refs via read")
         CHECK(reads == 1);
         CHECK(read_intos == 0);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }
@@ -238,16 +235,15 @@ TEST_CASE("apply feeds by-value args via read_into and refs via read")
 TEST_CASE("lift")
 {
     substrate_fixture t;
-    alia_substrate_block_spec spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
     auto add = lift([](int a, int b) { return a + b; });
 
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto s = add(t.ctx, value(1), value(2));
         CHECK(read_signal(s) == 3);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }
@@ -255,15 +251,14 @@ TEST_CASE("lift")
 TEST_CASE("apply with use_state input")
 {
     substrate_fixture t;
-    alia_substrate_block_spec spec
-        = {.memory = {.size = 1024u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
     int calls = 0;
     auto f = [&calls](int x) {
         ++calls;
         return x * 10;
     };
 
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto n = use_state(t.ctx, 3);
         auto s = apply(t.ctx, f, n);
@@ -272,10 +267,10 @@ TEST_CASE("apply with use_state input")
         write_signal(t.ctx, n, 4);
         t.run_effects();
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.advance_refresh();
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto n = use_state(t.ctx, 3);
         CHECK(read_signal(n) == 4);
@@ -283,7 +278,7 @@ TEST_CASE("apply with use_state input")
         CHECK(read_signal(s) == 40);
         CHECK(calls == 2);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }
@@ -291,8 +286,7 @@ TEST_CASE("apply with use_state input")
 TEST_CASE("apply with id_view value ID")
 {
     substrate_fixture t;
-    alia_substrate_block_spec spec
-        = {.memory = {.size = 2048u, .align = 16u}, .identity_count = 0};
+    alia_substrate_block_type_slot slot = layout_slot(2048u, 16u, 0);
     int calls = 0;
     auto f = [&calls](int x) {
         ++calls;
@@ -300,7 +294,7 @@ TEST_CASE("apply with id_view value ID")
     };
     std::string key = "alpha";
 
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto input
             = override_id(value(1), [&] { return make_id_by_reference(key); });
@@ -308,10 +302,10 @@ TEST_CASE("apply with id_view value ID")
         CHECK(read_signal(s) == 2);
         CHECK(calls == 1);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.advance_refresh();
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto input
             = override_id(value(1), [&] { return make_id_by_reference(key); });
@@ -319,11 +313,11 @@ TEST_CASE("apply with id_view value ID")
         CHECK(read_signal(s) == 2);
         CHECK(calls == 1);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     key = "beta";
     t.advance_refresh();
-    begin_refresh_block(t, spec);
+    begin_refresh_block(t, slot);
     {
         auto input
             = override_id(value(1), [&] { return make_id_by_reference(key); });
@@ -331,7 +325,7 @@ TEST_CASE("apply with id_view value ID")
         CHECK(read_signal(s) == 2);
         CHECK(calls == 2);
     }
-    (void) alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     t.cleanup_root_block();
 }

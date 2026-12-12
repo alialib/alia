@@ -13,7 +13,7 @@ void
 alia_nested_surface_begin(alia_ui_context* ctx, alia_surface_kind kind)
 {
     alia_instance_id const surface_id
-        = alia_substrate_use_id(alia_ctx_kernel(ctx));
+        = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
     alia_layout_box_reader_begin(ctx);
 
     // The surface is pushed on every pass (so that the content always sees the

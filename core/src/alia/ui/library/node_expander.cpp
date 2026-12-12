@@ -191,10 +191,13 @@ alia_node_expander(
     alia_layout_flags_t layout_flags,
     alia_node_expander_resolved_style const* style)
 {
-    alia_substrate_usage_result result = alia_substrate_use_memory(
+    static constexpr alia_substrate_field_type node_expander_data_field
+        = ALIA_FIELD_TYPE(node_expander_data, "node_expander_data");
+    alia_substrate_use_result result = alia_substrate_use(
         alia_ctx_kernel(ctx),
+        &node_expander_data_field,
         sizeof(node_expander_data),
-        alignof(node_expander_data));
+        ALIA_SITE(nullptr));
     node_expander_data* data = (node_expander_data*) result.ptr;
     if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
     {

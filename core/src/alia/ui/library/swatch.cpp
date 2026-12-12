@@ -54,7 +54,8 @@ alia_swatch(
     alia_srgba8 color,
     alia_swatch_resolved_style const* style)
 {
-    alia_instance_id const id = alia_substrate_use_id(alia_ctx_kernel(ctx));
+    alia_instance_id const id
+        = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
 
     // The style is only needed for the size on refresh passes (where the
     // layout reads the metrics) and for the colors on draw passes.
