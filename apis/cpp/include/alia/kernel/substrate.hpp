@@ -345,4 +345,37 @@ use_id(
     return alia_substrate_use_id(ctx, make_site(location));
 }
 
+// COMPONENTS
+//
+// Components can mark where they begin and end for inspection (see
+// "COMPONENTS" in `alia/abi/kernel/substrate.h`). These helpers do nothing
+// outside of development builds.
+
+// Begin one of Alia's own components, named `name`.
+inline void
+begin_core_component(
+    kernel_context ctx,
+    char const* name,
+    std::source_location const& location = std::source_location::current())
+{
+#if ALIA_DEVELOPMENT
+    alia_substrate_begin_component(ctx, "alia", make_site(location, name));
+#else
+    (void) ctx;
+    (void) name;
+    (void) location;
+#endif
+}
+
+// End one of Alia's own components.
+inline void
+end_core_component(kernel_context ctx)
+{
+#if ALIA_DEVELOPMENT
+    alia_substrate_end_component(ctx);
+#else
+    (void) ctx;
+#endif
+}
+
 } // namespace alia

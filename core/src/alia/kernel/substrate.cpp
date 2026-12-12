@@ -1604,6 +1604,39 @@ alia_substrate_use_id(alia_kernel_context* ctx, alia_substrate_site site)
     return alia_instance_id_at(block.block->id_base, index);
 }
 
+void
+alia_substrate_begin_component(
+    alia_kernel_context* ctx, char const* module, alia_substrate_site site)
+{
+#if ALIA_DEVELOPMENT
+    auto& traversal = *alia_ctx_substrate(ctx);
+    use_field(traversal, &component_begin_field_type, 0, site, module);
+    ++traversal.block.component_depth;
+#else
+    (void) ctx;
+    (void) module;
+    (void) site;
+#endif
+}
+
+void
+alia_substrate_end_component(alia_kernel_context* ctx)
+{
+#if ALIA_DEVELOPMENT
+    auto& traversal = *alia_ctx_substrate(ctx);
+    if (traversal.block.component_depth == 0)
+    {
+        report_block_misuse(
+            traversal.block,
+            "A component ended in a block that it didn't begin in");
+    }
+    --traversal.block.component_depth;
+    use_field(traversal, &component_end_field_type, 0, alia_substrate_site{});
+#else
+    (void) ctx;
+#endif
+}
+
 alia_substrate_anchor*
 alia_substrate_use_anchor(alia_kernel_context* ctx, alia_substrate_site site)
 {

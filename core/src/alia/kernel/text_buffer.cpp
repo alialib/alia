@@ -333,7 +333,9 @@ alia_vsnprintf(
     char const* format,
     va_list args)
 {
+    ALIA_BEGIN_CORE_COMPONENT(ctx, "snprintf");
     alia_text_buffer* const buffer = alia_use_text_buffer(ctx, capacity);
+    ALIA_END_CORE_COMPONENT(ctx);
     alia_text_buffer_vprintf(ctx, buffer, format, args);
     return alia_text_buffer_signal(buffer);
 }
@@ -353,7 +355,9 @@ alia_snprintf(
 alia_text_input_signal
 alia_vsprintf(alia_kernel_context* ctx, char const* format, va_list args)
 {
+    ALIA_BEGIN_CORE_COMPONENT(ctx, "sprintf");
     alia_text_buffer* const buffer = alia_use_growable_text_buffer(ctx);
+    ALIA_END_CORE_COMPONENT(ctx);
     alia_text_buffer_vprintf(ctx, buffer, format, args);
     return alia_text_buffer_signal(buffer);
 }

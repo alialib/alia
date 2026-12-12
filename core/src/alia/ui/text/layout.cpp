@@ -372,6 +372,7 @@ alia_text(
     alia_text_input_signal text,
     alia_text_style const* style)
 {
+    ALIA_BEGIN_CORE_COMPONENT(alia_ctx_kernel(ctx), "text");
     // The text's draw IDs come from this instance ID, so it's used on every
     // pass to keep the block's identity slots consistent.
     alia_instance_id const id
@@ -398,6 +399,9 @@ alia_text(
     bool const fresh = result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
     if (fresh)
         *handle = text_block_handle{};
+    // The component only covers the text's use of the substrate, since
+    // that's all that inspection sees.
+    ALIA_END_CORE_COMPONENT(alia_ctx_kernel(ctx));
 
     alia_resolved_font const* const style_font
         = style != nullptr ? style->font : nullptr;

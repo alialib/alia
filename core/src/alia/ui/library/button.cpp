@@ -323,6 +323,7 @@ alia_button_begin(
     alia_layout_flags_t layout_flags,
     alia_button_resolved_style const* style)
 {
+    ALIA_BEGIN_CORE_COMPONENT(alia_ctx_kernel(ctx), "button");
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
 
     if (!style)
@@ -422,6 +423,7 @@ alia_button_end(alia_ui_context* ctx)
     alia_layout_inset_end(ctx);
     alia_layout_inset_end(ctx);
     alia_layout_alignment_override_end(ctx);
+    ALIA_END_CORE_COMPONENT(alia_ctx_kernel(ctx));
 
     if (!is_refresh_event(*ctx))
     {

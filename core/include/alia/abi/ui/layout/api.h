@@ -14,12 +14,25 @@ typedef struct alia_ui_context alia_ui_context;
 
 // simple
 
+// Begin a column, which stacks its children vertically, `gap` apart.
+//
+// Columns are components, so like anything else that uses the substrate, each
+// call must happen at the same place in its block on every pass. That rules
+// out plain C control flow that changes from pass to pass (use Alia's control
+// flow instead), and development builds check it.
 void
 alia_layout_column_begin(
     alia_ui_context* ctx, alia_layout_flags_t flags, float gap);
 void
 alia_layout_column_end(alia_ui_context* ctx);
 
+// Begin a row, which places its children side by side, `gap` apart, and
+// aligns the baselines of those that are baseline-aligned.
+//
+// Rows are components, so like anything else that uses the substrate, each
+// call must happen at the same place in its block on every pass. That rules
+// out plain C control flow that changes from pass to pass (use Alia's control
+// flow instead), and development builds check it.
 void
 alia_layout_row_begin(alia_ui_context* ctx, alia_layout_flags_t flags, float gap);
 void

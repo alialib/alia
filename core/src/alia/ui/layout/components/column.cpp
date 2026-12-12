@@ -1,5 +1,6 @@
 #include <alia/ui/layout/components/column.h>
 
+#include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/utilities/placement.h>
 #include <alia/impl/ui/layout.hpp>
@@ -156,6 +157,7 @@ void
 alia_layout_column_begin(
     alia_ui_context* ctx, alia_layout_flags_t flags, float gap)
 {
+    ALIA_BEGIN_CORE_COMPONENT(alia_ctx_kernel(ctx), "column");
     alia_layout_container_simple_begin(
         ctx, &alia::column_vtable, flags, alia_px(ctx, gap));
 }
@@ -164,6 +166,7 @@ void
 alia_layout_column_end(alia_ui_context* ctx)
 {
     alia_layout_container_simple_end(ctx);
+    ALIA_END_CORE_COMPONENT(alia_ctx_kernel(ctx));
 }
 
 } // extern "C"

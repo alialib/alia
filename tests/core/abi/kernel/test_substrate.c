@@ -2713,6 +2713,87 @@ test_substrate_lifecycle_outside_refresh_panics(void)
     substrate_fixture_destroy(&t);
 }
 
+// how `run_component_pass` uses component markers
+typedef enum component_pass
+{
+    // A component begins and ends around an instance ID.
+    COMPONENT_AROUND_ID,
+    // A component begins and the block ends before it does.
+    COMPONENT_NOT_ENDED,
+    // A component ends twice, so its second end has no beginning in the
+    // block.
+    COMPONENT_ENDED_TWICE
+} component_pass;
+
+static alia_substrate_block_type_slot component_slot = {0};
+
+static void
+run_component_pass(substrate_fixture* t, void const* data)
+{
+    component_pass const pass = *(component_pass const*) data;
+    alia_kernel_context* kernel = alia_ctx_kernel(&t->ctx);
+    alia_substrate_begin_block(
+        kernel,
+        alia_test_substrate_fixture_root_anchor(t->fixture),
+        &component_slot,
+        NO_SITE);
+    alia_substrate_begin_component(kernel, "lib", ALIA_SITE("widget"));
+    (void) alia_substrate_use_id(kernel, NO_SITE);
+    if (pass != COMPONENT_NOT_ENDED)
+        alia_substrate_end_component(kernel);
+    if (pass == COMPONENT_ENDED_TWICE)
+        alia_substrate_end_component(kernel);
+    alia_substrate_end_block(kernel);
+}
+
+static void
+test_substrate_components(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
+
+    // Discovery and a normal pass both run without complaint.
+    component_pass const balanced = COMPONENT_AROUND_ID;
+    TEST_CHECK(!panics(&t, run_component_pass, &balanced));
+    alia_test_substrate_fixture_finish_traversal(t.fixture);
+    TEST_CHECK(!panics(&t, run_component_pass, &balanced));
+    alia_test_substrate_fixture_finish_traversal(t.fixture);
+    TEST_CHECK(!panics(&t, run_component_pass, &balanced));
+    alia_test_substrate_fixture_finish_traversal(t.fixture);
+
+    // The walk lists the markers around the ID.
+    alia_substrate_block const* root = alia_substrate_root_block(system);
+    TEST_ASSERT(root != NULL);
+    alia_substrate_block_info info;
+    alia_substrate_get_block_info(system, root, &info);
+    TEST_CHECK(info.field_count == 3u);
+    alia_substrate_field_info field;
+    alia_substrate_get_field_info(system, root, 0, &field);
+    TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_COMPONENT_BEGIN);
+    TEST_CHECK(field.module && strcmp(field.module, "lib") == 0);
+    TEST_CHECK(field.site.label && strcmp(field.site.label, "widget") == 0);
+    TEST_CHECK(field.size == 0u);
+    alia_substrate_get_field_info(system, root, 1, &field);
+    TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_INSTANCE_ID);
+    alia_substrate_get_field_info(system, root, 2, &field);
+    TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_COMPONENT_END);
+
+    // A component has to end in the block that it began in.
+    component_pass const not_ended = COMPONENT_NOT_ENDED;
+    TEST_CHECK(panics(&t, run_component_pass, &not_ended));
+    TEST_CHECK(strstr(panic_message, "didn't end in it") != NULL);
+    TEST_MSG("message: %s", panic_message);
+    component_pass const ended_twice = COMPONENT_ENDED_TWICE;
+    TEST_CHECK(panics(&t, run_component_pass, &ended_twice));
+    TEST_CHECK(strstr(panic_message, "didn't begin in") != NULL);
+    TEST_MSG("message: %s", panic_message);
+
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
+}
+
 static void
 run_walk_during_pass(substrate_fixture* t, void const* data)
 {
@@ -2784,5 +2865,6 @@ substrate_tests(void)
     test_substrate_extra_field_panics();
     test_substrate_lifecycle_outside_refresh_panics();
     test_substrate_walk_during_pass_panics();
+    test_substrate_components();
 #endif
 }

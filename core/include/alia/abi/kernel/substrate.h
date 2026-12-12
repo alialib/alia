@@ -519,6 +519,42 @@ alia_substrate_release_block_type(
 void
 alia_substrate_end_block(alia_kernel_context* ctx);
 
+// COMPONENTS
+//
+// Component functions can mark where they begin and end, so that tools can
+// show the code as a tree of components (see "Presenting the substrate" in
+// `docs/design/inspection.md`). A component's markers are recorded in the
+// current block's type, among its fields, so they follow the same rules as
+// fields: every traversal of the block has to reach the same markers in the
+// same order (e.g., a component that's called in a loop has to be inside the
+// loop's keyed blocks). A component has to end in the block that it began in.
+//
+// Markers are only recorded in development builds. In other builds, these
+// calls do nothing.
+
+// Begin a component. `module` names the library that the component belongs
+// to (e.g., "alia"), or it's null for application code. The site's label is
+// the component's name.
+void
+alia_substrate_begin_component(
+    alia_kernel_context* ctx, char const* module, alia_substrate_site site);
+
+// End the current component.
+void
+alia_substrate_end_component(alia_kernel_context* ctx);
+
+// Begin a component that belongs to Alia, named `name`, at the code where
+// this appears. (This is for Alia's own components. It compiles to nothing
+// outside of development builds.)
+#if ALIA_DEVELOPMENT
+#define ALIA_BEGIN_CORE_COMPONENT(ctx, name)                                  \
+    alia_substrate_begin_component((ctx), "alia", ALIA_SITE(name))
+#define ALIA_END_CORE_COMPONENT(ctx) alia_substrate_end_component(ctx)
+#else
+#define ALIA_BEGIN_CORE_COMPONENT(ctx, name) ((void) (ctx))
+#define ALIA_END_CORE_COMPONENT(ctx) ((void) (ctx))
+#endif
+
 // Get the structural path to `object` as an ID view.
 //
 // NOTES:
