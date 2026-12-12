@@ -82,6 +82,19 @@ Terms are in [glossary.md](glossary.md).
   complete), so the caller never handles a type. Beginning a block on an
   anchor that holds a block of a different type panics with
   `ALIA_HARDENED`, since it would otherwise corrupt memory.
+- **Beginning a block copies the parent's traversal state onto the context's
+  stack, and ending it copies the state back**, so the state is kept small
+  (64 bytes on 64-bit targets, outside of development builds). What only
+  discovery needs (where to publish the new type) lives in its recorder, the
+  block's site and component depth are only kept in development builds, and
+  a block's position in its parent is read from the parent's saved state.
+  The fields that every use reads come first. Measured with
+  `alia_substrate_benchmarks`, trimming the state from 128 bytes cut a use
+  in the tree scenario by about 8% and in the keyed scenarios by 5 to 11%.
+  - *Rejected:* a stack of states with a pointer to the current one, which
+    would make beginning a block nearly free. Every use would pay for
+    another dependent load, and uses outnumber blocks by about ten to one in
+    a typical tree.
 - **A type can be created with only its layout**
   (`alia::substrate_create_block_type`), as a precompiled one would be. It
   takes its fields from the first traversal that finishes a block of it, and
@@ -206,7 +219,9 @@ Terms are in [glossary.md](glossary.md).
   entry (16 bytes, read in order), compares the field type pointer and the
   size with what it passed, and returns the block's address plus the offset.
   The comparison is the hardened check (see below), and development builds
-  add the site. Blocks whose fields are being recorded (discovery, and types
+  add the site. A type's list of fields ends with an extra entry whose field
+  type is null, so a use past the last field fails the same comparison, and
+  uses don't need a separate bounds check. Blocks whose fields are being recorded (discovery, and types
   that only have their layout) take a separate, slower path.
   - *Rejected:* recording only the fields with cleanup functions outside
     development builds. Uses then had to compute each field's offset, keep a

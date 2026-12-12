@@ -48,7 +48,9 @@ struct alia_substrate_block_type
     // number of fields in a block of this type, including instance IDs (and
     // component markers, in development builds)
     uint32_t field_count;
-    // all fields, in order - This is null until the fields are recorded.
+    // all fields, in order - This is null until the fields are recorded. The
+    // list ends with an extra entry whose type is null, so that a use past
+    // the last field fails the same check as a use of the wrong type.
     alia_substrate_field* fields;
     // indices (within `fields`) of the fields that need cleaning up, in
     // order - Cleanup runs them in reverse.
@@ -225,68 +227,83 @@ struct alia_substrate_type_recorder
     // layout are recorded, this places them within the type's size.
     size_t size;
     size_t align;
+    // where a discovered block's type is published when the block ends -
+    // Exactly one of these is set for a block that's being discovered. For a
+    // type that only has its layout, both are null.
+    alia_substrate_block_type_slot* slot;
+    alia_substrate_block_type** standalone_type;
     // next recorder in the traversal's list of discovered blocks, whose
     // cleanup is deferred to the end of the pass
     alia_substrate_type_recorder* next_discovered;
 };
 
+// `alia_substrate_block_traversal_state` is the state of the traversal of
+// one block. The current block's state lives in the traversal, and beginning
+// a block pushes a copy of its parent's onto the context's stack, so this is
+// kept small. The fields that every use reads come first.
 struct alia_substrate_block_traversal_state
 {
     alia_substrate_block* block;
-
-    alia_substrate_block_traversal_mode mode;
-
-    // the block's type - This is null in discovery mode.
-    alia_substrate_block_type* type;
 
     // the fields of the block's type (copied from it so that a use only
     // needs one load to reach them), or null while the block's fields are
     // being recorded
     alia_substrate_field const* fields;
-    uint32_t field_count;
+
+    // index of the next field within this block
+    uint32_t field_index;
+
+    // the traversal mode (an `alia_substrate_block_traversal_mode`)
+    uint8_t mode;
+
+    // whether this block or one of its ancestors is being discovered - What's
+    // created under such a block is destroyed when the pass finishes.
+    bool under_discovery;
+
+    // next identity slot index within this block
+    uint32_t identity_index;
+
+    // the block's type - This is null in discovery mode.
+    alia_substrate_block_type* type;
 
     // recorder for the block's fields - This is used in discovery mode and
     // when recording the fields of a type that only has its layout.
     // Otherwise, it's null.
     alia_substrate_type_recorder* recorder;
 
-    // where the block's type is memoized - Exactly one of these is set.
-    alia_substrate_block_type_slot* slot;
-    alia_substrate_block_type** standalone_type;
-
     // the anchor that holds the block
     alia_substrate_anchor* anchor;
 
-    // where the block begins
+    // the parent block's state, as it was when this block began - This is
+    // used for reconstructing the full path to nodes in this block. The
+    // block's position in its parent is the parent's `field_index`, which is
+    // the number of fields that the parent had used.
+    alia_substrate_block_traversal_state* parent;
+
+#if ALIA_DEVELOPMENT
+    // where the block begins - Sites are empty outside of development
+    // builds, so this is only kept in them.
     alia_substrate_site site;
-
-    // next identity slot index within this block
-    uint32_t identity_index;
-
-    // index of the next field within this block
-    uint32_t field_index;
-
-    // whether this block or one of its ancestors is being discovered - What's
-    // created under such a block is destroyed when the pass finishes.
-    bool under_discovery;
 
     // number of components that began in this block and haven't ended
     uint32_t component_depth;
-
-    // used for reconstructing the full path to nodes in this block - The
-    // block's position in its parent is the number of fields that the parent
-    // had used when the block began.
-    alia_substrate_block_traversal_state* parent;
-    uint32_t index_in_parent;
+#endif
 };
+
+#if !ALIA_DEVELOPMENT
+static_assert(
+    sizeof(void*) != 8 || sizeof(alia_substrate_block_traversal_state) == 64,
+    "substrate block traversal state size changed");
+#endif
 
 // `alia_substrate_traversal` is the state associated with a single traversal
 // of an `alia_substrate_system`.
 struct alia_substrate_traversal
 {
+    // the current block's state - This comes first, since every use reads it.
+    alia_substrate_block_traversal_state block;
     alia_bump_allocator scratch;
     alia_substrate_system* system;
-    alia_substrate_block_traversal_state block;
     uint32_t current_refresh;
     // serial number of this traversal (from the system's `pass_serial`)
     uint32_t pass;

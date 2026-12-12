@@ -511,9 +511,9 @@ constexpr uint64_t first_discovery_id = uint64_t(1) << 63;
 // BUILDING BLOCK TYPES
 
 // Fill in the field arrays of `type` from `recorder`. `fields` must have room
-// for all of the recorder's fields, `cleanups` must have room for its fields
-// that need cleaning up, and `sites` (which can be null) must have room for
-// all of its fields.
+// for all of the recorder's fields and the entry that ends them, `cleanups`
+// must have room for its fields that need cleaning up, and `sites` (which can
+// be null) must have room for all of its fields.
 void
 fill_type_fields(
     alia_substrate_block_type* type,
@@ -528,6 +528,8 @@ fill_type_fields(
     type->cleanup_count = recorder->cleanup_count;
     type->cleanups = cleanups;
     type->field_sites = sites;
+    fields[recorder->field_count]
+        = alia_substrate_field{.offset = 0, .size = 0, .type = nullptr};
     // The records are linked from last to first, so fill the arrays from the
     // end.
     uint32_t field_index = recorder->field_count;
@@ -561,7 +563,8 @@ create_discovered_type(
     size_t const fields_offset = alia::align_offset(
         sizeof(alia_substrate_block_type), alignof(alia_substrate_field));
     size_t const sites_offset = alia::align_offset(
-        fields_offset + sizeof(alia_substrate_field) * recorder->field_count,
+        fields_offset
+            + sizeof(alia_substrate_field) * (recorder->field_count + 1),
         alignof(alia_substrate_field_site));
     size_t const cleanups_offset = alia::align_offset(
         sites_offset
@@ -612,7 +615,7 @@ attach_recorded_fields(
 {
     bool const record_sites = ALIA_DEVELOPMENT != 0;
     auto* fields = static_cast<alia_substrate_field*>(type_alloc(
-        (std::max) (recorder->field_count, 1u) * sizeof(alia_substrate_field),
+        (recorder->field_count + 1) * sizeof(alia_substrate_field),
         alignof(alia_substrate_field)));
     auto* cleanups = static_cast<uint32_t*>(type_alloc(
         (std::max) (recorder->cleanup_count, 1u) * sizeof(uint32_t),
@@ -643,6 +646,8 @@ new_recorder(alia_substrate_traversal& traversal)
         .cleanup_count = 0,
         .size = sizeof(alia_substrate_block),
         .align = alignof(alia_substrate_block),
+        .slot = nullptr,
+        .standalone_type = nullptr,
         .next_discovered = nullptr};
     return recorder;
 }
@@ -667,6 +672,19 @@ record_field(
     ++recorder->field_count;
     if (field.type->cleanup)
         ++recorder->cleanup_count;
+}
+
+// Get the site where the block that `block` describes begins. (Sites are only
+// kept in development builds. Otherwise, it's empty.)
+alia_substrate_site
+block_site(alia_substrate_block_traversal_state const& block)
+{
+#if ALIA_DEVELOPMENT
+    return block.site;
+#else
+    (void) block;
+    return alia_substrate_site{};
+#endif
 }
 
 // MISUSE REPORTS
@@ -701,14 +719,15 @@ report_block_misuse(
     alia_substrate_block_traversal_state const& block, char const* problem)
 {
     static char message[512];
-    char block_site[256];
-    format_site(block_site, sizeof(block_site), block.site);
+    char formatted_block_site[256];
+    format_site(
+        formatted_block_site, sizeof(formatted_block_site), block_site(block));
     std::snprintf(
         message,
         sizeof(message),
         "%s - The block is at %s.",
         problem,
-        block_site);
+        formatted_block_site);
     alia_panic_info const info{
         .reason = ALIA_PANIC_API_MISUSE,
         .subsystem = "substrate",
@@ -756,12 +775,13 @@ report_field_mismatch(
     char const* problem)
 {
     static char message[1024];
-    char block_site[256];
+    char formatted_block_site[256];
     char used_site[256];
     char recorded[512];
-    format_site(block_site, sizeof(block_site), block.site);
+    format_site(
+        formatted_block_site, sizeof(formatted_block_site), block_site(block));
     format_site(used_site, sizeof(used_site), site);
-    if (index < block.field_count)
+    if (block.fields[index].type)
     {
         alia_substrate_field const& field = block.fields[index];
         alia_substrate_field_site const* const sites = block.type->field_sites;
@@ -790,7 +810,7 @@ report_field_mismatch(
         "%s - In the block at %s, field %u was used as a %s of %u bytes at "
         "%s, but its type has %s.",
         problem,
-        block_site,
+        formatted_block_site,
         index,
         type->name ? type->name : "field",
         unsigned(size),
@@ -804,10 +824,10 @@ report_field_mismatch(
 }
 
 // Check a use of the field at `index` (as a field of type `type` and size
-// `size`, at `site`) that's past the end of the block's fields or whose type
-// or size isn't the one that the block's type records. Return if the use
-// matches anyway (because it passes a copy of the recorded field type).
-// Otherwise, panic.
+// `size`, at `site`) whose type or size isn't the one that the block's type
+// records (which includes a use of the entry that ends the fields). Return if
+// the use matches anyway (because it passes a copy of the recorded field
+// type). Otherwise, panic.
 ALIA_NEVER_INLINE void
 check_field_mismatch(
     alia_substrate_block_traversal_state const& block,
@@ -816,7 +836,8 @@ check_field_mismatch(
     size_t size,
     alia_substrate_site const& site)
 {
-    if (index >= block.field_count)
+    alia_substrate_field const& field = block.fields[index];
+    if (!field.type)
     {
         report_field_mismatch(
             block,
@@ -826,7 +847,6 @@ check_field_mismatch(
             site,
             "A block used more fields than its type has");
     }
-    alia_substrate_field const& field = block.fields[index];
     if (field.size != size || !same_field_type(field.type, type))
     {
         report_field_mismatch(
@@ -940,7 +960,7 @@ use_recording_field(
         alia_substrate_field_site{.site = site, .module = module},
         discovered);
     ++block.field_index;
-    return {ptr, block.mode};
+    return {ptr, alia_substrate_block_traversal_mode(block.mode)};
 }
 
 // Use a field of type `type` and size `size` in the current block. A
@@ -961,14 +981,15 @@ use_field(
 #if ALIA_DEVELOPMENT || ALIA_HARDENED
     // Each use has to match its field in the block's type. Otherwise, its
     // value would be read as the wrong type, or a cleanup would run on
-    // memory that holds something else.
-    if (index >= block.field_count || block.fields[index].type != type
-        || block.fields[index].size != size) [[unlikely]]
+    // memory that holds something else. (A use past the last field reaches
+    // the entry that ends the fields, whose type is null.)
+    if (block.fields[index].type != type || block.fields[index].size != size)
+        [[unlikely]]
     {
         check_field_mismatch(block, index, type, size, site);
     }
 #else
-    ALIA_ASSERT(index < block.field_count);
+    ALIA_ASSERT(block.fields[index].type);
     (void) type;
     (void) size;
 #endif
@@ -980,7 +1001,7 @@ use_field(
     return {
         reinterpret_cast<std::uint8_t*>(block.block)
             + block.fields[index].offset,
-        block.mode};
+        alia_substrate_block_traversal_mode(block.mode)};
 }
 
 // Begin a block. Exactly one of `slot` and `standalone_type` is non-null.
@@ -999,17 +1020,17 @@ begin_block(
     parent_scope = traversal.block;
     alia_substrate_block_traversal_state& block = traversal.block;
     block.parent = &parent_scope;
-    block.index_in_parent = parent_scope.field_index;
-    block.identity_index = 0;
-    block.field_index = 0;
-    block.component_depth = 0;
     block.fields = nullptr;
-    block.field_count = 0;
+    block.field_index = 0;
+    block.identity_index = 0;
     block.recorder = nullptr;
-    block.slot = slot;
-    block.standalone_type = standalone_type;
     block.anchor = anchor;
+#if ALIA_DEVELOPMENT
     block.site = site;
+    block.component_depth = 0;
+#else
+    (void) site;
+#endif
 
     alia_substrate_block_type* type = nullptr;
     uint32_t index = 0;
@@ -1054,6 +1075,8 @@ begin_block(
             .id_base = ALIA_INSTANCE_ID_NONE, .type_bits = 0, .log_entry = 0};
         block.type = nullptr;
         block.recorder = new_recorder(traversal);
+        block.recorder->slot = slot;
+        block.recorder->standalone_type = standalone_type;
         block.mode = ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY;
         // (A block that isn't being discovered keeps its parent's value.)
         block.under_discovery = true;
@@ -1123,14 +1146,9 @@ begin_block(
     // A type that only has its layout gets its fields from the first block
     // of it that's traversed to its end. Until then, its blocks record them.
     if (type->fields_recorded)
-    {
         block.fields = type->fields;
-        block.field_count = type->field_count;
-    }
     else
-    {
         block.recorder = new_recorder(traversal);
-    }
 }
 
 alia_id_pair*
@@ -1193,7 +1211,7 @@ push_path_segments_for_object(
     while (state->parent != nullptr && state->parent->block != nullptr)
     {
         segments[index++] = alia_id_view_make_u64(
-            static_cast<uint64_t>(state->index_in_parent));
+            static_cast<uint64_t>(state->parent->field_index));
         state = state->parent;
     }
 
@@ -1950,17 +1968,17 @@ alia_substrate_end_block(alia_kernel_context* ctx)
     {
         case ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY: {
             alia_substrate_type_recorder* recorder = block.recorder;
-            bool const standalone = block.standalone_type != nullptr;
+            bool const standalone = recorder->standalone_type != nullptr;
             alia_substrate_block_type* type = create_discovered_type(
                 traversal.system,
                 recorder,
                 block.identity_index,
-                block.site,
+                block_site(block),
                 standalone);
             if (standalone)
-                *block.standalone_type = type;
+                *recorder->standalone_type = type;
             else
-                publish_slot(block.slot, register_block_type(type));
+                publish_slot(recorder->slot, register_block_type(type));
             // The fields are cleaned up at the end of the pass.
             recorder->next_discovered = traversal.discovered;
             traversal.discovered = recorder;
