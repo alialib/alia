@@ -104,7 +104,9 @@ typedef struct alia_substrate_site
     char const* label;
     // line within `file`
     uint32_t line;
-    // column within the line, or 0 if it's unknown
+    // column within the line, or 0 if it's unknown (as it is from C) - Note
+    // that this also keeps the site free of padding. (See "Fields and sites"
+    // in `docs/design/substrate.md`.)
     uint32_t column;
 } alia_substrate_site;
 

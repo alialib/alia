@@ -434,13 +434,6 @@ The design is described in [assets.md](assets.md).
   the matching gap in the routing proposal (see "Whose path does a keyed block
   hang off?" in [ids_and_routing.md](ids_and_routing.md)). Today, every keyed
   block in a scope gets the same path. [cleanup] {discuss}
-- Evaluate a use call for field types with a fixed size, which would take the
-  size from the field type instead of from each use. The case for it is that
-  C callers couldn't pass a wrong size, and that the hardened check could skip
-  the size comparison for such types. Measure the most it could save by
-  dropping the comparison in a benchmark build, and say why the rejection in
-  "Fields and sites" in [substrate.md](substrate.md) no longer applies if it's
-  adopted. [cleanup] {discuss}
 - Deactivate key table entries that a refresh pass doesn't see, and decide on
   the set of key table policies (see "Open questions" in
   [substrate.md](substrate.md)). [demo:virtualization] {discuss}
@@ -1255,6 +1248,22 @@ The design is described in [animation.md](animation.md).
 
 The inspector is described in [inspection.md](inspection.md).
 
+- Replace the module strings of components, and the hard-coded `alia_`
+  prefix that tools leave out of field type names, with static module
+  descriptors (e.g., `{name, prefix}`). Components and field types would
+  point to one, null would mean the application, and third-party libraries
+  would declare their own. A descriptor would be identified by its address,
+  with a fallback that compares names (as for field types duplicated across
+  DLLs). Blocks and uses would get their module from the component that
+  they're in, so sites wouldn't grow. The two answer different questions,
+  though: a component's module says whose code is running, while a field
+  type's says where the type was defined (e.g., `use_state<int>` in
+  application code uses a field type that Alia defines). A "just my code"
+  filter wants the first. So this waits until a tool needs it. Open
+  questions are what a descriptor holds, whether names drop their prefixes
+  once modules carry them, whether block types carry a module, and how the
+  C++ API declares one. (See "A component has a module and a name" in
+  [inspection.md](inspection.md).) [cleanup] {discuss}
 - Finish the pass log overlay (see "The pass log" in
   [inspection.md](inspection.md)). [cleanup]
   - Settle the overlay's toggle key on the web, where browsers may claim

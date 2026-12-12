@@ -48,11 +48,24 @@ Terms are in [glossary.md](glossary.md).
   "Walking the substrate" in [inspection.md](inspection.md)).
 - **Block types live in one table for the whole process**, since a type is a
   property of the code, not of a UI system. The table only grows. It's stored
-  in chunks of 256 entries (up to 4096 of them), so entries never move, and an
-  index splits into a chunk and a position within it. Types are allocated
-  through a process-wide allocator
-  (`alia_substrate_set_block_type_allocator`), which defaults to the system
-  heap.
+  in chunks of 256 entries, so entries never move, and an index splits into a
+  chunk and a position within it. Types are allocated through a process-wide
+  allocator (`alia_substrate_set_block_type_allocator`), which defaults to the
+  system heap.
+  - **The table's size is a build option of the core**
+    (`ALIA_SUBSTRATE_MAX_BLOCK_TYPES`). The default (about a million types)
+    costs 32 KB of chunk pointers, which is nothing on a desktop, and leaves
+    room for the types that hot reloading keeps discovering. A program
+    really has dozens of types, so a small target (embedded, or the web) can
+    lower the limit. When the table fits in one chunk (a limit below 256),
+    it's one static array, with no chunks to allocate. Only the core reads
+    the option, so unlike `ALIA_DEVELOPMENT`, it doesn't have to agree
+    across a program.
+  - *Rejected:* making the chunk size an option too, so that a limit just
+    above one chunk could still have a static array. Two chunks only cost
+    an extra load when a type is looked up and two small allocations, and a
+    target that can't allocate at run time can give the type allocator a
+    static arena.
 - **Each site's slot holds the index of its type.** 0 means that the site
   hasn't been discovered. Discovery appends the type and publishes its index
   in the slot.
@@ -225,14 +238,23 @@ Terms are in [glossary.md](glossary.md).
     block's site. Fields and field types separate the type from its instances
     the way struct types do.
 - **Every use (including an instance ID) and every block also passes its
-  site**, by value: the file, line and column, and a label, which names
-  what's at the site (e.g., the condition of an `ALIA_IF`, as written, or the
+  site**, by value: the file, line and column, and a label, which names what's
+  at the site (e.g., the condition of an `ALIA_IF`, as written, or the
   variable that holds a piece of state). The C++ functions take a
   `std::source_location` that defaults to the caller's, and C uses
   `ALIA_SITE`, which takes `__FILE__` and `__LINE__`. Outside development
   builds, sites are empty. Discovery records sites in the block type, and
   nothing else stores them, so there's no static for each site (and C doesn't
   need C23).
+  - **The column is only known in C++.** C has no way to get one, so
+    `ALIA_SITE` sets it to 0. Uses on one line are told apart by their
+    positions in the block anyway.
+  - **A site has no padding**, and the column is what fills it. Callers pass
+    sites by value, and a copy reads a site's padding along with the bytes
+    before it. When the caller had only written those bytes, the read
+    stalled. (Without the column, a 4-byte hole at the end of the site made
+    the tree scenarios of `alia_substrate_benchmarks` 20% slower on MSVC
+    x64.)
   - *Rejected:* putting the site in the field type. A field type is shared by
     all its callers (e.g., every `use_state<int>`), and `std::source_location`
     can't be a template argument, so a static can't carry the site of each
@@ -646,7 +668,8 @@ Terms are in [glossary.md](glossary.md).
   table at startup, without registering, and types that are discovered at
   run time are appended after them.
 - **A site finds its precompiled type by a stable key** (e.g., a hash of its
-  file, line and column).
+  file, line and column). Two blocks on one line in C share a key (since C
+  has no columns), so the generator leaves such sites to discovery.
   - Resolving it at run time means looking the key up in the generated table
     on first use and memoizing the index. That works for `keyed_block`
     lambdas, templates and bindings, since generated code never has to name a

@@ -93,3 +93,15 @@ target_compile_definitions(alia_core PUBLIC
 
 target_include_directories(alia_core PUBLIC # TODO: PRIVATE
     src)
+
+# This limits the number of substrate block types in a process. Leaving it
+# empty gives the default (about a million), and a limit below 256 makes the
+# table of types a static array instead of chunks allocated as they're needed.
+# Only the core uses it, so it doesn't have to agree with the code that links
+# to the core.
+set(ALIA_SUBSTRATE_MAX_BLOCK_TYPES "" CACHE STRING
+    "Maximum number of substrate block types (empty for the default)")
+if(ALIA_SUBSTRATE_MAX_BLOCK_TYPES)
+    target_compile_definitions(alia_core PRIVATE
+        ALIA_SUBSTRATE_MAX_BLOCK_TYPES=${ALIA_SUBSTRATE_MAX_BLOCK_TYPES}u)
+endif()

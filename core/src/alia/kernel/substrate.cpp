@@ -66,22 +66,46 @@ namespace {
 
 // THE TABLE OF BLOCK TYPES
 //
-// Block types live in one table for the whole process. The table only grows.
-// It's stored in fixed chunks of pointers, so entries never move, and an
-// index splits into a chunk and a position within it. Index 0 is never used,
-// since a slot with index 0 hasn't been discovered.
+// Block types live in one table for the whole process. The table only grows,
+// and its entries never move. Index 0 is never used, since a slot with index
+// 0 hasn't been discovered.
+//
+// The table has room for `ALIA_SUBSTRATE_MAX_BLOCK_TYPES` types. When that
+// fits in one chunk, the table is a static array. Otherwise, it's stored in
+// chunks of pointers that are allocated as they're needed, and an index
+// splits into a chunk and a position within it. The default leaves room for
+// the types that a development build discovers as code is reloaded, and a
+// small target can lower it.
+//
+// An entry isn't atomic, even with `ALIA_THREADSAFE`. A type is only looked up
+// through the slot that it's published in, and publishing the slot orders the
+// store of the entry before any load of it.
 
-constexpr uint32_t type_chunk_bits = 8;
+#ifndef ALIA_SUBSTRATE_MAX_BLOCK_TYPES
+#define ALIA_SUBSTRATE_MAX_BLOCK_TYPES (1u << 20)
+#endif
+
+constexpr uint32_t max_block_types = ALIA_SUBSTRATE_MAX_BLOCK_TYPES;
+static_assert(
+    max_block_types >= 1
+        && max_block_types < ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX,
+    "ALIA_SUBSTRATE_MAX_BLOCK_TYPES is out of range");
+
+// The size of a chunk is a power of two, with this many bits. It's a macro,
+// since the preprocessor chooses the table's representation from it below.
+#define ALIA_SUBSTRATE_TYPE_CHUNK_BITS 8
+
+constexpr uint32_t type_chunk_bits = ALIA_SUBSTRATE_TYPE_CHUNK_BITS;
 constexpr uint32_t type_chunk_size = 1u << type_chunk_bits;
 constexpr uint32_t type_chunk_mask = type_chunk_size - 1;
-constexpr uint32_t max_type_chunks = 1u << 12;
+
+// number of entries in the table (including the unused one at index 0)
+constexpr uint32_t type_table_size = max_block_types + 1;
 
 #ifdef ALIA_THREADSAFE
 std::atomic<uint32_t> type_count{0};
-std::atomic<alia_substrate_block_type**> type_chunks[max_type_chunks];
 #else
 uint32_t type_count = 0;
-alia_substrate_block_type** type_chunks[max_type_chunks];
 #endif
 
 // allocator that `alia_substrate_set_block_type_allocator` gave for the
@@ -106,6 +130,34 @@ type_alloc(size_t size, size_t align)
     alia_general_allocator const& allocator = get_type_allocator();
     return allocator.alloc(allocator.user_data, size, align);
 }
+
+// The table fits in one chunk if it has room for the unused entry too.
+#if ALIA_SUBSTRATE_MAX_BLOCK_TYPES < (1u << ALIA_SUBSTRATE_TYPE_CHUNK_BITS)
+
+alia_substrate_block_type* type_table[type_table_size];
+
+void
+store_block_type(uint32_t index, alia_substrate_block_type* type)
+{
+    type_table[index] = type;
+}
+
+alia_substrate_block_type*
+load_block_type(uint32_t index)
+{
+    return type_table[index];
+}
+
+#else
+
+constexpr uint32_t max_type_chunks
+    = (type_table_size + type_chunk_size - 1) / type_chunk_size;
+
+#ifdef ALIA_THREADSAFE
+std::atomic<alia_substrate_block_type**> type_chunks[max_type_chunks];
+#else
+alia_substrate_block_type** type_chunks[max_type_chunks];
+#endif
 
 alia_substrate_block_type**
 get_type_chunk(uint32_t chunk)
@@ -144,6 +196,21 @@ ensure_type_chunk(uint32_t chunk)
     return fresh;
 }
 
+void
+store_block_type(uint32_t index, alia_substrate_block_type* type)
+{
+    ensure_type_chunk(index >> type_chunk_bits)[index & type_chunk_mask]
+        = type;
+}
+
+alia_substrate_block_type*
+load_block_type(uint32_t index)
+{
+    return get_type_chunk(index >> type_chunk_bits)[index & type_chunk_mask];
+}
+
+#endif
+
 // Add `type` to the table and return its index.
 uint32_t
 register_block_type(alia_substrate_block_type* type)
@@ -153,16 +220,16 @@ register_block_type(alia_substrate_block_type* type)
 #else
     uint32_t const index = ++type_count;
 #endif
-    if (index >= max_type_chunks * type_chunk_size)
+    if (index > max_block_types)
     {
         alia_panic_info const info{
             .reason = ALIA_PANIC_INTERNAL,
             .subsystem = "substrate",
-            .msg = "too many block types"};
+            .msg
+            = "too many block types (see ALIA_SUBSTRATE_MAX_BLOCK_TYPES)"};
         alia_panic_now(&info);
     }
-    ensure_type_chunk(index >> type_chunk_bits)[index & type_chunk_mask]
-        = type;
+    store_block_type(index, type);
     return index;
 }
 
@@ -170,7 +237,7 @@ alia_substrate_block_type*
 lookup_block_type(uint32_t index)
 {
     ALIA_ASSERT(index != 0 && index != ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX);
-    return get_type_chunk(index >> type_chunk_bits)[index & type_chunk_mask];
+    return load_block_type(index);
 }
 
 // Read the index in `slot`.
