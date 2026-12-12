@@ -675,14 +675,11 @@ typedef struct alia_substrate_block_info
     alia_instance_id_range ids;
     // size of the block in bytes, including its header
     uint32_t size;
-    // number of fields that the walk can list
+    // number of fields in the block, including instance IDs (and component
+    // markers, in development builds)
     uint32_t field_count;
     // whether the block is active
     bool active;
-    // whether every field is listed, with its size and site - Outside of
-    // development builds, only the fields whose types have cleanup functions
-    // are listed (which includes every field that holds child blocks).
-    bool fields_complete;
 } alia_substrate_block_info;
 
 // kinds of entries in a block's list of fields
@@ -704,16 +701,16 @@ typedef struct alia_substrate_field_info
 {
     alia_substrate_field_kind kind;
     alia_substrate_field_type const* type;
-    // where the field is used (empty unless the block's fields are complete)
-    // - For a component's beginning, this is where the component marked
-    // itself, and its label is the component's name.
+    // where the field is used (empty outside of development builds) - For a
+    // component's beginning, this is where the component marked itself, and
+    // its label is the component's name.
     alia_substrate_site site;
     // library that the component belongs to (for a component's beginning),
     // or null
     char const* module;
     // offset of the field within the block
     uint32_t offset;
-    // size of the field in bytes, or 0 if it isn't known
+    // size of the field in bytes
     uint32_t size;
     // the field's value (which is what the type's describe function takes)
     void const* value;

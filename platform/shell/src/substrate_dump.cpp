@@ -240,8 +240,6 @@ dump_block(
     }
     if (!info.active)
         std::fprintf(out, " (inactive)");
-    if (!info.fields_complete)
-        std::fprintf(out, " (only fields with cleanup are listed)");
     std::fprintf(out, "\n");
 
     // Fields are indented under the components that they're in.

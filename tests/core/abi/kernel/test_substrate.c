@@ -2678,10 +2678,7 @@ test_substrate_walk(void)
     TEST_CHECK(info.active);
     TEST_CHECK(info.size == 4096u);
     TEST_CHECK(info.ids.count == 1u);
-    TEST_CHECK(info.fields_complete == (ALIA_DEVELOPMENT != 0));
-    // Outside of development builds, the instance ID isn't listed, since it
-    // has no cleanup.
-    TEST_CHECK(info.field_count == (ALIA_DEVELOPMENT ? 5u : 4u));
+    TEST_CHECK(info.field_count == 5u);
 
     // The test object
     alia_substrate_field_info field;
@@ -2689,9 +2686,8 @@ test_substrate_walk(void)
         system, root, find_field(system, root, &test_object_type), &field);
     TEST_CHECK(((test_object const*) field.value)->id == 100);
     TEST_CHECK(field.child_count == 0);
-    TEST_CHECK(field.size == (ALIA_DEVELOPMENT ? sizeof(test_object) : 0u));
+    TEST_CHECK(field.size == sizeof(test_object));
 
-#if ALIA_DEVELOPMENT
     // The instance ID
     alia_substrate_get_field_info(
         system,
@@ -2702,7 +2698,6 @@ test_substrate_walk(void)
     TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_IDENTITY);
     TEST_CHECK(alia_instance_id_equal(field.id, info.ids.base));
     TEST_CHECK(field.size == 0);
-#endif
 
     // The anchor and its child
     uint32_t const anchor_index
@@ -2723,7 +2718,7 @@ test_substrate_walk(void)
     alia_substrate_get_block_info(system, children[0].block, &child);
     TEST_CHECK(child.active);
     TEST_CHECK(child.size == 64u);
-    TEST_CHECK(child.field_count == (ALIA_DEVELOPMENT ? 1u : 0u));
+    TEST_CHECK(child.field_count == 1u);
 
     // The key table holds the keys, but its blocks are listed under the
     // scope that owns them.
@@ -3298,11 +3293,12 @@ run_typed_pass(substrate_fixture* t, void const* data)
     alia_substrate_end_block(kernel);
 }
 
-// Without development checks, a block's fields are only checked where they
-// have cleanup functions. In each case below, the first pass records the
-// type's fields, and the second differs from them in one way.
+// Without development checks, every use is still checked against the type
+// and size of its field (but not against its site). In each case below, the
+// first pass records the type's fields, and the second differs from them in
+// one way.
 static void
-test_substrate_cleanup_field_checks(void)
+test_substrate_hardened_field_checks(void)
 {
     substrate_fixture t;
     substrate_fixture_init(&t);
@@ -3322,10 +3318,7 @@ test_substrate_cleanup_field_checks(void)
         TEST_CHECK(!panics(&t, run_typed_pass, &recorded));
         TEST_CHECK(panics(&t, run_typed_pass, &changed));
         TEST_CHECK(
-            strstr(
-                panic_message,
-                "A block used a field with a cleanup function where its type "
-                "has none like it")
+            strstr(panic_message, "A block's fields don't match its type")
             != NULL);
         TEST_MSG("message: %s", panic_message);
         alia_test_substrate_fixture_cleanup_root_block(t.fixture);
@@ -3340,10 +3333,7 @@ test_substrate_cleanup_field_checks(void)
         TEST_CHECK(!panics(&t, run_typed_pass, &recorded));
         TEST_CHECK(panics(&t, run_typed_pass, &changed));
         TEST_CHECK(
-            strstr(
-                panic_message,
-                "A block used a field without a cleanup function where its "
-                "type has one")
+            strstr(panic_message, "A block's fields don't match its type")
             != NULL);
         TEST_MSG("message: %s", panic_message);
         // The object that the first pass initialized is still there to be
@@ -3352,9 +3342,40 @@ test_substrate_cleanup_field_checks(void)
         TEST_CHECK(state.count == 1);
     }
 
+    // A plain field of another type, with the same size - Neither has a
+    // cleanup function, but its value would be read as the wrong type.
+    {
+        alia_substrate_block_type_slot slot = layout_slot(256u, 16u, 0);
+        typed_field const recorded_fields[] = {{&bytes_type, size}};
+        typed_pass const recorded = {&slot, recorded_fields, 1, &state};
+        typed_pass const changed = {&slot, plain, 1, &state};
+        TEST_CHECK(!panics(&t, run_typed_pass, &recorded));
+        TEST_CHECK(panics(&t, run_typed_pass, &changed));
+        TEST_CHECK(
+            strstr(panic_message, "A block's fields don't match its type")
+            != NULL);
+        TEST_MSG("message: %s", panic_message);
+        alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    }
+
+    // A field of the same type with another size
+    {
+        alia_substrate_block_type_slot slot = layout_slot(256u, 16u, 0);
+        typed_field const recorded_fields[] = {{&bytes_type, 32u}};
+        typed_field const changed_fields[] = {{&bytes_type, 48u}};
+        typed_pass const recorded = {&slot, recorded_fields, 1, &state};
+        typed_pass const changed = {&slot, changed_fields, 1, &state};
+        TEST_CHECK(!panics(&t, run_typed_pass, &recorded));
+        TEST_CHECK(panics(&t, run_typed_pass, &changed));
+        TEST_CHECK(
+            strstr(panic_message, "A block's fields don't match its type")
+            != NULL);
+        TEST_MSG("message: %s", panic_message);
+        alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    }
+
     // The right number of fields, but with an empty one where the type has
-    // its last field with a cleanup function - The empty field is at the
-    // offset of the one that it replaces, so it doesn't overlap it.
+    // its last field with a cleanup function
     {
         alia_substrate_block_type_slot slot = layout_slot(256u, 16u, 0);
         typed_field const recorded_fields[]
@@ -3366,14 +3387,28 @@ test_substrate_cleanup_field_checks(void)
         TEST_CHECK(!panics(&t, run_typed_pass, &recorded));
         TEST_CHECK(panics(&t, run_typed_pass, &changed));
         TEST_CHECK(
-            strstr(
-                panic_message,
-                "A block's traversal didn't reach all of the fields of its "
-                "type that have cleanup functions")
+            strstr(panic_message, "A block's fields don't match its type")
             != NULL);
         TEST_MSG("message: %s", panic_message);
         alia_test_substrate_fixture_cleanup_root_block(t.fixture);
         TEST_CHECK(state.count == 2);
+    }
+
+    // More fields than the type has
+    {
+        alia_substrate_block_type_slot slot = layout_slot(256u, 16u, 0);
+        typed_field const recorded_fields[] = {{&bytes_type, 32u}};
+        typed_field const changed_fields[]
+            = {{&bytes_type, 32u}, {&bytes_type, 32u}};
+        typed_pass const recorded = {&slot, recorded_fields, 1, &state};
+        typed_pass const changed = {&slot, changed_fields, 2, &state};
+        TEST_CHECK(!panics(&t, run_typed_pass, &recorded));
+        TEST_CHECK(panics(&t, run_typed_pass, &changed));
+        TEST_CHECK(
+            strstr(panic_message, "A block used more fields than its type has")
+            != NULL);
+        TEST_MSG("message: %s", panic_message);
+        alia_test_substrate_fixture_cleanup_root_block(t.fixture);
     }
 
     substrate_fixture_destroy(&t);
@@ -3755,7 +3790,7 @@ substrate_tests(void)
     test_new_key_under_discovery_is_created_again();
 #if !ALIA_DEVELOPMENT && ALIA_HARDENED
     test_substrate_incomplete_initialization_is_undone();
-    test_substrate_cleanup_field_checks();
+    test_substrate_hardened_field_checks();
 #endif
 #if ALIA_HARDENED
     test_substrate_overflow_panics();

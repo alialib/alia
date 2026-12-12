@@ -12,23 +12,21 @@ struct alia_substrate_key_map;
 struct alia_substrate_key_table;
 struct alia_substrate_key_scope;
 
-// a field of a block type that needs cleaning up
-struct alia_substrate_cleanup_field
-{
-    // offset of the field within the block
-    uint32_t offset;
-    // the field's type (whose cleanup function isn't null)
-    alia_substrate_field_type const* type;
-};
-
-// a field of a block type, as recorded in development builds
-struct alia_substrate_recorded_field
+// a field of a block type - Every use of the field is checked against this
+// (in hardened and development builds), and it says where the field's value
+// is.
+struct alia_substrate_field
 {
     // offset of the field within the block
     uint32_t offset;
     // size of the field in bytes
     uint32_t size;
     alia_substrate_field_type const* type;
+};
+
+// where a field of a block type is used, as recorded in development builds
+struct alia_substrate_field_site
+{
     alia_substrate_site site;
     // library that the component belongs to (for a component's beginning),
     // or null
@@ -39,7 +37,7 @@ struct alia_substrate_recorded_field
 // "Block types" in `docs/design/substrate.md`.) A block type is immutable once
 // it's published, except that the fields of a type that was created with only
 // its layout (e.g., a precompiled one) are recorded by the first traversal
-// that initializes a block of it.
+// that finishes a block of it.
 struct alia_substrate_block_type
 {
     // size and alignment of a block of this type, including its header
@@ -47,15 +45,18 @@ struct alia_substrate_block_type
     uint32_t align;
     // number of instance IDs owned by each block of this type
     uint32_t identity_count;
-    // number of fields in a block of this type, including instance IDs
+    // number of fields in a block of this type, including instance IDs (and
+    // component markers, in development builds)
     uint32_t field_count;
-    // fields that need cleaning up, in the order of their offsets - Cleanup
-    // runs them in reverse.
+    // all fields, in order - This is null until the fields are recorded.
+    alia_substrate_field* fields;
+    // indices (within `fields`) of the fields that need cleaning up, in
+    // order - Cleanup runs them in reverse.
     uint32_t cleanup_count;
-    alia_substrate_cleanup_field* cleanups;
-    // all fields, in order - This is only recorded in development builds.
-    // Otherwise, it's null.
-    alia_substrate_recorded_field* fields;
+    uint32_t* cleanups;
+    // where each field is used, in the same order as `fields` - This is only
+    // recorded in development builds. Otherwise, it's null.
+    alia_substrate_field_site* field_sites;
     // where blocks of this type begin (empty outside of development builds)
     alia_substrate_site site;
     // whether the fields have been recorded - A type that was created with
@@ -203,9 +204,10 @@ struct alia_substrate_system
 // the traversal's scratch memory.
 struct alia_substrate_field_record
 {
-    alia_substrate_recorded_field field;
-    // the field's memory - In discovery, fields aren't contiguous, so this is
-    // needed to clean them up.
+    alia_substrate_field field;
+    alia_substrate_field_site site;
+    // the field's memory in discovery, or null otherwise - In discovery,
+    // fields aren't contiguous, so this is needed to clean them up.
     void* ptr;
     // previous record in the block
     alia_substrate_field_record* prev;
@@ -219,7 +221,8 @@ struct alia_substrate_type_recorder
     alia_substrate_field_record* last;
     uint32_t field_count;
     uint32_t cleanup_count;
-    // layout measured so far (only used in discovery)
+    // layout measured so far - When the fields of a type that only has its
+    // layout are recorded, this places them within the type's size.
     size_t size;
     size_t align;
     // next recorder in the traversal's list of discovered blocks, whose
@@ -236,6 +239,12 @@ struct alia_substrate_block_traversal_state
     // the block's type - This is null in discovery mode.
     alia_substrate_block_type* type;
 
+    // the fields of the block's type (copied from it so that a use only
+    // needs one load to reach them), or null while the block's fields are
+    // being recorded
+    alia_substrate_field const* fields;
+    uint32_t field_count;
+
     // recorder for the block's fields - This is used in discovery mode and
     // when recording the fields of a type that only has its layout.
     // Otherwise, it's null.
@@ -251,17 +260,11 @@ struct alia_substrate_block_traversal_state
     // where the block begins
     alia_substrate_site site;
 
-    // used for assigning memory in non-discovery passes
-    size_t current_offset;
-
     // next identity slot index within this block
     uint32_t identity_index;
 
     // index of the next field within this block
     uint32_t field_index;
-
-    // index of the next field with a cleanup function within this block
-    uint32_t cleanup_index;
 
     // whether this block or one of its ancestors is being discovered - What's
     // created under such a block is destroyed when the pass finishes.
@@ -270,9 +273,11 @@ struct alia_substrate_block_traversal_state
     // number of components that began in this block and haven't ended
     uint32_t component_depth;
 
-    // used for reconstructing the full path to nodes in this block
+    // used for reconstructing the full path to nodes in this block - The
+    // block's position in its parent is the number of fields that the parent
+    // had used when the block began.
     alia_substrate_block_traversal_state* parent;
-    size_t offset_in_parent;
+    uint32_t index_in_parent;
 };
 
 // `alia_substrate_traversal` is the state associated with a single traversal

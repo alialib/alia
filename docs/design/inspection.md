@@ -135,9 +135,10 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     themselves with a `describe` member (e.g., state and caches, when their
     values can be described). Raw memory isn't described, since it might not
     be initialized.
-- **Release builds can walk the tree but not label it.** Their types only
-  keep the fields with cleanup functions, but those include every anchor and
-  key scope. A block says whether its fields are complete.
+- **Release builds list every field, but without sites.** Their types keep
+  each field's offset, size and field type, so the walk can still show what
+  each byte range holds, but not where in the code it's used. Component
+  markers are only recorded in development builds.
 - **A key scope lists its children in the order of the last refresh**, followed
   by the entries that it didn't visit. Each child says whether it was visited
   (`visited`), which means that it isn't stale (see "Keyed blocks" in

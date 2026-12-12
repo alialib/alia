@@ -269,8 +269,8 @@ substrate uses match their block types - It must be the same for all the code
 in one program, so CMake makes it a public definition of `alia_core`.
 
 **hardened build** - a build with `ALIA_HARDENED` on (the default in every
-build), whose cheap checks keep the substrate's cleanups from running on
-memory that holds something else
+build), whose cheap checks make each substrate use match the field type and
+size that its block's type records
 
 **checked mode** (provisional, proposed) - a way of building or running Alia
 in which a violated contract (e.g., a substrate use that doesn't match its

@@ -38,7 +38,9 @@ and how events are routed to elements. Terms are in
 ### Path IDs
 
 - **A path ID is a structural position, as a path from the root.** Segments are
-  offsets within parent blocks or explicit keys (for keyed blocks). Paths are
+  positions within parent blocks (an object's offset within its own block,
+  and each block's position among its parent's fields) or explicit keys (for
+  keyed blocks). Paths are
   built lazily, can be arbitrarily long and cost more than instance IDs, but
   they survive destruction and recreation. That makes them the tool for focus
   (which must persist while its element is temporarily gone), state
@@ -280,6 +282,19 @@ Today, the kernel's pool is reachable through the ABI
   [passes_and_effects.md](passes_and_effects.md)). Animation is in the kernel
   too. No client other than the UI layer exercises the split yet (see
   [external_integration.md](external_integration.md)).
+- **Whose path does a keyed block hang off?** A keyed block's stable identity
+  is its table and its key, since entries can move between scopes and keep
+  their blocks. So its path ID should probably be the path to its table's
+  field followed by its key, not a path through the scope that owns it now
+  (which changes when an item is dragged from one list to another). The rule
+  that a scope is in its table's block (or a block nested in it) means that
+  the table's block is always on the traversal stack when a keyed block
+  begins, so the path can be found from there. Today,
+  `alia_substrate_path_for_object` gives every keyed block in a scope the
+  same path. Routing has a related gap: a keyed block's routing entry gets
+  its parent when the block is initialized, so it goes stale when the entry
+  moves to another scope. Moves only happen on refresh passes, so the parent
+  could be updated then, or the table's routing node could be the parent.
 - **Is tracking the current routing node in the context cheap enough for
   every pass?** Dirty tracking needs it during refresh too, so that state
   objects, async requests and layout assumptions can record their route.

@@ -75,7 +75,7 @@
 #define ALIA_HARDENED 1
 #endif
 
-// FORCED INLINING
+// INLINING CONTROL
 
 // Ask the compiler to inline a function even where its heuristics wouldn't.
 // This is meant for small paths that are taken on every pass (e.g., the path
@@ -85,6 +85,15 @@
 #define ALIA_ALWAYS_INLINE __forceinline
 #else
 #define ALIA_ALWAYS_INLINE inline __attribute__((always_inline))
+#endif
+
+// Keep the compiler from inlining a function. This is meant for slow paths
+// (e.g., recording a block's fields, or reporting a misuse) that are called
+// from a fast path, so that the fast path stays small.
+#if defined(_MSC_VER)
+#define ALIA_NEVER_INLINE __declspec(noinline)
+#else
+#define ALIA_NEVER_INLINE __attribute__((noinline))
 #endif
 
 // BRACED INITIALIZATION

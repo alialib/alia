@@ -36,10 +36,10 @@ Terms are in [glossary.md](glossary.md).
 
 - **A block type describes every block at one site**, the way a struct type
   describes its instances. It holds the size, alignment and instance ID
-  count, and the fields that need cleanup (each one's offset and field type,
-  run in reverse order). In development builds, it also holds the block's own
-  site and the list of all its fields (each one's offset, size, field type and
-  site). Blocks are its instances, and each block has a value in each field.
+  count, the list of all its fields (each one's offset, size and field type)
+  and the indices of the fields that need cleanup (run in reverse order). In
+  development builds, it also holds the block's own site and the site of each
+  field. Blocks are its instances, and each block has a value in each field.
   Block types also give the inspector a description of every block (see
   "Walking the substrate" in [inspection.md](inspection.md)).
 - **Block types live in one table for the whole process**, since a type is a
@@ -88,7 +88,10 @@ Terms are in [glossary.md](glossary.md).
   nothing can tell whether that record is complete. A traversal that
   initializes a block of it before it has its fields records them instead of
   being checked against them. The tests use these instead of discovery when
-  they need a pass to initialize blocks.
+  they need a pass to initialize blocks. This is an interim form. A
+  precompiled type should carry its field offsets and sizes too, so that the
+  first traversal only fills in the field type pointers (see "Precompiled
+  block types"), and layout-only types should take that shape.
 - **Hot reloading discards the substrate before unloading the module whose
   code its types describe**, since their cleanup and describe functions point
   into it. The types of an unloaded module stay in the table, unreachable, so
@@ -197,7 +200,23 @@ Terms are in [glossary.md](glossary.md).
 
 ### Identity validation
 
-- **Development builds check every field against its block type.**
+- **Every use is checked against its field in the block type**, and the
+  field type says where the value is. Uses don't lay out the block as they
+  go, since the type already knows every offset. A use reads its field's
+  entry (16 bytes, read in order), compares the field type pointer and the
+  size with what it passed, and returns the block's address plus the offset.
+  The comparison is the hardened check (see below), and development builds
+  add the site. Blocks whose fields are being recorded (discovery, and types
+  that only have their layout) take a separate, slower path.
+  - *Rejected:* recording only the fields with cleanup functions outside
+    development builds. Uses then had to compute each field's offset, keep a
+    separate place among the cleanup fields and check bounds, and the hardened
+    check only covered fields with cleanup functions. Measured with
+    `alia_substrate_benchmarks` (a tree of about a thousand blocks, in an
+    optimized build), the field table cut a use from 8.45 to 5.96 ns with the
+    hardened checks and from 7.04 to 4.67 ns without them, so checking every
+    field costs less than checking none did before.
+- **Development builds also check every field's site.**
   (`ALIA_DEVELOPMENT` is on by default in debug builds, and the
   `ALIA_ENABLE_DEVELOPMENT` CMake option turns it on in optimized builds. It
   must be the same for all the code that's linked into one program, since the
@@ -215,29 +234,25 @@ Terms are in [glossary.md](glossary.md).
 - **A static in an inline function can be duplicated across DLLs**, so one
   field type can arrive through two pointers. Field types whose contents are
   equal match.
-- **Hardened builds check what keeps a cleanup from running on memory that
-  holds something else** (`ALIA_HARDENED`, which is on by default in every
-  build). For each block, they check three things, and a failure panics:
-  - that its uses stay within its type's size
-  - that an anchor's block has the type that the traversal expects
-  - that the fields with cleanup functions are where the type has them (at
-    the same offset, with the same cleanup), and that a traversal that
-    otherwise used the right number of fields didn't skip one of them
-- **Hardened builds don't check the rest.** Fields without cleanup functions,
-  their sizes within the block's bounds and sites are only checked in
-  development builds, which check all of it. The hardened checks need no
-  extra memory, since every build's block types keep their cleanup fields,
-  and each costs a comparison or two. An application that trusts its own
-  code can turn them off by defining `ALIA_HARDENED` as 0 when the core is
-  built. The fallback for an incomplete initialization (see "Block types")
-  and the check that a key is visited at most once per pass (see "Keyed
-  blocks") belong to this level too.
-- **`alia_substrate_use_id` past a type's instance ID count is only
-  asserted.** Hardening it is tracked in the roadmap.
-- **A binding for a memory-safe language needs more checked in release
-  builds**: the type and size of every field, not just the ones with cleanup
-  functions, but still without the site (see "One checked mode" in
-  [memory_safety.md](memory_safety.md)).
+- **Hardened builds check the type and size of every field**
+  (`ALIA_HARDENED`, which is on by default in every build), and a failure
+  panics. Each use must pass the field type at its position (or a copy of
+  it) with the same size, and a block can't use more fields than its type
+  has. That keeps a value from being read as the wrong type and a cleanup
+  from running on memory that holds something else, and it's what a binding
+  for a memory-safe language needs in release builds (see "One checked mode"
+  in [memory_safety.md](memory_safety.md)). Hardened builds also check that
+  an anchor's block has the type that the traversal expects, and that a block
+  whose type only has its layout stays within its size while its fields are
+  recorded. An extra instance ID is an extra field, so it's caught like one.
+- **Hardened builds don't check sites.** Two fields with the same type and
+  size can still be swapped by misannotated control flow (e.g., two pieces
+  of `int` state), which attaches state to the wrong component without
+  breaking memory safety. Only development builds catch that. An application
+  that trusts its own code can turn the hardened checks off by defining
+  `ALIA_HARDENED` as 0 when the core is built. The fallback for an incomplete
+  initialization (see "Block types") and the check that a key is visited at
+  most once per pass (see "Keyed blocks") belong to this level too.
 
 ### Discovery
 

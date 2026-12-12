@@ -424,9 +424,18 @@ The design is described in [assets.md](assets.md).
 - Consider hardening the rule that a key scope must be in its table's block
   or a block nested in it (e.g., a check in development builds). [cleanup]
   {discuss}
-- Consider hardening the rule that `alia_substrate_use_id` stays within its
-  block type's instance ID count, which is only asserted (see "Identity
-  validation" in [substrate.md](substrate.md)). [cleanup]
+- Give keyed blocks distinct, stable paths in `alia_substrate_path_for_object`
+  (probably the path to their table's field followed by their key), and close
+  the matching gap in the routing proposal (see "Whose path does a keyed block
+  hang off?" in [ids_and_routing.md](ids_and_routing.md)). Today, every keyed
+  block in a scope gets the same path. [cleanup] {discuss}
+- Evaluate a use call for field types with a fixed size, which would take the
+  size from the field type instead of from each use. The case for it is that
+  C callers couldn't pass a wrong size, and that the hardened check could skip
+  the size comparison for such types. Measure the most it could save by
+  dropping the comparison in a benchmark build, and say why the rejection in
+  "Fields and sites" in [substrate.md](substrate.md) no longer applies if it's
+  adopted. [cleanup] {discuss}
 - Deactivate key table entries that a refresh pass doesn't see, and decide on
   the set of key table policies (see "Open questions" in
   [substrate.md](substrate.md)). [demo:virtualization] {discuss}
@@ -586,9 +595,6 @@ The design is described in [assets.md](assets.md).
   under "One checked mode" in [memory_safety.md](memory_safety.md)). [cleanup]
   {discuss}
   - Decide whether it's a build configuration or a switch on each system.
-  - Split identity validation's signature into the part that a safe binding
-    needs in release builds (size, alignment and type) and the part that's
-    only for reporting (the site).
   - Sort the existing assertions into checks against wrong code and checks
     against wrong data, and keep the second kind on in every build.
   - Record the thread that drives each system, and assert it at the system's

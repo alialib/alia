@@ -4,8 +4,8 @@ Status: partially implemented. The first checks exist, all in the substrate
 (see "Identity validation" in [substrate.md](substrate.md)):
 
 - identity validation, in development builds (`ALIA_DEVELOPMENT`)
-- the hardened checks that keep a cleanup from running on memory that holds
-  something else, in every build (`ALIA_HARDENED`)
+- the hardened checks of each substrate use's field type and size, in every
+  build (`ALIA_HARDENED`)
 - part of the branch-decision check: entering a block that the last refresh
   didn't leave active panics in development builds
 
@@ -66,8 +66,9 @@ the proposals below have to cover.
   control flow is type confusion, and an instance whose layout differs from
   its site's type writes out of bounds. Identity validation catches that in
   development builds (see "Identity validation" in
-  [substrate.md](substrate.md)). Hardened builds only catch the part of it
-  that would run a cleanup on memory that holds something else.
+  [substrate.md](substrate.md)). Hardened builds catch every use whose field
+  type or size is wrong, but not two fields of the same type and size that
+  are swapped.
 - **The placement stream is positional too**, and it has already failed this
   way (a text leaf that read a garbage fragment count, under "Layout" in
   [roadmap.md](roadmap.md)).
@@ -223,22 +224,21 @@ the proposals below have to cover.
   every build (or the data is verified once, where it enters). A cheap check
   against wrong code that would otherwise corrupt memory stays on too, under
   `ALIA_HARDENED`, which is on by default and can be turned off when the core
-  is built. The substrate's are the first. For each block, they check that
-  its uses stay within its type's size, that an anchor's block has the type
-  that the traversal expects, and that the fields with cleanup functions are
-  where the type has them, with none skipped. Together, these keep a cleanup
-  from running on memory that holds something else. They don't check fields
-  without cleanup functions or sites (see "Identity validation" in
-  [substrate.md](substrate.md)). Existing assertions need sorting on that
-  basis. `alia_substrate_use_id` past a type's instance ID count is one that
-  is only asserted (see "Kernel" in [roadmap.md](roadmap.md)).
-- **A safe binding needs more of identity validation in release builds.**
-  The size, alignment and field type of each substrate use have to match, or
-  the binding hands out a reference of the wrong type, and the hardened
-  checks only cover the fields with cleanup functions. The site comparison
-  and the reporting don't have to be there. So the check should be designed
-  as two parts, with the always-on part as small as it can be (see "Open
-  questions").
+  is built. The substrate's are the first. Each use is checked against the
+  field type and size that its block's type records at its position, and an
+  anchor's block against the type that the traversal expects. Sites aren't
+  checked (see "Identity validation" in [substrate.md](substrate.md)).
+  Existing assertions need sorting on that basis.
+- **Identity validation is split into an always-on part and a part for
+  reporting.** A safe binding needs the field type and size of each
+  substrate use to match in release builds, or it hands out a reference of
+  the wrong type, and that's what the hardened checks compare. The site
+  comparison is only in development builds. Block types keep every field's
+  offset, size and type, so a use reads its offset from the type instead of
+  computing it. The comparison costs about 1.3 ns per use in the substrate
+  benchmark (5.96 ns against 4.67 ns without it), but a hardened use is still
+  faster than an unchecked one was before block types kept every field (see
+  "Identity validation" in [substrate.md](substrate.md)).
 
 ### Verifying data from outside the binary
 
@@ -306,14 +306,6 @@ the proposals below have to cover.
 
 ## Open questions
 
-- **Is the always-on part of identity validation that a safe binding needs
-  affordable?** The hardened checks need no extra memory, since every
-  build's block types already keep their cleanup fields. Checking every
-  field would need each field's type and size in each block type (not in
-  each block) and a comparison on each use. A binding might avoid it by
-  proving the type statically (e.g., a macro that ties each site to one
-  type), but it can't prove that control flow is annotated correctly, which
-  is what makes two sites share a position.
 - **Is the checked mode a build configuration or a switch on each system?** A
   configuration costs nothing when it's off. With block types (see
   [substrate.md](substrate.md)), it wouldn't change block layouts, since the
