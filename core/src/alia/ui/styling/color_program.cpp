@@ -622,7 +622,8 @@ alia_color_program_materialize(
         static constexpr alia_substrate_field_type field_type
             = {.alignment = alignof(alia_color_program_step),
                .cleanup = nullptr,
-               .name = "color program"};
+               .name = "color program",
+               .describe = nullptr};
         alia_substrate_use_result const usage
             = alia_substrate_use(ctx, &field_type, bytes, ALIA_SITE(nullptr));
         dst = static_cast<alia_color_program_step*>(usage.ptr);

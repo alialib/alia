@@ -1,6 +1,8 @@
 #include <alia/abi/base/object.h>
 #include <alia/abi/kernel/ids.h>
+#include <alia/abi/kernel/object.h>
 #include <alia/abi/kernel/signal.h>
+#include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/drawing/commands.h>
@@ -218,6 +220,7 @@ fake_draw_icon(
 }
 
 alia_text_engine_vtable const fake_text_engine_vtable = {
+    .name = "fake",
     .get_font_metrics = fake_get_font_metrics,
     .prepare_block = fake_prepare_block,
     .release_block = fake_release_block,
@@ -243,7 +246,123 @@ active_typeface(alia_ui_context* ctx)
     return font ? font->typeface.id : ALIA_TYPEFACE_ID_INVALID;
 }
 
+// Find the first field in `block` or its descendants whose type is named
+// `name`, and store its information in `out`. Return whether one was found.
+bool
+find_field(
+    alia_substrate_system const* system,
+    alia_substrate_block const* block,
+    char const* name,
+    alia_substrate_field_info* out)
+{
+    alia_substrate_block_info block_info;
+    alia_substrate_get_block_info(system, block, &block_info);
+    for (uint32_t i = 0; i != block_info.field_count; ++i)
+    {
+        alia_substrate_field_info field;
+        alia_substrate_get_field_info(system, block, i, &field);
+        if (field.type && field.type->name
+            && std::strcmp(field.type->name, name) == 0)
+        {
+            *out = field;
+            return true;
+        }
+        std::vector<alia_substrate_child_info> children(field.child_count);
+        uint32_t const count = alia_substrate_list_children(
+            system, block, i, 0, children.data(), field.child_count);
+        for (uint32_t j = 0; j != count; ++j)
+        {
+            if (children[j].block
+                && find_field(system, children[j].block, name, out))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// value that a describe function reported, with its name ("" for the
+// field's own value)
+struct reported_value
+{
+    std::string name;
+    alia_substrate_value value;
+    // the value's text, if it has any
+    std::string text;
+};
+
+// Collect what `field`'s describe function reports.
+std::vector<reported_value>
+describe(alia_substrate_field_info const& field)
+{
+    std::vector<reported_value> values;
+    alia_substrate_value_sink const sink{
+        .report =
+            [](void* user_data,
+               char const* name,
+               alia_substrate_value const* value) {
+                reported_value r{name ? name : "", *value, ""};
+                if (value->kind == ALIA_SUBSTRATE_VALUE_STRING
+                    || value->kind == ALIA_SUBSTRATE_VALUE_SYMBOL)
+                {
+                    r.text.assign(
+                        value->data.text.chars, value->data.text.length);
+                }
+                static_cast<std::vector<reported_value>*>(user_data)
+                    ->push_back(r);
+            },
+        .user_data = &values};
+    field.type->describe(field.value, &sink);
+    return values;
+}
+
 } // namespace
+
+TEST_CASE("text: a text's block handle describes its engine and block")
+{
+    fake_text_engine engine;
+    engine.base.vtable = &fake_text_engine_vtable;
+    engine.base.surface_kinds = alia_surface_kind_bit(ALIA_SURFACE_KIND_GPU);
+
+    text_test_rig rig([&](alia_ui_context* ctx) {
+        alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 0.f);
+        alia_text(
+            ctx,
+            0,
+            alia_text_input_signal_make(
+                "hello", ALIA_TEXT_LENGTH_NULL_TERMINATED, alia_id_view{}),
+            nullptr);
+        alia_layout_column_end(ctx);
+    });
+    alia_typeface_id const typeface
+        = alia_register_typeface(rig.ui, &engine.base, nullptr);
+    alia_ui_set_default_font(
+        rig.ui, ALIA_SURFACE_KIND_GPU, alia_font{typeface, 12.f});
+    alia_ui_system_update(rig.ui);
+
+    alia_substrate_system const* system
+        = alia_kernel_substrate(alia_ui_kernel(rig.ui));
+    alia_substrate_block const* root = alia_substrate_root_block(system);
+    REQUIRE(root);
+    alia_substrate_field_info field;
+    REQUIRE(find_field(system, root, "text_block_handle", &field));
+    REQUIRE(field.type->describe);
+
+    std::vector<reported_value> const values = describe(field);
+    REQUIRE(values.size() == 5u);
+    CHECK(values[0].name == "");
+    CHECK(values[0].value.kind == ALIA_SUBSTRATE_VALUE_SYMBOL);
+    CHECK(values[0].text == "fake");
+    CHECK(values[1].name == "font_size");
+    CHECK(values[1].value.data.f > 0.0);
+    CHECK(values[2].name == "length");
+    CHECK(values[2].value.data.u == 5u);
+    CHECK(values[3].name == "segments");
+    CHECK(values[3].value.data.i == 1);
+    CHECK(values[4].name == "value_id");
+    CHECK(!values[4].text.empty());
+}
 
 TEST_CASE("text: changing a typeface invalidates fonts and prepared text")
 {

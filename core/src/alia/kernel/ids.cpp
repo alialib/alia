@@ -1,6 +1,10 @@
 #include <alia/abi/kernel/ids.h>
 
+#include <algorithm>
+#include <cinttypes>
+#include <cstdarg>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 static alia_id_vtable const* alia_type_vtables[ALIA_MAX_ID_TYPES] = {nullptr};
@@ -442,4 +446,129 @@ alia_id_view_make_pair(
     alia_id_view id = {ALIA_ID_TYPE_PAIR, 0};
     id.payload.external_data = storage;
     return id;
+}
+
+namespace {
+
+// a buffer that a description is written into - It counts the length of the
+// whole description, even when the buffer is too small to hold it.
+struct id_formatter
+{
+    char* buffer;
+    size_t capacity;
+    size_t length;
+};
+
+void
+append(id_formatter& f, char const* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    size_t const offset = (std::min)(f.length, f.capacity);
+    int const n = std::vsnprintf(
+        f.capacity != 0 ? f.buffer + offset : nullptr,
+        f.capacity - offset,
+        format,
+        args);
+    va_end(args);
+    if (n > 0)
+        f.length += static_cast<size_t>(n);
+}
+
+void
+format_id(id_formatter& f, alia_id_view const& id)
+{
+    void const* const data = id_view_get_data(id);
+    switch (id.type_id)
+    {
+        case ALIA_ID_TYPE_NONE:
+            append(f, "none");
+            break;
+        case ALIA_ID_TYPE_UNIT:
+            append(f, "unit");
+            break;
+        // Numbers and pointers are prefixed with their types, since the
+        // same digits can come from different kinds of ID.
+        case ALIA_ID_TYPE_I32: {
+            int32_t value;
+            std::memcpy(&value, data, sizeof(value));
+            append(f, "i32 %" PRId32, value);
+            break;
+        }
+        case ALIA_ID_TYPE_U32: {
+            uint32_t value;
+            std::memcpy(&value, data, sizeof(value));
+            append(f, "u32 %" PRIu32, value);
+            break;
+        }
+        case ALIA_ID_TYPE_I64: {
+            int64_t value;
+            std::memcpy(&value, data, sizeof(value));
+            append(f, "i64 %" PRId64, value);
+            break;
+        }
+        case ALIA_ID_TYPE_U64: {
+            uint64_t value;
+            std::memcpy(&value, data, sizeof(value));
+            append(f, "u64 %" PRIu64, value);
+            break;
+        }
+        case ALIA_ID_TYPE_POINTER: {
+            // `%p` is spelled differently on each platform, so the address
+            // is printed as a hexadecimal number.
+            void const* value;
+            std::memcpy(&value, data, sizeof(value));
+            append(
+                f,
+                "ptr 0x%" PRIxMAX,
+                static_cast<uintmax_t>(reinterpret_cast<uintptr_t>(value)));
+            break;
+        }
+        case ALIA_ID_TYPE_BYTES: {
+            // Bytes are usually text, so they're shown as a string, with
+            // anything that isn't printable escaped.
+            auto const* bytes = static_cast<unsigned char const*>(data);
+            uint32_t const size = id_view_get_size(id);
+            append(f, "\"");
+            for (uint32_t i = 0; i != size; ++i)
+            {
+                unsigned char const c = bytes[i];
+                if (c == '"' || c == '\\')
+                    append(f, "\\%c", c);
+                else if (c >= 0x20 && c < 0x7f)
+                    append(f, "%c", c);
+                else
+                    append(f, "\\x%02x", c);
+            }
+            append(f, "\"");
+            break;
+        }
+        case ALIA_ID_TYPE_PAIR: {
+            auto const* pair = static_cast<alia_id_pair const*>(data);
+            append(f, "(");
+            format_id(f, pair->left);
+            append(f, ", ");
+            format_id(f, pair->right);
+            append(f, ")");
+            break;
+        }
+        default:
+            append(
+                f,
+                "<type %" PRIu32 ", %" PRIu32 " bytes>",
+                id.type_id,
+                id_view_get_size(id));
+            break;
+    }
+}
+
+} // namespace
+
+extern "C" size_t
+alia_id_view_format(alia_id_view id, char* buffer, size_t capacity)
+{
+    ALIA_ASSERT(buffer || capacity == 0);
+    id_formatter f{.buffer = buffer, .capacity = capacity, .length = 0};
+    format_id(f, id);
+    return f.length;
 }

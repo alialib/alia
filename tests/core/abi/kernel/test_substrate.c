@@ -126,7 +126,8 @@ test_object_cleanup(
 static alia_substrate_field_type const test_object_type
     = {.alignment = _Alignof(test_object),
        .cleanup = test_object_cleanup,
-       .name = "test_object"};
+       .name = "test_object",
+       .describe = NULL};
 
 // field type for raw memory that holds a test object
 static alia_substrate_field_type const test_object_memory_type
@@ -134,7 +135,7 @@ static alia_substrate_field_type const test_object_memory_type
 
 // field type for raw bytes whose size is given by each use
 static alia_substrate_field_type const bytes_type
-    = {.alignment = 16, .cleanup = NULL, .name = "bytes"};
+    = {.alignment = 16, .cleanup = NULL, .name = "bytes", .describe = NULL};
 
 // Use `size` raw bytes from the current block.
 static alia_substrate_use_result
@@ -2712,6 +2713,26 @@ test_substrate_lifecycle_outside_refresh_panics(void)
     substrate_fixture_destroy(&t);
 }
 
+static void
+run_walk_during_pass(substrate_fixture* t, void const* data)
+{
+    (void) data;
+    alia_substrate_root_block(alia_test_substrate_fixture_system(t->fixture));
+}
+
+static void
+test_substrate_walk_during_pass_panics(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+
+    TEST_CHECK(panics(&t, run_walk_during_pass, NULL));
+    TEST_CHECK(strstr(panic_message, "while a pass") != NULL);
+    TEST_MSG("message: %s", panic_message);
+
+    substrate_fixture_destroy(&t);
+}
+
 #endif
 
 void
@@ -2762,5 +2783,6 @@ substrate_tests(void)
     test_substrate_incomplete_traversal_panics();
     test_substrate_extra_field_panics();
     test_substrate_lifecycle_outside_refresh_panics();
+    test_substrate_walk_during_pass_panics();
 #endif
 }

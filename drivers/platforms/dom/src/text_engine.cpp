@@ -345,6 +345,7 @@ dom_draw_icon(
 }
 
 alia_text_engine_vtable const dom_text_engine_vtable = {
+    .name = "dom",
     .get_font_metrics = dom_get_font_metrics,
     .prepare_block = dom_prepare_block,
     .release_block = dom_release_block,

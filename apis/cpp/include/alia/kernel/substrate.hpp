@@ -98,10 +98,84 @@ object_cleanup(
     }
 }
 
+} // namespace detail
+
+// `reportable` values can be reported to a value sink directly: arithmetic
+// values and text.
+template<class T>
+concept reportable = std::is_arithmetic_v<T>
+                  || std::is_convertible_v<T const&, std::string_view>;
+
+// Report `value` to `sink`, named `name` (or null for the field's own value).
+template<reportable T>
+void
+report_value(
+    alia_substrate_value_sink const* sink, char const* name, T const& value)
+{
+    alia_substrate_value v;
+    if constexpr (std::is_same_v<T, bool>)
+    {
+        v.kind = ALIA_SUBSTRATE_VALUE_BOOL;
+        v.data.b = value;
+    }
+    else if constexpr (std::is_floating_point_v<T>)
+    {
+        v.kind = ALIA_SUBSTRATE_VALUE_FLOAT;
+        v.data.f = double(value);
+    }
+    else if constexpr (std::is_integral_v<T> && std::is_signed_v<T>)
+    {
+        v.kind = ALIA_SUBSTRATE_VALUE_INT;
+        v.data.i = int64_t(value);
+    }
+    else if constexpr (std::is_integral_v<T>)
+    {
+        v.kind = ALIA_SUBSTRATE_VALUE_UINT;
+        v.data.u = uint64_t(value);
+    }
+    else
+    {
+        std::string_view const text = value;
+        v.kind = ALIA_SUBSTRATE_VALUE_STRING;
+        v.data.text.chars = text.data();
+        v.data.text.length = text.size();
+    }
+    alia_substrate_report(sink, name, v);
+}
+
+// `self_describing` types can describe their values for development tooling.
+// `describe` reports the object's value to `sink` (as the field's own value,
+// with a null name), optionally followed by named details. It must handle
+// objects whose blocks have been deactivated.
+template<class T>
+concept self_describing = requires(
+    T const& t, alia_substrate_value_sink const* sink) { t.describe(sink); };
+
+// `describable` types are the ones that substrate fields can describe.
+template<class T>
+concept describable = reportable<T> || self_describing<T>;
+
+// Report `value` to `sink` as a field's own value (along with any details that
+// it reports).
+template<describable T>
+void
+describe_value(alia_substrate_value_sink const* sink, T const& value)
+{
+    if constexpr (self_describing<T>)
+        value.describe(sink);
+    else
+        report_value(sink, nullptr, value);
+}
+
+namespace detail {
+
 // storage for a regenerable cached value
 template<class T>
 struct cache_storage
 {
+    static constexpr alia_substrate_field_role substrate_role
+        = ALIA_SUBSTRATE_ROLE_CACHE;
+
     std::optional<T> value;
 
     void
@@ -109,12 +183,57 @@ struct cache_storage
     {
         value.reset();
     }
+
+    void
+    describe(alia_substrate_value_sink const* sink) const
+        requires describable<T>
+    {
+        if (value)
+            describe_value(sink, *value);
+        else
+            alia_substrate_report_symbol(sink, nullptr, "cleared");
+    }
 };
 
-// field type for raw memory that holds a `T`
+template<class T>
+void
+describe_field(void const* field, alia_substrate_value_sink const* sink)
+{
+    describe_value(sink, *static_cast<T const*>(field));
+}
+
+// Get the describe function for a field that holds a `T`, or null if `T`
+// can't be described.
+template<class T>
+constexpr alia_substrate_describe_fn
+field_describer()
+{
+    if constexpr (describable<T>)
+        return describe_field<T>;
+    else
+        return nullptr;
+}
+
+// field type for raw memory that holds a `T` - Raw memory isn't described,
+// since the caller might not have initialized it.
 template<class T>
 inline constexpr alia_substrate_field_type memory_field_type
-    = {.alignment = alignof(T), .cleanup = nullptr, .name = type_name<T>()};
+    = {.alignment = alignof(T),
+       .cleanup = nullptr,
+       .name = type_name<T>(),
+       .describe = nullptr};
+
+// Get the role of fields that hold a `T`. Types declare their roles with a
+// static `substrate_role` member.
+template<class T>
+constexpr alia_substrate_field_role
+field_role()
+{
+    if constexpr (requires { T::substrate_role; })
+        return T::substrate_role;
+    else
+        return ALIA_SUBSTRATE_ROLE_UNSPECIFIED;
+}
 
 // field type for a C++ object of type `T`, which is named `Named` (since the
 // object can be a wrapper around the type that the caller asked for)
@@ -122,7 +241,9 @@ template<class T, class Named = T>
 inline constexpr alia_substrate_field_type object_field_type
     = {.alignment = alignof(T),
        .cleanup = object_cleanup<T>,
-       .name = type_name<Named>()};
+       .name = type_name<Named>(),
+       .describe = field_describer<T>(),
+       .role = field_role<T>()};
 
 } // namespace detail
 

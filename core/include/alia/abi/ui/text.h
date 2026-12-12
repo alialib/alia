@@ -114,6 +114,9 @@ typedef struct alia_text_segment
 // the engine contract
 struct alia_text_engine_vtable
 {
+    // short name of the engine (e.g., "msdf"), which tools show, or null
+    char const* name;
+
     // Fill `out` with the typeface's metrics at `size`, in logical pixels
     // (geometry scale is not applied). Size is passed so engines that vary
     // metrics by size (e.g. optical sizing) can honor it; simpler engines just

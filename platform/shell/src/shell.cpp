@@ -1,10 +1,12 @@
 #include <alia/platform/shell.h>
 
 #include "pass_overlay.hpp"
+#include "substrate_dump.hpp"
 
 #include <alia/abi/base/geometry/vec2.h>
 #include <alia/abi/kernel/animation.h>
 #include <alia/abi/kernel/effect.h>
+#include <alia/abi/kernel/object.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
@@ -63,6 +65,10 @@ struct alia_shell
     bool pass_overlay_visible = false;
     // state of the pass log overlay
     alia::pass_overlay_state pass_overlay;
+    // whether a substrate dump was requested (with F9) - The dump is written
+    // at the end of the frame, since the substrate can only be walked between
+    // passes.
+    bool substrate_dump_requested = false;
 };
 
 namespace {
@@ -187,6 +193,31 @@ shell_handle_pass_overlay_key(alia_shell* shell, alia_ui_context* ctx)
 }
 
 void
+shell_handle_substrate_dump_key(alia_shell* shell, alia_ui_context* ctx)
+{
+    alia_key_info k;
+    if (!alia_input_detect_global_key_press(ctx, &k))
+        return;
+    if (!alia_key_info_has_logical(k) || k.logical != ALIA_KEY_F9
+        || k.mods != 0)
+    {
+        return;
+    }
+    // This is posted as an effect because component code doesn't change
+    // state during a pass (see "A pass is a shared borrow" in
+    // docs/design/memory_safety.md). Nothing reads the flag until
+    // `alia_shell_frame` writes the dump after the update, so a direct write
+    // would currently behave the same.
+    bool const requested = true;
+    alia_post_write(
+        alia_ctx_kernel(ctx),
+        &shell->substrate_dump_requested,
+        &requested,
+        sizeof(requested));
+    alia_input_acknowledge_key_event(ctx);
+}
+
+void
 shell_do_pass_overlay(alia_shell* shell, alia_ui_context* ctx)
 {
     alia::ui_context const ui_ctx{ctx};
@@ -262,6 +293,9 @@ shell_controller(void* user_data, alia_ui_context* ctx)
 
     if (shell->recorded_ui)
         shell_handle_pass_overlay_key(shell, ctx);
+
+    if (shell->config.substrate_dump == ALIA_SHELL_ON)
+        shell_handle_substrate_dump_key(shell, ctx);
 
     shell_advance_smooth_zoom(shell, ctx);
 
@@ -363,6 +397,11 @@ alia_shell_set_controller(
         shell->config.zoom = ALIA_SHELL_ZOOM_SMOOTH;
     if (shell->config.root_column == ALIA_SHELL_DEFAULT)
         shell->config.root_column = ALIA_SHELL_ON;
+    if (shell->config.substrate_dump == ALIA_SHELL_DEFAULT)
+    {
+        shell->config.substrate_dump
+            = ALIA_DEVELOPMENT ? ALIA_SHELL_ON : ALIA_SHELL_OFF;
+    }
     shell->pass_overlay_visible = config.show_pass_overlay;
 }
 
@@ -594,6 +633,14 @@ alia_shell_frame(alia_shell* shell, alia_ui_system* ui)
         alia_ui_mark_dirty(ui);
         alia_ui_system_update(ui);
         alia_shell_draw(ui);
+    }
+
+    if (shell->substrate_dump_requested)
+    {
+        shell->substrate_dump_requested = false;
+        alia::dump_substrate(
+            alia_kernel_substrate(alia_ui_kernel(ui)), stdout);
+        std::fflush(stdout);
     }
 }
 

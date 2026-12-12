@@ -8,6 +8,7 @@
 ALIA_EXTERN_C_BEGIN
 
 typedef struct alia_kernel alia_kernel;
+typedef struct alia_substrate_system alia_substrate_system;
 
 // size and alignment of `alia_kernel`
 alia_struct_spec
@@ -31,6 +32,11 @@ alia_kernel_mark_dirty(alia_kernel* kernel);
 // Get the instance ID pool owned by `kernel`.
 alia_instance_id_pool*
 alia_kernel_instance_ids(alia_kernel* kernel);
+
+// Get the substrate system owned by `kernel`. (Tools use this to walk it
+// between passes. See "WALKING" in `alia/abi/kernel/substrate.h`.)
+alia_substrate_system*
+alia_kernel_substrate(alia_kernel* kernel);
 
 // Mint a revision number that nothing else in `kernel` has been given.
 // Revisions are what value IDs are made from when a value is tracked by

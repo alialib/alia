@@ -81,7 +81,8 @@ alia_draw_target_use(alia_ui_context* ctx)
     static constexpr alia_substrate_field_type draw_target_slot_field
         = {.alignment = alignof(draw_target_slot),
            .cleanup = draw_target_slot_cleanup,
-           .name = "draw_target_slot"};
+           .name = "draw_target_slot",
+           .describe = nullptr};
     alia_substrate_use_result const result = alia_substrate_use(
         alia_ctx_kernel(ctx),
         &draw_target_slot_field,

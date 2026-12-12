@@ -579,6 +579,49 @@ test_custom_measure_capture_tail_larger_than_view_size(void)
     aligned_free_portable(mem);
 }
 
+// Check that `id` is formatted as `expected`.
+static void
+check_format(alia_id_view id, char const* expected)
+{
+    char buffer[64];
+    size_t const length = alia_id_view_format(id, buffer, sizeof(buffer));
+    TEST_CHECK(strcmp(buffer, expected) == 0);
+    TEST_MSG("formatted: %s, expected: %s", buffer, expected);
+    TEST_CHECK(length == strlen(expected));
+}
+
+static void
+test_format(void)
+{
+    check_format(alia_id_view_null(), "none");
+    check_format(alia_id_view_unit(), "unit");
+    check_format(alia_id_view_make_i32(-7), "i32 -7");
+    check_format(alia_id_view_make_u32(7u), "u32 7");
+    check_format(alia_id_view_make_i64(-8), "i64 -8");
+    check_format(alia_id_view_make_u64(12345u), "u64 12345");
+    check_format(alia_id_view_make_pointer((void*) 0x19cc), "ptr 0x19cc");
+    check_format(alia_id_view_make_bytes("row", 3), "\"row\"");
+    // Long strings are stored externally.
+    check_format(
+        alia_id_view_make_bytes("a longer \"name\"", 15),
+        "\"a longer \\\"name\\\"\"");
+    check_format(alia_id_view_make_bytes("\n", 1), "\"\\x0a\"");
+
+    alia_id_pair pair;
+    check_format(
+        alia_id_view_make_pair(
+            &pair, alia_id_view_make_i32(1), alia_id_view_make_bytes("x", 1)),
+        "(i32 1, \"x\")");
+
+    // A small buffer gets as much as fits, and the whole length is returned.
+    char small[4];
+    size_t const length
+        = alia_id_view_format(alia_id_view_make_u64(123456u), small, 4);
+    TEST_CHECK(length == 10);
+    TEST_CHECK(strcmp(small, "u64") == 0);
+    TEST_CHECK(alia_id_view_format(alia_id_view_make_u64(42u), NULL, 0) == 6);
+}
+
 void
 ids_tests(void)
 {
@@ -594,4 +637,5 @@ ids_tests(void)
     test_custom_type_and_release();
     test_custom_inline_constructor();
     test_custom_measure_capture_tail_larger_than_view_size();
+    test_format();
 }

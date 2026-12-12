@@ -446,7 +446,10 @@ anchor_cleanup(
 alia_substrate_field_type const anchor_field_type
     = {.alignment = alignof(alia_substrate_anchor),
        .cleanup = anchor_cleanup,
-       .name = "alia_substrate_anchor"};
+       .name = "alia_substrate_anchor",
+       .describe = nullptr,
+       .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
+       .doc = "holds the block of a conditional or other nested content"};
 
 // This is defined with the rest of the key code below.
 void
@@ -458,11 +461,32 @@ key_table_cleanup(
 alia_substrate_field_type const key_table_field_type
     = {.alignment = alignof(alia_substrate_key_table),
        .cleanup = key_table_cleanup,
-       .name = "alia_substrate_key_table"};
+       .name = "alia_substrate_key_table",
+       .describe = nullptr,
+       .role = ALIA_SUBSTRATE_ROLE_IDENTITY,
+       .doc = "holds the keys of keyed content (e.g., the items of a list)"};
 
 // Instance IDs are fields with no bytes.
 alia_substrate_field_type const id_field_type
-    = {.alignment = 1, .cleanup = nullptr, .name = "alia_instance_id"};
+    = {.alignment = 1,
+       .cleanup = nullptr,
+       .name = "alia_instance_id",
+       .describe = nullptr,
+       .role = ALIA_SUBSTRATE_ROLE_IDENTITY,
+       .doc = "identifies one part of the UI for as long as its block lives"};
+
+// Component markers are fields with no bytes. They're only recorded in
+// development builds.
+alia_substrate_field_type const component_begin_field_type
+    = {.alignment = 1,
+       .cleanup = nullptr,
+       .name = "component",
+       .describe = nullptr};
+alia_substrate_field_type const component_end_field_type
+    = {.alignment = 1,
+       .cleanup = nullptr,
+       .name = "end of component",
+       .describe = nullptr};
 
 // the first instance ID handed out to blocks that are being discovered - The
 // instance ID pool counts up from 1, so it never reaches this range.
@@ -705,7 +729,7 @@ same_field_type(
 {
     return a == b
         || (a->alignment == b->alignment && a->cleanup == b->cleanup
-            && same_string(a->name, b->name));
+            && a->describe == b->describe && same_string(a->name, b->name));
 }
 
 [[noreturn]] void
@@ -1352,6 +1376,53 @@ sweep_key_table(alia_substrate_key_table* table)
     }
 }
 
+// WALKING
+
+// Panic if `system` is being traversed, since it can only be walked between
+// passes.
+void
+check_walk_allowed(alia_substrate_system const* system)
+{
+    ALIA_ASSERT(system);
+#if ALIA_DEVELOPMENT
+    if (system->traversing)
+    {
+        alia_panic_info const info{
+            .reason = ALIA_PANIC_API_MISUSE,
+            .subsystem = "substrate",
+            .msg = "A substrate was walked while a pass was traversing it"};
+        alia_panic_now(&info);
+    }
+#endif
+}
+
+// Get the number of child blocks held by a field of type `type` whose value
+// is at `value`.
+uint32_t
+field_child_count(alia_substrate_field_type const* type, void const* value)
+{
+    if (type == &anchor_field_type)
+    {
+        return static_cast<alia_substrate_anchor const*>(value)->block
+                 ? 1u
+                 : 0u;
+    }
+    return 0;
+}
+
+// Get the kind of a field of type `type`.
+alia_substrate_field_kind
+field_kind(alia_substrate_field_type const* type)
+{
+    if (type == &id_field_type)
+        return ALIA_SUBSTRATE_FIELD_INSTANCE_ID;
+    if (type == &component_begin_field_type)
+        return ALIA_SUBSTRATE_FIELD_COMPONENT_BEGIN;
+    if (type == &component_end_field_type)
+        return ALIA_SUBSTRATE_FIELD_COMPONENT_END;
+    return ALIA_SUBSTRATE_FIELD_DATA;
+}
+
 } // namespace
 
 namespace alia {
@@ -1864,6 +1935,117 @@ alia_substrate_delete_key(alia_substrate_key_table* table, alia_id_view key)
     if (!entry)
         return;
     entry->flags |= ALIA_SUBSTRATE_KEY_EXPLICITLY_DELETED;
+}
+
+alia_substrate_block const*
+alia_substrate_root_block(alia_substrate_system const* system)
+{
+    check_walk_allowed(system);
+    return system->root_anchor.block;
+}
+
+void
+alia_substrate_get_block_info(
+    alia_substrate_system const* system,
+    alia_substrate_block const* block,
+    alia_substrate_block_info* info)
+{
+    check_walk_allowed(system);
+    ALIA_ASSERT(block && info);
+    alia_substrate_block_type const* type = block_type_of(block);
+    bool const complete = type->fields != nullptr;
+    *info = alia_substrate_block_info{
+        .type = type,
+        .site = type->site,
+        .ids = {.base = block->id_base, .count = type->identity_count},
+        .size = type->size,
+        .field_count = complete ? type->field_count : type->cleanup_count,
+        .active = !block_is_inactive(block),
+        .fields_complete = complete};
+}
+
+void
+alia_substrate_get_field_info(
+    alia_substrate_system const* system,
+    alia_substrate_block const* block,
+    uint32_t index,
+    alia_substrate_field_info* info)
+{
+    check_walk_allowed(system);
+    ALIA_ASSERT(block && info);
+    alia_substrate_block_type const* type = block_type_of(block);
+    auto const* const base = reinterpret_cast<std::uint8_t const*>(block);
+    if (type->fields)
+    {
+        ALIA_ASSERT(index < type->field_count);
+        alia_substrate_recorded_field const& field = type->fields[index];
+        alia_instance_id id = ALIA_INSTANCE_ID_NONE;
+        if (field.type == &id_field_type)
+        {
+            // An instance ID field's value is the next of the block's IDs, so
+            // its index is the number of ID fields before it.
+            uint32_t identity_index = 0;
+            for (uint32_t i = 0; i != index; ++i)
+            {
+                if (type->fields[i].type == &id_field_type)
+                    ++identity_index;
+            }
+            id = alia_instance_id_at(block->id_base, identity_index);
+        }
+        void const* const value = base + field.offset;
+        *info = alia_substrate_field_info{
+            .kind = field_kind(field.type),
+            .type = field.type,
+            .site = field.site,
+            .module = field.module,
+            .offset = field.offset,
+            .size = field.size,
+            .value = value,
+            .id = id,
+            .child_count = field_child_count(field.type, value)};
+    }
+    else
+    {
+        ALIA_ASSERT(index < type->cleanup_count);
+        alia_substrate_cleanup_field const& field = type->cleanups[index];
+        void const* const value = base + field.offset;
+        *info = alia_substrate_field_info{
+            .kind = field_kind(field.type),
+            .type = field.type,
+            .site = {},
+            .module = nullptr,
+            .offset = field.offset,
+            .size = 0,
+            .value = value,
+            .id = ALIA_INSTANCE_ID_NONE,
+            .child_count = field_child_count(field.type, value)};
+    }
+}
+
+uint32_t
+alia_substrate_list_children(
+    alia_substrate_system const* system,
+    alia_substrate_block const* block,
+    uint32_t field_index,
+    uint32_t first,
+    alia_substrate_child_info* children,
+    uint32_t capacity)
+{
+    alia_substrate_field_info field;
+    alia_substrate_get_field_info(system, block, field_index, &field);
+    if (first >= field.child_count || capacity == 0)
+        return 0;
+    ALIA_ASSERT(children);
+    if (field.type == &anchor_field_type)
+    {
+        children[0] = alia_substrate_child_info{
+            .block
+            = static_cast<alia_substrate_anchor const*>(field.value)->block,
+            .key = alia_id_view_null(),
+            .visited = true};
+        return 1;
+    }
+    return 0;
 }
 
 ALIA_EXTERN_C_END

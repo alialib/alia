@@ -169,7 +169,8 @@ alia_context_id_collapse_begin(alia_ui_context* ctx)
     static constexpr alia_substrate_field_type collapse_state_field
         = {.alignment = alignof(collapse_state),
            .cleanup = collapse_cleanup,
-           .name = "collapse_state"};
+           .name = "collapse_state",
+           .describe = nullptr};
     alia_substrate_use_result usage = alia_substrate_use(
         alia_ctx_kernel(ctx),
         &collapse_state_field,

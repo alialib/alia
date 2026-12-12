@@ -336,7 +336,8 @@ alia_palette_push(
     static constexpr alia_substrate_field_type palette_scope_record_field
         = {.alignment = alignof(palette_scope_record),
            .cleanup = palette_scope_record_cleanup,
-           .name = "palette_scope_record"};
+           .name = "palette_scope_record",
+           .describe = nullptr};
     alia_substrate_use_result const r = alia_substrate_use(
         alia_ctx_kernel(ctx),
         &palette_scope_record_field,
@@ -376,7 +377,8 @@ alia_palette_push_elevated(alia_ui_context* ctx, float delta_l)
     static constexpr alia_substrate_field_type elevated_palette_field
         = {.alignment = alignof(elevated_palette),
            .cleanup = elevated_palette_cleanup,
-           .name = "elevated_palette"};
+           .name = "elevated_palette",
+           .describe = nullptr};
     alia_substrate_use_result const r = alia_substrate_use(
         alia_ctx_kernel(ctx),
         &elevated_palette_field,

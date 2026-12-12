@@ -941,7 +941,8 @@ alia_style_override_use(alia_ui_context* ctx)
     static constexpr alia_substrate_field_type alia_style_override_record_field
         = {.alignment = alignof(alia_style_override_record),
            .cleanup = style_override_record_cleanup,
-           .name = "alia_style_override_record"};
+           .name = "alia_style_override_record",
+           .describe = nullptr};
     alia_substrate_use_result const r = alia_substrate_use(
         alia_ctx_kernel(ctx),
         &alia_style_override_record_field,

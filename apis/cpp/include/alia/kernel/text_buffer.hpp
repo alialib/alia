@@ -144,6 +144,18 @@ struct cached_text_storage
     char chars[Capacity];
 };
 
+// Report the text that `field` (a `Storage`) holds, and its revision.
+template<class Storage>
+void
+describe_cached_text(void const* field, alia_substrate_value_sink const* sink)
+{
+    auto const& storage = *static_cast<Storage const*>(field);
+    alia_substrate_report_string(
+        sink, nullptr, storage.buffer.chars, storage.buffer.length);
+    alia_substrate_report_uint(sink, "revision", storage.buffer.revision);
+    alia_substrate_report_bool(sink, "valid", storage.buffer.revision != 0);
+}
+
 // field type for the storage of a call site whose text is a function of
 // `Args` - Storage that doesn't need destruction has no cleanup function,
 // which is cheaper.
@@ -153,7 +165,12 @@ inline constexpr alia_substrate_field_type cached_text_field_type
        .cleanup = std::is_trivially_destructible_v<Storage>
                     ? nullptr
                     : object_cleanup<Storage>,
-       .name = type_name<text_cache<text_value_t<Args>...>>()};
+       .name = type_name<text_cache<text_value_t<Args>...>>(),
+       .describe = describe_cached_text<Storage>,
+       .role = ALIA_SUBSTRATE_ROLE_CACHE,
+       .doc
+       = "keeps text and what it was made from, so that the text is "
+         "only rewritten when an input changes"};
 
 // Use the storage for a call site whose text is a function of `Args`.
 template<class Storage, std::size_t Capacity, class... Args>

@@ -323,6 +323,42 @@ text_block_handle_cleanup(
     }
 }
 
+// Report the engine that prepared the block that `field` (a
+// `text_block_handle`) refers to, and what the block was prepared from.
+static void
+describe_text_block_handle(
+    void const* field, alia_substrate_value_sink const* sink)
+{
+    auto const* handle = static_cast<text_block_handle const*>(field);
+    // A handle whose text block hasn't been prepared yet (or was released
+    // when the handle's substrate block was deactivated) has no engine.
+    if (!handle->block || !handle->engine)
+    {
+        alia_substrate_report_symbol(sink, nullptr, "empty");
+        return;
+    }
+    char const* const engine_name = handle->engine->vtable->name;
+    alia_substrate_report_symbol(
+        sink, nullptr, engine_name ? engine_name : "(unnamed engine)");
+
+    alia_substrate_value size;
+    size.kind = ALIA_SUBSTRATE_VALUE_FLOAT;
+    size.data.f = handle->physical_size;
+    alia_substrate_report(sink, "font_size", size);
+
+    alia_substrate_report_uint(sink, "length", handle->text_length);
+
+    alia_substrate_report_int(
+        sink,
+        "segments",
+        handle->engine->vtable->segment_count(handle->engine, handle->block));
+
+    char id[64];
+    alia_id_view_format(
+        *alia_captured_id_as_view(&handle->value_id), id, sizeof(id));
+    alia_substrate_report_symbol(sink, "value_id", id);
+}
+
 } // namespace alia
 
 using namespace alia;
@@ -341,10 +377,18 @@ alia_text(
     alia_instance_id const id
         = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
 
-    static constexpr alia_substrate_field_type text_block_handle_field
-        = {.alignment = alignof(text_block_handle),
-           .cleanup = text_block_handle_cleanup,
-           .name = "text_block_handle"};
+    // The handle's role is CACHE, since the block it refers to can be
+    // prepared again.
+    static constexpr alia_substrate_field_type text_block_handle_field = {
+        .alignment = alignof(text_block_handle),
+        .cleanup = text_block_handle_cleanup,
+        .name = "text_block_handle",
+        .describe = describe_text_block_handle,
+        .role = ALIA_SUBSTRATE_ROLE_CACHE,
+        .doc
+        = "holds the engine's shaped text, so that it's only shaped again "
+          "when the text or its font changes - Its font_size is in physical "
+          "pixels."};
     alia_substrate_use_result const result = alia_substrate_use(
         alia_ctx_kernel(ctx),
         &text_block_handle_field,

@@ -205,6 +205,21 @@ vprintf_growable(
     buffer->revision = alia_kernel_mint_revision(alia_ctx_object(ctx));
 }
 
+// what the substrate fields that hold text buffers are for (for inspection)
+constexpr char const* text_buffer_doc
+    = "keeps text, so that its revision only changes when the text does";
+
+// Report the text that a text buffer holds, and its revision.
+void
+describe_text_buffer(void const* field, alia_substrate_value_sink const* sink)
+{
+    auto const* buffer = static_cast<alia_text_buffer const*>(field);
+    alia_substrate_report_string(
+        sink, nullptr, buffer->chars ? buffer->chars : "", buffer->length);
+    alia_substrate_report_uint(sink, "revision", buffer->revision);
+    alia_substrate_report_bool(sink, "valid", buffer->revision != 0);
+}
+
 } // namespace
 
 extern "C" {
@@ -228,7 +243,10 @@ alia_use_text_buffer(alia_kernel_context* ctx, uint32_t capacity)
     static constexpr alia_substrate_field_type field_type
         = {.alignment = alignof(alia_text_buffer),
            .cleanup = nullptr,
-           .name = "alia_text_buffer"};
+           .name = "alia_text_buffer",
+           .describe = describe_text_buffer,
+           .role = ALIA_SUBSTRATE_ROLE_CACHE,
+           .doc = text_buffer_doc};
     alia_substrate_use_result const usage = alia_substrate_use(
         ctx,
         &field_type,
@@ -251,7 +269,10 @@ alia_use_growable_text_buffer(alia_kernel_context* ctx)
     static constexpr alia_substrate_field_type alia_text_buffer_field
         = {.alignment = alignof(alia_text_buffer),
            .cleanup = growable_cleanup,
-           .name = "alia_text_buffer"};
+           .name = "alia_text_buffer",
+           .describe = describe_text_buffer,
+           .role = ALIA_SUBSTRATE_ROLE_CACHE,
+           .doc = text_buffer_doc};
     alia_substrate_use_result const usage = alia_substrate_use(
         ctx,
         &alia_text_buffer_field,

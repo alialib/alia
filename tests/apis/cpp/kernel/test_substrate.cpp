@@ -1,4 +1,5 @@
 #include <alia/kernel/macros.hpp>
+#include <alia/kernel/signals/state.hpp>
 #include <alia/kernel/substrate.hpp>
 
 #include <alia/impl/events.hpp>
@@ -609,9 +610,58 @@ struct named_thing
     int value = 0;
 };
 
+// Describe the field of type `type` that holds `value`, and return its own
+// value as text (or the first problem with what it reported).
+template<class T>
+std::string
+describe_with(alia_substrate_field_type const& type, T const& value)
+{
+    REQUIRE(type.describe);
+    std::string text = "(nothing reported)";
+    alia_substrate_value_sink const sink{
+        .report =
+            [](void* user_data,
+               char const* name,
+               alia_substrate_value const* v) {
+                auto& text = *static_cast<std::string*>(user_data);
+                if (name)
+                    return;
+                switch (v->kind)
+                {
+                    case ALIA_SUBSTRATE_VALUE_BOOL:
+                        text = v->data.b ? "true" : "false";
+                        break;
+                    case ALIA_SUBSTRATE_VALUE_INT:
+                        text = std::to_string(v->data.i);
+                        break;
+                    case ALIA_SUBSTRATE_VALUE_UINT:
+                        text = std::to_string(v->data.u);
+                        break;
+                    case ALIA_SUBSTRATE_VALUE_SYMBOL:
+                        text = "("
+                             + std::string(
+                                   v->data.text.chars, v->data.text.length)
+                             + ")";
+                        break;
+                    case ALIA_SUBSTRATE_VALUE_STRING:
+                        text = "\""
+                             + std::string(
+                                   v->data.text.chars, v->data.text.length)
+                             + "\"";
+                        break;
+                    default:
+                        text = "(unexpected kind)";
+                        break;
+                }
+            },
+        .user_data = &text};
+    type.describe(&value, &sink);
+    return text;
+}
+
 } // namespace
 
-TEST_CASE("C++ field types are named")
+TEST_CASE("C++ field types are named and described")
 {
     CHECK(std::string(type_name<int>()) == "int");
     // The keywords that some compilers add before class names are left out.
@@ -620,11 +670,30 @@ TEST_CASE("C++ field types are named")
         std::string(type_name<named_thing>()).find("struct")
         == std::string::npos);
 
-    CHECK(std::string(detail::object_field_type<int>.name) == "int");
+    // Objects of describable types are described.
+    auto const& int_type = detail::object_field_type<int>;
+    CHECK(std::string(int_type.name) == "int");
+    CHECK(describe_with(int_type, 42) == "42");
+    CHECK(describe_with(detail::object_field_type<bool>, true) == "true");
+    CHECK(detail::object_field_type<named_thing>.describe == nullptr);
+
+    // State describes its value, or that it has none.
+    auto const& state_type = detail::object_field_type<state_storage<int>>;
+    state_storage<int> state;
+    CHECK(describe_with(state_type, state) == "(empty)");
+    state.untracked_nonconst_ref() = 7;
+    CHECK(describe_with(state_type, state) == "7");
+    CHECK(state_type.role == ALIA_SUBSTRATE_ROLE_STATE);
+
     // A cache is named after what it holds.
-    CHECK(
-        std::string(
-            detail::object_field_type<detail::cache_storage<int>, int>.name)
-        == "int");
+    auto const& cache_type
+        = detail::object_field_type<detail::cache_storage<int>, int>;
+    CHECK(std::string(cache_type.name) == "int");
+    detail::cache_storage<int> cache;
+    CHECK(describe_with(cache_type, cache) == "(cleared)");
+    CHECK(cache_type.role == ALIA_SUBSTRATE_ROLE_CACHE);
+
+    // Raw memory is named but not described.
     CHECK(std::string(detail::memory_field_type<int>.name) == "int");
+    CHECK(detail::memory_field_type<int>.describe == nullptr);
 }

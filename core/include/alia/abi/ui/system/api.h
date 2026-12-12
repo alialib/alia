@@ -85,6 +85,11 @@ alia_ui_set_deactivation_log_capacity(alia_ui_system* ui, uint32_t capacity);
 void
 alia_ui_clear_caches(alia_ui_system* ui);
 
+// Get the kernel of `ui`, which owns its substrate and instance IDs. Note that
+// the kernel is owned by `ui` and lives as long as it does.
+alia_kernel*
+alia_ui_kernel(alia_ui_system* ui);
+
 // Get the style environment of `ui` (its palette, style variables and seeds).
 // Change it through `alia_ui_set_palette` and `alia_ui_set_style_var`. Note
 // that the environment is owned by `ui` and lives as long as it does.

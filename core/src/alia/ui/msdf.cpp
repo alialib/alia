@@ -413,6 +413,7 @@ msdf_engine_draw_icon(
 }
 
 alia_text_engine_vtable const msdf_text_engine_vtable = {
+    "msdf",
     msdf_engine_get_font_metrics,
     msdf_engine_prepare_block,
     msdf_engine_release_block,

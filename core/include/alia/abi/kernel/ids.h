@@ -207,6 +207,16 @@ ALIA_DEFINE_EQUALITY_OPERATOR(alia_id_view);
 uint32_t
 alia_id_view_hash(alia_id_view id);
 
+// Write a short, human-readable description of `id` into `buffer` (at most
+// `capacity` bytes, including the terminator). Return the length of the whole
+// description, which can be longer than what was written (as with
+// `snprintf`). Numbers and pointers are prefixed with their types (e.g.,
+// `u64 126` or `ptr 0x19cc`), strings are quoted, and pairs are parenthesized.
+// Custom ID types are described by their type and size, since their vtables
+// have no way to describe them.
+size_t
+alia_id_view_format(alia_id_view id, char* buffer, size_t capacity);
+
 // Total size and alignment for a single slab that can hold `root` once
 // captured (header `alia_captured_id` plus internal tail storage).
 alia_struct_spec

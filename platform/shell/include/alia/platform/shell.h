@@ -64,6 +64,12 @@ typedef struct alia_shell_config
     // root (inside any `surface_padding`), and the core only gives a single
     // root node the whole surface.
     alia_shell_setting root_column;
+    // whether F9 writes a text dump of the substrate to standard output - It's
+    // on by default in development builds. The shell acknowledges the key, so
+    // the app doesn't see it. The dump is written by `alia_shell_frame` after
+    // the UI is updated, since the substrate can only be walked between
+    // passes.
+    alia_shell_setting substrate_dump;
     // whether the app's content goes on a GPU surface that fills the root -
     // If the root surface is native (e.g., on the web DOM host), the shell
     // wraps the content in a GPU surface. Otherwise, the content is already

@@ -122,4 +122,11 @@ alia_kernel_instance_ids(alia_kernel* kernel)
     return &kernel->instance_ids;
 }
 
+alia_substrate_system*
+alia_kernel_substrate(alia_kernel* kernel)
+{
+    ALIA_ASSERT(kernel);
+    return &kernel->substrate;
+}
+
 } // extern "C"
