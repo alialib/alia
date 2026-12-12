@@ -95,9 +95,12 @@ Terms are in [glossary.md](glossary.md).
   The fields that every use reads come first. Measured with
   `alia_substrate_benchmarks`, trimming the state from 128 bytes cut a use
   in the tree scenario by about 8% and in the keyed scenarios by 5 to 11%.
-  (Moving identical code to another address changes these scenarios by up
-  to 9% on the machine that measured them, so gains that small are
-  uncertain.)
+  (Those were single builds of each side. Moving identical code to another
+  address changes these scenarios by several percent on the machine that
+  measured them, and by up to 49% at an unlucky placement, so gains that
+  small are uncertain. Comparisons now sample code and data layouts, and
+  that's how moving component markers out of the field list measured as
+  within 1.5% either way.)
   - *Rejected:* a stack of states with a pointer to the current one, which
     would make beginning a block nearly free. Every use would pay for
     another dependent load, and uses outnumber blocks by about ten to one in

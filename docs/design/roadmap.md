@@ -1426,15 +1426,26 @@ The inspector is described in [inspection.md](inspection.md).
   are deterministic on any runner), a service with dedicated machines (e.g.,
   Bencher or CodSpeed), or both. Results would live with the service, or on
   a `gh-pages` branch, not in the main tree. [cleanup] {discuss}
-- Make benchmark comparisons robust to code placement. On a Zen 2 machine,
-  moving byte-identical code to another offset within a 64-byte line changed
-  the substrate benchmark's steady-state scenarios by up to 9%, and padding
-  the block type (with no code change) changed block creation by 4%. A/A
-  runs of one executable don't show this, so a comparison of two builds can
-  report a change that only comes from layout. Options are instruction
-  counts (e.g., under Cachegrind, which would also serve the CI item above),
-  comparing several builds of each side with different code placement, or
-  both. [cleanup] {discuss}
+- Find out why some layouts make substrate uses much slower. On a Zen 2
+  machine, moving all of the code of one build by 48 bytes made the tree
+  scenario 49% slower (8.0 against 5.4 ns per use), and across ten shuffled
+  code layouts with random data layouts, its slowest runs were about 10%
+  slower than its median. Comparisons now sample layouts (see
+  `scripts/compare_benchmarks.py`), but an application gets whichever layout
+  its link produces. A profiler with hardware counters (e.g., AMD uProf)
+  should show whether it's the op cache, branch prediction or something
+  else, and whether the substrate's code can avoid it (e.g., by inlining the
+  use fast path into callers). [probe]
+- Let the benchmark variants reorder functions with internal linkage. The
+  MSVC linker's /ORDER only takes external names, so `use_field` and the
+  benchmark's own scenarios keep their relative order in every variant and
+  only move by its padding. A Linux build of the variants could cover them,
+  since lld's ELF symbol ordering (`--symbol-ordering-file`) takes local
+  symbols too. [cleanup]
+- Add instruction counts to the substrate benchmarks (e.g., under Cachegrind
+  in WSL or on Linux, with a mode that runs each scenario a fixed number of
+  times). They're deterministic, so they'd show small changes that wall time
+  can't, and they'd serve the CI item above. [cleanup]
 - Make the substrate test fixture's scratch arena fail cleanly when it's full.
   Its grow callback only asserts, so past 16 KB a release build would write
   beyond the buffer. It's also too small to discover a large tree, which is

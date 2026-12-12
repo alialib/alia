@@ -25,6 +25,15 @@
 //
 // Each scenario runs on its own substrate system, since the root block's type
 // is discovered from what the scenario does.
+//
+// Where the benchmark's code and data land in memory changes its speed by
+// several percent, so `scripts/compare_benchmarks.py` runs builds with
+// different code layouts (see `alia_substrate_benchmark_placements` in
+// CMakeLists.txt) and with different data layouts. For the latter, it sets
+// `ALIA_BENCHMARK_LAYOUT_SEED` to a positive number, which gives every
+// allocation that the harness makes a random amount of space before it and
+// runs the benchmarks with a random amount of the machine stack already in
+// use. Without it, the layout is left alone.
 
 #define ANKERL_NANOBENCH_IMPLEMENT
 #include "bench_common.hpp"
@@ -81,13 +90,55 @@ aligned_free_portable(void* p)
 #endif
 }
 
-// Allocate memory for the substrate (which the system heap provides).
+// seed for the random data layout (from `ALIA_BENCHMARK_LAYOUT_SEED`) - Zero
+// leaves the layout alone.
+uint32_t layout_seed = 0;
+
+// generator for the random data layout
+std::minstd_rand layout_random;
+
+// Allocate `size` bytes aligned to `align`. With a layout seed, put a random
+// number of aligned slots (from one to `slots`) before them, and store the
+// address of the underlying allocation just before the result.
+void*
+layout_alloc(size_t align, size_t size, size_t slots)
+{
+    if (layout_seed == 0)
+        return aligned_alloc_portable(align, size);
+    align = (std::max) (align, sizeof(void*));
+    size_t const offset = align * (1 + layout_random() % slots);
+    char* const base
+        = static_cast<char*>(aligned_alloc_portable(align, size + offset));
+    if (!base)
+        return nullptr;
+    char* const result = base + offset;
+    std::memcpy(result - sizeof(void*), &base, sizeof(void*));
+    return result;
+}
+
+// Free memory from `layout_alloc`.
+void
+layout_free(void* ptr)
+{
+    if (layout_seed == 0 || !ptr)
+    {
+        aligned_free_portable(ptr);
+        return;
+    }
+    void* base;
+    std::memcpy(&base, static_cast<char*>(ptr) - sizeof(void*), sizeof(void*));
+    aligned_free_portable(base);
+}
+
+// Allocate memory for the substrate (which the system heap provides). Each
+// allocation is moved by up to four slots, which keeps the blocks about as
+// close together as they'd otherwise be.
 void*
 block_alloc(void* user_data, size_t size, size_t alignment)
 {
     (void) user_data;
-    return aligned_alloc_portable(
-        (std::max) (alignment, size_t(ALIA_MIN_ALIGN)), size);
+    return layout_alloc(
+        (std::max) (alignment, size_t(ALIA_MIN_ALIGN)), size, 4);
 }
 
 void
@@ -96,7 +147,16 @@ block_free(void* user_data, void* ptr, size_t size, size_t alignment)
     (void) user_data;
     (void) size;
     (void) alignment;
-    aligned_free_portable(ptr);
+    layout_free(ptr);
+}
+
+// Allocate one of the harness's own buffers, which can be moved by up to
+// 4 KiB.
+void*
+buffer_alloc(size_t align, size_t size)
+{
+    return layout_alloc(
+        align, size, (std::max) (size_t(4096) / align, size_t(1)));
 }
 
 // Exit because the harness couldn't be set up.
@@ -147,13 +207,11 @@ struct substrate_harness
     substrate_harness()
     {
         alia_struct_spec const kernel_spec = alia_kernel_object_spec();
-        kernel_storage
-            = aligned_alloc_portable(kernel_spec.align, kernel_spec.size);
-        scratch_buffer
-            = aligned_alloc_portable(ALIA_MAX_ALIGN, scratch_capacity);
-        stack_buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, stack_capacity);
+        kernel_storage = buffer_alloc(kernel_spec.align, kernel_spec.size);
+        scratch_buffer = buffer_alloc(ALIA_MAX_ALIGN, scratch_capacity);
+        stack_buffer = buffer_alloc(ALIA_MAX_ALIGN, stack_capacity);
         context_scratch_buffer
-            = aligned_alloc_portable(ALIA_MAX_ALIGN, context_scratch_capacity);
+            = buffer_alloc(ALIA_MAX_ALIGN, context_scratch_capacity);
         if (!kernel_storage || !scratch_buffer || !stack_buffer
             || !context_scratch_buffer)
         {
@@ -181,10 +239,10 @@ struct substrate_harness
     {
         alia::substrate_system_destroy(system);
         alia_kernel_destroy(kernel);
-        aligned_free_portable(context_scratch_buffer);
-        aligned_free_portable(stack_buffer);
-        aligned_free_portable(scratch_buffer);
-        aligned_free_portable(kernel_storage);
+        layout_free(context_scratch_buffer);
+        layout_free(stack_buffer);
+        layout_free(scratch_buffer);
+        layout_free(kernel_storage);
     }
 
     substrate_harness(substrate_harness const&) = delete;
@@ -722,10 +780,9 @@ bench_discovery(ankerl::nanobench::Bench& bench)
     bench.epochs(epochs).epochIterations(epoch_iterations).warmup(warmup);
 }
 
-} // namespace
-
-int
-main(int argc, char** argv)
+// Run all of the benchmarks and report their results.
+ALIA_NEVER_INLINE int
+run_benchmarks(int argc, char** argv)
 {
     ankerl::nanobench::Bench bench = make_bench();
     bench.title("substrate").relative(false);
@@ -755,9 +812,11 @@ main(int argc, char** argv)
     bench_discovery(bench);
 
     std::printf(
-        "\nALIA_DEVELOPMENT=%d ALIA_HARDENED=%d\n",
+        "\nALIA_DEVELOPMENT=%d ALIA_HARDENED=%d "
+        "ALIA_BENCHMARK_LAYOUT_SEED=%u\n",
         int(ALIA_DEVELOPMENT),
-        int(ALIA_HARDENED));
+        int(ALIA_HARDENED),
+        unsigned(layout_seed));
     for (std::string const& line : shape_reports)
         std::printf("%s\n", line.c_str());
     std::printf("\n");
@@ -771,4 +830,27 @@ main(int argc, char** argv)
         bench.render(ankerl::nanobench::templates::json(), json_out);
     }
     return 0;
+}
+
+} // namespace
+
+int
+main(int argc, char** argv)
+{
+    if (char const* const seed = std::getenv("ALIA_BENCHMARK_LAYOUT_SEED"))
+        layout_seed = uint32_t(std::strtoul(seed, nullptr, 10));
+    if (layout_seed != 0)
+    {
+        layout_random.seed(layout_seed);
+        // Use up to 4 KiB of the stack before running the benchmarks. The
+        // pointer is volatile so that the space isn't optimized away.
+        size_t const depth = 16 * (1 + layout_random() % 256);
+#if defined(_MSC_VER)
+        void* volatile stack_offset = _alloca(depth);
+#else
+        void* volatile stack_offset = __builtin_alloca(depth);
+#endif
+        (void) stack_offset;
+    }
+    return run_benchmarks(argc, argv);
 }
