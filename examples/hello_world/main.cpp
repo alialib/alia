@@ -11,7 +11,7 @@ using namespace alia;
 void
 hello_world(ui_context ctx)
 {
-    text(ctx, "Hello, world!");
+    text(ctx, "Hello, World!");
 }
 
 int
@@ -19,6 +19,6 @@ main()
 {
     return run_app(
         hello_world,
-        {.title = "Hello, world!",
+        {.title = "Hello World",
          .window_state = alia_window_state_make(480, 240)});
 }

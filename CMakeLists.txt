@@ -201,6 +201,28 @@ if(ALIA_ENABLE_EXAMPLES)
     target_link_libraries(alia_hello_world_c PRIVATE
         alia_platform alia_font_assets)
 
+    # Each directory in sandboxes/blog with a main.cpp is the demo program for
+    # a blog post. It's built from the directory's C and C++ files as
+    # alia_blog_<directory> (with dashes in the name turned into underscores).
+    file(GLOB _alia_blog_mains CONFIGURE_DEPENDS
+        "${ALIA_SOURCE_DIR}/sandboxes/blog/*/main.cpp")
+    set(ALIA_BLOG_TARGETS)
+    foreach(_alia_blog_main ${_alia_blog_mains})
+        get_filename_component(_alia_blog_dir "${_alia_blog_main}" DIRECTORY)
+        get_filename_component(_alia_blog_name "${_alia_blog_dir}" NAME)
+        string(REPLACE "-" "_" _alia_blog_name "${_alia_blog_name}")
+        set(_alia_blog_target "alia_blog_${_alia_blog_name}")
+        file(GLOB _alia_blog_sources CONFIGURE_DEPENDS
+            "${_alia_blog_dir}/*.cpp" "${_alia_blog_dir}/*.c")
+        add_executable(${_alia_blog_target} ${_alia_blog_sources})
+        set_property(TARGET ${_alia_blog_target} PROPERTY C_STANDARD 11)
+        target_link_libraries(${_alia_blog_target} PRIVATE
+            alia_cpp alia_platform alia_font_assets)
+        target_include_directories(${_alia_blog_target} PRIVATE
+            ${ALIA_SOURCE_DIR}/sandboxes/blog)
+        list(APPEND ALIA_BLOG_TARGETS ${_alia_blog_target})
+    endforeach()
+
     add_executable(alia_layout_sandbox
         ${ALIA_SOURCE_DIR}/sandboxes/layout/main.cpp
         ${ALIA_DEMO_COMMON_SOURCES})
@@ -303,7 +325,9 @@ if(ALIA_ENABLE_EXAMPLES)
             FONT_ASSETS alia_widgets_sandbox_fonts)
         foreach(_alia_web_target
                 alia_hello_world alia_hello_world_c alia_layout_sandbox
-                alia_shaders_sandbox alia_surfaces_lab)
+                alia_shaders_sandbox
+                alia_surfaces_lab
+                ${ALIA_BLOG_TARGETS})
             alia_configure_web_app(${_alia_web_target})
         endforeach()
     endif()
