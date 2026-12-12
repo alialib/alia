@@ -1426,6 +1426,15 @@ The inspector is described in [inspection.md](inspection.md).
   are deterministic on any runner), a service with dedicated machines (e.g.,
   Bencher or CodSpeed), or both. Results would live with the service, or on
   a `gh-pages` branch, not in the main tree. [cleanup] {discuss}
+- Make benchmark comparisons robust to code placement. On a Zen 2 machine,
+  moving byte-identical code to another offset within a 64-byte line changed
+  the substrate benchmark's steady-state scenarios by up to 9%, and padding
+  the block type (with no code change) changed block creation by 4%. A/A
+  runs of one executable don't show this, so a comparison of two builds can
+  report a change that only comes from layout. Options are instruction
+  counts (e.g., under Cachegrind, which would also serve the CI item above),
+  comparing several builds of each side with different code placement, or
+  both. [cleanup] {discuss}
 - Make the substrate test fixture's scratch arena fail cleanly when it's full.
   Its grow callback only asserts, so past 16 KB a release build would write
   beyond the buffer. It's also too small to discover a large tree, which is

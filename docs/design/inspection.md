@@ -138,7 +138,8 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
 - **Release builds list every field, but without sites.** Their types keep
   each field's offset, size and field type, so the walk can still show what
   each byte range holds, but not where in the code it's used. Component
-  markers are only recorded in development builds.
+  markers are only recorded in development builds, but they aren't fields,
+  so every build lists the same fields.
 - **A key scope lists its children in the order of the last refresh**, followed
   by the entries that it didn't visit. Each child says whether it was visited
   (`visited`), which means that it isn't stale (see "Keyed blocks" in
@@ -210,12 +211,18 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
 
 - **Components mark themselves in the substrate.**
   `alia_substrate_begin_component` and `alia_substrate_end_component` (see
-  "COMPONENTS" in `alia/abi/kernel/substrate.h`) use zero-size fields where a
+  "COMPONENTS" in `alia/abi/kernel/substrate.h`) record markers where a
   component begins and ends, so a tool can nest the fields between them under
-  the component. Since they're fields, they follow the fields' rules:
-  discovery records them in the block type and development builds validate
-  them on every pass. They reach inactive blocks too. Outside development
-  builds, they compile to nothing.
+  the component. A block type keeps its markers in a list beside its fields,
+  and each marker records the index of the field that it comes before. They
+  follow the fields' rules: discovery records them in the block type and
+  development builds check every pass against them (including where they are
+  among the fields). The walk lists them separately
+  (`alia_substrate_get_marker_info`). They reach inactive blocks too.
+  Outside development builds, they compile to nothing.
+  - *Rejected:* markers as zero-size fields - Field indices then differed
+    between development and release builds, and so would anything numbered
+    by them (e.g., the planned instance ID of every field).
   - "Component" was chosen over "zone" (which sounds like memory) and "scope"
     (which key scopes already use).
   - *Rejected:* recording components only in traces of passes - That misses
@@ -224,7 +231,7 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   when a block ends with a component open or when a component ends that didn't
   begin in the block. A component can still contain control flow, since its
   blocks nest inside it. A component that's called in a loop has to begin
-  inside the loop's keyed block, and the field validation already catches one
+  inside the loop's keyed block, and the marker check already catches one
   that doesn't.
 - **A component has a module and a name.** The core marks its own components
   with the module "alia" (`ALIA_BEGIN_CORE_COMPONENT`). Application code is

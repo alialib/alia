@@ -71,9 +71,10 @@ Alia has its own box model, not CSS's, with four kinds of space:
   a tooltip) uses a detached layout tree, not a container (see "Detached
   layout and popups").
 - **Rows and columns are under the substrate contract**, as is any layout
-  container that marks itself as a component. A component's markers are
-  fields (see "Presenting the substrate" in [inspection.md](inspection.md)),
-  so each call has to happen at the same place in its block on every pass,
+  container that marks itself as a component. A component's markers follow
+  the fields' rules (see "Presenting the substrate" in
+  [inspection.md](inspection.md)), so each call has to happen at the same
+  place in its block on every pass,
   and plain C or C++ control flow that changes between passes can't choose
   between them (e.g., `if (wide) row else column` needs `ALIA_IF`).
   Development builds check this, and release builds don't, like every other

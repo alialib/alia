@@ -524,13 +524,14 @@ alia_substrate_end_block(alia_kernel_context* ctx);
 // Component functions can mark where they begin and end, so that tools can
 // show the code as a tree of components (see "Presenting the substrate" in
 // `docs/design/inspection.md`). A component's markers are recorded in the
-// current block's type, among its fields, so they follow the same rules as
-// fields: every traversal of the block has to reach the same markers in the
-// same order (e.g., a component that's called in a loop has to be inside the
-// loop's keyed blocks). A component has to end in the block that it began in.
+// current block's type, alongside its fields (but not as fields), and they
+// follow the same rules as fields: every traversal of the block has to reach
+// the same markers in the same order and at the same places among its fields
+// (e.g., a component that's called in a loop has to be inside the loop's
+// keyed blocks). A component has to end in the block that it began in.
 //
 // Markers are only recorded in development builds. In other builds, these
-// calls do nothing.
+// calls do nothing, and blocks have the same fields either way.
 
 // Begin a component. `module` names the library that the component belongs
 // to (e.g., "alia"), or it's null for application code. The site's label is
@@ -675,9 +676,11 @@ typedef struct alia_substrate_block_info
     alia_instance_id_range ids;
     // size of the block in bytes, including its header
     uint32_t size;
-    // number of fields in the block, including instance IDs (and component
-    // markers, in development builds)
+    // number of fields in the block, including instance IDs
     uint32_t field_count;
+    // number of component markers in the block (0 outside of development
+    // builds)
+    uint32_t marker_count;
     // whether the block is active
     bool active;
 } alia_substrate_block_info;
@@ -688,26 +691,16 @@ typedef enum alia_substrate_field_kind
     // memory that the block holds
     ALIA_SUBSTRATE_FIELD_DATA,
     // an instance ID (which takes up no bytes in the block)
-    ALIA_SUBSTRATE_FIELD_INSTANCE_ID,
-    // where a component begins (see "COMPONENTS" above)
-    ALIA_SUBSTRATE_FIELD_COMPONENT_BEGIN,
-    // where the most recent component that began and hasn't ended ends
-    ALIA_SUBSTRATE_FIELD_COMPONENT_END
+    ALIA_SUBSTRATE_FIELD_INSTANCE_ID
 } alia_substrate_field_kind;
 
-// a field of a block, as the walk reports it - Component markers are listed
-// as fields too, with no bytes.
+// a field of a block, as the walk reports it
 typedef struct alia_substrate_field_info
 {
     alia_substrate_field_kind kind;
     alia_substrate_field_type const* type;
-    // where the field is used (empty outside of development builds) - For a
-    // component's beginning, this is where the component marked itself, and
-    // its label is the component's name.
+    // where the field is used (empty outside of development builds)
     alia_substrate_site site;
-    // library that the component belongs to (for a component's beginning),
-    // or null
-    char const* module;
     // offset of the field within the block
     uint32_t offset;
     // size of the field in bytes
@@ -722,6 +715,31 @@ typedef struct alia_substrate_field_info
     // (including key tables).
     uint32_t child_count;
 } alia_substrate_field_info;
+
+// kinds of component markers
+typedef enum alia_substrate_marker_kind
+{
+    // where a component begins (see "COMPONENTS" above)
+    ALIA_SUBSTRATE_MARKER_COMPONENT_BEGIN,
+    // where the most recent component that began and hasn't ended ends
+    ALIA_SUBSTRATE_MARKER_COMPONENT_END
+} alia_substrate_marker_kind;
+
+// a component marker of a block, as the walk reports it
+typedef struct alia_substrate_marker_info
+{
+    alia_substrate_marker_kind kind;
+    // index of the field that the marker comes before (or the block's field
+    // count, if it comes after all of them) - Markers at the same place are
+    // listed in the order that they were reached.
+    uint32_t field_index;
+    // where the component marked its beginning, with the component's name as
+    // its label (empty for the end of a component)
+    alia_substrate_site site;
+    // library that the component belongs to (for a component's beginning),
+    // or null
+    char const* module;
+} alia_substrate_marker_info;
 
 // a child block of a field, as the walk reports it
 typedef struct alia_substrate_child_info
@@ -755,6 +773,15 @@ alia_substrate_get_field_info(
     alia_substrate_block const* block,
     uint32_t index,
     alia_substrate_field_info* info);
+
+// Get information about the component marker at `index` in `block`.
+// (Markers are listed in the order that they were reached.)
+void
+alia_substrate_get_marker_info(
+    alia_substrate_system const* system,
+    alia_substrate_block const* block,
+    uint32_t index,
+    alia_substrate_marker_info* info);
 
 // Fill `children` with up to `capacity` of the child blocks held by the field
 // at `field_index` in `block`, starting with child `first`, and return how

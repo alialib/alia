@@ -491,19 +491,6 @@ alia_substrate_field_type const id_field_type
        .role = ALIA_SUBSTRATE_ROLE_IDENTITY,
        .doc = "identifies one part of the UI for as long as its block lives"};
 
-// Component markers are fields with no bytes. They're only recorded in
-// development builds.
-alia_substrate_field_type const component_begin_field_type
-    = {.alignment = 1,
-       .cleanup = nullptr,
-       .name = "component",
-       .describe = nullptr};
-alia_substrate_field_type const component_end_field_type
-    = {.alignment = 1,
-       .cleanup = nullptr,
-       .name = "end of component",
-       .describe = nullptr};
-
 // the first instance ID handed out to blocks that are being discovered - The
 // instance ID pool counts up from 1, so it never reaches this range.
 constexpr uint64_t first_discovery_id = uint64_t(1) << 63;
@@ -512,22 +499,28 @@ constexpr uint64_t first_discovery_id = uint64_t(1) << 63;
 
 // Fill in the field arrays of `type` from `recorder`. `fields` must have room
 // for all of the recorder's fields and the entry that ends them, `cleanups`
-// must have room for its fields that need cleaning up, and `sites` (which can
-// be null) must have room for all of its fields.
+// must have room for its fields that need cleaning up, `sites` (which can be
+// null) must have room for all of its fields, and `markers` (which can be
+// null) must have room for all of its component markers.
 void
 fill_type_fields(
     alia_substrate_block_type* type,
     alia_substrate_type_recorder const* recorder,
     alia_substrate_field* fields,
     uint32_t* cleanups,
-    alia_substrate_field_site* sites)
+    alia_substrate_site* sites,
+    alia_substrate_marker* markers)
 {
     ALIA_ASSERT(fields && cleanups);
     type->field_count = recorder->field_count;
     type->fields = fields;
     type->cleanup_count = recorder->cleanup_count;
     type->cleanups = cleanups;
+#if ALIA_DEVELOPMENT
     type->field_sites = sites;
+#else
+    ALIA_ASSERT(!sites && !markers);
+#endif
     fields[recorder->field_count]
         = alia_substrate_field{.offset = 0, .size = 0, .type = nullptr};
     // The records are linked from last to first, so fill the arrays from the
@@ -545,6 +538,22 @@ fill_type_fields(
             cleanups[--cleanup_index] = field_index;
     }
     ALIA_ASSERT(field_index == 0 && cleanup_index == 0);
+#if ALIA_DEVELOPMENT
+    type->marker_count = markers ? recorder->marker_count : 0;
+    type->markers = markers;
+#endif
+    if (markers)
+    {
+        uint32_t marker_index = recorder->marker_count;
+        for (alia_substrate_marker_record const* record
+             = recorder->last_marker;
+             record;
+             record = record->prev)
+        {
+            markers[--marker_index] = record->marker;
+        }
+        ALIA_ASSERT(marker_index == 0);
+    }
     type->fields_recorded = true;
 }
 
@@ -562,14 +571,21 @@ create_discovered_type(
     bool const record_sites = ALIA_DEVELOPMENT != 0;
     size_t const fields_offset = alia::align_offset(
         sizeof(alia_substrate_block_type), alignof(alia_substrate_field));
+    bool const record_markers = record_sites && recorder->marker_count != 0;
     size_t const sites_offset = alia::align_offset(
         fields_offset
             + sizeof(alia_substrate_field) * (recorder->field_count + 1),
-        alignof(alia_substrate_field_site));
-    size_t const cleanups_offset = alia::align_offset(
+        alignof(alia_substrate_site));
+    size_t const markers_offset = alia::align_offset(
         sites_offset
             + (record_sites
-                   ? sizeof(alia_substrate_field_site) * recorder->field_count
+                   ? sizeof(alia_substrate_site) * recorder->field_count
+                   : 0),
+        alignof(alia_substrate_marker));
+    size_t const cleanups_offset = alia::align_offset(
+        markers_offset
+            + (record_markers
+                   ? sizeof(alia_substrate_marker) * recorder->marker_count
                    : 0),
         alignof(uint32_t));
     size_t const total
@@ -588,21 +604,30 @@ create_discovered_type(
         .identity_count = identity_count,
         .field_count = 0,
         .fields = nullptr,
-        .cleanup_count = 0,
         .cleanups = nullptr,
-        .field_sites = nullptr,
-        .site = record_sites ? site : alia_substrate_site{},
+        .cleanup_count = 0,
         .fields_recorded = false,
         .standalone = standalone,
-        .allocation_size = static_cast<uint32_t>(total)};
+        .allocation_size = static_cast<uint32_t>(total),
+#if ALIA_DEVELOPMENT
+        .field_sites = nullptr,
+        .marker_count = 0,
+        .markers = nullptr,
+        .site = site,
+#endif
+    };
+    (void) site;
     fill_type_fields(
         type,
         recorder,
         reinterpret_cast<alia_substrate_field*>(memory + fields_offset),
         reinterpret_cast<uint32_t*>(memory + cleanups_offset),
-        record_sites ? reinterpret_cast<alia_substrate_field_site*>(
-                           memory + sites_offset)
-                     : nullptr);
+        record_sites
+            ? reinterpret_cast<alia_substrate_site*>(memory + sites_offset)
+            : nullptr,
+        record_markers
+            ? reinterpret_cast<alia_substrate_marker*>(memory + markers_offset)
+            : nullptr);
     return type;
 }
 
@@ -620,15 +645,22 @@ attach_recorded_fields(
     auto* cleanups = static_cast<uint32_t*>(type_alloc(
         (std::max) (recorder->cleanup_count, 1u) * sizeof(uint32_t),
         alignof(uint32_t)));
-    alia_substrate_field_site* sites = nullptr;
+    alia_substrate_site* sites = nullptr;
+    alia_substrate_marker* markers = nullptr;
     if (record_sites)
     {
-        sites = static_cast<alia_substrate_field_site*>(type_alloc(
+        sites = static_cast<alia_substrate_site*>(type_alloc(
             (std::max) (recorder->field_count, 1u)
-                * sizeof(alia_substrate_field_site),
-            alignof(alia_substrate_field_site)));
+                * sizeof(alia_substrate_site),
+            alignof(alia_substrate_site)));
+        if (recorder->marker_count != 0)
+        {
+            markers = static_cast<alia_substrate_marker*>(type_alloc(
+                recorder->marker_count * sizeof(alia_substrate_marker),
+                alignof(alia_substrate_marker)));
+        }
     }
-    fill_type_fields(type, recorder, fields, cleanups, sites);
+    fill_type_fields(type, recorder, fields, cleanups, sites, markers);
 }
 
 alia_substrate_type_recorder*
@@ -644,6 +676,8 @@ new_recorder(alia_substrate_traversal& traversal)
         .last = nullptr,
         .field_count = 0,
         .cleanup_count = 0,
+        .last_marker = nullptr,
+        .marker_count = 0,
         .size = sizeof(alia_substrate_block),
         .align = alignof(alia_substrate_block),
         .slot = nullptr,
@@ -657,7 +691,7 @@ record_field(
     alia_substrate_traversal& traversal,
     alia_substrate_type_recorder* recorder,
     alia_substrate_field const& field,
-    alia_substrate_field_site const& site,
+    alia_substrate_site const& site,
     void* ptr)
 {
     auto* record = static_cast<alia_substrate_field_record*>(alia_arena_ptr(
@@ -674,6 +708,28 @@ record_field(
         ++recorder->cleanup_count;
 }
 
+#if ALIA_DEVELOPMENT
+
+void
+record_marker(
+    alia_substrate_traversal& traversal,
+    alia_substrate_type_recorder* recorder,
+    alia_substrate_marker const& marker)
+{
+    auto* record = static_cast<alia_substrate_marker_record*>(alia_arena_ptr(
+        &traversal.scratch,
+        alia_arena_alloc_aligned(
+            &traversal.scratch,
+            sizeof(alia_substrate_marker_record),
+            alignof(alia_substrate_marker_record))));
+    *record = alia_substrate_marker_record{
+        .marker = marker, .prev = recorder->last_marker};
+    recorder->last_marker = record;
+    ++recorder->marker_count;
+}
+
+#endif
+
 // Get the site where the block that `block` describes begins. (Sites are only
 // kept in development builds. Otherwise, it's empty.)
 alia_substrate_site
@@ -684,6 +740,19 @@ block_site(alia_substrate_block_traversal_state const& block)
 #else
     (void) block;
     return alia_substrate_site{};
+#endif
+}
+
+// Get where each field of `type` is used, or null if that wasn't recorded
+// (which it never is outside of development builds).
+alia_substrate_site const*
+type_field_sites(alia_substrate_block_type const* type)
+{
+#if ALIA_DEVELOPMENT
+    return type->field_sites;
+#else
+    (void) type;
+    return nullptr;
 #endif
 }
 
@@ -784,13 +853,10 @@ report_field_mismatch(
     if (block.fields[index].type)
     {
         alia_substrate_field const& field = block.fields[index];
-        alia_substrate_field_site const* const sites = block.type->field_sites;
+        alia_substrate_site const* const sites = type_field_sites(block.type);
         char recorded_site[256];
         if (sites)
-        {
-            format_site(
-                recorded_site, sizeof(recorded_site), sites[index].site);
-        }
+            format_site(recorded_site, sizeof(recorded_site), sites[index]);
         std::snprintf(
             recorded,
             sizeof(recorded),
@@ -884,8 +950,8 @@ validate_site(
     size_t size,
     alia_substrate_site const& site)
 {
-    alia_substrate_field_site const* const sites = block.type->field_sites;
-    if (sites && !same_site(sites[index].site, site))
+    alia_substrate_site const* const sites = block.type->field_sites;
+    if (sites && !same_site(sites[index], site))
     {
         report_field_mismatch(
             block,
@@ -897,18 +963,120 @@ validate_site(
     }
 }
 
+// Two component markers match if they're the same kind of marker at the same
+// place among the block's fields, and (for a beginning) if they're for the
+// same component.
+bool
+same_marker(alia_substrate_marker const& a, alia_substrate_marker const& b)
+{
+    return a.begin == b.begin && a.field_index == b.field_index
+        && same_site(a.site, b.site) && same_string(a.module, b.module);
+}
+
+// Format a description of `marker` into `buffer` (at most `capacity` bytes,
+// including the terminator).
+void
+format_marker(
+    char* buffer, size_t capacity, alia_substrate_marker const& marker)
+{
+    if (!marker.begin)
+    {
+        std::snprintf(
+            buffer,
+            capacity,
+            "the end of a component before field %u",
+            marker.field_index);
+        return;
+    }
+    char site[256];
+    format_site(site, sizeof(site), marker.site);
+    std::snprintf(
+        buffer,
+        capacity,
+        "the beginning of component %s%s%s at %s before field %u",
+        marker.module ? marker.module : "",
+        marker.module ? "/" : "",
+        marker.site.label ? marker.site.label : "(unnamed)",
+        site,
+        marker.field_index);
+}
+
+// Panic because the block that `block` describes reached `marker` where its
+// type has the marker at `index` (or no marker).
+[[noreturn]] void
+report_marker_mismatch(
+    alia_substrate_block_traversal_state const& block,
+    uint32_t index,
+    alia_substrate_marker const& marker)
+{
+    static char message[1024];
+    char formatted_block_site[256];
+    char used[384];
+    char recorded[384];
+    format_site(
+        formatted_block_site, sizeof(formatted_block_site), block_site(block));
+    format_marker(used, sizeof(used), marker);
+    if (index < block.type->marker_count)
+        format_marker(recorded, sizeof(recorded), block.type->markers[index]);
+    else
+        std::snprintf(recorded, sizeof(recorded), "no such marker");
+    std::snprintf(
+        message,
+        sizeof(message),
+        "A block's component markers don't match its type - In the block at "
+        "%s, marker %u was %s, but its type has %s.",
+        formatted_block_site,
+        index,
+        used,
+        recorded);
+    alia_panic_info const info{
+        .reason = ALIA_PANIC_API_MISUSE,
+        .subsystem = "substrate",
+        .msg = message};
+    alia_panic_now(&info);
+}
+
+// Reach a component marker in the current block: the beginning of a
+// component (at `site`, with `module`) if `begin` is set, or the end of the
+// current one. A block whose fields are being recorded records it. Otherwise,
+// it's checked against the block's type.
+void
+use_marker(
+    alia_substrate_traversal& traversal,
+    bool begin,
+    alia_substrate_site const& site,
+    char const* module)
+{
+    alia_substrate_block_traversal_state& block = traversal.block;
+    alia_substrate_marker const marker{
+        .field_index = block.field_index,
+        .begin = begin,
+        .site = site,
+        .module = module};
+    if (!block.fields)
+    {
+        record_marker(traversal, block.recorder, marker);
+        return;
+    }
+    uint32_t const index = block.marker_index++;
+    if (index >= block.type->marker_count
+        || !same_marker(block.type->markers[index], marker))
+    {
+        report_marker_mismatch(block, index, marker);
+    }
+}
+
 #endif
 
 // Use a field of type `type` and size `size` in a block whose fields are
 // being recorded, because the block is being discovered or because its type
-// only has its layout. A component's beginning also passes its module.
+// only has its layout.
 ALIA_NEVER_INLINE alia_substrate_use_result
 use_recording_field(
     alia_substrate_traversal& traversal,
     alia_substrate_field_type const* type,
     size_t size,
-    alia_substrate_site const& site,
-    char const* module)
+    alia_substrate_site const& site)
 {
     alia_substrate_block_traversal_state& block = traversal.block;
     alia_substrate_type_recorder* const recorder = block.recorder;
@@ -957,26 +1125,23 @@ use_recording_field(
             .offset = static_cast<uint32_t>(offset),
             .size = static_cast<uint32_t>(size),
             .type = type},
-        alia_substrate_field_site{.site = site, .module = module},
+        site,
         discovered);
     ++block.field_index;
     return {ptr, alia_substrate_block_traversal_mode(block.mode)};
 }
 
-// Use a field of type `type` and size `size` in the current block. A
-// component's beginning also passes its module.
+// Use a field of type `type` and size `size` in the current block.
 alia_substrate_use_result
 use_field(
     alia_substrate_traversal& traversal,
     alia_substrate_field_type const* type,
     size_t size,
-    alia_substrate_site const& site,
-    char const* module = nullptr)
+    alia_substrate_site const& site)
 {
     alia_substrate_block_traversal_state& block = traversal.block;
     if (!block.fields) [[unlikely]]
-        return use_recording_field(traversal, type, size, site, module);
-    (void) module;
+        return use_recording_field(traversal, type, size, site);
     uint32_t const index = block.field_index++;
 #if ALIA_DEVELOPMENT || ALIA_HARDENED
     // Each use has to match its field in the block's type. Otherwise, its
@@ -1028,6 +1193,7 @@ begin_block(
 #if ALIA_DEVELOPMENT
     block.site = site;
     block.component_depth = 0;
+    block.marker_index = 0;
 #else
     (void) site;
 #endif
@@ -1609,10 +1775,6 @@ field_kind(alia_substrate_field_type const* type)
 {
     if (type == &id_field_type)
         return ALIA_SUBSTRATE_FIELD_INSTANCE_ID;
-    if (type == &component_begin_field_type)
-        return ALIA_SUBSTRATE_FIELD_COMPONENT_BEGIN;
-    if (type == &component_end_field_type)
-        return ALIA_SUBSTRATE_FIELD_COMPONENT_END;
     return ALIA_SUBSTRATE_FIELD_DATA;
 }
 
@@ -1724,13 +1886,18 @@ substrate_create_block_type(size_t size, size_t align, uint32_t identity_count)
         .identity_count = identity_count,
         .field_count = 0,
         .fields = nullptr,
-        .cleanup_count = 0,
         .cleanups = nullptr,
-        .field_sites = nullptr,
-        .site = {},
+        .cleanup_count = 0,
         .fields_recorded = false,
         .standalone = false,
-        .allocation_size = sizeof(alia_substrate_block_type)};
+        .allocation_size = sizeof(alia_substrate_block_type),
+#if ALIA_DEVELOPMENT
+        .field_sites = nullptr,
+        .marker_count = 0,
+        .markers = nullptr,
+        .site = {},
+#endif
+    };
     return register_block_type(type);
 }
 
@@ -1804,7 +1971,7 @@ alia_substrate_begin_component(
 {
 #if ALIA_DEVELOPMENT
     auto& traversal = *alia_ctx_substrate(ctx);
-    use_field(traversal, &component_begin_field_type, 0, site, module);
+    use_marker(traversal, true, site, module);
     ++traversal.block.component_depth;
 #else
     (void) ctx;
@@ -1825,7 +1992,7 @@ alia_substrate_end_component(alia_kernel_context* ctx)
             "A component ended in a block that it didn't begin in");
     }
     --traversal.block.component_depth;
-    use_field(traversal, &component_end_field_type, 0, alia_substrate_site{});
+    use_marker(traversal, false, alia_substrate_site{}, nullptr);
 #else
     (void) ctx;
 #endif
@@ -1962,6 +2129,12 @@ alia_substrate_end_block(alia_kernel_context* ctx)
     {
         report_block_misuse(
             block, "A component that began in a block didn't end in it");
+    }
+    if (block.fields && block.marker_index != block.type->marker_count)
+    {
+        report_block_misuse(
+            block,
+            "A block's traversal didn't reach all of its component markers");
     }
 #endif
     switch (block.mode)
@@ -2189,10 +2362,19 @@ alia_substrate_get_block_info(
     alia_substrate_block_type const* type = block_type_of(block);
     *info = alia_substrate_block_info{
         .type = type,
+#if ALIA_DEVELOPMENT
         .site = type->site,
+#else
+        .site = {},
+#endif
         .ids = {.base = block->id_base, .count = type->identity_count},
         .size = type->size,
         .field_count = type->fields_recorded ? type->field_count : 0,
+#if ALIA_DEVELOPMENT
+        .marker_count = type->marker_count,
+#else
+        .marker_count = 0,
+#endif
         .active = !block_is_inactive(block)};
 }
 
@@ -2222,19 +2404,46 @@ alia_substrate_get_field_info(
         }
         id = alia_instance_id_at(block->id_base, identity_index);
     }
-    alia_substrate_field_site const* const site
-        = type->field_sites ? &type->field_sites[index] : nullptr;
+    alia_substrate_site const* const site
+        = type_field_sites(type) ? &type_field_sites(type)[index] : nullptr;
     void const* const value = base + field.offset;
     *info = alia_substrate_field_info{
         .kind = field_kind(field.type),
         .type = field.type,
-        .site = site ? site->site : alia_substrate_site{},
-        .module = site ? site->module : nullptr,
+        .site = site ? *site : alia_substrate_site{},
         .offset = field.offset,
         .size = field.size,
         .value = value,
         .id = id,
         .child_count = field_child_count(field.type, value)};
+}
+
+void
+alia_substrate_get_marker_info(
+    alia_substrate_system const* system,
+    alia_substrate_block const* block,
+    uint32_t index,
+    alia_substrate_marker_info* info)
+{
+    check_walk_allowed(system);
+    ALIA_ASSERT(block && info);
+#if ALIA_DEVELOPMENT
+    alia_substrate_block_type const* type = block_type_of(block);
+    ALIA_ASSERT(index < type->marker_count);
+    alia_substrate_marker const& marker = type->markers[index];
+    *info = alia_substrate_marker_info{
+        .kind = marker.begin ? ALIA_SUBSTRATE_MARKER_COMPONENT_BEGIN
+                             : ALIA_SUBSTRATE_MARKER_COMPONENT_END,
+        .field_index = marker.field_index,
+        .site = marker.site,
+        .module = marker.module};
+#else
+    // Markers are only recorded in development builds, so every block's
+    // marker count is 0.
+    (void) index;
+    (void) info;
+    ALIA_ASSERT(false);
+#endif
 }
 
 uint32_t

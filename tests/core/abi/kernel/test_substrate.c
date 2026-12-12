@@ -3650,7 +3650,13 @@ typedef enum component_pass
     COMPONENT_NOT_ENDED,
     // A component ends twice, so its second end has no beginning in the
     // block.
-    COMPONENT_ENDED_TWICE
+    COMPONENT_ENDED_TWICE,
+    // The ID is used without the component.
+    COMPONENT_SKIPPED,
+    // A component with another name begins around the ID.
+    COMPONENT_RENAMED,
+    // The component ends before the ID rather than after it.
+    COMPONENT_ENDED_EARLY
 } component_pass;
 
 static alia_substrate_block_type_slot component_slot = {0};
@@ -3665,10 +3671,18 @@ run_component_pass(substrate_fixture* t, void const* data)
         alia_test_substrate_fixture_root_anchor(t->fixture),
         &component_slot,
         NO_SITE);
-    alia_substrate_begin_component(kernel, "lib", ALIA_SITE("widget"));
-    (void) alia_substrate_use_id(kernel, NO_SITE);
-    if (pass != COMPONENT_NOT_ENDED)
+    if (pass == COMPONENT_RENAMED)
+        alia_substrate_begin_component(kernel, "lib", ALIA_SITE("gadget"));
+    else if (pass != COMPONENT_SKIPPED)
+        alia_substrate_begin_component(kernel, "lib", ALIA_SITE("widget"));
+    if (pass == COMPONENT_ENDED_EARLY)
         alia_substrate_end_component(kernel);
+    (void) alia_substrate_use_id(kernel, NO_SITE);
+    if (pass != COMPONENT_NOT_ENDED && pass != COMPONENT_SKIPPED
+        && pass != COMPONENT_ENDED_EARLY)
+    {
+        alia_substrate_end_component(kernel);
+    }
     if (pass == COMPONENT_ENDED_TWICE)
         alia_substrate_end_component(kernel);
     alia_substrate_end_block(kernel);
@@ -3691,22 +3705,26 @@ test_substrate_components(void)
     TEST_CHECK(!panics(&t, run_component_pass, &balanced));
     alia_test_substrate_fixture_finish_traversal(t.fixture);
 
-    // The walk lists the markers around the ID.
+    // The walk lists the markers around the ID, which is the block's only
+    // field.
     alia_substrate_block const* root = alia_substrate_root_block(system);
     TEST_ASSERT(root != NULL);
     alia_substrate_block_info info;
     alia_substrate_get_block_info(system, root, &info);
-    TEST_CHECK(info.field_count == 3u);
+    TEST_CHECK(info.field_count == 1u);
+    TEST_CHECK(info.marker_count == 2u);
     alia_substrate_field_info field;
     alia_substrate_get_field_info(system, root, 0, &field);
-    TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_COMPONENT_BEGIN);
-    TEST_CHECK(field.module && strcmp(field.module, "lib") == 0);
-    TEST_CHECK(field.site.label && strcmp(field.site.label, "widget") == 0);
-    TEST_CHECK(field.size == 0u);
-    alia_substrate_get_field_info(system, root, 1, &field);
     TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_INSTANCE_ID);
-    alia_substrate_get_field_info(system, root, 2, &field);
-    TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_COMPONENT_END);
+    alia_substrate_marker_info marker;
+    alia_substrate_get_marker_info(system, root, 0, &marker);
+    TEST_CHECK(marker.kind == ALIA_SUBSTRATE_MARKER_COMPONENT_BEGIN);
+    TEST_CHECK(marker.field_index == 0u);
+    TEST_CHECK(marker.module && strcmp(marker.module, "lib") == 0);
+    TEST_CHECK(marker.site.label && strcmp(marker.site.label, "widget") == 0);
+    alia_substrate_get_marker_info(system, root, 1, &marker);
+    TEST_CHECK(marker.kind == ALIA_SUBSTRATE_MARKER_COMPONENT_END);
+    TEST_CHECK(marker.field_index == 1u);
 
     // A component has to end in the block that it began in.
     component_pass const not_ended = COMPONENT_NOT_ENDED;
@@ -3716,6 +3734,28 @@ test_substrate_components(void)
     component_pass const ended_twice = COMPONENT_ENDED_TWICE;
     TEST_CHECK(panics(&t, run_component_pass, &ended_twice));
     TEST_CHECK(strstr(panic_message, "didn't begin in") != NULL);
+    TEST_MSG("message: %s", panic_message);
+
+    // Markers are checked against the type like fields are, including where
+    // they are among the fields.
+    component_pass const skipped = COMPONENT_SKIPPED;
+    TEST_CHECK(panics(&t, run_component_pass, &skipped));
+    TEST_CHECK(
+        strstr(panic_message, "didn't reach all of its component markers")
+        != NULL);
+    TEST_MSG("message: %s", panic_message);
+    component_pass const renamed = COMPONENT_RENAMED;
+    TEST_CHECK(panics(&t, run_component_pass, &renamed));
+    TEST_CHECK(
+        strstr(panic_message, "component markers don't match its type")
+        != NULL);
+    TEST_CHECK(strstr(panic_message, "lib/gadget") != NULL);
+    TEST_MSG("message: %s", panic_message);
+    component_pass const ended_early = COMPONENT_ENDED_EARLY;
+    TEST_CHECK(panics(&t, run_component_pass, &ended_early));
+    TEST_CHECK(
+        strstr(panic_message, "component markers don't match its type")
+        != NULL);
     TEST_MSG("message: %s", panic_message);
 
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);

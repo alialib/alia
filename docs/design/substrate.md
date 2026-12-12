@@ -38,8 +38,12 @@ Terms are in [glossary.md](glossary.md).
   describes its instances. It holds the size, alignment and instance ID
   count, the list of all its fields (each one's offset, size and field type)
   and the indices of the fields that need cleanup (run in reverse order). In
-  development builds, it also holds the block's own site and the site of each
-  field. Blocks are its instances, and each block has a value in each field.
+  development builds, it also holds the block's own site, the site of each
+  field and its component markers (see "Presenting the substrate" in
+  [inspection.md](inspection.md)). Those are always empty in other builds,
+  so they're only kept in development builds, which leaves a release type
+  at 48 bytes. Blocks are its instances, and each block has a value in each
+  field.
   Block types also give the inspector a description of every block (see
   "Walking the substrate" in [inspection.md](inspection.md)).
 - **Block types live in one table for the whole process**, since a type is a
@@ -91,6 +95,9 @@ Terms are in [glossary.md](glossary.md).
   The fields that every use reads come first. Measured with
   `alia_substrate_benchmarks`, trimming the state from 128 bytes cut a use
   in the tree scenario by about 8% and in the keyed scenarios by 5 to 11%.
+  (Moving identical code to another address changes these scenarios by up
+  to 9% on the machine that measured them, so gains that small are
+  uncertain.)
   - *Rejected:* a stack of states with a pointer to the current one, which
     would make beginning a block nearly free. Every use would pay for
     another dependent load, and uses outnumber blocks by about ten to one in

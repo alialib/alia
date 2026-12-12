@@ -149,6 +149,26 @@ dump_children(
     }
 }
 
+// Dump the beginning of the component that `marker` describes.
+void
+dump_component(
+    std::FILE* out, alia_substrate_marker_info const& marker, int depth)
+{
+    print_indent(out, depth);
+    std::fprintf(
+        out,
+        "component %s%s%s",
+        marker.module ? marker.module : "",
+        marker.module ? "/" : "",
+        marker.site.label ? marker.site.label : "(unnamed)");
+    if (marker.site.file)
+    {
+        std::fprintf(
+            out, " at %s:%u", file_name(marker.site.file), marker.site.line);
+    }
+    std::fprintf(out, "\n");
+}
+
 // Dump the field at `index` in `block` (and its children).
 void
 dump_field(
@@ -163,22 +183,6 @@ dump_field(
     alia_substrate_get_field_info(system, block, index, &field);
 
     print_indent(out, depth);
-    if (field.kind == ALIA_SUBSTRATE_FIELD_COMPONENT_BEGIN)
-    {
-        std::fprintf(
-            out,
-            "component %s%s%s",
-            field.module ? field.module : "",
-            field.module ? "/" : "",
-            field.site.label ? field.site.label : "(unnamed)");
-        if (field.site.file)
-        {
-            std::fprintf(
-                out, " at %s:%u", file_name(field.site.file), field.site.line);
-        }
-        std::fprintf(out, "\n");
-        return;
-    }
     std::fprintf(
         out,
         "+%u %s",
@@ -242,20 +246,29 @@ dump_block(
         std::fprintf(out, " (inactive)");
     std::fprintf(out, "\n");
 
-    // Fields are indented under the components that they're in.
+    // Fields are indented under the components that they're in. Each
+    // component marker comes before the field at its index, so the markers
+    // are dumped as the fields reach them.
     int components = 0;
-    for (uint32_t i = 0; i != info.field_count; ++i)
+    uint32_t marker = 0;
+    for (uint32_t i = 0; i <= info.field_count; ++i)
     {
-        alia_substrate_field_info field;
-        alia_substrate_get_field_info(system, block, i, &field);
-        if (field.kind == ALIA_SUBSTRATE_FIELD_COMPONENT_END)
+        for (; marker != info.marker_count; ++marker)
         {
-            --components;
-            continue;
-        }
-        dump_field(out, system, block, i, depth + 1 + components, totals);
-        if (field.kind == ALIA_SUBSTRATE_FIELD_COMPONENT_BEGIN)
+            alia_substrate_marker_info m;
+            alia_substrate_get_marker_info(system, block, marker, &m);
+            if (m.field_index != i)
+                break;
+            if (m.kind == ALIA_SUBSTRATE_MARKER_COMPONENT_END)
+            {
+                --components;
+                continue;
+            }
+            dump_component(out, m, depth + 1 + components);
             ++components;
+        }
+        if (i != info.field_count)
+            dump_field(out, system, block, i, depth + 1 + components, totals);
     }
 }
 

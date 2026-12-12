@@ -612,34 +612,47 @@ resolve_block(
     // the bottom, and each open component is above it.
     std::vector<node*> open = {&block_node};
 
-    for (uint32_t i = 0; i != info.field_count; ++i)
+    // Each component marker comes before the field at its index, so the
+    // markers are applied as the fields reach them.
+    uint32_t marker = 0;
+    for (uint32_t i = 0; i <= info.field_count; ++i)
     {
+        for (; marker != info.marker_count; ++marker)
+        {
+            alia_substrate_marker_info m;
+            alia_substrate_get_marker_info(system, block, marker, &m);
+            if (m.field_index != i)
+                break;
+            if (m.kind == ALIA_SUBSTRATE_MARKER_COMPONENT_END)
+            {
+                // The substrate checks that markers balance within a block,
+                // but a walk shouldn't depend on that.
+                if (open.size() > 1)
+                    open.pop_back();
+                continue;
+            }
+            node c;
+            // Markers are keyed past the block's fields, so their keys don't
+            // collide with the fields' keys.
+            c.key = row_key{
+                .block = reinterpret_cast<uintptr_t>(block),
+                .field = info.field_count + marker};
+            c.kind = node_kind::marked_component;
+            c.name = m.site.label ? m.site.label : "(unnamed)";
+            c.module = m.module ? m.module : "";
+            node& parent = *open.back();
+            parent.children.push_back(std::move(c));
+            open.push_back(&parent.children.back());
+        }
+        if (i == info.field_count)
+            break;
+
         alia_substrate_field_info field;
         alia_substrate_get_field_info(system, block, i, &field);
-
-        if (field.kind == ALIA_SUBSTRATE_FIELD_COMPONENT_END)
-        {
-            // The substrate checks that markers balance within a block, but
-            // a walk shouldn't depend on that.
-            if (open.size() > 1)
-                open.pop_back();
-            continue;
-        }
 
         node n;
         n.key
             = row_key{.block = reinterpret_cast<uintptr_t>(block), .field = i};
-        if (field.kind == ALIA_SUBSTRATE_FIELD_COMPONENT_BEGIN)
-        {
-            n.kind = node_kind::marked_component;
-            n.name = field.site.label ? field.site.label : "(unnamed)";
-            n.module = field.module ? field.module : "";
-            node& parent = *open.back();
-            parent.children.push_back(std::move(n));
-            open.push_back(&parent.children.back());
-            continue;
-        }
-
         n.kind = node_kind::field;
         n.name = field.site.label ? field.site.label : "";
         n.type = format_type_name(field.type->name);
