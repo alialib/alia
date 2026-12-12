@@ -5,7 +5,7 @@ a similar C++ API layered on top of a core C ABI (with a C++ implementation).
 
 Unported C++ still lives in `legacy/`. It is not part of the build. Use it as
 a model for behavior and C++ API direction. When porting a file, move it
-(`git mv`) into the new tree so `legacy/` shrinks. Do not add features there
+into the new tree so `legacy/` shrinks. Do not add features there
 or try to keep the old tree compiling.
 
 The intention is that the new C ABI (and its C++ implementation) will focus
@@ -60,7 +60,7 @@ quality:
   standards. Discuss design decisions rather than making them.
 - **monitored** - AI-driven, with a human watching the direction and
   checking the results
-- **delegated** - AI-maintained, according to contraints and specifications -
+- **delegated** - AI-maintained, according to constraints and specifications -
   This never extends to changing an interface in a higher tier (e.g., a core
   API that a driver uses). Raise the need for such a change instead.
 - **vibe** - You have free rein here. It is an experimental probe. You are free
@@ -69,8 +69,11 @@ quality:
   tier. Your primary focus is on producing visible results (demos) and
   reporting findings that are relevant to the design of the main library.
 
+This file is owned, like anything else that "Source Layout" doesn't
+mention.
+
 `legacy/` doesn't have a tier, but you are encouraged to suggest
-deletions/moves where they are appopriate.
+deletions/moves where they are appropriate.
 
 # Build Environment and Execution
 
@@ -151,13 +154,5 @@ non-read-only Git activity is called for on your part, please make the request
 very explicit and obvious. Even then, the work should still be on the local
 repo. NEVER PUSH!
 
-The one standing exception is moving files, so that moves show up as renames:
-
-- If you move a file and also edit it, use `git mv`. The rename is staged and
-  your edits aren't, so they can be reviewed separately.
-- If you move a file without editing it, use a plain move followed by
-  `git add -N <new path>`. This records the new path without staging any
-  content, so `git status` shows an unstaged rename. (It also works for files
-  that already have staged changes, which stay staged under the old path.)
-
-Don't stage anything else.
+That includes the index, so don't stage anything (and don't use `git mv`).
+Move files with a plain move.
