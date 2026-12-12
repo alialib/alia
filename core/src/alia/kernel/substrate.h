@@ -10,6 +10,7 @@
 struct alia_substrate_system;
 struct alia_substrate_key_map;
 struct alia_substrate_key_table;
+struct alia_substrate_key_scope;
 
 // a field of a block type that needs cleaning up
 struct alia_substrate_cleanup_field
@@ -106,25 +107,60 @@ struct alia_substrate_block
 static_assert(
     sizeof(alia_substrate_block) == 16, "substrate block header size changed");
 
+// an entry of a key table, which holds the block for one key (see "Keyed
+// blocks" in `docs/design/substrate.md`)
 struct alia_substrate_key_entry
 {
     alia_substrate_anchor anchor;
     alia_captured_id key;
     void* key_storage;
-    uint32_t last_seen;
-    uint8_t flags;
-    // prediction list link
+    // scope that owns the entry (the one that last visited it on a refresh
+    // pass), or null while the entry is being destroyed
+    alia_substrate_key_scope* scope;
+    // links within the owning scope's list of entries
+    alia_substrate_key_entry* prev;
     alia_substrate_key_entry* next;
+    // refresh counter value of the last pass that visited the entry
+    uint32_t last_seen;
+    // serial number of the last pass that visited the entry - This catches
+    // keys that are visited twice in one pass.
+    uint32_t last_pass;
+    uint8_t flags;
 };
 
+// `alia_substrate_key_table` owns the keys of keyed blocks. It maps them to
+// their entries. The entries' lifetimes are up to the scopes that own them.
 struct alia_substrate_key_table
 {
     bool requires_explicit_delete;
-    alia_substrate_key_entry* first;
     alia_substrate_key_map* map;
     alia_substrate_system* system;
     alia_substrate_key_table* registry_next;
+};
+
+// `alia_substrate_key_scope` is the retained record of a key scope. It's a
+// field of the block where the scope opens, and it owns the entries that it
+// visited most recently.
+struct alia_substrate_key_scope
+{
+    alia_substrate_key_table* table;
+    // entries that the scope owns, in last-visited order - The entries that
+    // the most recent refresh visited come first, in the order it visited
+    // them, followed by the ones that it didn't visit.
+    alia_substrate_key_entry* first;
+    alia_substrate_key_entry* last;
+    // number of entries in the list
+    uint32_t count;
+    // refresh counter value of the last pass that traversed the scope - An
+    // entry that the scope owns is stale if it wasn't seen then.
     uint32_t last_seen;
+    // entry most recently visited in the current traversal of the scope, or
+    // null if there isn't one yet - Prediction expects the entry after it.
+    alia_substrate_key_entry* cursor;
+    // whether the current traversal of the scope is under discovery - Such a
+    // scope is destroyed when the pass finishes, so it doesn't take entries
+    // from other scopes.
+    bool under_discovery;
 };
 
 // `alia_substrate_deactivation_log` records the ID ranges of the blocks that
@@ -237,13 +273,6 @@ struct alia_substrate_block_traversal_state
     // used for reconstructing the full path to nodes in this block
     alia_substrate_block_traversal_state* parent;
     size_t offset_in_parent;
-};
-
-struct alia_substrate_key_scope
-{
-    alia_substrate_key_table* table;
-    alia_substrate_key_entry* predicted;
-    alia_substrate_key_entry** prediction_tail;
 };
 
 // `alia_substrate_traversal` is the state associated with a single traversal

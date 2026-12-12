@@ -278,8 +278,8 @@ TEST_CASE("DOM driver reorders stable paint nodes with PLACE ops")
             alia_ctx_kernel(ctx),
             ALIA_SUBSTRATE_KEY_TABLE_NORMAL,
             ALIA_SITE(nullptr));
-        alia_substrate_key_scope* scope
-            = alia_substrate_begin_key_scope(alia_ctx_kernel(ctx), table);
+        alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
+            alia_ctx_kernel(ctx), table, ALIA_SITE(nullptr));
 
         auto emit_box = [&](uint64_t key, alia_srgba8 color) {
             alia_substrate_begin_keyed_block(
@@ -409,8 +409,8 @@ TEST_CASE("DOM driver inserts and removes children without moving others")
             alia_ctx_kernel(ctx),
             ALIA_SUBSTRATE_KEY_TABLE_NORMAL,
             ALIA_SITE(nullptr));
-        alia_substrate_key_scope* scope
-            = alia_substrate_begin_key_scope(alia_ctx_kernel(ctx), table);
+        alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
+            alia_ctx_kernel(ctx), table, ALIA_SITE(nullptr));
         for (uint64_t const key : keys)
         {
             alia_substrate_begin_keyed_block(

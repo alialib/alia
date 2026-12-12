@@ -441,6 +441,18 @@ anchor_cleanup(
     }
 }
 
+void
+key_table_cleanup(
+    alia_substrate_system* system,
+    void* ptr,
+    alia_substrate_cleanup_mode mode);
+
+void
+key_scope_cleanup(
+    alia_substrate_system* system,
+    void* ptr,
+    alia_substrate_cleanup_mode mode);
+
 // BUILT-IN FIELD TYPES
 
 alia_substrate_field_type const anchor_field_type
@@ -451,13 +463,6 @@ alia_substrate_field_type const anchor_field_type
        .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
        .doc = "holds the block of a conditional or other nested content"};
 
-// This is defined with the rest of the key code below.
-void
-key_table_cleanup(
-    alia_substrate_system* system,
-    void* ptr,
-    alia_substrate_cleanup_mode mode);
-
 alia_substrate_field_type const key_table_field_type
     = {.alignment = alignof(alia_substrate_key_table),
        .cleanup = key_table_cleanup,
@@ -465,6 +470,14 @@ alia_substrate_field_type const key_table_field_type
        .describe = nullptr,
        .role = ALIA_SUBSTRATE_ROLE_IDENTITY,
        .doc = "holds the keys of keyed content (e.g., the items of a list)"};
+
+alia_substrate_field_type const key_scope_field_type
+    = {.alignment = alignof(alia_substrate_key_scope),
+       .cleanup = key_scope_cleanup,
+       .name = "alia_substrate_key_scope",
+       .describe = nullptr,
+       .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
+       .doc = "holds the blocks of the keys that it visited most recently"};
 
 // Instance IDs are fields with no bytes.
 alia_substrate_field_type const id_field_type
@@ -1150,19 +1163,81 @@ push_path_segments_for_object(
     return segments;
 }
 
+// Get whether `entry` is stale, which is to say that its scope has been
+// traversed since the entry was last seen. (An entry can also have been seen
+// since its scope was traversed, if a scope that didn't take it visited it.
+// The comparison allows for the refresh counter wrapping.)
+bool
+entry_is_stale(alia_substrate_key_entry const* entry)
+{
+    ALIA_ASSERT(entry->scope);
+    return static_cast<int32_t>(entry->scope->last_seen - entry->last_seen)
+         > 0;
+}
+
+// Get whether `entry` can be collected by a sweep.
 bool
 entry_is_collectible(
     alia_substrate_key_table const* table,
     alia_substrate_key_entry const* entry)
 {
-    return entry->last_seen != table->last_seen
+    return entry_is_stale(entry)
         && (!table->requires_explicit_delete
             || (entry->flags & ALIA_SUBSTRATE_KEY_EXPLICITLY_DELETED) != 0);
 }
 
+// Remove `entry` from the list of the scope that owns it (if any).
+void
+unlink_key_entry(alia_substrate_key_entry* entry)
+{
+    alia_substrate_key_scope* scope = entry->scope;
+    if (!scope)
+        return;
+    if (entry->prev)
+        entry->prev->next = entry->next;
+    else
+        scope->first = entry->next;
+    if (entry->next)
+        entry->next->prev = entry->prev;
+    else
+        scope->last = entry->prev;
+    if (scope->cursor == entry)
+        scope->cursor = entry->prev;
+    --scope->count;
+    entry->scope = nullptr;
+    entry->prev = nullptr;
+    entry->next = nullptr;
+}
+
+// Make `scope` the owner of `entry` (which isn't in any scope's list), and
+// put it after `scope`'s cursor (or first, if the scope has no cursor).
+void
+link_key_entry(
+    alia_substrate_key_scope* scope, alia_substrate_key_entry* entry)
+{
+    ALIA_ASSERT(!entry->scope);
+    alia_substrate_key_entry* const prev = scope->cursor;
+    alia_substrate_key_entry* const next = prev ? prev->next : scope->first;
+    entry->prev = prev;
+    entry->next = next;
+    if (prev)
+        prev->next = entry;
+    else
+        scope->first = entry;
+    if (next)
+        next->prev = entry;
+    else
+        scope->last = entry;
+    ++scope->count;
+    entry->scope = scope;
+}
+
+// Release `entry`, which must already be out of its table's map and its
+// scope's list. This destroys its block.
 void
 free_key_entry(alia_substrate_system* system, alia_substrate_key_entry* entry)
 {
+    ALIA_ASSERT(!entry->scope);
     alia::substrate_reset_anchor(system, &entry->anchor);
     if (entry->key_storage)
     {
@@ -1182,23 +1257,28 @@ free_key_entry(alia_substrate_system* system, alia_substrate_key_entry* entry)
         alignof(alia_substrate_key_entry));
 }
 
+// Take `entry` out of its table's map and its scope's list, and add it to
+// `doomed`, so that it can be freed once nothing else refers to it.
 void
-deactivate_key_map(alia_substrate_system* system, alia_substrate_key_map* map)
+detach_key_entry(
+    alia_substrate_key_table* table,
+    alia_substrate_key_entry* entry,
+    std::vector<alia_substrate_key_entry*>& doomed)
 {
-    ALIA_ASSERT(system && map);
-    for (auto& [key, entry] : map->entries)
-        alia_substrate_deactivate_anchor(system, &entry->anchor);
+    unlink_key_entry(entry);
+    alia_substrate_key_map::view_key map_key{entry->key.view};
+    table->map->entries.erase(map_key);
+    doomed.push_back(entry);
 }
 
+// Free every entry in `doomed`.
 void
-clear_key_map_cache(alia_substrate_system* system, alia_substrate_key_map* map)
+free_key_entries(
+    alia_substrate_system* system,
+    std::vector<alia_substrate_key_entry*> const& doomed)
 {
-    ALIA_ASSERT(system && map);
-    for (auto& [key, entry] : map->entries)
-    {
-        if (entry->anchor.block)
-            block_clear_cache(system, entry->anchor.block);
-    }
+    for (alia_substrate_key_entry* entry : doomed)
+        free_key_entry(system, entry);
 }
 
 void
@@ -1206,9 +1286,18 @@ destroy_key_map(alia_substrate_system* system, alia_substrate_key_map* map)
 {
     if (!map)
         return;
+    // Every entry leaves its scope first, so that the scopes that are nested
+    // in the entries' blocks find nothing to free.
+    std::vector<alia_substrate_key_entry*> doomed;
+    doomed.reserve(map->entries.size());
     for (auto& i : map->entries)
-        free_key_entry(system, i.second);
+    {
+        unlink_key_entry(i.second);
+        doomed.push_back(i.second);
+    }
     map->entries.clear();
+    free_key_entries(system, doomed);
+    map->~alia_substrate_key_map();
     system->allocator.free(
         system->allocator.user_data,
         map,
@@ -1241,28 +1330,56 @@ register_key_table(
     system->key_table_registry = table;
 }
 
+// The blocks of a table's entries are deactivated and their caches cleared by
+// the scopes that own them, since every scope is in the table's block or in a
+// block nested in it. So a table only has to clean up when it's destroyed.
 void
 key_table_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
+    if (mode != ALIA_SUBSTRATE_DESTROY)
+        return;
     auto* table = static_cast<alia_substrate_key_table*>(ptr);
-    if (mode == ALIA_SUBSTRATE_CLEAR_CACHE)
-    {
-        if (table->map)
-            clear_key_map_cache(system, table->map);
-        return;
-    }
-    if (mode == ALIA_SUBSTRATE_DEACTIVATE)
-    {
-        if (table->map)
-            deactivate_key_map(system, table->map);
-        return;
-    }
-
     destroy_key_map(system, table->map);
     table->map = nullptr;
     unregister_key_table(system, table);
-    table->first = nullptr;
+}
+
+void
+key_scope_cleanup(
+    alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
+{
+    auto* scope = static_cast<alia_substrate_key_scope*>(ptr);
+    switch (mode)
+    {
+        case ALIA_SUBSTRATE_CLEAR_CACHE:
+            for (alia_substrate_key_entry* entry = scope->first; entry;
+                 entry = entry->next)
+            {
+                if (entry->anchor.block)
+                    block_clear_cache(system, entry->anchor.block);
+            }
+            break;
+        case ALIA_SUBSTRATE_DEACTIVATE:
+            for (alia_substrate_key_entry* entry = scope->first; entry;
+                 entry = entry->next)
+            {
+                alia_substrate_deactivate_anchor(system, &entry->anchor);
+            }
+            break;
+        case ALIA_SUBSTRATE_DESTROY: {
+            // A scope's entries die with it. (If its table is being
+            // destroyed, the list is already empty.)
+            if (!scope->first)
+                break;
+            std::vector<alia_substrate_key_entry*> doomed;
+            doomed.reserve(scope->count);
+            while (scope->first)
+                detach_key_entry(scope->table, scope->first, doomed);
+            free_key_entries(system, doomed);
+            break;
+        }
+    }
 }
 
 alia_substrate_key_map*
@@ -1302,54 +1419,72 @@ create_key_entry(
         .anchor = {.block = nullptr},
         .key = *static_cast<alia_captured_id*>(key_storage),
         .key_storage = key_storage,
+        .scope = nullptr,
+        .prev = nullptr,
+        .next = nullptr,
         .last_seen = 0,
-        .flags = 0,
-        .next = nullptr};
+        .last_pass = 0,
+        .flags = 0};
 
     alia_substrate_key_map::view_key map_key{entry->key.view};
     table->map->entries.emplace(map_key, entry);
     return entry;
 }
 
-void
-append_to_prediction_list(
-    alia_substrate_key_scope* scope, alia_substrate_key_entry* entry)
-{
-    alia_substrate_key_entry* const old_next = entry->next;
-    *scope->prediction_tail = entry;
-    entry->next = nullptr;
-    scope->prediction_tail = &entry->next;
-    scope->predicted = old_next;
-}
-
+// Find (or create) the entry for `key` in `scope`'s table, and record that
+// `scope` visited it.
 alia_substrate_key_entry*
 resolve_key_entry(
     alia_kernel_context* ctx,
     alia_substrate_key_scope* scope,
     alia_id_view key)
 {
-    alia_substrate_key_entry* entry = nullptr;
-    if (scope->predicted
-        && alia_captured_id_matches_view(&scope->predicted->key, key))
+    alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
+    // The scope's list is in last-visited order, so the entry after the
+    // cursor is the one that's expected next.
+    alia_substrate_key_entry* const predicted
+        = scope->cursor ? scope->cursor->next : scope->first;
+    alia_substrate_key_entry* entry;
+    if (predicted && alia_captured_id_matches_view(&predicted->key, key))
     {
-        entry = scope->predicted;
-        scope->predicted = entry->next;
-        if (alia_ctx_substrate(ctx)->allow_prediction_updates)
-            scope->prediction_tail = &entry->next;
+        entry = predicted;
     }
     else
     {
         entry = find_entry_by_view(scope->table->map, key);
         if (!entry)
+            entry = create_key_entry(traversal.system, scope->table, key);
+        // Only refresh passes decide which scope owns an entry and the order
+        // of a scope's entries, and a scope that's under discovery doesn't
+        // take an entry from another scope, since it would destroy the entry
+        // when the pass finishes. (The scope takes it on the pass after
+        // discovery, when it's there to stay.) A new entry needs an owner
+        // regardless.
+        if ((traversal.allow_prediction_updates
+             && !(scope->under_discovery && entry->scope))
+            || !entry->scope)
         {
-            entry = create_key_entry(
-                alia_ctx_substrate(ctx)->system, scope->table, key);
+            unlink_key_entry(entry);
+            link_key_entry(scope, entry);
         }
-        if (alia_ctx_substrate(ctx)->allow_prediction_updates)
-            append_to_prediction_list(scope, entry);
     }
 
-    entry->last_seen = alia_ctx_substrate(ctx)->current_refresh;
+    // A key that was already visited in this pass would have its block
+    // traversed twice (or, if it's open, entered again).
+#if ALIA_HARDENED
+    if (entry->last_pass == traversal.pass)
+    {
+        report_block_misuse(
+            traversal.block,
+            "A key was visited twice in one pass (in any scope of its table)");
+    }
+#else
+    ALIA_ASSERT(entry->last_pass != traversal.pass);
+#endif
+    entry->last_pass = traversal.pass;
+    entry->last_seen = traversal.current_refresh;
+    if (entry->scope == scope)
+        scope->cursor = entry;
     return entry;
 }
 
@@ -1359,21 +1494,20 @@ sweep_key_table(alia_substrate_key_table* table)
     if (!table || !table->map)
         return;
 
-    alia_substrate_system* system = table->system;
-    std::vector<alia_substrate_key_entry*> to_remove;
-    to_remove.reserve(table->map->entries.size());
+    std::vector<alia_substrate_key_entry*> collectible;
     for (auto& i : table->map->entries)
     {
         if (entry_is_collectible(table, i.second))
-            to_remove.push_back(i.second);
+            collectible.push_back(i.second);
     }
+    if (collectible.empty())
+        return;
 
-    for (alia_substrate_key_entry* entry : to_remove)
-    {
-        alia_substrate_key_map::view_key map_key{entry->key.view};
-        table->map->entries.erase(map_key);
-        free_key_entry(system, entry);
-    }
+    std::vector<alia_substrate_key_entry*> doomed;
+    doomed.reserve(collectible.size());
+    for (alia_substrate_key_entry* entry : collectible)
+        detach_key_entry(table, entry, doomed);
+    free_key_entries(table->system, doomed);
 }
 
 // WALKING
@@ -1407,6 +1541,8 @@ field_child_count(alia_substrate_field_type const* type, void const* value)
                  ? 1u
                  : 0u;
     }
+    if (type == &key_scope_field_type)
+        return static_cast<alia_substrate_key_scope const*>(value)->count;
     return 0;
 }
 
@@ -1887,7 +2023,6 @@ alia_substrate_use_key_table(
         alia_substrate_system* system = alia_ctx_substrate(ctx)->system;
         table->requires_explicit_delete
             = flags == ALIA_SUBSTRATE_KEY_TABLE_REQUIRES_EXPLICIT_DELETE;
-        table->first = nullptr;
         table->map = create_key_map(system);
         table->system = system;
         table->registry_next = nullptr;
@@ -1898,15 +2033,35 @@ alia_substrate_use_key_table(
 
 alia_substrate_key_scope*
 alia_substrate_begin_key_scope(
-    alia_kernel_context* ctx, alia_substrate_key_table* table)
+    alia_kernel_context* ctx,
+    alia_substrate_key_table* table,
+    alia_substrate_site site)
 {
     ALIA_ASSERT(ctx && table);
-    auto& scope = alia::stack_push<alia_substrate_key_scope>(ctx);
-    scope.table = table;
-    scope.predicted = table->first;
-    scope.prediction_tail = &table->first;
-    table->last_seen = alia_ctx_substrate(ctx)->current_refresh;
-    return &scope;
+    alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
+    alia_substrate_use_result r = use_field(
+        traversal,
+        &key_scope_field_type,
+        sizeof(alia_substrate_key_scope),
+        site);
+    auto* scope = static_cast<alia_substrate_key_scope*>(r.ptr);
+    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    {
+        *scope = alia_substrate_key_scope{
+            .table = table,
+            .first = nullptr,
+            .last = nullptr,
+            .count = 0,
+            .last_seen = 0,
+            .cursor = nullptr,
+            .under_discovery = false};
+    }
+    // The scope's entries are in its table, so the scope can't switch tables.
+    ALIA_ASSERT(scope->table == table);
+    scope->last_seen = traversal.current_refresh;
+    scope->cursor = nullptr;
+    scope->under_discovery = traversal.block.under_discovery;
+    return scope;
 }
 
 void
@@ -1914,12 +2069,8 @@ alia_substrate_end_key_scope(
     alia_kernel_context* ctx, alia_substrate_key_scope* scope)
 {
     ALIA_ASSERT(ctx && scope && scope->table);
-
-    if (alia_ctx_substrate(ctx)->allow_prediction_updates
-        && scope->prediction_tail)
-        *scope->prediction_tail = nullptr;
-
-    alia::stack_pop<alia_substrate_key_scope>(ctx);
+    (void) ctx;
+    scope->cursor = nullptr;
 }
 
 void
@@ -1953,6 +2104,9 @@ void
 alia_substrate_sweep_system_keys(alia_substrate_system* system)
 {
     ALIA_ASSERT(system);
+    // Sweeping a table can destroy tables that are nested in its entries'
+    // blocks, which unregisters them. That relinks the registry, so the next
+    // link is read after each sweep.
     for (alia_substrate_key_table* table = system->key_table_registry; table;
          table = table->registry_next)
     {
@@ -2078,7 +2232,21 @@ alia_substrate_list_children(
             .visited = true};
         return 1;
     }
-    return 0;
+    ALIA_ASSERT(field.type == &key_scope_field_type);
+    auto const* scope
+        = static_cast<alia_substrate_key_scope const*>(field.value);
+    alia_substrate_key_entry const* entry = scope->first;
+    for (uint32_t i = 0; i != first; ++i)
+        entry = entry->next;
+    uint32_t count = 0;
+    for (; entry && count != capacity; entry = entry->next, ++count)
+    {
+        children[count] = alia_substrate_child_info{
+            .block = entry->anchor.block,
+            .key = *alia_captured_id_as_view(&entry->key),
+            .visited = !entry_is_stale(entry)};
+    }
+    return count;
 }
 
 ALIA_EXTERN_C_END

@@ -383,6 +383,11 @@ refresh_system(ui_system& sys)
             break;
     }
 
+    // Keyed blocks that the refresh didn't visit are destroyed now, between
+    // passes, rather than when each key scope ends, so that a key can move to
+    // a scope that comes later in the pass.
+    alia_substrate_sweep_system_keys(&sys.kernel.substrate);
+
     sys.kernel.dirty = false;
 }
 

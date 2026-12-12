@@ -568,20 +568,26 @@ alia_substrate_path_for_object(alia_kernel_context* ctx, void* object);
 
 // KEY TABLES AND SCOPES
 //
-// Key tables associate substrate blocks with explicit `alia_id_view` keys so
-// keyed blocks can move within the evaluation order without losing state.
+// Keyed blocks are blocks that are identified by explicit `alia_id_view` keys
+// rather than by their place in the code, so they can move within the
+// evaluation order without losing state (e.g., the items of a list).
 //
-// A key table is a persistent object. Like most persistent objects, it can be
-// retrieved from the substrate (similar to an anchor). Each traversal pass
-// that uses keyed blocks should call `begin_key_scope` / `end_key_scope`
-// around the keyed blocks.
+// A key table owns the keys. A key scope is where keyed blocks are visited,
+// and it owns the lifetimes of the blocks that it visits (see "Keyed blocks"
+// in `docs/design/substrate.md`). Both are fields of the block that uses
+// them. Many scopes can share one table, and a key can move from one
+// scope to another, taking its block with it. A scope must be in its table's
+// block or in a block nested in it.
 //
-// Garbage collection is explicit via `sweep_table_keys` / `sweep_system_keys`.
-// By default, sweeping collects all blocks that haven't been seen in the
-// most recent pass through the key table.
-// This can be overridden by setting the `requires_explicit_delete` flag on the
-// key table. When this flag is set, entries are only collected when they are
-// explicitly marked for deletion (and are no longer in use).
+// - Deactivating or destroying a scope's block does the same to the blocks
+//   that the scope owns.
+// - Each key is visited at most once per pass, in any scope of its table.
+// - Sweeping is explicit (`alia_substrate_sweep_table_keys` and
+//   `alia_substrate_sweep_system_keys`). It destroys the entries whose scopes
+//   have been traversed since they were last seen. A table with the
+//   `REQUIRES_EXPLICIT_DELETE` flag only collects those that were marked with
+//   `alia_substrate_delete_key`. The UI system sweeps every table after each
+//   refresh.
 
 typedef struct alia_substrate_key_table alia_substrate_key_table;
 typedef struct alia_substrate_key_entry alia_substrate_key_entry;
@@ -605,11 +611,13 @@ alia_substrate_use_key_table(
     alia_substrate_key_table_flags flags,
     alia_substrate_site site);
 
-// Begin a key scope.
-// This marks the beginning of the traversal through the keys in the table.
+// Begin a key scope that visits keys of `table`. The scope is a field of the
+// current block, at `site`, and it must use the same table on every pass.
 alia_substrate_key_scope*
 alia_substrate_begin_key_scope(
-    alia_kernel_context* ctx, alia_substrate_key_table* table);
+    alia_kernel_context* ctx,
+    alia_substrate_key_table* table,
+    alia_substrate_site site);
 
 // End a key scope.
 void
@@ -630,12 +638,12 @@ alia_substrate_begin_keyed_block(
 void
 alia_substrate_end_keyed_block(alia_kernel_context* ctx);
 
-// Remove stale entries from a key table.
+// Destroy the stale entries of a key table.
 void
 alia_substrate_sweep_table_keys(
     alia_kernel_context* ctx, alia_substrate_key_table* table);
 
-// Remove stale entries from all key tables in the substrate system.
+// Destroy the stale entries of every key table in `system`.
 void
 alia_substrate_sweep_system_keys(alia_substrate_system* system);
 

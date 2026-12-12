@@ -242,12 +242,32 @@ struct scoped_conditional_block
 // system does after each refresh).
 template<class Content>
 void
-key_scope(ui_context ctx, alia_substrate_key_table* table, Content&& content)
+key_scope(
+    ui_context ctx,
+    alia_substrate_key_table* table,
+    Content&& content,
+    std::source_location const& location = std::source_location::current())
 {
-    alia_substrate_key_scope* scope
-        = alia_substrate_begin_key_scope(alia_ctx_kernel(ctx), table);
+    alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
+        alia_ctx_kernel(ctx), table, make_site(location));
     std::forward<Content>(content)(scope);
     alia_substrate_end_key_scope(alia_ctx_kernel(ctx), scope);
+}
+
+// Run `content` inside a key scope with a key table of its own. `content` is
+// invoked as `content(scope)`.
+template<class Content>
+void
+key_scope(
+    ui_context ctx,
+    Content&& content,
+    std::source_location const& location = std::source_location::current())
+{
+    alia_substrate_key_table* table = alia_substrate_use_key_table(
+        alia_ctx_kernel(ctx),
+        ALIA_SUBSTRATE_KEY_TABLE_NORMAL,
+        make_site(location));
+    key_scope(ctx, table, std::forward<Content>(content), location);
 }
 
 // Run `content` inside a keyed substrate block for `key`.
