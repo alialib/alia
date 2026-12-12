@@ -182,8 +182,7 @@ shell_handle_pass_overlay_key(alia_shell* shell, alia_ui_context* ctx)
         alia_ctx_kernel(ctx),
         &shell->pass_overlay_visible,
         &visible,
-        sizeof(visible),
-        "toggle the pass log overlay");
+        sizeof(visible));
     alia_input_acknowledge_key_event(ctx);
 }
 

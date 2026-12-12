@@ -982,8 +982,7 @@ do_pass_overlay(
             alia_ctx_kernel(ctx),
             &state.expanded,
             &expanded,
-            sizeof(expanded),
-            "toggle the pass log overlay's listings");
+            sizeof(expanded));
     }
 
     if (alia_is_draw_pass(ctx))

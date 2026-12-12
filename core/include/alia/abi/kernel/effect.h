@@ -14,14 +14,10 @@ ALIA_EXTERN_C_BEGIN
 void
 alia_post_effect(alia_kernel_context* ctx, alia_effect* effect);
 
-// Post a memcpy of `size` bytes from `src` to `dst`. `label` is optional.
+// Post a memcpy of `size` bytes from `src` to `dst`.
 void
 alia_post_write(
-    alia_kernel_context* ctx,
-    void* dst,
-    void const* src,
-    size_t size,
-    char const* label);
+    alia_kernel_context* ctx, void* dst, void const* src, size_t size);
 
 // Run posted effects in FIFO order.
 void

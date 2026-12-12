@@ -5,7 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
 
 #if defined(_MSC_VER)
 #include <malloc.h>
@@ -87,14 +86,9 @@ test_write_applies_after_run(void)
 
     int dst = 0;
     int const src = 42;
-    alia_post_write(alia_ctx_kernel(&rig.ctx), &dst, &src, sizeof(src), "int");
+    alia_post_write(alia_ctx_kernel(&rig.ctx), &dst, &src, sizeof(src));
     TEST_CHECK(dst == 0);
     TEST_CHECK(alia_ctx_effects(alia_ctx_kernel(&rig.ctx))->head != NULL);
-    TEST_CHECK(
-        alia_ctx_effects(alia_ctx_kernel(&rig.ctx))->head->label != NULL);
-    TEST_CHECK(
-        strcmp(alia_ctx_effects(alia_ctx_kernel(&rig.ctx))->head->label, "int")
-        == 0);
 
     alia_run_effects(alia_ctx_kernel(&rig.ctx));
     TEST_CHECK(dst == 42);
@@ -112,8 +106,7 @@ test_fifo_order(void)
 
     int value = 10;
     int const first = 1;
-    alia_post_write(
-        alia_ctx_kernel(&rig.ctx), &value, &first, sizeof(first), "first");
+    alia_post_write(alia_ctx_kernel(&rig.ctx), &value, &first, sizeof(first));
 
     alia_bump_allocator* scratch = &rig.ctx.kernel.scratch;
     increment_effect* inc = (increment_effect*) alia_arena_ptr(
@@ -121,13 +114,11 @@ test_fifo_order(void)
         alia_arena_alloc(
             scratch, ALIA_MIN_ALIGNED_SIZE(sizeof(increment_effect))));
     inc->base.run = increment_effect_run;
-    inc->base.label = "inc";
     inc->counter = &value;
     alia_post_effect(alia_ctx_kernel(&rig.ctx), &inc->base);
 
     int const third = 99;
-    alia_post_write(
-        alia_ctx_kernel(&rig.ctx), &value, &third, sizeof(third), "third");
+    alia_post_write(alia_ctx_kernel(&rig.ctx), &value, &third, sizeof(third));
 
     TEST_CHECK(value == 10);
     g_custom_runs = 0;

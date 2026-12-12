@@ -38,7 +38,7 @@ struct call_effect
 // storage and must remain valid to invoke at commit time.
 template<class Fn>
 void
-post_call(kernel_context ctx, Fn fn, char const* label = nullptr)
+post_call(kernel_context ctx, Fn fn)
 {
     using effect_type = detail::call_effect<std::decay_t<Fn>>;
     alia_bump_allocator* scratch = alia_ctx_scratch(ctx);
@@ -49,22 +49,20 @@ post_call(kernel_context ctx, Fn fn, char const* label = nullptr)
                            : alignof(effect_type);
     void* mem = alia_arena_ptr(
         scratch, alia_arena_alloc_aligned(scratch, bytes, align));
-    auto* effect = new (mem)
-        effect_type{{&effect_type::run, label, nullptr}, std::move(fn)};
+    auto* effect
+        = new (mem) effect_type{{&effect_type::run, nullptr}, std::move(fn)};
     alia_post_effect(ctx, &effect->base);
 }
 
 // Post an assignment of `value` into `*dst` at commit time.
 template<class T>
 void
-post_assignment(
-    kernel_context ctx, T* dst, T value, char const* label = nullptr)
+post_assignment(kernel_context ctx, T* dst, T value)
 {
     ALIA_ASSERT(dst);
-    post_call(
-        ctx,
-        [dst, value = std::move(value)]() mutable { *dst = std::move(value); },
-        label);
+    post_call(ctx, [dst, value = std::move(value)]() mutable {
+        *dst = std::move(value);
+    });
 }
 
 } // namespace alia

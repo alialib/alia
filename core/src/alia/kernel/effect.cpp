@@ -47,11 +47,7 @@ alia_post_effect(alia_kernel_context* ctx, alia_effect* effect)
 
 void
 alia_post_write(
-    alia_kernel_context* ctx,
-    void* dst,
-    void const* src,
-    size_t size,
-    char const* label)
+    alia_kernel_context* ctx, void* dst, void const* src, size_t size)
 {
     ALIA_ASSERT(ctx);
     ALIA_ASSERT(dst);
@@ -63,7 +59,6 @@ alia_post_write(
     auto* write = reinterpret_cast<write_effect*>(
         alia_arena_ptr(scratch, alia_arena_alloc(scratch, bytes)));
     write->base.run = write_effect_run;
-    write->base.label = label;
     write->base.next = nullptr;
     write->dst = dst;
     write->size = size;

@@ -138,11 +138,7 @@ embed_controller(void* /*user*/, alia_ui_context* ctx)
         {
             float const value = static_cast<float>(signal.value);
             alia_post_write(
-                alia_ctx_kernel(ctx),
-                &g_value,
-                &value,
-                sizeof(g_value),
-                "g_value");
+                alia_ctx_kernel(ctx), &g_value, &value, sizeof(g_value));
         }
     }
     alia_layout_column_end(ctx);

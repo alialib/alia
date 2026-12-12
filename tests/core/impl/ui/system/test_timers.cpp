@@ -97,7 +97,7 @@ struct structure_probe
     {
         bool const toggled = !flag;
         alia_post_write(
-            alia_ctx_kernel(ctx), &flag, &toggled, sizeof(toggled), "toggle");
+            alia_ctx_kernel(ctx), &flag, &toggled, sizeof(toggled));
     }
 };
 

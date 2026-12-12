@@ -21,8 +21,6 @@ struct alia_effect
 {
     // function that applies this effect
     void (*run)(alia_effect* self);
-    // debug label
-    char const* label;
     // next posted effect
     alia_effect* next;
 };
