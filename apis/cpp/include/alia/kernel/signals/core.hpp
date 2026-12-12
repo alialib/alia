@@ -738,6 +738,33 @@ read_signal(Signal const& signal)
     return signal.read();
 }
 
+// The following overloads let signals serve as conditions in the control flow
+// macros (`ALIA_IF`, etc.). A signal condition is strictly true only if it has
+// a value and that value is true, and it's strictly false only if it has a
+// value and that value is false. So a condition without a value is neither,
+// and none of the branches that follow it (including the `ALIA_ELSE`) are
+// taken.
+//
+// The generic forms are in `alia/impl/kernel/substrate.hpp`. Since the macros
+// pass their conditions as const lvalues, these are more specialized than the
+// generic forms and win overload resolution.
+
+// Does `x` have a value that's true?
+template<view_signal Signal>
+bool
+condition_is_strictly_true(Signal const& x)
+{
+    return signal_has_value(x) && (read_signal(x) ? true : false);
+}
+
+// Does `x` have a value that's false?
+template<view_signal Signal>
+bool
+condition_is_strictly_false(Signal const& x)
+{
+    return signal_has_value(x) && (read_signal(x) ? false : true);
+}
+
 // When a value is written to a signal, the signal is allowed to throw a
 // validation_error if the value isn't acceptable.
 struct validation_error : std::runtime_error

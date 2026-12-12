@@ -53,8 +53,8 @@ make_site(std::source_location const& location, char const* label = nullptr)
 
 // `condition_is_strictly_true(x)` and `condition_is_strictly_false(x)`
 // evaluate `x` in a boolean context. Note that due to signal mechanics, these
-// are not necessarily opposites of one another.
-// TODO: Extend to handle signals.
+// are not necessarily opposites of one another. (The C++ signals overload them
+// in `alia/kernel/signals/core.hpp`.)
 
 template<class T>
 bool

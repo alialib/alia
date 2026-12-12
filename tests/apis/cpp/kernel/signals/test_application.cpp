@@ -9,6 +9,8 @@
 
 #include <doctest/doctest.h>
 
+#include <source_location>
+
 #include <string>
 
 using namespace alia;
@@ -251,6 +253,9 @@ TEST_CASE("lift")
 TEST_CASE("apply with use_state input")
 {
     substrate_fixture t;
+    // The passes are written out separately, so they pass the same site for
+    // each use.
+    auto const site = std::source_location::current();
     alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
     int calls = 0;
     auto f = [&calls](int x) {
@@ -260,7 +265,7 @@ TEST_CASE("apply with use_state input")
 
     begin_refresh_block(t, slot);
     {
-        auto n = use_state(t.ctx, 3);
+        auto n = use_state(t.ctx, 3, site);
         auto s = apply(t.ctx, f, n);
         CHECK(read_signal(s) == 30);
         CHECK(calls == 1);
@@ -272,7 +277,7 @@ TEST_CASE("apply with use_state input")
     t.advance_refresh();
     begin_refresh_block(t, slot);
     {
-        auto n = use_state(t.ctx, 3);
+        auto n = use_state(t.ctx, 3, site);
         CHECK(read_signal(n) == 4);
         auto s = apply(t.ctx, f, n);
         CHECK(read_signal(s) == 40);

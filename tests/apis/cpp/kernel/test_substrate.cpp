@@ -1,4 +1,5 @@
 #include <alia/kernel/macros.hpp>
+#include <alia/kernel/signals/operators.hpp>
 #include <alia/kernel/signals/state.hpp>
 #include <alia/kernel/substrate.hpp>
 
@@ -7,6 +8,7 @@
 
 #include <doctest/doctest.h>
 
+#include <optional>
 #include <source_location>
 
 #include <string>
@@ -599,6 +601,124 @@ TEST_CASE("alia_if/alia_else_if/alia_else share one chain")
     run(1);
     CHECK(visited == 1);
     CHECK(branch_value == 200);
+
+    t.cleanup_root_block();
+}
+
+TEST_CASE("alia_if/alia_else_if/alia_else take signal conditions")
+{
+    substrate_fixture t;
+
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u, 0);
+
+    int visited = -1;
+
+    // Run a chain on `x`, which is empty when `x` has no value.
+    auto run = [&](std::optional<int> x) {
+        visited = -1;
+        traverse_until_complete(t, root_slot, [&](ui_context ctx) {
+            auto x_signal = mask(value(x.value_or(0)), x.has_value());
+            alia_if (x_signal > 0)
+            {
+                visited = 0;
+            }
+            alia_else_if (x_signal < 0)
+            {
+                visited = 1;
+            }
+            alia_else
+            {
+                visited = 2;
+            }
+            alia_end
+        });
+    };
+
+    run(1);
+    CHECK(visited == 0);
+    run(-1);
+    CHECK(visited == 1);
+    run(0);
+    CHECK(visited == 2);
+    // A condition without a value is neither true nor false, so no branch is
+    // taken, not even the else.
+    run(std::nullopt);
+    CHECK(visited == -1);
+    run(1);
+    CHECK(visited == 0);
+
+    t.cleanup_root_block();
+}
+
+TEST_CASE("a signal condition without a value ends an alia_if chain")
+{
+    substrate_fixture t;
+
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u, 0);
+
+    int visited = -1;
+
+    // Run a chain whose first condition is a raw value and whose second is a
+    // signal that only has a value when `has_value` is set.
+    auto run = [&](bool first, bool has_value) {
+        visited = -1;
+        traverse_until_complete(t, root_slot, [&](ui_context ctx) {
+            alia_if (first)
+            {
+                visited = 0;
+            }
+            alia_else_if (mask(value(true), has_value))
+            {
+                visited = 1;
+            }
+            alia_else
+            {
+                visited = 2;
+            }
+            alia_end
+        });
+    };
+
+    // An empty condition after a taken branch doesn't matter.
+    run(true, false);
+    CHECK(visited == 0);
+    run(false, true);
+    CHECK(visited == 1);
+    run(false, false);
+    CHECK(visited == -1);
+
+    t.cleanup_root_block();
+}
+
+TEST_CASE("alia_if takes a condition on a state signal")
+{
+    substrate_fixture t;
+
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u, 0);
+
+    int visited = -1;
+
+    auto run = [&](int initial) {
+        visited = -1;
+        traverse_until_complete(t, root_slot, [&](ui_context ctx) {
+            auto clicks = use_state(ctx, initial);
+            alia_if (clicks > 0)
+            {
+                visited = 0;
+            }
+            alia_else
+            {
+                visited = 1;
+            }
+            alia_end
+        });
+    };
+
+    // The state keeps the initial value from its first traversal.
+    run(0);
+    CHECK(visited == 1);
+    run(1);
+    CHECK(visited == 1);
 
     t.cleanup_root_block();
 }

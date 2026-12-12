@@ -21,8 +21,13 @@ namespace alia {
 template<class Value>
 struct state_storage
 {
+    static constexpr alia_substrate_field_role substrate_role
+        = ALIA_SUBSTRATE_ROLE_STATE;
+
     // TODO: Make these private?
     Value value{};
+    // revision of the value - Its low bit says whether there's a value, and
+    // the rest counts the changes.
     uint32_t revision = 0;
 
     bool
@@ -207,17 +212,22 @@ make_state_binding(state_storage<Value>& data, kernel_context ctx)
 // `use_state(ctx, initial)` returns a binding to persistent substrate-backed
 // state whose initial value is determined by the `initial` signal.
 // The returned signal will not have a value until `initial` has one or one is
-// explicitly written to it.
+// explicitly written to it. `name` names the state for inspection (e.g., after
+// the variable that holds it). `ALIA_STATE` supplies it.
 template<class Initial>
 auto
-use_state(kernel_context ctx, Initial&& initial)
+use_state(
+    kernel_context ctx,
+    Initial&& initial,
+    std::source_location const& location = std::source_location::current(),
+    char const* name = nullptr)
 {
     auto initial_signal = signalize(std::forward<Initial>(initial));
     using Value = typename decltype(initial_signal)::value_type;
 
     // The initial value is applied on discovery passes too, so that code that
     // reads the state sees the same value there as on the first real pass.
-    auto storage = use_object<state_storage<Value>>(ctx);
+    auto storage = use_object<state_storage<Value>>(ctx, location, name);
     if (storage.is_fresh() && signal_has_value(initial_signal))
     {
         initial_signal.read_into(&storage->untracked_nonconst_ref());
@@ -229,3 +239,9 @@ use_state(kernel_context ctx, Initial&& initial)
 // TODO: Sort out transient vs persistent state APIs.
 
 } // namespace alia
+
+// Declare `name` as a binding to persistent state (as `use_state` returns),
+// named `name` for inspection.
+#define ALIA_STATE(ctx, name, initial)                                        \
+    auto name = ::alia::use_state(                                            \
+        (ctx), (initial), std::source_location::current(), #name)

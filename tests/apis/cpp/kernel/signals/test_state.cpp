@@ -7,6 +7,8 @@
 
 #include <doctest/doctest.h>
 
+#include <source_location>
+
 using namespace alia;
 using namespace alia::operators;
 using namespace alia::test;
@@ -91,6 +93,9 @@ TEST_CASE("state field write mutates in place")
 TEST_CASE("use_state persists across traversals")
 {
     substrate_fixture t;
+    // The passes are written out separately, so they pass the same site for
+    // each use.
+    auto const site = std::source_location::current();
 
     alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
 
@@ -98,7 +103,7 @@ TEST_CASE("use_state persists across traversals")
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
     {
-        auto s = use_state(t.ctx, 42);
+        auto s = use_state(t.ctx, 42, site);
         CHECK(signal_has_value(s));
         CHECK(read_signal(s) == 42);
         write_signal(t.ctx, s, 100);
@@ -112,7 +117,7 @@ TEST_CASE("use_state persists across traversals")
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
     {
-        auto s = use_state(t.ctx, 42);
+        auto s = use_state(t.ctx, 42, site);
         CHECK(signal_has_value(s));
         CHECK(read_signal(s) == 100);
     }
