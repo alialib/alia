@@ -31,8 +31,8 @@ demos. Terms are in [glossary.md](glossary.md).
 - **The demos (and the shell's own build) use Alia's CMake pipeline**, which is
   optional. Other apps are welcome to use it, but nothing in the core depends
   on it.
-  - Fonts are listed in YAML manifests (`shell/assets/*.yaml` for the stock
-    fonts, and optionally one per app). Each entry has an ID, a URL to
+  - Fonts are listed in YAML manifests (`platform/shell/assets/*.yaml` for the
+    stock fonts, and optionally one per app). Each entry has an ID, a URL to
     download the font from, and optionally variable font axes and a list of
     icons.
   - `alia_asset_builder` downloads the fonts (caching them), bakes an MSDF

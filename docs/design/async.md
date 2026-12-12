@@ -43,6 +43,11 @@ separate matter (see "Asynchronous work within a frame" in
   a position, not a request, so a result for inputs that have since changed
   must not be taken as current. This also covers positions in loops that
   aren't keyed, where the same path can come to mean a different item.
+- **The inputs' value IDs need the kernel's scope**, since entries outlive the
+  blocks that requested them (see "Value IDs" in
+  [ids_and_routing.md](ids_and_routing.md)). Counts start over when a source
+  is recreated, so a recreated requester could match an entry for different
+  inputs. Minted revisions, or counts paired with instance IDs, don't.
 - **The store is bounded**, with the same shape and the same oldest-first
   policy as the persistence store in [state.md](state.md). Results for paths
   that never return would otherwise pile up.

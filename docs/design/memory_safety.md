@@ -1,9 +1,15 @@
 # Memory Safety
 
-Status: proposal. None of the proposals here are implemented. The checks that
-they group together (identity validation, the placement check, the
-branch-decision check and the memoization comparison) are proposals in other
-documents.
+Status: partially implemented. The first checks exist, all in the substrate
+(see "Identity validation" in [substrate.md](substrate.md)):
+
+- identity validation, in development builds (`ALIA_DEVELOPMENT`)
+- the hardened checks that keep a cleanup from running on memory that holds
+  something else, in every build (`ALIA_HARDENED`)
+- part of the branch-decision check: entering a block that the last refresh
+  didn't leave active panics in development builds
+
+The rest of the proposals here aren't implemented.
 
 This covers what memory safety means for a library built on positional
 retained data and pooled memory, which parts of it the design already
@@ -58,13 +64,16 @@ the proposals below have to cover.
 - **The substrate is positional.** Type and bounds safety come from component
   code using memory in the same order on every traversal. Misannotated
   control flow is type confusion, and an instance whose layout differs from
-  its site's spec writes out of bounds.
+  its site's type writes out of bounds. Identity validation catches that in
+  development builds (see "Identity validation" in
+  [substrate.md](substrate.md)). Hardened builds only catch the part of it
+  that would run a cleanup on memory that holds something else.
 - **The placement stream is positional too**, and it has already failed this
   way (a text leaf that read a garbage fragment count, under "Layout" in
   [roadmap.md](roadmap.md)).
-- **Block specs are trusted constants.** A memoized spec is trusted after
-  discovery, and a build-time spec would be trusted from the start. A stale
-  one corrupts memory (see "Build-time specs: staleness" in
+- **Block types are trusted constants.** A discovered type is trusted after
+  discovery, and a precompiled one would be trusted from the start. A stale
+  one corrupts memory (see "Precompiled types: staleness" in
   [substrate.md](substrate.md)). A stale baked style should only give wrong
   colors (but see "Open questions").
 - **A destroyed block is released immediately.** `block_destroy` frees the
@@ -126,7 +135,7 @@ the proposals below have to cover.
   | display list | the next list replaces it | scopes, commands, elements, payloads, custom hit test data |
   | block | the block is destroyed | substrate objects (as their cleanup functions see them) |
   | system | the system is destroyed | registered styles, text engines, renderer and platform interfaces |
-  | static | never | labels, registered names, block specs |
+  | static | never | labels, registered names, block types, field types |
 
 - **The rule for component code is that pointers don't outlive a pass and IDs
   do.** The refresh, display list and block lifetimes exist for the core, the
@@ -185,9 +194,9 @@ the proposals below have to cover.
 
 ### One checked mode
 
-- **The planned checks are one feature.** Each of these is its own item
-  today, and each turns a contract violation into a report at its cause:
-  - identity validation for substrate usage ([substrate.md](substrate.md))
+- **The checks are one feature.** Each of these is built or planned on its
+  own today, and each turns a contract violation into a report at its cause:
+  - identity validation for substrate uses ([substrate.md](substrate.md))
   - the placement check ("Skipping and placement structure" in
     [layout.md](layout.md))
   - the branch-decision check ([substrate.md](substrate.md))
@@ -203,16 +212,32 @@ the proposals below have to cover.
   original use and the site of the mismatch (see "Sites" in
   [inspection.md](inspection.md)). The switch is separate from `NDEBUG`, so
   that an optimized build can be checked and application tests can run
-  checked.
+  checked. Identity validation's switch is `ALIA_DEVELOPMENT` (on by default
+  in debug builds, and turned on in optimized builds by the
+  `ALIA_ENABLE_DEVELOPMENT` CMake option). It must be the same for all the
+  code that's linked into one program, since the C++ API's inline functions
+  depend on it, so the CMake build makes it a public compile definition of
+  `alia_core`, always 0 or 1.
 - **Checks are sorted by what they guard against.** A check against wrong
   code belongs to the checked mode. A check against wrong data stays on in
-  every build (or the data is verified once, where it enters). Existing
-  assertions need sorting on that basis.
-- **A safe binding needs part of identity validation in release builds.**
-  The size, alignment and type of each substrate usage have to match, or the
-  binding hands out a reference of the wrong type. The site hash and the
-  reporting don't have to be there. So the signature should be designed as
-  two parts, with the always-on part as small as it can be (see "Open
+  every build (or the data is verified once, where it enters). A cheap check
+  against wrong code that would otherwise corrupt memory stays on too, under
+  `ALIA_HARDENED`, which is on by default and can be turned off when the core
+  is built. The substrate's are the first. For each block, they check that
+  its uses stay within its type's size, that an anchor's block has the type
+  that the traversal expects, and that the fields with cleanup functions are
+  where the type has them, with none skipped. Together, these keep a cleanup
+  from running on memory that holds something else. They don't check fields
+  without cleanup functions or sites (see "Identity validation" in
+  [substrate.md](substrate.md)). Existing assertions need sorting on that
+  basis. `alia_substrate_use_id` past a type's instance ID count is one that
+  is only asserted (see "Kernel" in [roadmap.md](roadmap.md)).
+- **A safe binding needs more of identity validation in release builds.**
+  The size, alignment and field type of each substrate use have to match, or
+  the binding hands out a reference of the wrong type, and the hardened
+  checks only cover the fields with cleanup functions. The site comparison
+  and the reporting don't have to be there. So the check should be designed
+  as two parts, with the always-on part as small as it can be (see "Open
   questions").
 
 ### Verifying data from outside the binary
@@ -239,7 +264,8 @@ the proposals below have to cover.
 - **Text, fonts, images and atlases are untrusted wherever an application
   loads them at run time.** The atlas RLE decoder already checks its bounds.
   UTF-8 decoding and the font tables need the same review.
-- **Baked constants are trusted like code** (block specs, baked styles), on
+- **Baked constants are trusted like code** (precompiled block types, baked
+  styles), on
   the condition that staleness is detected, by tying them to a build ID and
   by checking them in the checked mode.
 
@@ -250,9 +276,11 @@ the proposals below have to cover.
   only a statement in a document.
 - **The event queue is the only entry point that other threads may call**,
   and it should be marked as such in the ABI description.
-- Memoized block specs are statics that are shared between systems, so two
-  systems on different threads race on them (see "Thread safety of memoized
-  specs" in [substrate.md](substrate.md)).
+- Block type slots are statics that are shared between systems. With
+  `ALIA_THREADSAFE`, the core reads and writes them atomically, so a race
+  between systems on different threads only wastes an entry in the table of
+  block types (see "Block types" in [substrate.md](substrate.md)).
+  `ALIA_THREADSAFE` isn't defined by any build yet.
 
 ### Bindings
 
@@ -274,21 +302,24 @@ the proposals below have to cover.
 - **The kernel is fuzzed with generated component programs** (random trees of
   conditionals, loops, keyed blocks and state writes, driven by random
   events), under the checked mode and a sanitizer. The substrate's
-  invariants are simple to state and hard to exercise by hand, and discovery
-  already has a suspected leak (see "Known bugs" in
-  [substrate.md](substrate.md)).
+  invariants are simple to state and hard to exercise by hand.
 
 ## Open questions
 
-- **Is the always-on part of identity validation affordable?** It's a few
-  bytes for each usage and a comparison on each visit. A binding might avoid
-  it by proving the type statically (e.g., a macro that ties each site to one
+- **Is the always-on part of identity validation that a safe binding needs
+  affordable?** The hardened checks need no extra memory, since every
+  build's block types already keep their cleanup fields. Checking every
+  field would need each field's type and size in each block type (not in
+  each block) and a comparison on each use. A binding might avoid it by
+  proving the type statically (e.g., a macro that ties each site to one
   type), but it can't prove that control flow is annotated correctly, which
   is what makes two sites share a position.
 - **Is the checked mode a build configuration or a switch on each system?** A
-  configuration costs nothing when it's off but changes block layouts (the
-  signatures), so build-time specs are per configuration. A switch lets an
-  inspector turn checks on in a running application.
+  configuration costs nothing when it's off. With block types (see
+  [substrate.md](substrate.md)), it wouldn't change block layouts, since the
+  checks compare fields with the types rather than with signatures stored in
+  blocks. A switch lets an inspector turn checks on in a running
+  application.
 - **Does the refresh lifetime belong in the set?** It only exists because
   layout emission is part of refresh, and separating them (see
   [layout.md](layout.md)) changes what's replaced when.

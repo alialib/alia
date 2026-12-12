@@ -34,6 +34,12 @@ outlives its substrate block or the application. Terms are in
 
 - **Instance lifetime is the current default**, so it rarely needs to be
   named.
+- **A state's value ID is its revision**, which counts its changes (see
+  "Value IDs" in [ids_and_routing.md](ids_and_routing.md)). It's 32 bits,
+  with the low bit recording whether the state has a value, and clearing the
+  state counts as a change. A state reports its count and that bit as
+  details, for the inspector. Rejected: taking revisions from the kernel's
+  counter, which would double the size of a `state_storage<int>`.
 
 ## Proposals
 

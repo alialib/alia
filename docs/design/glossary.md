@@ -166,24 +166,56 @@ generations of Alia.)
 **block** - a contiguous region of substrate memory that corresponds to a
 section of component code that is executed (or not executed) as a unit
 
-**anchor** - a slot within a block where a child block (typically a
+**anchor** - a field within a block where a child block (typically a
 conditional one) attaches
 
 **keyed block** - a block whose identity comes from an application-supplied
-key rather than its position in the traversal - Keyed blocks live in key
-tables. (These were "named blocks" in previous generations of Alia.)
+key rather than its position in the traversal - Keyed blocks are visited in
+key scopes, and their keys are held in key tables. (These were "named blocks"
+in previous generations of Alia.)
 
-**key table** - a substrate object that maps keys to keyed blocks - A pass
-visits a table's keyed blocks within a **key scope**, and entries that a
-refresh pass doesn't visit are swept at the end of the scope.
+**key table** - a field of a block that maps keys to keyed blocks - Many key
+scopes can share a table, and a key can move between them.
+
+**key scope** - a field of a block within which a pass visits a key table's
+keyed blocks - It owns the blocks that it visited most recently (except that
+a scope under discovery doesn't take blocks from other scopes). Entries whose
+scope ran without visiting them are swept after the refresh.
 
 **discovery** - the first traversal of a block (or the code that defines it),
 during which Alia measures its memory layout and the number of instance IDs it
-needs - The result is memoized in the block's spec.
+needs - The result is a block type, which the block's site memoizes.
+
+**block type** - the description of every block at one site: its size,
+alignment, instance ID count and cleanups, and in development builds, its
+fields and their sites - Block types live in a table for the whole process, and
+each block stores the index of its type. See "Block types" in
+[substrate.md](substrate.md).
+
+**field** - a position in a block type (an offset, a size, a field type and a
+site), for which each block has a value - Each traversal of a block reaches
+the value through a **use**. An instance ID is a field with no bytes.
+
+**field type** - the type of a field, as a static description of the stored
+type at run time: its alignment, its cleanup function, and optionally a name
+and a describe function for development tooling - It doesn't include a size,
+which each use passes.
+
+**site** - a place in the code (a file, line and column, and a label) that's
+passed with each use of the substrate and each block in development builds -
+See "Sites" in [inspection.md](inspection.md).
+
+**standalone block** - a block whose type belongs to its owner rather than to a
+site, for content that's dispatched dynamically (e.g., the root block)
+
+**inline block** (proposed, parked) - a conditional block that's stored in
+its parent's memory rather than allocated on its own - See
+"Inline blocks" in [substrate.md](substrate.md).
 
 **instance ID** - a 64-bit ID that identifies one incarnation of a component
-instance (or substrate identity slot) - Instance IDs are minted from a pool and
-never reused, so an instance that's destroyed and recreated gets a new ID.
+instance (or the value of an instance ID field in a block) - Instance IDs are
+minted from a pool and never reused, so an instance that's destroyed and
+recreated gets a new ID.
 
 **element ID** - the identity of an interactive element: an instance ID, a
 part number and a route ID - The route ID is always 0 for now. See
@@ -216,7 +248,10 @@ keeps its state when it moves within the evaluation order - Keys usually come
 from the application's data (e.g., the ID of a list item).
 
 **value ID** - a structured ID that identifies a particular version of a value,
-for change tracking - It must change whenever the value changes.
+for change tracking - It must change whenever the value changes, and it only
+has to be unique within its scope (e.g., a count of a source's changes, for
+the consumers below the source). See "Value IDs" in
+[ids_and_routing.md](ids_and_routing.md).
 
 **path ID** - a structured ID that describes the structural position of
 something within the substrate, as a path from the root - Path IDs survive the
@@ -228,9 +263,18 @@ inputs of a pass - The metrics ID covers inputs that affect measurement (e.g.,
 the font and spacing), and the paint ID covers inputs that only affect drawing
 (e.g., colors).
 
+**development build** - a build with `ALIA_DEVELOPMENT` on (the default in
+debug builds), which records sites, describes the substrate and checks that
+substrate uses match their block types - It must be the same for all the code
+in one program, so CMake makes it a public definition of `alia_core`.
+
+**hardened build** - a build with `ALIA_HARDENED` on (the default in every
+build), whose cheap checks keep the substrate's cleanups from running on
+memory that holds something else
+
 **checked mode** (provisional, proposed) - a way of building or running Alia
-in which a violated contract (e.g., substrate usage that doesn't match the
-last traversal, or placements consumed differently from how they were
+in which a violated contract (e.g., a substrate use that doesn't match its
+block type, or placements consumed differently from how they were
 emitted) is reported where it happens - It's separate from debug assertions,
 so an optimized build can be checked. See "One checked mode" in
 [memory_safety.md](memory_safety.md).
@@ -294,9 +338,26 @@ unrelated to substrate anchors. See [virtualization.md](virtualization.md).
 axis, as opposed to the minimum that it can make do with - See "Natural
 sizes" in [layout.md](layout.md).
 
-**role** (proposed) - a named, shared style field definition (e.g., an accent
-fill with its states) that components use instead of deriving colors from raw
-operations - See "Roles" in [styling.md](styling.md).
+**role** - an entry in a palette (e.g., SURFACE, TEXT or PRIMARY), named for
+what its color is for - The code calls these color slots
+(`alia_style_color_slot`). See "Palette specs" in
+[style_environment.md](style_environment.md).
+
+**palette spec** - a partial description of a palette (any subset of its roles,
+given whole or channel by channel, and a lightness hint) that completion
+(`alia_palette_complete`) fills in - See "Palette specs" in
+[style_environment.md](style_environment.md).
+
+**palette completion** - filling in every role of a palette that its spec
+doesn't give, from the colors that it does give (`alia_palette_complete`)
+
+**lightness hint** - the part of a palette spec that says whether the palette
+should be light or dark (or has no preference) - It only decides when the
+given colors don't.
+
+**treatment** (proposed) - a named, shared style field definition (e.g., an
+accent fill with its states) that components use instead of deriving colors
+from raw operations - See "Treatments" in [styling.md](styling.md).
 
 **detached layout** - a layout tree that's separate from the main one and
 resolved after it, so that its content doesn't affect the main layout (e.g.,
@@ -313,9 +374,8 @@ is generally served by a different text engine. See "Surfaces" in
 [display_lists.md](display_lists.md).
 
 **display list** - the output of an output pass, as a plain data structure -
-See [display_lists.md](display_lists.md) for related terms (renderer, and
-platform in the core's narrower sense) and for scopes (under "The display
-list").
+See [display_lists.md](display_lists.md) for related terms (renderer and
+native layer) and for scopes (under "The display list").
 
 **damage** (proposed) - the part of a surface that may differ from what was
 last rendered - The core would report it, and renderers would be free to
@@ -334,22 +394,29 @@ are installed on it. Services that only the application uses (e.g., storage
 and file dialogs) are the platform's. A host may provide some services and not
 others. See "Scope" in [platform.md](platform.md) for where the line is drawn.
 
-## The platform (provisional)
+## The platform
 
 **platform** - the portable environment that an Alia application runs in (its
 window or page, its loop, stock assets and services) - It plays the role for
-an Alia app that the browser plays for a web app. Note that the core's
-platform interface (`alia_platform_ops`) currently uses the word in a narrower
-sense. See [platform.md](platform.md).
+an Alia app that the browser plays for a web app. See
+[platform.md](platform.md).
 
-**host** - a driver that provides a window (or a page) and a loop through the
-platform's host interface
+**native layer** - the driver that integrates the UI system with the OS or the
+browser, through the core's native interface (`alia_native_ops`) - See
+[display_lists.md](display_lists.md).
+
+**host** (proposed) - a driver that provides a window (or a page) and a
+loop through the platform's host interface
 
 **shell** - the chrome that the platform wraps around an application's
 content (e.g., the underlay, padding, zoom and the stock typefaces)
 
-**pairing** - a driver that provides a platform's default host and the
-renderer that goes with it - See "Renderers" in [platform.md](platform.md).
+**pairing** (proposed) - a driver that provides a platform's default host and
+the renderer that goes with it - See "Renderers" in [platform.md](platform.md).
+
+**embedder** - a page that embeds a web app (e.g., in an iframe) and tells it
+about its environment through the embedding protocol - See "Embedding on the
+web" in [platform.md](platform.md).
 
 **sample** (proposed) - a small, hand-written component function that shows
 one thing in the docs app - See [docs_app.md](docs_app.md).

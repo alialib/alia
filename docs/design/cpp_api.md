@@ -47,6 +47,15 @@ top of the C ABI (in `apis/cpp/`). None of it is final. Terms are in
   accept them as secondary arguments (e.g., the factor of `scale`) and turn
   them into signals with `signalize`. (See "Loose signal concepts" under
   "Proposals" for the direction.)
+- **Control flow conditions can be signals** (as in previous generations). A
+  signal condition in `ALIA_IF` or `ALIA_ELSE_IF` is true only if it has a
+  value and that value is true, and false only if it has a value and that value
+  is false. A condition without a value is neither, so it ends the chain: no
+  branch after it runs, not even the `ALIA_ELSE`. The macros live in
+  `core/include/alia/impl/`, below the signals, so they call generic
+  `condition_is_strictly_true` / `condition_is_strictly_false` templates there,
+  and the signal overloads are in `alia/kernel/signals/core.hpp`, where the
+  signal base types are defined.
 - **Field access** - `p->*&point::x` produces a `field_signal` for the `x`
   field of a signal `p` that carries a `point`, and `ALIA_FIELD(p, x)` is a
   shorter macro form.

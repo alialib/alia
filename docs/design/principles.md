@@ -21,7 +21,7 @@ Extension interfaces (normative, specified, and eventually stable) include:
 - the frame and pass lifecycle
 - the display list format ([display_lists.md](display_lists.md)): scopes
   (including surfaces), draw command headers and element arrays
-- the renderer and platform interfaces
+- the renderer and native interfaces
 - the layout protocol (how components negotiate size between passes)
 - the drawing contract: materials, draw targets, Z ordering and draw IDs
 - input and event delivery, including element and hit testing semantics

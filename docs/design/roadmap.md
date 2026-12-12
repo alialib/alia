@@ -124,17 +124,19 @@ Work on the applications and examples themselves.
 - Fix the sliders inside the surfaces lab's embedded GPU surface, which are
   much narrower than their rows (on the web, where the surface is embedded in
   the DOM). [demo:sandbox]
-- Clean up the widgets sandbox to human quality, so that it can seed the
-  widget gallery. [demo:sandbox]
-  - Remove its dependencies on internal headers (e.g., `alia/impl/context.hpp`
-    and `ui/styling/descriptors_internal.h`), or add what's missing to the
-    public API.
-  - Remove its dependence on `demo_text`, which mostly works around missing
-    shell defaults.
+- Take the widgets sandbox apart into samples, one section at a time as each
+  is needed (e.g., for the widget gallery or a blog post). Clean each section
+  up to human quality as a sample, and delete it from the sandbox, so that the
+  sandbox shrinks the way `legacy/` does. Its light/dark toggle goes away with
+  the sample shell's shared controls, and its theme sliders stay as an
+  experiment until there's a theme designer. [demo:sandbox]
+  - Remove the samples' dependencies on internal headers (e.g.,
+    `alia/impl/context.hpp` and `ui/styling/descriptors_internal.h`), or add
+    what's missing to the public API.
+  - Remove the samples' dependence on `demo_text`, which mostly works around
+    missing shell defaults.
   - Decide whether `panel.h` (shared with the layout and shaders sandboxes) is
     a missing library container or a sandbox helper. {discuss}
-  - Split its sections into separate component functions that could become
-    samples.
 - Rewrite the GLFW embedding lab and the external build lab as examples (e.g.,
   `examples/embedding` and `examples/external_project`). [cleanup]
 - Write a lab that renders the same UI to DOM surfaces and to a GPU surface
@@ -207,7 +209,12 @@ Work on the applications and examples themselves.
 The design is described in [platform.md](platform.md).
 
 - Deploy web examples. [demo:sandbox]
-  - Choose where the demos are hosted (e.g., GitHub Pages). {discuss}
+  - Choose where the demos are hosted (e.g., GitHub Pages), and choose a
+    visitor counter for the blog (e.g., GoatCounter) along with it. GitHub
+    Pages gives no traffic figures, and a cross-origin isolated page limits
+    which third-party scripts it can load. A demo embedded in a post is only
+    isolated if the post is, so isolation would apply to the blog's pages
+    too. {discuss}
   - Deploy the first example and check it in the major browsers.
   - Make the deployed pages cross-origin isolated (e.g., with
     coi-serviceworker, since GitHub Pages can't set response headers), so that
@@ -219,6 +226,12 @@ The design is described in [platform.md](platform.md).
     inspector. {discuss}
   - Add the shared controls (theme, light/dark and, once it exists, the
     renderer).
+  - Let the light/dark control tell `alia_app` that it's taking over the
+    color scheme. `alia_app` follows the host's preference only while the
+    palette is the one that it last set itself, so it can't tell a control
+    that picks that same palette from no choice at all, and it would override
+    the control when the host's preference changes (see "Colors" in
+    [platform.md](platform.md)). {discuss}
   - Let it host several samples, with a way to switch between them.
   - Make it responsive at the shell level: switch between a side panel and a
     bottom sheet based on the viewport width. (This doesn't need layout
@@ -244,30 +257,67 @@ The design is described in [platform.md](platform.md).
   surface" in [platform.md](platform.md)). This may become critical for `art`
   if the per-frame copy is noticeable on phones. [probe]
 - Add icons for the web build and the desktop window. [cleanup] {atomic}
-- Let an app give its palette in the app config rather than writing it into
-  the UI system after init (see "The initial environment" in
-  [style_environment.md](style_environment.md)). [cleanup]
+- Let an app give a partial palette spec (in the app config, or later)
+  rather than writing a whole palette into the UI system, and have `alia_app`
+  merge it with the host's colors before completing it, deciding which wins
+  for each role (probably the app's). An app that sets its own palette (even
+  to add one role) currently stops following the host's scheme and colors
+  (see "Colors" in [platform.md](platform.md) and "Palette specs" in
+  [style_environment.md](style_environment.md)). Also give apps an accessor
+  for the host's colors and a notification when they change, so that one
+  that builds its own palette can still follow them. And revisit how
+  `alia_app` decides that the app has set its own palette: it compares the
+  UI's palette with the last one that it set, byte for byte, which is a
+  heuristic rather than a record of who set it. [cleanup] {discuss}
 - Expose the adaptor from a component function to an `alia_ui_controller`
   (which `run_app` has internally), so that programs that create the app
   themselves (the sandboxes and labs) and embeddings don't each write their
   own. Decide whether it (and `run_app`) should also take callables with
   state, and what keeps them alive on the web, where the app outlives `main`.
   [cleanup] {discuss}
-- Follow the system's light/dark preference by default. The host would report
-  the preference and its changes (e.g., `prefers-color-scheme` on the web and
-  the app theme setting on Windows), and `alia_app` would generate the default
-  palette for it unless the app gave its own. The core's default stays dark,
-  since the core can't see the system. The tone vars have separate light and
-  dark defaults, so they'd have to follow the mode as well until that's
-  removed (see "Styling and visual effects"). [probe] {discuss}
-- Rename the core's platform interface (`alia_platform_ops`) to reflect that
-  it's about native integration (e.g., `alia_native_ops`), and update
-  [display_lists.md](display_lists.md) to match. [cleanup] {discuss}
+- Report the system's light/dark preference on Windows (the app theme setting,
+  and its changes through `WM_SETTINGCHANGE`), so that desktop apps follow it
+  as web apps already do (see "Colors" in [platform.md](platform.md)).
+  [probe]
+- Avoid showing a wrong first frame while a web app starts. The page template
+  (`platform/web/shell_dom.html`) always has a dark background, and until the
+  embedding page answers an embedded app's handshake, the app shows the
+  system's scheme and the stock text size, so its colors flash, and its text
+  and its height jump when the answer arrives. The app could hold its first
+  frame (or correct it) until the handshake is answered, with a timeout for
+  pages that never answer. (The page could also follow
+  `prefers-color-scheme` in CSS, and an embedding page could pass the scheme
+  in the URL.) [cleanup]
+- Add a manifest that the build writes beside each web app, for the facts that
+  an embedder needs before the app loads (e.g., the commit it was built from,
+  or a fallback for browsers that can't run it). The blog could then read the
+  build details at build time instead of from a hand-written `DEMO.md`. The
+  app's title and height don't need it, since the app sends them once it
+  loads (see "Embedding on the web" in [platform.md](platform.md)).
+  [cleanup] {discuss}
+- Settle the prototype of passing Escape to the embedder and move it from the
+  blog's demo harness into the platform. When the user presses Escape and
+  nothing in an embedded app uses it, the app posts an `escape` message, so
+  that the embedder can close whatever it has open (e.g., the blog's
+  expanded demos). For now, `sandboxes/blog/entries.hpp` sends it, by
+  listening for an unacknowledged global key press after the entry's
+  content. The platform could do the same around the app's root component,
+  or the UI system could report the keys that nothing acknowledged (which
+  would also suit desktop hosts). [demo:sandbox] {discuss}
+- Fit a desktop window to its content when the app gives it no size (see
+  "The window's size" in [platform.md](platform.md)). This needs a width to
+  fit at (from the app, or from a natural width once there's such a thing).
+  For now, such a window gets a default size. [cleanup] {discuss}
+- Consider Inter for the stock sans and bold sans in place of Roboto (see
+  "Stock fonts" in [platform.md](platform.md)). It's designed for UI text and
+  has tabular figures, but the stock atlas and the subsetting would need
+  checking against it, and the blog's fonts should follow whatever the shell
+  ships. [probe] {discuss}
 - Restructure the platform so that it defines the host interface and its
   dependencies run in one direction (see "Structure" in
   [platform.md](platform.md)). [cleanup]
-  - Decide whether `shell/` becomes `platform/` (with the shell as one part of
-    it) and what the composition (`alia_app`) is called. {discuss}
+  - Decide whether the composition (`alia_app`) should be renamed, now that
+    the layer it composes is the platform. {discuss}
   - Define the host interface as a C ABI in the platform (absorbing
     `alia/host/frame.h` and `window_state.h`), with capability queries for the
     root surface kind, GPU availability, a native text engine, the run model
@@ -328,15 +378,34 @@ The design is described in [assets.md](assets.md).
 
 ## Kernel
 
-- Add substrate identity validation in development and test builds (see
-  "Identity validation" in [substrate.md](substrate.md)).
-- Add a debug assertion for a substrate block that uses more memory than its
-  spec declares. Usages past the end write out of bounds silently. [cleanup]
-- Consider taking the revisions of state signals from the kernel's revision
-  counter. A state's revision is its value ID, so a consumer that's fed by two
-  states in turn can see the same value ID for different values. (Their
-  revisions are 32 bits, with the low bit used as a dirty flag.) [cleanup]
+- Add a rule to [c_abi.md](c_abi.md) for slots that are written atomically.
+  Block type slots are plain `uint32_t` in the ABI, and the core reads and
+  writes them through `std::atomic_ref` (with `ALIA_THREADSAFE`). [cleanup]
   {discuss}
+- Build and test with `ALIA_THREADSAFE`, or remove the macro until threaded
+  UIs are real. No build defines it, so its code paths (the atomic slots and
+  the block type table's atomic count and chunks) are never compiled.
+  [cleanup] {discuss}
+- Give the core's field types roles and describe functions where their values
+  are worth showing (e.g., a checkbox's state), so that the substrate dump
+  shows more than their names. Most of them have neither yet (see "Presenting
+  the substrate" in [inspection.md](inspection.md)).
+  [cleanup, demo:inspector]
+- Warn in development builds when the table of block types grows past a
+  threshold. The core needs a way to report warnings first. [cleanup]
+- Decide where block types are allocated (see "Open questions" in
+  [substrate.md](substrate.md)). [cleanup] {discuss}
+- Follow through on the scopes of value IDs (see "Value IDs" in
+  [ids_and_routing.md](ids_and_routing.md)). [cleanup]
+  - Add a helper that tags a choice between sources with its branch (e.g.,
+    in C, for a choice between text signals).
+  - Make the value ID of C++ `conditional` a variant of its branches' value
+    IDs, instead of the value, which only makes sense for small values.
+  - Consider letting sources offer an instance ID paired with their count,
+    for consumers outside the tree. {discuss}
+  - Decide whether `alia_kernel_mint_revision` and `alia_text_with_revision`
+    stay. Neither has callers outside the tests, since states and text
+    buffers count their own changes. {discuss}
 - Release idle memory (`alia_memory_release_idle`) once the UI has been idle
   for a while. The hosts used to release it at the end of every frame that
   didn't need a tick, which cost about 50 microseconds per frame in the
@@ -349,27 +418,60 @@ The design is described in [assets.md](assets.md).
 - Make the substrate the only source of instance IDs (see "The substrate owns
   instance ID lifetimes" in [ids_and_routing.md](ids_and_routing.md)).
   [cleanup]
-- Restrict substrate lifecycle decisions to refresh passes (see "Only refresh
-  passes make lifecycle decisions" in [substrate.md](substrate.md)).
-  `if_block` currently deactivates on every pass. [demo:memoization]
+- Restrict key scope and entry stamping to refresh passes (see "Only refresh
+  passes make lifecycle decisions" in [substrate.md](substrate.md)). Stamps
+  are currently recorded on every pass. [demo:memoization]
+- Consider hardening the rule that a key scope must be in its table's block
+  or a block nested in it (e.g., a check in development builds). [cleanup]
+  {discuss}
+- Consider hardening the rule that `alia_substrate_use_id` stays within its
+  block type's instance ID count, which is only asserted (see "Identity
+  validation" in [substrate.md](substrate.md)). [cleanup]
 - Deactivate key table entries that a refresh pass doesn't see, and decide on
   the set of key table policies (see "Open questions" in
   [substrate.md](substrate.md)). [demo:virtualization] {discuss}
 - Report memoization directly within a key scope in development builds.
   [demo:memoization] {atomic}
-- Fix discovery (see "Known bugs" and "Planned work" in
+- Finish discovery's guarantee (see "Discovery" in
   [substrate.md](substrate.md)). [cleanup]
-  - Write a test for the suspected leak. {atomic}
-  - Traverse content nested within a discovering block in a shadow mode.
-- Add the remaining substrate features in [substrate.md](substrate.md):
-  collecting inactive blocks, offline cleanup, external retention and inline
-  blocks. The pass log overlay (`shell/src/pass_overlay.cpp`) is a good test
-  case for inline blocks. Its small, fixed-shape conditionals (each entry's
-  detail line and the `state.expanded` sections) would fit them. Its listing's
-  entry slots also nest one of those conditionals inside another, which gives
-  about 130 anchored blocks for a few rows of text, but those slots should
-  become keyed blocks instead. [probe]
-- Precompute block specs for release builds (see "Build-time block specs" in
+  - Check in development builds that nothing reads the output of an
+    incomplete refresh (e.g., in `run_layout_resolve`). Discovery relies on
+    it, since a discovering block's fields are discarded.
+  - Traverse content nested within a discovering block in a shadow mode,
+    using scratch memory and no instance IDs, whether or not its own type is
+    already known. It's currently created for real (key tables with their
+    hash maps, entries and captured keys from the system allocator, and
+    blocks whose types are known, with instance IDs), then destroyed at the
+    end of the pass. This still matters in development builds even with
+    precompiled block types.
+- Add the remaining substrate features in [substrate.md](substrate.md).
+  [probe]
+  - Collect inactive blocks through the deactivation log (see "Collecting
+    inactive blocks").
+  - Merge contiguous deactivation log entries, if collection can live with
+    it (see the same section). {discuss}
+  - Add offline cleanup (clearing and deleting blocks outside traversals,
+    e.g., when idle or in bulk).
+  - Add external retention (keeping an inactive block alive from outside,
+    e.g., for an exit animation). Exit animations may not need it, since the
+    component often can't run once its data is gone (see "Open questions" in
+    [animation.md](animation.md)). {discuss}
+- Improve key tables: inline keys and blocks, a specialized structure (which
+  would also take the map and the sweeps off the standard library's
+  allocator, a known deviation in [substrate.md](substrate.md)), better
+  discovery for keyed blocks, and an API that doesn't expose the substrate
+  system type. [cleanup, demo:zero-alloc]
+- Measure what child block allocations cost (their count and the time in
+  `block_allocate`) in the widgets sandbox and the pass log overlay, to decide
+  whether the parked inline block proposal is worth building (see "Inline
+  blocks" in [substrate.md](substrate.md)). The overlay
+  (`platform/shell/src/pass_overlay.cpp`) is a good test case. Its small,
+  fixed-shape conditionals (each entry's detail line and the `state.expanded`
+  sections) would fit inline blocks. Its listing's entry slots also nest one
+  of those conditionals inside another, which gives about 130 anchored blocks
+  for a few rows of text, but those slots should become keyed blocks instead.
+  [probe]
+- Precompute block types for release builds (see "Precompiled block types" in
   [substrate.md](substrate.md)). [probe] {discuss}
 - Update the header comment in `abi/kernel/ids.h` to describe the `alia_id_*`
   family as structured IDs, and name parameters and fields that hold
@@ -388,8 +490,15 @@ The design is described in [assets.md](assets.md).
   since a block around a leaf doesn't catch any other content. Decide whether
   records are always opaque handles, or whether their sizes are exposed so
   that callers can embed them. (A substrate use only costs a couple of offset
-  bumps, so embedding would only save the cleanup records.) [cleanup]
+  bumps, and blocks no longer keep cleanup records, so embedding would save
+  little.) [cleanup]
   {discuss}
+- Let C++ code mark its own components with `ALIA_COMPONENT`, built on a guard
+  object that ends the component when it's destroyed (see "Presenting the
+  substrate" in [inspection.md](inspection.md)). The guard should fit with
+  the lambda and `scoped_` forms of containers (see "Decide whether to offer
+  `scoped_` RAII forms" under "Layout"). The core's C++ wrappers can use it
+  too. [demo:inspector]
 - Rework ID capture to use the normal bump allocator (which should be able to
   operate independently of an arena), and clean up the size determination
   logic. [cleanup]
@@ -457,13 +566,10 @@ The design is described in [assets.md](assets.md).
   results) and state what a pass may write to each (see "What a pass may
   write" in [passes_and_effects.md](passes_and_effects.md)).
   [demo:memoization] {discuss}
-- In development builds, compare each condition on a non-refresh pass with
-  what the last refresh decided, and report a mismatch where it happens (see
-  "Checking branch decisions outside refresh" in
-  [substrate.md](substrate.md)). [cleanup]
-- Decide how memoized block specs behave when UI systems run on different
-  threads (see "Open questions" in [substrate.md](substrate.md)). [cleanup]
-  {discuss}
+- In development builds, report a condition that became false on a
+  non-refresh pass, where it happens (see "Checking branch decisions outside
+  refresh" in [substrate.md](substrate.md)). A condition that became true is
+  already reported. [cleanup]
 - Design asynchronous results that arrive in a later frame (see
   [async.md](async.md)). This depends on routing and dirty tracking. [probe]
   {discuss}
@@ -499,6 +605,22 @@ The design is described in [assets.md](assets.md).
   effects have run, so that an effect posted earlier in the pass can't write
   to freed memory (see "Substrate pointers that are good through a pass's
   effects" in [memory_safety.md](memory_safety.md)). [cleanup] {discuss}
+- Let effects describe themselves, so that the pass log can show what each
+  pass posted. Effects are where the app's state actually changes, so this
+  would explain most unexpected refreshes. Effects carry no label (see
+  "Passes are mutation-free" in
+  [passes_and_effects.md](passes_and_effects.md)). [cleanup] {discuss}
+  - Replace the effect's `run` function with a pointer to a static ops struct
+    that holds `run` and an optional `describe`, which writes a description
+    of the effect. The effect header then shrinks to `{ops, next}`.
+  - Have a write describe itself as the bytes that it writes and where. The
+    pass log can then name the target with `alia_substrate_path_for_object`,
+    which finds the substrate block that owns most state.
+  - Have C++ state bindings describe their changes with their value type and
+    the old and new values, when the type can be formatted.
+  - Call `describe` only while the pass log is recording, before the effect
+    runs (so that a write can show the old value) and before the pass's
+    scratch arena is reset.
 
 ## Component traversal
 
@@ -577,6 +699,13 @@ plans for memoization are under "What reruns when" in
   [demo:forms]
 - Refactor the "standard" keyboard shortcuts into a general utility that works
   on normal events. [cleanup]
+- Separate key repeats from initial key presses. `alia_key_input` doesn't say
+  whether a press is a repeat, although every driver can tell (GLFW's
+  `GLFW_REPEAT`, the DOM's `repeat` and bit 30 of `lParam` on Win32). The
+  hosts only use this for their own shortcuts. Decide whether a repeat is a
+  flag on the key press event or an event of its own, so that handlers that
+  toggle or trigger actions can ignore repeats. (This was GitHub issue #75.)
+  [cleanup] {discuss}
 - Sort out event dispatch, targeting and IDs, and clean up `events.hpp`.
   [cleanup] {discuss}
 - Rework event classification as described under "Pass types and event
@@ -640,6 +769,12 @@ The layout model and its planned work are described in [layout.md](layout.md).
   without refreshing or resolving layout first, and the shell's F8 key toggled
   the overlay in the middle of a pass. (Both are fixed. The widgets sandbox
   now writes a minidump when a pool is exhausted.) [cleanup]
+- Decide whether children that aren't baseline-aligned should report an ascent
+  and descent at all. Leaves, text and insets report them regardless, and a row
+  takes the largest of all of its children's, but
+  `alia/abi/ui/layout/utilities/placement.h` says that children that don't
+  participate in baseline alignment should report zero (see "Sizing and
+  alignment" in [layout.md](layout.md)). [cleanup] {discuss}
 - Implement layout assumptions, with hysteresis, cycle detection and an
   iteration cap (see "Layout assumptions" in [layout.md](layout.md)).
   [demo:layout-assumptions]
@@ -651,6 +786,20 @@ The layout model and its planned work are described in [layout.md](layout.md).
 - Measure how often layout wrapper nodes occur in realistic UIs and what it
   would cost to fold the common ones into ordinary nodes (see "Wrapper
   frequency" in [layout.md](layout.md)). [probe]
+- Come up with a consistent story for layout nodes that only lay out a single
+  child. The wrappers (alignment and growth overrides, minimum sizes,
+  `clamped` and the box reader) measure and place only their first child, and
+  insets do too, except in a flow, where they pass all of their children
+  through. A layout root (the main tree, a detached tree or a popup) only
+  places its first node, and Debug builds assert on any others. Content
+  with several top-level nodes gets a column from the shell, and a button's
+  content gets a row from the button, but panels (and any other component that
+  takes content) will hit the same problem. It's hard to avoid in an immediate
+  mode API, where the caller's content can emit any number of nodes. The
+  options include a default container that every content scope gets, an
+  assertion in every single-child node, and making the wrappers flags or
+  options on ordinary containers (see "Wrapper frequency" in
+  [layout.md](layout.md)). [cleanup] {discuss}
 - Add padding to box containers (see "Padding as a container option" in
   [layout.md](layout.md)). [art:r1]
   - Add a minimal box container that reports its box and takes padding.
@@ -664,12 +813,25 @@ The layout model and its planned work are described in [layout.md](layout.md).
   `column(ctx, gap(8) | margin(8))` works. The packs already track the slots
   that they fill, so a function can reject the slots that it doesn't use with
   a `static_assert` (as grids already do for flags). [cleanup]
+- Give layout a preferred size alongside the minimum, so that a scroll view
+  can ask for the size of its content while still accepting less. Layout
+  only reports minimums, and a scroll view's has to be small, so an app whose
+  content scrolls can't fit its frame to that content (see `preferred_height`
+  under "Embedding on the web" in [platform.md](platform.md)). The blog's
+  substrate view reserves a fixed height for now (see "Presenting the
+  substrate" in [inspection.md](inspection.md)). The detached measurement
+  (`alia_layout_detached_measure`) already computes a preferred size for
+  popups. [probe] {discuss}
 
 ## Text
 
 The text engines and the goals for their interface are described in
 [text.md](text.md).
 
+- Consider a font metric for the advance width of `0` (like CSS's `ch`
+  unit), so that layouts can be sized in characters (e.g., the columns of a
+  monospace tool). Font metrics only have vertical measurements now.
+  [demo:inspector] {discuss}
 - Add hit testing, caret positions and selection bounds to the text engine
   interface. [demo:forms]
   - Design the additions to the interface. {discuss}
@@ -685,6 +847,18 @@ The text engines and the goals for their interface are described in
   - Implement the clipboard (copy, cut and paste).
   - Add undo and redo within the control.
   - Style the control (focus, disabled and invalid states).
+- Let text on DOM surfaces be selected and copied with the browser's selection
+  (see "Probe: selectable text on DOM surfaces" in [text.md](text.md)).
+  [probe]
+  - Present each selectable block as one DOM element, with its runs in
+    reading order and real spaces and line breaks between them (see "Revisit
+    emitting a DOM text node per word").
+  - Let a drag from empty space beside text start a selection.
+  - Clear the selection when a control is pressed.
+  - Add a C++ wrapper for `alia_text_selection_push`.
+  - Add a "control scope" helper for custom clickable controls that turns
+    selection off for their labels, as `button` and the labeled controls do
+    for their own (see "Marking selectable text" in [text.md](text.md)).
 - Segment DOM text properly (e.g., with `Intl.Segmenter`). [probe]
 - Revisit emitting a DOM text node per word. [probe] {discuss}
 - Fix baselines on DOM surfaces that are off by a fraction of a pixel because
@@ -726,6 +900,13 @@ The design is described in [display_lists.md](display_lists.md).
   measured against the text color instead (the worst case for the scrim's
   job). The pass log overlay's panel would be the first user. (Until then,
   it's opaque as a workaround.) [probe] {discuss}
+- Add path primitives: filled and stroked polygons and curves. The substrate
+  view wants a diamond to mark key scopes, curves that join keyed blocks'
+  lines to their scopes' lines and chevrons for its expanders (see
+  [inspection.md](inspection.md)), and none of those can be drawn with
+  boxes, equilateral triangles and squircles. Each renderer would need to
+  rasterize them, and DOM surfaces would need an equivalent (e.g., SVG or
+  `clip-path` polygons). [probe] {discuss}
 - Add backdrop materials, which sample what's already drawn under them (like
   CSS `backdrop-filter`). They're the only way to dim content evenly
   regardless of what it is (since that isn't linear in the pixel underneath,
@@ -866,9 +1047,14 @@ The design is described in [display_lists.md](display_lists.md).
 - Make panels real containers. [art:r1]
 - List the widgets that the examples need, and add an item for each one that's
   missing. [demo:sandbox] {discuss}
-- Settle what C ABI widgets return. Most return an element ID, the button
-  returns a result code and the collapsible returns a `bool` (with a TODO in
-  `alia/abi/ui/library.h`). [cleanup] {discuss}
+- Have controls return a small result with `activated` and the control's
+  element ID, so that callers can attach context menus, tooltips and popups
+  with the generic detectors, while the control still decides what activates
+  it (e.g., the keyboard, or nothing while it's disabled). Most C ABI widgets
+  return an element ID, while the button and the collapsible return a `bool`
+  (with a TODO on the collapsible in `alia/abi/ui/library.h`). (See "Passes
+  are mutation-free" in [passes_and_effects.md](passes_and_effects.md) for
+  why the button doesn't report right clicks.) [cleanup] {discuss}
 - Finish the dropdown prototype.
 - Add tabs.
 - Add bordered buttons.
@@ -909,9 +1095,12 @@ The design is described in [display_lists.md](display_lists.md).
 
 ## Styling and visual effects
 
-The theme system derives colors in stages: seed colors, then a palette, then
-swatches, then per-widget colors. Much of this exists (style seeds, palette
-generation, color programs and the style catalog).
+The theme system derives colors in stages: a palette spec, then a completed
+palette, then derived palettes, then treatments, then component styles, then
+overrides (see "Palette specs" in
+[style_environment.md](style_environment.md)). Much of this exists (palette
+specs and completion, style seeds, color programs and the style catalog).
+Treatments are proposed in [styling.md](styling.md).
 
 - Add palette switching to the sample shell's controls. [art:r1]
 - Give the style seeds a setter of their own, so that
@@ -929,9 +1118,9 @@ generation, color programs and the style catalog).
 - Settle the ladder of style knobs (which one to reach for at each scope) and
   check that each rung has a clean C++ form (see "The ladder of knobs" in
   [styling.md](styling.md)). [cleanup] {discuss}
-- Define a standard, named set of roles (shared field definitions) for custom
-  components to reach for first (see "Roles" in [styling.md](styling.md)).
-  [cleanup] {discuss}
+- Define a standard, named set of treatments (shared field definitions) for
+  custom components to reach for first (see "Treatments" in
+  [styling.md](styling.md)). [cleanup] {discuss}
 - Declare each style once as a schema, so that promoting a custom component to
   a slot is one line (see "Promotion" in [styling.md](styling.md)). This
   builds on the item above about making styles small structs, and it serves
@@ -984,18 +1173,32 @@ generation, color programs and the style catalog).
 - Let the style system describe itself (the names, types and defaults of a
   style's fields and which color program each comes from), for the widget
   pages of the docs app. {discuss}
-- Have palettes store more of their basis (e.g., the OKLCH page color). (The
-  lightness mode doesn't need to be stored, since
-  `alia_palette_lightness_mode` derives it from the colors.) [cleanup]
+- Have palettes keep the spec that they were completed from, so that derived
+  palettes and inspection tools can tell what was given from what was
+  derived. (The lightness mode doesn't need to be stored, since
+  `alia_palette_lightness_mode` derives it from the colors.) Note that a spec
+  is about 0.8 KB, and derived palettes are full copies. [cleanup] {discuss}
+- Let app-defined roles declare a default derivation from the standard roles
+  (e.g., "PRIMARY with its hue turned 90 degrees"), so that completion can
+  fill them in. For now, specs and completion leave them out, and an app
+  sets them on the palette itself. Categorical colors (below) might be
+  built on this.
+  [cleanup] {discuss}
+- Report the problems that completion finds in the palettes that `alia_app`
+  completes (e.g., in the browser's console when an embedder gives colors
+  with too little contrast). `alia_app` currently ignores them. [cleanup]
+- Rename the palette's color slots to roles in the code
+  (`alia_style_color_slot`, `ALIA_STYLE_COLORS` and their comments), since
+  "slot" also means a style slot. [cleanup] {discuss}
 - Give palettes a range of categorical (series) colors for charts and other
   data, which have no meaning of their own (unlike the accent and danger
   slots). Hues spread evenly around the circle (tried in the pass log overlay)
   clashed with the palette, so the overlay reuses the accent slots and shifts
   their lightness where related kinds share one (`kind_color` in
-  `shell/src/pass_overlay.cpp`). Settle whether series colors are stored slots
-  (e.g., in the app range) or derived from the accents, how many are reliably
-  distinguishable, and how to group related categories into families beyond
-  that. [cleanup] {discuss}
+  `platform/shell/src/pass_overlay.cpp`). Settle whether series colors are
+  stored slots (e.g., in the app range) or derived from the accents, how many
+  are reliably distinguishable, and how to group related categories into
+  families beyond that. [cleanup] {discuss}
 - Cache the output of color programs. [cleanup]
 - Exercise the color program system more, and build better debugging tools for
   it. (The accent lightness slider in the widgets sandbox is worth revisiting
@@ -1025,6 +1228,14 @@ The design is described in [animation.md](animation.md).
   [animation.md](animation.md)). [cleanup]
 - Generalize animations: animation IDs supplied by the application, generic
   entries and custom animation types. [probe]
+- Let C++ transitions follow a general function of time instead of a cubic
+  Bezier curve (e.g., springs or bounces). This conflicts with making curves
+  part of the display list format, where they have to be few, fixed and
+  expressible in CSS (see "Animations evaluated at render time" in
+  [animation.md](animation.md)).
+  Decide whether such transitions stay queried (like custom animation types),
+  are sampled into a fixed form (e.g., CSS's `linear()` easing) or aren't
+  supported. (This was GitHub issue #72.) [probe] {discuss}
 - Animate layout changes (see "Animating layout changes" in
   [layout.md](layout.md) and the open questions in
   [animation.md](animation.md)). [probe]
@@ -1080,33 +1291,90 @@ The inspector is described in [inspection.md](inspection.md).
   core, and move the pass log overlay there from the shell (see "Where tooling
   lives" in [inspection.md](inspection.md)). (The existing `tools/` directory
   is for asset pipelines.) {discuss}
+- Polish the blog's substrate view (see "Presenting the substrate" in
+  [inspection.md](inspection.md)). [demo:inspector]
+  - Truncate long names and values with an ellipsis. Only string values are
+    cut short so far (at 28 characters, with three dots).
+  - Show a row's details on hover or selection (its site, field type doc and
+    provenance), which needs tooltips.
+  - Add a toggle that hides inferred components, once there are any.
+  - Let the boundary between the label and value columns be dragged, and
+    clip or scroll the rows that don't fit. The label column takes whatever
+    width the value column leaves (with a minimum), which fits the demos for
+    now.
+  - Handle keyboard input in the node expander, which the view's rows would
+    pick up, since an expander's element is the row's target. (The expander
+    joins the focus order but ignores keys, and focus navigation isn't done.)
+  - Describe details only for rows that show them, once text engines report
+    details of their own. Describe functions run for every field of every
+    snapshot, which is fine while their details are cheap. Describe could
+    take a level (summary or full), and the text block handle could forward
+    its details to the engine. {discuss}
+  - Copy only what the view shows into its snapshots (the expanded blocks,
+    plus totals for collapsed ones). The view copies the whole tree under
+    its entry on every frame, and only the raw bytes are limited to the
+    expanded rows (see "Walking the substrate" in
+    [inspection.md](inspection.md)).
 - Try running the tools in a second UI system, side by side with the
   application in the same window, sharing the shell's text engines, atlases
   and renderer (see "Inspecting the inspector" in
   [inspection.md](inspection.md)). [probe]
 - Consider per-pass memory figures in the pass log (e.g., the high-water mark
   of the scratch pool). [probe]
-- Write a text dump of the substrate tree and the display list, as the most
-  basic tooling, and use it on the widgets sandbox. Anything it can't explain
+- Extend the text dump of the substrate (see "Walking the substrate" in
+  [inspection.md](inspection.md)) to the display list, as the most basic
+  tooling, and use it on the widgets sandbox. Anything it can't explain
   cleanly is a sign that the model isn't clean yet. [demo:sandbox]
+  - Show it live beside a published demo with control flow, so that it
+    changes as the demo is used (e.g., a collapsed section's blocks staying,
+    inactive, with their bytes retained). The blog sandbox's substrate view
+    (see "Walking the substrate" in [inspection.md](inspection.md)) shows
+    the counter, and an unpublished test bed
+    (`sandboxes/blog/substrate-test`) already shows nested blocks and keyed
+    lists.
 - Settle the representation of code sites, shared by the inspector, identity
-  validation, build-time block specs and binding debug information (see
-  "Sites" in [inspection.md](inspection.md)). [demo:inspector] {discuss}
+  validation, precompiled block types and binding debug information (see
+  "Sites" in [inspection.md](inspection.md)). Sites are values that are
+  recorded in block types, but call paths and function names aren't settled
+  (see the rejected call site hints in "Presenting the substrate"). The
+  substrate dump of the widgets sandbox shows why call paths
+  matter. Most of its fields report the site of a helper in the library
+  (e.g., the instance IDs that `routing.h` hands out and the text caches in
+  `layout.cpp`), not the widget or the application code that called it.
+  [demo:inspector] {discuss}
+- Mark all of the core's components (every library function that uses the
+  substrate). Only the components that the blog's counter uses are marked so
+  far (button, text, row, column, `alia_snprintf`, `alia_sprintf`, `format`
+  and `as_text`). [demo:inspector]
+- Let the walk say which fields hold child blocks (e.g., a field kind or a
+  flag in `alia_substrate_field_info`). A field reports how many children it
+  holds, but one that holds none (e.g., an empty key scope) looks like any
+  other, and a tool outside the core can't compare field type pointers with
+  the core's statics, so the blog's substrate view compares type names (see
+  "Fields and sites" in [substrate.md](substrate.md)). [demo:inspector]
+- Infer components from native call stacks (see "Presenting the substrate"
+  in [inspection.md](inspection.md)). [demo:inspector, probe]
+  - Add a host hook that captures a native stack when a site is discovered.
+  - Merge the stacks of a block's fields by common prefix into inferred
+    component nodes in the resolver.
+  - Symbolize the stacks on each platform (e.g., DbgHelp on Windows and the
+    names section of a WebAssembly module on the web).
 - Record execution traces for the code tree, and extend the text dump to show
   it. [demo:inspector]
-  - Add site markers for component functions in the C ABI.
-  - Add site markers in the C++ API (e.g., through `std::source_location`).
-  - Mark control flow constructs (`ALIA_IF`, loops, etc.) with their sites.
   - Add a traced refresh pass that records the code tree into scratch memory,
     with no cost when tracing is off.
-  - Record substrate usage per node (sizes and byte ranges within blocks).
   - Record layout, element and draw command ranges per node.
   - Record instance IDs per node.
 - Build the live structure view. [demo:inspector]
   - Show the code tree, with expansion, library code collapsed by default and
     totals on collapsed nodes.
   - Show loops as nodes with iteration counts, with paged iterations.
-  - Show inactive content, dimmed, with its retained bytes. [demo:inspector,
+  - Show the number of keys in a key table, and which table each key scope
+    uses (which matters once scopes share a table). The walk doesn't report
+    either yet, so the kernel would need describe functions for tables and
+    scopes, or a walk call. [demo:inspector] {discuss}
+  - Show inactive content, dimmed, with its retained bytes, as the blog's
+    substrate view already does for blocks. [demo:inspector,
     demo:retention]
   - Add drilling into a single instance.
   - Show source code next to the selected node.
@@ -1149,6 +1417,10 @@ The inspector is described in [inspection.md](inspection.md).
 - Flesh out the benchmarks and keep them separate from the tests. [cleanup]
 - Consider grouping draw commands into array chunks. [probe]
 - Test with more recent GCC and Clang versions. [cleanup]
+- Build the platform in CI. CI only runs Linux with Clang, and `platform/`
+  (with the shell), `alia_host` and `test_shell` are only configured on
+  Windows and the web, so none of them are built or tested there (e.g., add
+  a Windows job or an Emscripten job). [cleanup]
 - Add a sanitizer configuration (ASan and UBSan) to the build, and run the
   tests under it. There isn't one today. [cleanup] {atomic}
 - Fuzz the kernel with generated component programs (random trees of
@@ -1165,10 +1437,11 @@ The inspector is described in [inspection.md](inspection.md).
     equivalent.
   - Move `ui/system/os_interface.hpp` and `ui/system/window_interface.hpp` out
     of the ABI tree or give them C equivalents.
-  - Make `ui/drawing/primitives.h` valid C. `alia_box_paint` has default
-    member initializers, and `alia_draw_equilateral_triangle`,
-    `alia_draw_circle` and `alia_draw_squircle` have default arguments.
-    Nothing that's compiled as C includes it yet.
+  - Make the ABI headers clean under `-Wall -Wextra` in C. Currently there
+    are empty parameter lists (e.g., `alia_affine2_identity()`), stray
+    semicolons after `ALIA_DEFINE_EQUALITY_OPERATOR` (which expands to
+    nothing in C) and initializers that leave out fields (e.g., in
+    `kernel/ids.h`).
 - Define the core's internal C++ layer (currently `alia/impl/`), which the
   shell and drivers can use instead of the C++ API. It should only contain
   things that are free of cost, that don't bring in C++ idioms like signals,
@@ -1229,8 +1502,8 @@ The inspector is described in [inspection.md](inspection.md).
   identity, annotated control flow and state retained in a substrate that
   follows the shape of the code), inspection as the main argument for the
   approach, data-oriented design in the core, one display list driving
-  multiple renderers, and deferring to the platform where it does things
-  better. [demo:sandbox]
+  multiple renderers, and deferring to the browser or the OS where it does
+  things better. [demo:sandbox]
 - Write a human-written statement of the project's policies for the README,
   including the split between the core and drivers and integrations (see
   "Maintenance tiers" in [principles.md](principles.md)). [demo:sandbox]

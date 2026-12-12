@@ -72,6 +72,11 @@ and "what reruns when". Terms are in [glossary.md](glossary.md).
   log and run after the pass. Effect objects usually live in the pass's
   scratch arena, and anything they refer to must be copied there or outlive
   the pass.
+- **Effects carry no label** (`alia_post_effect` and `alia_post_write` take
+  none). A label for every assignment is too much to ask of C++ code, and
+  the generated alternatives aren't useful (e.g., `std::source_location`
+  would point into the library). Effects that describe themselves are the
+  plan for showing what a pass posted (tracked in the roadmap).
 - **Passes are never aborted.** Previous generations aborted a pass (by
   throwing in C++) when state changed. Every pass now runs to completion, and
   every component in a pass sees the same state. Delivering an event to
@@ -81,6 +86,12 @@ and "what reruns when". Terms are in [glossary.md](glossary.md).
   codes and values (or element IDs), or write back through signals (setting
   `ALIA_SIGNAL_WRITTEN` and, for fixed-size values, writing the value into the
   signal structure). The caller turns that into an effect.
+- **The button reports only that it was activated** (`alia_button_begin`
+  returns a `bool`, as does C++ `button` without an action). It doesn't
+  report right clicks. Context clicks can happen on any element, so they
+  belong with the generic element detectors rather than with each control.
+  (Giving controls a small result that includes their element ID, so that
+  callers can use those detectors, is tracked in the roadmap.)
 - **Applications post effects through the C ABI.** In C++, actions describe
   the effects to post for an event, and writable signals post their writes
   (`post_write`), which also covers translating C ABI widget writes. Other

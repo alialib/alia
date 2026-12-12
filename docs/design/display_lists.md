@@ -1,20 +1,20 @@
-# Display Lists, Surfaces, Renderers and Platforms
+# Display Lists, Surfaces, Renderers and the Native Layer
 
 Status: partially implemented. Display lists, surfaces, renderers, the
-platform interface, platform hit testing with the confirm step, and GPU
+native interface, native hit testing with the confirm step, and GPU
 surfaces inside a DOM surface on the web exist. The WebGPU renderer, custom
 hit testing, per-surface redraw, the focus hand-off and everything else under
 "Proposals" (including minimal redraw) don't.
 
-This covers how UI output is built, rendered and handed to the platform. The
-policies behind it are in [principles.md](principles.md), and the remaining
+This covers how UI output is built, rendered and handed to the native layer.
+The policies behind it are in [principles.md](principles.md), and the remaining
 work is tracked in [roadmap.md](roadmap.md).
 
 Goals:
 
-- Produce a pass's output once, as plain data that any renderer and platform
-  can consume.
-- Let a platform take over what it does better: native scrolling, hit
+- Produce a pass's output once, as plain data that any renderer and native
+  layer can consume.
+- Let the native layer take over what it does better: native scrolling, hit
   testing, focus, text input and (eventually) accessibility.
 - Let one UI mix DOM and GPU content (e.g., a DOM page with a native side
   panel and a WebGL or WebGPU canvas for its main display, with ordinary Alia
@@ -31,9 +31,11 @@ Goals:
   with a single owner for hit testing and its own coordinate frame
 - **renderer** - something that turns a surface's draw commands into pixels
   or nodes (the GL, D3D11, WebGPU, WebGL2 and DOM backends)
-- **platform** - the host environment, which delivers input, composites
-  surfaces and provides native capabilities (scrolling, hit testing, focus,
-  text input) that a surface opts into
+- **native layer** - the driver that integrates the UI system with the OS or
+  the browser, which delivers input, composites surfaces and provides native
+  capabilities (scrolling, hit testing, focus, text input) that a surface opts
+  into - Note that "platform" on its own means the layer described in
+  [platform.md](platform.md).
 - **element** - an interaction region, consumed by hit testing, not renderers
 
 ## Decisions
@@ -89,14 +91,14 @@ Goals:
   by a GPU or the DOM, and whether scrolling is native or emulated. A GPU
   renderer resolves scroll offsets itself in one pass over the scopes, and a
   DOM renderer maps each `SCROLL` scope to a native scroller.
-- **A native scroll container's scope says whether the platform shows its own
-  scrollbars** and, if so, their colors (resolved from the scrollbar style, as
-  drawn ones would be). Otherwise, platform scrollbars are hidden and the app
+- **A native scroll container's scope says whether the native layer shows its
+  own scrollbars** and, if so, their colors (resolved from the scrollbar style,
+  as drawn ones would be). Otherwise, native scrollbars are hidden and the app
   draws its own.
 - **Widget content may depend on the surface's capabilities** (e.g., a scroll
-  view on a native-scrolling surface emits no scrollbars, and a text input on
-  a surface with native text input emits a placeholder the platform realizes).
-  The frame rule keeps this from leaking further.
+  view on a native-scrolling surface emits no scrollbars, and a text input on a
+  surface with native text input emits a placeholder the native layer
+  realizes). The frame rule keeps this from leaking further.
 
 ### Lifetime
 
@@ -152,7 +154,7 @@ Goals:
   list consistent. They can be called during any pass, update the geometry
   context in every pass and only open scopes during output passes.
 - **Only the scroll region opens `SCROLL` scopes**, since their job is to
-  describe a scroll container to the platform. Apps that want their own
+  describe a scroll container to the native layer. Apps that want their own
   scroll containers use the scroll region. It pushes the scope through the
   builder and updates the geometry clip directly (`alia::set_clip_box`),
   since a `SCROLL` scope both clips and translates.
@@ -165,7 +167,7 @@ Goals:
 ### Surfaces
 
 - **A surface is an explicit `SURFACE` scope** carrying:
-  - a stable identity (an `alia_instance_id`), so the platform can keep its
+  - a stable identity (an `alia_instance_id`), so the native layer can keep its
     native object (e.g., a `<canvas>`) across frames - Surfaces are explicit
     in component code, so each has a substrate presence to take the ID from.
   - its kind (`ALIA_SURFACE_KIND_GPU` or `ALIA_SURFACE_KIND_NATIVE`), which
@@ -193,13 +195,13 @@ Goals:
   targets, not nested surfaces. Later, DOM overlays nested in GPU surfaces are
   the intended way to embed native widgets (see "Deferred").
 - **Z order doesn't cross surfaces.** Z orders content within a surface, and
-  the platform stacks surfaces in tree order.
+  the native layer stacks surfaces in tree order.
 - **Each surface should be redrawn only when its content changes**, since
   rendering several surfaces every frame is wasteful. Not implemented, and
   every surface is rendered every frame. (See "Minimal redraw" under
   "Proposals" for how the core would know.)
-- **Capabilities belong to a surface**, not the platform: native scrolling
-  (`ALIA_SURFACE_CAP_NATIVE_SCROLL`), platform hit testing
+- **Capabilities belong to a surface**, not the native layer: native scrolling
+  (`ALIA_SURFACE_CAP_NATIVE_SCROLL`), native hit testing
   (`ALIA_SURFACE_CAP_NATIVE_HIT_TEST`), and later native focus and native
   text input. Widgets query them with `alia_geometry_get_surface_caps`, so the
   same scroll view is native in a DOM surface and emulated in a canvas.
@@ -230,32 +232,37 @@ Goals:
   The usual answer for a custom material is a GPU surface (see "Open
   questions").
 
-### Platforms
+### The native layer
 
-- **The platform interface (`alia_platform_ops`)** replaced
-  `alia_presentation_ops` and `alia_host_window_ops`. It covers:
+- **The native interface (`alia_native_ops`)** replaced
+  `alia_presentation_ops` and `alia_host_window_ops`. (It was called
+  `alia_platform_ops` until "platform" came to mean the layer described in
+  [platform.md](platform.md).) It covers:
   - the root surface's kind and the capabilities of native surfaces
-  - `sync(user, display_list)`, which brings the platform up to date with a
-    freshly built list so its hit testing reflects it - The platform declares
-    what a list must include for it to sync (`sync_flags`). One that only
-    needs elements can sync with elements-only lists, letting the core confirm
-    the hot element without drawing. The DOM realizes elements and paint in
-    one tree, so it only syncs with drawn lists, and it applies its nodes
-    immediately so the browser's hit testing reflects them.
+  - `sync(user, display_list)`, which brings the native layer up to date with a
+    freshly built list so its hit testing reflects it - The native layer
+    declares what a list must include for it to sync (`sync_flags`). One that
+    only needs elements can sync with elements-only lists, letting the core
+    confirm the hot element without drawing. The DOM realizes elements and
+    paint in one tree, so it only syncs with drawn lists, and it applies its
+    nodes immediately so the browser's hit testing reflects them.
   - `hit_test(user, point, out)`, which reports an element (on a surface the
-    platform hit-tests), a surface for the core to hit-test (with the point in
-    that surface's coordinates), or nothing
+    native layer hit-tests), a surface for the core to hit-test (with the point
+    in that surface's coordinates), or nothing
   - scroll offsets for native scroll containers (get and set, keyed by element
     ID) and the native scrollbar gutter
-  - the cursor
+  - the cursor - The standard cursors (`ALIA_CURSORS` in
+    `alia/abi/ui/input/constants.h`) are named for what they look like,
+    so the pointing hand is `ALIA_CURSOR_HAND` rather than CSS's `pointer`,
+    which could be read as the arrow or the pointing device.
   - window actions such as fullscreen
 - **Pointer positions reach the core in root surface coordinates**, the space
-  the geometry context uses in every pass. Only the platform can map a point
-  into an embedded surface, so it does that during hit testing.
-- **Hit testing has two levels.** The platform picks the surface, and the
-  surface's owner picks the element. The platform finds the surface (in the
+  the geometry context uses in every pass. Only the native layer can map a
+  point into an embedded surface, so it does that during hit testing.
+- **Hit testing has two levels.** The native layer picks the surface, and the
+  surface's owner picks the element. The native layer finds the surface (in the
   browser, `document.elementFromPoint` returns a DOM hit node or a
-  `<canvas>`). If the surface uses platform hit testing, that's the element.
+  `<canvas>`). If the surface uses native hit testing, that's the element.
   Otherwise, the core's hit tester resolves the point within the surface's
   subtree in surface-local coordinates, skipping any scope whose resolved
   clip misses the point. That's safe because a scope's clip contains its
@@ -268,7 +275,8 @@ Goals:
 - **Producing elements and draw commands in one pass is a scheduling
   decision, and it's the same on every platform** (`finalize_update`):
   1. Build the display list, assuming the hot element hasn't changed.
-  2. Sync the platform (if the list includes what its `sync_flags` ask for).
+  2. Sync the native layer (if the list includes what its `sync_flags` ask
+     for).
   3. Hit-test at the last known pointer position.
   4. If the hot element changed, update it and build again.
 - **On the DOM, the confirm step is needed for correctness.** JavaScript runs
@@ -291,7 +299,7 @@ Goals:
   clears the hot element within it.
 - A GPU surface should be a single tab stop. The core manages focus within
   it, and tabbing past the last focusable widget should return focus to the
-  platform's tab order. The hand-off isn't implemented, and the web host keeps
+  native tab order. The hand-off isn't implemented, and the web host keeps
   keyboard focus on the mount root.
 - On GPU surfaces, text input, IME and accessibility are emulated by the core
   and more limited. That's acceptable for visualization displays, but it
@@ -299,7 +307,7 @@ Goals:
 
 ### The web backend
 
-- **One driver implements both the platform and the DOM renderer.** Paint
+- **One driver implements both the native layer and the DOM renderer.** Paint
   nodes, hit nodes and scroll containers hang off the same mapping from scopes
   to DOM containers, so separate modules would share private state or build
   the mapping twice. Syncing and rendering may come in either order, so the
@@ -312,7 +320,7 @@ Goals:
   surfaces into their canvases.
 - **GPU surfaces become `<canvas>` elements in the DOM tree.** The browser
   positions, clips, scrolls and composites them, so scrolling a list with
-  canvases doesn't redraw them. The platform manages canvases as it likes
+  canvases doesn't redraw them. The native layer manages canvases as it likes
   (e.g., only for visible surfaces). Wheel input over a canvas goes to the
   core, and elsewhere the browser scrolls natively.
 - **WebGPU is to be the primary web GPU renderer** (not started, see
@@ -352,7 +360,7 @@ Goals:
 - **Presenters and "presentation"** (from the first DOM backend). A presenter
   combined two
   unrelated jobs, rendering DOM nodes and delegating interaction to the
-  browser, which are now the renderer and the platform.
+  browser, which are now the renderer and the native layer.
 
 ## Proposals
 
@@ -483,7 +491,7 @@ skipped is in layers, and each layer has its own mechanism:
 - **On DOM surfaces, these would become CSS transitions and animations**
   wherever a property has one (colors, opacity and transforms). The browser
   then runs them without calling into Alia at all, which is the policy of
-  deferring to the platform, applied to time.
+  deferring to the native layer, applied to time.
 - **The display list says until when it varies** (a time, or indefinitely),
   and the system reports a needed render separately from a needed update (see
   "Frames that only render" in
@@ -546,7 +554,7 @@ surface?" under "Open questions".
   can't be torn off into its own window, and a second window can't share
   state and identity with the first. (A second UI system gets a second
   window, but nothing is shared.)
-- **Input would name a surface and a point within it**, and the platform
+- **Input would name a surface and a point within it**, and the native layer
   would be allowed to place a surface outside its parent's frame (e.g., as
   its own window). An overlay that escapes its surface is the same thing.
 
@@ -574,11 +582,11 @@ Expected to matter eventually:
 
 - **DOM overlays inside GPU surfaces** - If native widgets (e.g., a native
   text input) are needed within a canvas, they should be DOM overlays nested
-  in the GPU surface and positioned by the platform over the canvas. This
+  in the GPU surface and positioned by the native layer over the canvas. This
   lifts the one-way nesting rule.
 - **Accessibility** - how GPU surfaces expose accessibility at all (What
   elements carry is under "Semantics for elements".)
-- **Virtualization** - how the platform's surface management (e.g., only
+- **Virtualization** - how the native layer's surface management (e.g., only
   creating canvases for visible surfaces) interacts with Alia's
   virtualization
 - **Declared bounds for culling** - Only clip and scroll scopes let the hit
@@ -594,7 +602,7 @@ Expected to matter eventually:
 ## Migration
 
 Steps 1 through 7 (display list lifetime, renaming, unified scroll scopes,
-batching in renderers, the platform interface, `hit_test` with the confirm
+batching in renderers, the native interface, `hit_test` with the confirm
 step, and multiple surfaces) are done.
 
 8. **Add a WebGPU renderer.** Not started.
@@ -667,7 +675,7 @@ deterministically and without a browser or GPU.
   sync.) And since an overlay escapes its anchor's clip, a popup whose anchor
   scrolls out of view stays on screen, pinned to the surface edge by
   placement.
-  - The likely direction is letting the platform position overlays when it
+  - The likely direction is letting the native layer position overlays when it
     can. The `OVERLAY` scope would carry the anchor box, the overlay's size and
     a placement policy (what `alia_popup_place` takes now) in a detail
     record. The DOM driver
@@ -678,8 +686,8 @@ deterministically and without a browser or GPU.
     behavior.
   - The overlay would then be a box rather than a mode, so its content should
     start at `(0, 0)` within it instead of keeping the enclosing local
-    coordinates (required on the DOM anyway, since the platform decides where
-    the container goes). The API would become something like
+    coordinates (required on the DOM anyway, since the native layer decides
+    where the container goes). The API would become something like
     `alia_geometry_push_overlay(ctx, anchor, size, policy)`, with `anchor` in
     enclosing local coordinates, and `popup` would mostly measure its content
     and make that call.
