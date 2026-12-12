@@ -1415,6 +1415,15 @@ The inspector is described in [inspection.md](inspection.md).
   in [docs_app.md](docs_app.md)).
 - Improve test coverage. [cleanup]
 - Flesh out the benchmarks and keep them separate from the tests. [cleanup]
+- Track benchmark results over time in CI. Hosted runners are too noisy for
+  wall time, so the options are instruction counts under Cachegrind (which
+  are deterministic on any runner), a service with dedicated machines (e.g.,
+  Bencher or CodSpeed), or both. Results would live with the service, or on
+  a `gh-pages` branch, not in the main tree. [cleanup] {discuss}
+- Make the substrate test fixture's scratch arena fail cleanly when it's full.
+  Its grow callback only asserts, so past 16 KB a release build would write
+  beyond the buffer. It's also too small to discover a large tree, which is
+  why the substrate benchmarks have their own harness. [cleanup] {atomic}
 - Consider grouping draw commands into array chunks. [probe]
 - Test with more recent GCC and Clang versions. [cleanup]
 - Build the platform in CI. CI only runs Linux with Clang, and `platform/`

@@ -1,0 +1,774 @@
+// Benchmarks of the substrate
+//
+// These measure the substrate through its C ABI, the way component code uses
+// it, without the rest of the UI system. Each scenario builds a fixed shape of
+// blocks and fields, and each timed iteration is one complete refresh pass
+// over it. Times are reported per field use (`alia_substrate_use` and the
+// calls built on it), with the cost of beginning and ending blocks spread
+// across the uses.
+//
+// The scenarios:
+//
+// - `tree/uniform` - the steady state of a tree of about a thousand blocks,
+//   with a mix of plain fields, fields with cleanup functions, instance IDs
+//   and anchors - This is the main number.
+// - `tree/varied` - the same tree, but each plain field position has its own
+//   field type (with the same layout), so a pass touches hundreds of field
+//   type statics instead of a handful - Comparing it with `tree/uniform` shows
+//   what reading field types costs.
+// - `flat` - one block of plain fields, for the raw cost of a use
+// - `keyed/stable` and `keyed/shuffled` - a key scope of a thousand keyed
+//   blocks, visited in the same order on every pass (so prediction hits) or
+//   in a different order on every pass (so it misses)
+// - `tree/init_destroy` - creating the whole tree and destroying it again
+// - `tree/discovery` - discovering the whole tree
+//
+// Each scenario runs on its own substrate system, since the root block's type
+// is discovered from what the scenario does.
+
+#define ANKERL_NANOBENCH_IMPLEMENT
+#include "bench_common.hpp"
+
+#include <alia/abi/base/arena.h>
+#include <alia/abi/base/memory.h>
+#include <alia/abi/base/stack.h>
+#include <alia/abi/kernel/instance_ids.h>
+#include <alia/abi/kernel/object.h>
+#include <alia/abi/kernel/substrate.h>
+#include <alia/abi/ui/events.h>
+#include <alia/impl/events.hpp>
+
+#include <alia/kernel/substrate.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <random>
+#include <string>
+#include <vector>
+
+#if defined(_MSC_VER)
+#include <malloc.h>
+#endif
+
+namespace {
+
+// MEMORY
+
+void*
+aligned_alloc_portable(size_t align, size_t size)
+{
+#if defined(_MSC_VER)
+    return _aligned_malloc(size, align);
+#else
+    size_t const rounded = (size + align - 1u) / align * align;
+    return std::aligned_alloc(align, rounded);
+#endif
+}
+
+void
+aligned_free_portable(void* p)
+{
+#if defined(_MSC_VER)
+    _aligned_free(p);
+#else
+    std::free(p);
+#endif
+}
+
+// Allocate memory for the substrate (which the system heap provides).
+void*
+block_alloc(void* user_data, size_t size, size_t alignment)
+{
+    (void) user_data;
+    return aligned_alloc_portable(
+        (std::max) (alignment, size_t(ALIA_MIN_ALIGN)), size);
+}
+
+void
+block_free(void* user_data, void* ptr, size_t size, size_t alignment)
+{
+    (void) user_data;
+    (void) size;
+    (void) alignment;
+    aligned_free_portable(ptr);
+}
+
+// Exit because the harness couldn't be set up.
+[[noreturn]] void
+fail(char const* message)
+{
+    std::fprintf(stderr, "substrate benchmark: %s\n", message);
+    std::exit(1);
+}
+
+// HARNESS
+
+// capacity of the scratch arena that discovery uses - This has to hold a
+// record of every field of every block that a pass discovers.
+size_t const scratch_capacity = size_t(64) << 20;
+
+// capacity of the pass's stack, which holds one block traversal state for
+// each level of nesting
+size_t const stack_capacity = size_t(1) << 20;
+
+// capacity of the context's own scratch arena
+size_t const context_scratch_capacity = size_t(1) << 20;
+
+// `substrate_harness` owns a substrate system and runs refresh passes over
+// it, the way the UI system's dispatcher does, but without anything else.
+struct substrate_harness
+{
+    void* kernel_storage = nullptr;
+    alia_kernel* kernel = nullptr;
+    alia_instance_id_pool instance_ids{};
+    alia_substrate_system system{};
+    alia_substrate_traversal traversal{};
+
+    void* scratch_buffer = nullptr;
+    alia_bump_allocator scratch{};
+    void* stack_buffer = nullptr;
+    alia_stack stack{};
+    void* context_scratch_buffer = nullptr;
+
+    alia_event refresh_event{};
+    alia_event_traversal events{};
+    alia_kernel_context ctx{};
+
+    // refresh counter - Every pass is a complete refresh, so it advances
+    // once per pass.
+    uint32_t refresh_counter = 0;
+
+    substrate_harness()
+    {
+        alia_struct_spec const kernel_spec = alia_kernel_object_spec();
+        kernel_storage
+            = aligned_alloc_portable(kernel_spec.align, kernel_spec.size);
+        scratch_buffer
+            = aligned_alloc_portable(ALIA_MAX_ALIGN, scratch_capacity);
+        stack_buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, stack_capacity);
+        context_scratch_buffer
+            = aligned_alloc_portable(ALIA_MAX_ALIGN, context_scratch_capacity);
+        if (!kernel_storage || !scratch_buffer || !stack_buffer
+            || !context_scratch_buffer)
+        {
+            fail("out of memory");
+        }
+
+        kernel = alia_kernel_init(kernel_storage, alia_memory_ops_system());
+        alia_instance_id_pool_init(&instance_ids);
+        alia::substrate_system_init(
+            system,
+            alia_general_allocator{
+                .alloc = block_alloc, .free = block_free, .user_data = nullptr},
+            &instance_ids);
+
+        alia_bump_allocator_bind(
+            &scratch,
+            scratch_buffer,
+            scratch_capacity,
+            alia_grow_callback_none());
+        alia_stack_bind(
+            &stack, stack_buffer, stack_capacity, alia_grow_callback_none());
+    }
+
+    ~substrate_harness()
+    {
+        alia::substrate_system_destroy(system);
+        alia_kernel_destroy(kernel);
+        aligned_free_portable(context_scratch_buffer);
+        aligned_free_portable(stack_buffer);
+        aligned_free_portable(scratch_buffer);
+        aligned_free_portable(kernel_storage);
+    }
+
+    substrate_harness(substrate_harness const&) = delete;
+    substrate_harness&
+    operator=(substrate_harness const&) = delete;
+
+    // Run one refresh pass, calling `content` inside the root block, and
+    // sweep the key tables afterward (as the UI system does). Return whether
+    // the pass was complete (i.e., it didn't discover anything).
+    template<class Content>
+    bool
+    run_pass(Content&& content)
+    {
+        ++refresh_counter;
+        alia_arena_reset(&scratch);
+        alia_stack_reset(&stack);
+        alia::substrate_traversal_init(
+            traversal, system, &scratch, refresh_counter, true);
+
+        refresh_event = alia_make_refresh_event(alia_refresh{false});
+        events = alia_event_traversal{};
+        events.event = &refresh_event;
+
+        ctx = alia_kernel_context{};
+        ctx.object = kernel;
+        ctx.substrate = &traversal;
+        ctx.events = &events;
+        ctx.refresh = true;
+        ctx.stack = &stack;
+        alia_bump_allocator_bind(
+            &ctx.scratch,
+            context_scratch_buffer,
+            context_scratch_capacity,
+            alia_grow_callback_none());
+
+        alia_substrate_begin_standalone_block(
+            &ctx, &system.root_anchor, &system.root_type, ALIA_SITE("root"));
+        content(&ctx);
+        alia_substrate_end_block(&ctx);
+
+        alia::substrate_traversal_finish(traversal);
+        alia_substrate_sweep_system_keys(&system);
+
+        return !alia::as_refresh_event(refresh_event).incomplete;
+    }
+
+    // Run passes until one is complete, so that every block type is known
+    // and every block exists.
+    template<class Content>
+    void
+    settle(Content&& content)
+    {
+        for (int i = 0; i != 16; ++i)
+        {
+            if (run_pass(content))
+                return;
+        }
+        fail("the scenario's passes never completed");
+    }
+};
+
+// SUBSTRATE SIZE
+
+// size of a substrate, as the walk reports it
+struct substrate_size
+{
+    // number of blocks
+    size_t blocks = 0;
+    // total size of the blocks in bytes, including their headers
+    size_t bytes = 0;
+};
+
+// Add `block` and the blocks nested in it to `size`.
+void
+measure_block(
+    alia_substrate_system const* system,
+    alia_substrate_block const* block,
+    substrate_size& size)
+{
+    alia_substrate_block_info info;
+    alia_substrate_get_block_info(system, block, &info);
+    ++size.blocks;
+    size.bytes += info.size;
+    for (uint32_t i = 0; i != info.field_count; ++i)
+    {
+        alia_substrate_field_info field;
+        alia_substrate_get_field_info(system, block, i, &field);
+        uint32_t first = 0;
+        while (first < field.child_count)
+        {
+            alia_substrate_child_info children[64];
+            uint32_t const count = alia_substrate_list_children(
+                system, block, i, first, children, 64);
+            if (count == 0)
+                break;
+            for (uint32_t j = 0; j != count; ++j)
+            {
+                if (children[j].block)
+                    measure_block(system, children[j].block, size);
+            }
+            first += count;
+        }
+    }
+}
+
+substrate_size
+measure_substrate(alia_substrate_system const* system)
+{
+    substrate_size size;
+    if (alia_substrate_block const* root = alia_substrate_root_block(system))
+        measure_block(system, root, size);
+    return size;
+}
+
+// FIELDS
+
+// a 16-byte plain value
+struct vec4
+{
+    float x, y, z, w;
+};
+
+// an object with a cleanup function
+struct object
+{
+    uint64_t value;
+    uint64_t cache;
+};
+
+void
+object_cleanup(
+    alia_substrate_system* system, void* field, alia_substrate_cleanup_mode mode)
+{
+    (void) system;
+    auto* o = static_cast<object*>(field);
+    if (mode != ALIA_SUBSTRATE_DESTROY)
+        o->cache = 0;
+}
+
+alia_substrate_field_type const int_type = ALIA_FIELD_TYPE(int, "int");
+alia_substrate_field_type const float_type = ALIA_FIELD_TYPE(float, "float");
+alia_substrate_field_type const double_type
+    = ALIA_FIELD_TYPE(double, "double");
+alia_substrate_field_type const vec4_type = ALIA_FIELD_TYPE(vec4, "vec4");
+alia_substrate_field_type const object_type
+    = {.alignment = alignof(object),
+       .cleanup = object_cleanup,
+       .name = "object",
+       .describe = nullptr};
+
+// number of plain fields in each item of the tree
+constexpr int plain_fields_per_item = 5;
+
+// number of objects (fields with cleanup functions) in each item of the tree
+constexpr int objects_per_item = 3;
+
+// type and size of each plain field position in an item of the tree
+struct plain_field_position
+{
+    alia_substrate_field_type const* type;
+    size_t size;
+};
+
+plain_field_position const plain_positions[plain_fields_per_item] = {
+    {&int_type, sizeof(int)},
+    {&float_type, sizeof(float)},
+    {&vec4_type, sizeof(vec4)},
+    {&int_type, sizeof(int)},
+    {&double_type, sizeof(double)},
+};
+
+// a field type on a cache line (or two) of its own, as separately defined
+// statics tend to be
+struct alignas(128) padded_field_type
+{
+    alia_substrate_field_type type;
+};
+
+// counter of field uses - Each helper below counts its uses, so that times
+// can be reported per use. The count costs the same in every build that's
+// compared, so it doesn't affect comparisons.
+struct use_counter
+{
+    size_t uses = 0;
+};
+
+// Use a field of `size` bytes and type `type`, and initialize it if it's new.
+inline void*
+use_bytes(
+    alia_kernel_context* ctx,
+    use_counter& counter,
+    alia_substrate_field_type const* type,
+    size_t size)
+{
+    ++counter.uses;
+    alia_substrate_use_result const r
+        = alia_substrate_use(ctx, type, size, ALIA_SITE("plain"));
+    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+        std::memset(r.ptr, 0, size);
+    return r.ptr;
+}
+
+inline object*
+use_object(alia_kernel_context* ctx, use_counter& counter)
+{
+    ++counter.uses;
+    alia_substrate_use_result const r = alia_substrate_use(
+        ctx, &object_type, sizeof(object), ALIA_SITE("object"));
+    auto* o = static_cast<object*>(r.ptr);
+    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+        *o = object{0, 0};
+    return o;
+}
+
+inline alia_instance_id
+use_id(alia_kernel_context* ctx, use_counter& counter)
+{
+    ++counter.uses;
+    return alia_substrate_use_id(ctx, ALIA_SITE("id"));
+}
+
+inline alia_substrate_anchor*
+use_anchor(alia_kernel_context* ctx, use_counter& counter)
+{
+    ++counter.uses;
+    return alia_substrate_use_anchor(ctx, ALIA_SITE("anchor"));
+}
+
+// SCENARIOS
+
+// `tree_scenario` is a tree of sections, each holding a fixed number of
+// items, inside one block of its own (so that the whole tree can be
+// destroyed by resetting one anchor):
+//
+//   tree block: an anchor for each section
+//     section block: an instance ID, an int and an anchor for each item
+//       item block: an instance ID, plain fields and objects
+//
+// The sections share a site, but each section's items have a site of their
+// own, so a pass reaches a block type for each section. In the varied form,
+// each of those sites gives each plain field position its own field type.
+struct tree_scenario
+{
+    static constexpr int section_count = 64;
+    static constexpr int items_per_section = 16;
+
+    bool varied = false;
+
+    alia_substrate_block_type_slot tree_slot{};
+    alia_substrate_block_type_slot section_slot{};
+    alia_substrate_block_type_slot item_slots[section_count]{};
+
+    // field types of the varied form, for each section and plain field
+    // position
+    std::unique_ptr<padded_field_type[]> varied_types;
+
+    // anchor of the tree block (in the root block)
+    alia_substrate_anchor* tree_anchor = nullptr;
+
+    use_counter counter;
+
+    // sink for values read from fields, so that the reads aren't optimized
+    // away
+    uint64_t sink = 0;
+
+    explicit tree_scenario(bool varied) : varied(varied)
+    {
+        if (varied)
+        {
+            varied_types.reset(new padded_field_type
+                                   [section_count * plain_fields_per_item]);
+            for (int s = 0; s != section_count; ++s)
+            {
+                for (int k = 0; k != plain_fields_per_item; ++k)
+                {
+                    varied_types[s * plain_fields_per_item + k].type
+                        = *plain_positions[k].type;
+                }
+            }
+        }
+    }
+
+    alia_substrate_field_type const*
+    plain_type(int section, int position) const
+    {
+        return varied
+                 ? &varied_types[section * plain_fields_per_item + position]
+                        .type
+                 : plain_positions[position].type;
+    }
+
+    // Forget every block type, so that the next pass discovers them all.
+    void
+    forget_types()
+    {
+        tree_slot.index = 0;
+        section_slot.index = 0;
+        for (auto& slot : item_slots)
+            slot.index = 0;
+    }
+
+    void
+    item(alia_kernel_context* ctx, int section)
+    {
+        sink += use_id(ctx, counter).value;
+        for (int k = 0; k != plain_fields_per_item; ++k)
+        {
+            auto* p = static_cast<uint8_t*>(use_bytes(
+                ctx, counter, plain_type(section, k), plain_positions[k].size));
+            sink += p[0];
+        }
+        for (int k = 0; k != objects_per_item; ++k)
+            sink += use_object(ctx, counter)->value;
+    }
+
+    void
+    section(alia_kernel_context* ctx, int s)
+    {
+        sink += use_id(ctx, counter).value;
+        sink += *static_cast<int*>(
+            use_bytes(ctx, counter, &int_type, sizeof(int)));
+        for (int i = 0; i != items_per_section; ++i)
+        {
+            alia_substrate_anchor* anchor = use_anchor(ctx, counter);
+            alia_substrate_begin_block(
+                ctx, anchor, &item_slots[s], ALIA_SITE("item"));
+            item(ctx, s);
+            alia_substrate_end_block(ctx);
+        }
+    }
+
+    void
+    operator()(alia_kernel_context* ctx)
+    {
+        tree_anchor = use_anchor(ctx, counter);
+        alia_substrate_begin_block(
+            ctx, tree_anchor, &tree_slot, ALIA_SITE("tree"));
+        for (int s = 0; s != section_count; ++s)
+        {
+            alia_substrate_anchor* anchor = use_anchor(ctx, counter);
+            alia_substrate_begin_block(
+                ctx, anchor, &section_slot, ALIA_SITE("section"));
+            section(ctx, s);
+            alia_substrate_end_block(ctx);
+        }
+        alia_substrate_end_block(ctx);
+    }
+};
+
+// `flat_scenario` is one block of plain fields.
+struct flat_scenario
+{
+    static constexpr int field_count = 1024;
+
+    alia_substrate_block_type_slot slot{};
+    use_counter counter;
+    uint64_t sink = 0;
+
+    void
+    operator()(alia_kernel_context* ctx)
+    {
+        alia_substrate_anchor* anchor = use_anchor(ctx, counter);
+        alia_substrate_begin_block(ctx, anchor, &slot, ALIA_SITE("flat"));
+        for (int i = 0; i != field_count; ++i)
+        {
+            sink += *static_cast<int*>(
+                use_bytes(ctx, counter, &int_type, sizeof(int)));
+        }
+        alia_substrate_end_block(ctx);
+    }
+};
+
+// `keyed_scenario` is a key scope (with a table of its own) that visits a
+// keyed block for each of its keys, in the order that `order` gives. Each
+// keyed block holds an instance ID, an int and an object.
+struct keyed_scenario
+{
+    static constexpr int key_count = 1024;
+
+    // orders in which to visit the keys - Each pass uses the next one.
+    std::vector<std::vector<uint64_t>> orders;
+    size_t next_order = 0;
+
+    alia_substrate_block_type_slot slot{};
+    use_counter counter;
+    uint64_t sink = 0;
+
+    // Make a scenario that visits its keys in the same order on every pass
+    // (if `shuffled` is false) or in one of several random orders.
+    explicit keyed_scenario(bool shuffled)
+    {
+        std::vector<uint64_t> order(key_count);
+        for (int i = 0; i != key_count; ++i)
+            order[i] = uint64_t(i);
+        if (!shuffled)
+        {
+            orders.push_back(order);
+            return;
+        }
+        std::mt19937_64 rng(1);
+        for (int i = 0; i != 8; ++i)
+        {
+            std::shuffle(order.begin(), order.end(), rng);
+            orders.push_back(order);
+        }
+    }
+
+    void
+    operator()(alia_kernel_context* ctx)
+    {
+        std::vector<uint64_t> const& order = orders[next_order];
+        next_order = (next_order + 1) % orders.size();
+
+        ++counter.uses;
+        alia_substrate_key_table* table = alia_substrate_use_key_table(
+            ctx, ALIA_SUBSTRATE_KEY_TABLE_NORMAL, ALIA_SITE("table"));
+        ++counter.uses;
+        alia_substrate_key_scope* scope
+            = alia_substrate_begin_key_scope(ctx, table, ALIA_SITE("scope"));
+        for (uint64_t key : order)
+        {
+            alia_substrate_begin_keyed_block(
+                ctx,
+                scope,
+                alia_id_view_make_u64(key),
+                &slot,
+                ALIA_SITE("keyed"));
+            sink += use_id(ctx, counter).value;
+            sink += *static_cast<int*>(
+                use_bytes(ctx, counter, &int_type, sizeof(int)));
+            sink += use_object(ctx, counter)->value;
+            alia_substrate_end_keyed_block(ctx);
+        }
+        alia_substrate_end_key_scope(ctx, scope);
+    }
+};
+
+// RUNNING
+
+// Count the uses in one pass of `scenario`, which must already be settled.
+template<class Scenario>
+size_t
+count_uses(substrate_harness& harness, Scenario& scenario)
+{
+    scenario.counter.uses = 0;
+    harness.run_pass(scenario);
+    return scenario.counter.uses;
+}
+
+// lines that describe the shape of each scenario, which are printed after
+// the timings (so that they don't break up nanobench's table)
+std::vector<std::string> shape_reports;
+
+// Record the size of a scenario's substrate and how many uses a pass makes.
+void
+report_shape(
+    char const* name, substrate_harness const& harness, size_t uses_per_pass)
+{
+    substrate_size const size = measure_substrate(&harness.system);
+    char line[160];
+    std::snprintf(
+        line,
+        sizeof(line),
+        "%-20s %8zu uses/pass %6zu blocks %9zu block bytes",
+        name,
+        uses_per_pass,
+        size.blocks,
+        size.bytes);
+    shape_reports.push_back(line);
+}
+
+// Benchmark the steady state of `scenario`.
+template<class Scenario>
+void
+bench_steady_state(
+    ankerl::nanobench::Bench& bench, char const* name, Scenario& scenario)
+{
+    substrate_harness harness;
+    harness.settle(scenario);
+    size_t const uses = count_uses(harness, scenario);
+    report_shape(name, harness, uses);
+    bench.batch(uses).unit("use").run(name, [&] {
+        harness.run_pass(scenario);
+        ankerl::nanobench::doNotOptimizeAway(scenario.sink);
+    });
+}
+
+// Benchmark creating the whole tree in one pass and destroying it again.
+void
+bench_init_destroy(ankerl::nanobench::Bench& bench)
+{
+    char const* const name = "tree/init_destroy";
+    tree_scenario scenario(false);
+    substrate_harness harness;
+    harness.settle(scenario);
+    size_t const uses = count_uses(harness, scenario);
+    report_shape(name, harness, uses);
+    bench.batch(uses).unit("use").run(name, [&] {
+        alia_substrate_reset_anchor(&harness.system, scenario.tree_anchor);
+        harness.run_pass(scenario);
+        ankerl::nanobench::doNotOptimizeAway(scenario.sink);
+    });
+}
+
+// Benchmark discovering the whole tree. Every pass registers new block types
+// in the process-wide table, which only grows, so this runs a fixed number of
+// iterations.
+void
+bench_discovery(ankerl::nanobench::Bench& bench)
+{
+    char const* const name = "tree/discovery";
+    tree_scenario scenario(false);
+    substrate_harness harness;
+    harness.settle(scenario);
+    size_t const uses = count_uses(harness, scenario);
+    // Clear out the tree, so that discovery passes don't also traverse the
+    // blocks that exist.
+    alia_substrate_reset_anchor(&harness.system, scenario.tree_anchor);
+    char line[160];
+    std::snprintf(line, sizeof(line), "%-20s %8zu uses/pass", name, uses);
+    shape_reports.push_back(line);
+
+    // The iteration settings are restored afterward, for any benchmarks that
+    // follow.
+    size_t const epochs = bench.epochs();
+    uint64_t const epoch_iterations = bench.epochIterations();
+    uint64_t const warmup = bench.warmup();
+    if (!benchmark_smoke_mode())
+        bench.epochs(10).epochIterations(20).warmup(2);
+    bench.batch(uses).unit("use").run(name, [&] {
+        scenario.forget_types();
+        harness.run_pass(scenario);
+        ankerl::nanobench::doNotOptimizeAway(scenario.sink);
+    });
+    bench.epochs(epochs).epochIterations(epoch_iterations).warmup(warmup);
+}
+
+} // namespace
+
+int
+main(int argc, char** argv)
+{
+    ankerl::nanobench::Bench bench = make_bench();
+    bench.title("substrate").relative(false);
+
+
+    {
+        tree_scenario scenario(false);
+        bench_steady_state(bench, "tree/uniform", scenario);
+    }
+    {
+        tree_scenario scenario(true);
+        bench_steady_state(bench, "tree/varied", scenario);
+    }
+    {
+        flat_scenario scenario;
+        bench_steady_state(bench, "flat", scenario);
+    }
+    {
+        keyed_scenario scenario(false);
+        bench_steady_state(bench, "keyed/stable", scenario);
+    }
+    {
+        keyed_scenario scenario(true);
+        bench_steady_state(bench, "keyed/shuffled", scenario);
+    }
+    bench_init_destroy(bench);
+    bench_discovery(bench);
+
+    std::printf(
+        "\nALIA_DEVELOPMENT=%d ALIA_HARDENED=%d\n",
+        int(ALIA_DEVELOPMENT),
+        int(ALIA_HARDENED));
+    for (std::string const& line : shape_reports)
+        std::printf("%s\n", line.c_str());
+    std::printf("\n");
+    ankerl::nanobench::render(
+        ankerl::nanobench::templates::csv(), bench, std::cout);
+    if (!benchmark_smoke_mode())
+    {
+        char const* const path
+            = argc > 1 ? argv[1] : "substrate_benchmark_results.json";
+        std::ofstream json_out(path);
+        bench.render(ankerl::nanobench::templates::json(), json_out);
+    }
+    return 0;
+}

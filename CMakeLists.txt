@@ -118,8 +118,11 @@ if(EMSCRIPTEN)
 endif()
 
 # the platform - the app composition and the shell (D3D11 on Win32, GL on web)
-if((EMSCRIPTEN AND ALIA_ENABLE_OPENGL)
-        OR (WIN32 AND NOT EMSCRIPTEN AND TARGET alia_win32_platform))
+# The shell's stock text compiles against the generated font atlas header, so
+# the platform is only built with the stock fonts.
+if(ALIA_ENABLE_STOCK_FONTS
+        AND ((EMSCRIPTEN AND ALIA_ENABLE_OPENGL)
+            OR (WIN32 AND NOT EMSCRIPTEN AND TARGET alia_win32_platform)))
     alia_add_host_library()
     add_subdirectory(platform)
 endif()
@@ -157,10 +160,6 @@ if(ALIA_ENABLE_STOCK_FONTS)
         target_include_directories(alia_shell PRIVATE "${ALIA_GEN_DIR}")
         add_dependencies(alia_shell alia_font_assets_gen)
     endif()
-elseif(TARGET alia_shell)
-    message(FATAL_ERROR
-        "alia_shell requires ALIA_ENABLE_STOCK_FONTS "
-        "(shell stock text compiles against the generated atlas header).")
 endif()
 
 if(ALIA_ENABLE_EXAMPLES)
@@ -368,6 +367,26 @@ if(ALIA_ENABLE_BENCHMARKS)
             NAME alia_benchmarks_smoke
             COMMAND alia_benchmarks)
         set_tests_properties(alia_benchmarks_smoke PROPERTIES
+            ENVIRONMENT ALIA_BENCHMARK_SMOKE=1)
+    endif()
+
+    # The substrate benchmarks drive the substrate directly, so they need the
+    # core's internal headers.
+    add_executable(alia_substrate_benchmarks
+        ${ALIA_SOURCE_DIR}/benchmarks/substrate.cpp)
+    target_link_libraries(alia_substrate_benchmarks PRIVATE alia_core)
+    target_include_directories(alia_substrate_benchmarks PRIVATE
+        ${ALIA_SOURCE_DIR}/benchmarks
+        ${ALIA_SOURCE_DIR}/core/src)
+    if (MSVC)
+        target_link_options(alia_substrate_benchmarks PRIVATE
+            $<$<CONFIG:RelWithDebInfo>:/PROFILE>)
+    endif()
+    if(ALIA_ENABLE_TESTING)
+        add_test(
+            NAME alia_substrate_benchmarks_smoke
+            COMMAND alia_substrate_benchmarks)
+        set_tests_properties(alia_substrate_benchmarks_smoke PROPERTIES
             ENVIRONMENT ALIA_BENCHMARK_SMOKE=1)
     endif()
 endif()
