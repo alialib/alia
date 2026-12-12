@@ -739,8 +739,9 @@ format_totals(uint64_t bytes, uint32_t ids)
     return result;
 }
 
-// Add the bytes and instance IDs under `n` to `bytes` and `ids`. A nested
-// block adds its totals, which already include its own nested blocks.
+// Add the bytes and instance IDs under `n` to `bytes` and `ids`. Every field
+// has an instance ID. A nested block adds its totals, which already include
+// its own nested blocks.
 inline void
 add_totals(node const& n, uint64_t& bytes, uint32_t& ids)
 {
@@ -750,14 +751,17 @@ add_totals(node const& n, uint64_t& bytes, uint32_t& ids)
         {
             // An anchor that holds a block shares a row with it, but the
             // anchor itself is a field of the block that `n` is in, so its
-            // own bytes count too. (A node that's only a block has no size.)
+            // own bytes and ID count too. (A node that's only a block, like a
+            // keyed block, has neither.)
             bytes += child.size;
             bytes += child.block_bytes;
             ids += child.block_ids;
+            if (child.anchor)
+                ++ids;
             continue;
         }
         bytes += child.size;
-        if (child.style == value_style::identity)
+        if (child.kind == node_kind::field || child.anchor || child.key_scope)
             ++ids;
         add_totals(child, bytes, ids);
     }

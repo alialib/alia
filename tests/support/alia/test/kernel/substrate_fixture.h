@@ -66,10 +66,10 @@ alia_test_substrate_fixture_advance_refresh(
 
 // Create a block type that has only its layout (as a precompiled one would)
 // and return its index. Its fields are recorded by the first traversal that
-// initializes a block of it.
+// initializes a block of it, and there can be at most `max_fields` of them.
 uint32_t
 alia_test_substrate_create_block_type(
-    size_t size, size_t align, uint32_t identity_count);
+    size_t size, size_t align, uint32_t max_fields);
 
 // Get the size of the block type with index `index`.
 size_t
@@ -81,6 +81,6 @@ alia_test_substrate_block_type_align(uint32_t index);
 
 // Get the number of instance IDs in the block type with index `index`.
 uint32_t
-alia_test_substrate_block_type_identity_count(uint32_t index);
+alia_test_substrate_block_type_id_count(uint32_t index);
 
 ALIA_EXTERN_C_END

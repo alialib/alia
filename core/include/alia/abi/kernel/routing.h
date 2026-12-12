@@ -70,7 +70,7 @@ static inline alia_element_id
 alia_element_use_id(alia_kernel_context* ctx)
 {
     return alia_element_id_here(
-        ctx, alia_substrate_use_id(ctx, ALIA_SITE(NULL)));
+        ctx, alia_substrate_use_id_inline(ctx, ALIA_SITE(NULL)));
 }
 
 ALIA_EXTERN_C_END

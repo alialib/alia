@@ -28,7 +28,9 @@ items for bringing the existing ABI in line with these rules are tracked under
   it (or a C++ wrapper supplies it). A named zero value makes that readable
   where the default is "nothing in particular" (e.g., `ALIA_DEFAULT_LAYOUT` for
   layout flags). Structs should be designed so that the fields a designated
-  initializer leaves out (which are zero) give the default.
+  initializer leaves out (which are zero) give the default. A field with no
+  sensible default (e.g., the size of a substrate field type) has to be set
+  instead, and the code that reads it should report a zero where it can.
 - Every callback takes a user data pointer.
 - Strings cross the ABI as a pointer plus a length. NUL-terminated strings are
   only acceptable for static labels and diagnostics.

@@ -168,14 +168,12 @@ alia_context_id_collapse_begin(alia_ui_context* ctx)
 
     static constexpr alia_substrate_field_type collapse_state_field
         = {.alignment = alignof(collapse_state),
+           .size = sizeof(collapse_state),
            .cleanup = collapse_cleanup,
            .name = "collapse_state",
            .describe = nullptr};
-    alia_substrate_use_result usage = alia_substrate_use(
-        alia_ctx_kernel(ctx),
-        &collapse_state_field,
-        sizeof(collapse_state),
-        ALIA_SITE(nullptr));
+    alia_substrate_use_result usage = alia_substrate_use_inline(
+        alia_ctx_kernel(ctx), &collapse_state_field, ALIA_SITE(nullptr));
     auto* state = static_cast<collapse_state*>(usage.ptr);
     if (usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         std::memset(state, 0, sizeof(*state));

@@ -21,7 +21,7 @@ namespace {
 struct format_fixture
 {
     substrate_fixture t;
-    alia_substrate_block_type_slot slot = layout_slot(4096u, 16u, 0);
+    alia_substrate_block_type_slot slot = layout_slot(4096u, 16u);
     alia_event input_event = {.category = ALIA_CATEGORY_INPUT};
 
     ~format_fixture()

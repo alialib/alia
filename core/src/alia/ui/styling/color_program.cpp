@@ -621,11 +621,13 @@ alia_color_program_materialize(
         // Size must be stable across visits. The substrate enforces layout.
         static constexpr alia_substrate_field_type field_type
             = {.alignment = alignof(alia_color_program_step),
+               .size = ALIA_SUBSTRATE_VARIABLE_SIZE,
                .cleanup = nullptr,
                .name = "color program",
                .describe = nullptr};
         alia_substrate_use_result const usage
-            = alia_substrate_use(ctx, &field_type, bytes, ALIA_SITE(nullptr));
+            = alia_substrate_use_sized_inline(
+                ctx, &field_type, bytes, ALIA_SITE(nullptr));
         dst = static_cast<alia_color_program_step*>(usage.ptr);
         std::memcpy(dst, emitter->base, bytes);
     }

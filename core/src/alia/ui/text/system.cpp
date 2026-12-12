@@ -83,11 +83,8 @@ alia_resolve_font(alia_ui_context* ctx, alia_font font)
 
     static constexpr alia_substrate_field_type alia_resolved_font_field
         = ALIA_FIELD_TYPE(alia_resolved_font, "alia_resolved_font");
-    alia_substrate_use_result const result = alia_substrate_use(
-        alia_ctx_kernel(ctx),
-        &alia_resolved_font_field,
-        sizeof(alia_resolved_font),
-        ALIA_SITE(nullptr));
+    alia_substrate_use_result const result = alia_substrate_use_inline(
+        alia_ctx_kernel(ctx), &alia_resolved_font_field, ALIA_SITE(nullptr));
     alia_resolved_font* const slot = (alia_resolved_font*) result.ptr;
 
     // On INIT/DISCOVERY, the slot is fresh. On NORMAL, it has been seen

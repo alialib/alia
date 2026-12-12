@@ -219,6 +219,7 @@ field_describer()
 template<class T>
 inline constexpr alia_substrate_field_type memory_field_type
     = {.alignment = alignof(T),
+       .size = sizeof(T),
        .cleanup = nullptr,
        .name = type_name<T>(),
        .describe = nullptr};
@@ -240,6 +241,7 @@ field_role()
 template<class T, class Named = T>
 inline constexpr alia_substrate_field_type object_field_type
     = {.alignment = alignof(T),
+       .size = sizeof(T),
        .cleanup = object_cleanup<T>,
        .name = type_name<Named>(),
        .describe = field_describer<T>(),
@@ -255,8 +257,8 @@ use_memory(
     kernel_context ctx,
     std::source_location const& location = std::source_location::current())
 {
-    alia_substrate_use_result usage = alia_substrate_use(
-        ctx, &detail::memory_field_type<T>, sizeof(T), make_site(location));
+    alia_substrate_use_result usage = alia_substrate_use_inline(
+        ctx, &detail::memory_field_type<T>, make_site(location));
     bool const fresh = usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
     return {static_cast<T*>(usage.ptr), usage.mode, fresh};
 }
@@ -284,11 +286,8 @@ use_object(
 {
     static_assert(std::is_default_constructible_v<T>);
 
-    alia_substrate_use_result usage = alia_substrate_use(
-        ctx,
-        &detail::object_field_type<T>,
-        sizeof(T),
-        make_site(location, name));
+    alia_substrate_use_result usage = alia_substrate_use_inline(
+        ctx, &detail::object_field_type<T>, make_site(location, name));
 
     use_result<T> result{
         static_cast<T*>(usage.ptr),
@@ -310,10 +309,9 @@ use_cache(
 {
     static_assert(std::is_default_constructible_v<T>);
 
-    alia_substrate_use_result usage = alia_substrate_use(
+    alia_substrate_use_result usage = alia_substrate_use_inline(
         ctx,
         &detail::object_field_type<detail::cache_storage<T>, T>,
-        sizeof(detail::cache_storage<T>),
         make_site(location));
 
     auto* storage = static_cast<detail::cache_storage<T>*>(usage.ptr);
@@ -342,7 +340,7 @@ use_id(
     kernel_context ctx,
     std::source_location const& location = std::source_location::current())
 {
-    return alia_substrate_use_id(ctx, make_site(location));
+    return alia_substrate_use_id_inline(ctx, make_site(location));
 }
 
 // COMPONENTS

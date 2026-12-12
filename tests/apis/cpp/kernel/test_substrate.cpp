@@ -49,7 +49,7 @@ TEST_CASE("use_object persists across traversals")
     // each use.
     auto const site = std::source_location::current();
 
-    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
 
     struct counted
     {
@@ -90,7 +90,7 @@ TEST_CASE("use_memory persists across traversals")
     // each use.
     auto const site = std::source_location::current();
 
-    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
 
     t.reset_traversal();
     alia_substrate_begin_block(
@@ -123,8 +123,8 @@ TEST_CASE("use_object clear_cache is a no-op without the member")
     // each use.
     auto const site = std::source_location::current();
 
-    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u, 0);
-    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u, 0);
+    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u);
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
 
     struct persist_only
     {
@@ -181,8 +181,8 @@ TEST_CASE("use_object clear_cache runs the member")
     // each use.
     auto const site = std::source_location::current();
 
-    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u, 0);
-    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u, 0);
+    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u);
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
 
     struct with_cache
     {
@@ -249,8 +249,8 @@ TEST_CASE("use_object resets transient state only on deactivation")
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
 
-    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u, 0);
-    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u, 0);
+    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u);
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
 
     // This records the order in which its hooks are called, as a string of
     // 'c' (for `clear_cache`) and 't' (for `reset_transient_state`).
@@ -313,8 +313,8 @@ TEST_CASE("use_cache recreates after deactivate")
     // each use.
     auto const site = std::source_location::current();
 
-    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u, 0);
-    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u, 0);
+    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u);
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
 
     struct cached_value
     {
@@ -389,7 +389,7 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
 {
     substrate_fixture t;
 
-    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u, 0);
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
 
     struct with_cache
     {
@@ -485,7 +485,7 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
 TEST_CASE("alia_if only deactivates its branch on refresh passes")
 {
     substrate_fixture t;
-    alia_substrate_block_type_slot root_slot = layout_slot(256u, 16u, 0);
+    alia_substrate_block_type_slot root_slot = layout_slot(256u, 16u);
     alia_substrate_system* const system
         = alia_test_substrate_fixture_system(t.fixture);
     // Deactivations are observed through the log, which only records blocks
@@ -537,7 +537,7 @@ TEST_CASE("alia_if/alia_else_if/alia_else share one chain")
 {
     substrate_fixture t;
 
-    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u, 0);
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
 
     int visited = -1;
     int branch_value = -1;
@@ -609,7 +609,7 @@ TEST_CASE("alia_if/alia_else_if/alia_else take signal conditions")
 {
     substrate_fixture t;
 
-    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u, 0);
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
 
     int visited = -1;
 
@@ -654,7 +654,7 @@ TEST_CASE("a signal condition without a value ends an alia_if chain")
 {
     substrate_fixture t;
 
-    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u, 0);
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
 
     int visited = -1;
 
@@ -694,7 +694,7 @@ TEST_CASE("alia_if takes a condition on a state signal")
 {
     substrate_fixture t;
 
-    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u, 0);
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
 
     int visited = -1;
 

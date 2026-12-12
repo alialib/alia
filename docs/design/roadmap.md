@@ -391,6 +391,11 @@ The design is described in [assets.md](assets.md).
   shows more than their names. Most of them have neither yet (see "Presenting
   the substrate" in [inspection.md](inspection.md)).
   [cleanup, demo:inspector]
+- Take instance IDs from the uses that components already make. Every field
+  has an ID now, so a component that uses an ID and then its state (e.g.,
+  `alia_text` in `core/src/alia/ui/text/layout.cpp`) can take the ID from the
+  state's use and drop a field. The C++ API's typed uses would need to return
+  it too. [cleanup]
 - Warn in development builds when the table of block types grows past a
   threshold. The core needs a way to report warnings first. [cleanup]
 - Decide where block types are allocated (see "Open questions" in
@@ -1434,8 +1439,9 @@ The inspector is described in [inspection.md](inspection.md).
   `scripts/compare_benchmarks.py`), but an application gets whichever layout
   its link produces. A profiler with hardware counters (e.g., AMD uProf)
   should show whether it's the op cache, branch prediction or something
-  else, and whether the substrate's code can avoid it (e.g., by inlining the
-  use fast path into callers). [probe]
+  else, and whether the substrate's code can avoid it. (Inline uses took
+  most of the substrate's code out of the hot path, so this needs measuring
+  again.) [probe]
 - Let the benchmark variants reorder functions with internal linkage. The
   MSVC linker's /ORDER only takes external names, so `use_field` and the
   benchmark's own scenarios keep their relative order in every variant and

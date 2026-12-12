@@ -30,6 +30,9 @@ size_t const substrate_scratch_capacity = 16 * 1024;
 // large enough for layout UI that uses a modest amount of substrate state.
 size_t const fallback_root_block_size = 4096;
 
+// the most fields that the fallback root block type can record
+uint32_t const fallback_root_block_max_fields = 1024;
+
 void*
 aligned_alloc_portable(size_t align, size_t size)
 {
@@ -378,7 +381,7 @@ layout_fixture_run_spatial_impl(
     if (alia_substrate_block_needs_discovery(&fixture->root_block_slot))
     {
         fixture->root_block_slot.index = alia::substrate_create_block_type(
-            fallback_root_block_size, 16, 0);
+            fallback_root_block_size, 16, fallback_root_block_max_fields);
     }
 
     wire_context(*fixture, false);

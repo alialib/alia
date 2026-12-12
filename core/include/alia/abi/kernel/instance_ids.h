@@ -7,9 +7,9 @@
 
 ALIA_EXTERN_C_BEGIN
 
-// `alia_instance_id` identifies one incarnation of a UI/kernel instance (e.g.
-// a substrate identity slot). It is minted from an `alia_instance_id_pool` and
-// never reused for the lifetime of that pool. 0 is reserved as "none".
+// `alia_instance_id` identifies one incarnation of a UI/kernel instance (e.g.,
+// a field of a substrate block). It is minted from an `alia_instance_id_pool`
+// and never reused for the lifetime of that pool. 0 is reserved as "none".
 typedef struct alia_instance_id
 {
     uint64_t value;

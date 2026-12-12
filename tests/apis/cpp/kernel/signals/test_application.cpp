@@ -108,7 +108,7 @@ TEST_CASE("lazy_bidirectional_apply with empty arg")
 TEST_CASE("apply caches across refreshes")
 {
     substrate_fixture t;
-    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
     int calls = 0;
     auto f = [&calls](int x, int y) {
         ++calls;
@@ -150,7 +150,7 @@ TEST_CASE("apply caches across refreshes")
 TEST_CASE("apply with empty argument")
 {
     substrate_fixture t;
-    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
     int calls = 0;
     auto f = [&calls](int x) {
         ++calls;
@@ -171,7 +171,7 @@ TEST_CASE("apply with empty argument")
 TEST_CASE("apply recomputes after destructive move")
 {
     substrate_fixture t;
-    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
     int calls = 0;
     auto f = [&calls](int x) {
         ++calls;
@@ -204,7 +204,7 @@ TEST_CASE("apply recomputes after destructive move")
 TEST_CASE("apply feeds by-value args via read_into and refs via read")
 {
     substrate_fixture t;
-    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
 
     int reads = 0;
     int read_intos = 0;
@@ -237,7 +237,7 @@ TEST_CASE("apply feeds by-value args via read_into and refs via read")
 TEST_CASE("lift")
 {
     substrate_fixture t;
-    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
     auto add = lift([](int a, int b) { return a + b; });
 
     begin_refresh_block(t, slot);
@@ -256,7 +256,7 @@ TEST_CASE("apply with use_state input")
     // The passes are written out separately, so they pass the same site for
     // each use.
     auto const site = std::source_location::current();
-    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
     int calls = 0;
     auto f = [&calls](int x) {
         ++calls;
@@ -291,7 +291,7 @@ TEST_CASE("apply with use_state input")
 TEST_CASE("apply with id_view value ID")
 {
     substrate_fixture t;
-    alia_substrate_block_type_slot slot = layout_slot(2048u, 16u, 0);
+    alia_substrate_block_type_slot slot = layout_slot(2048u, 16u);
     int calls = 0;
     auto f = [&calls](int x) {
         ++calls;

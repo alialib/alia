@@ -389,6 +389,7 @@ alia_substrate_field_type const double_type
 alia_substrate_field_type const vec4_type = ALIA_FIELD_TYPE(vec4, "vec4");
 alia_substrate_field_type const object_type
     = {.alignment = alignof(object),
+       .size = sizeof(object),
        .cleanup = object_cleanup,
        .name = "object",
        .describe = nullptr};
@@ -399,19 +400,13 @@ constexpr int plain_fields_per_item = 5;
 // number of objects (fields with cleanup functions) in each item of the tree
 constexpr int objects_per_item = 3;
 
-// type and size of each plain field position in an item of the tree
-struct plain_field_position
-{
-    alia_substrate_field_type const* type;
-    size_t size;
-};
-
-plain_field_position const plain_positions[plain_fields_per_item] = {
-    {&int_type, sizeof(int)},
-    {&float_type, sizeof(float)},
-    {&vec4_type, sizeof(vec4)},
-    {&int_type, sizeof(int)},
-    {&double_type, sizeof(double)},
+// type of each plain field position in an item of the tree
+alia_substrate_field_type const* const plain_types[plain_fields_per_item] = {
+    &int_type,
+    &float_type,
+    &vec4_type,
+    &int_type,
+    &double_type,
 };
 
 // a field type on a cache line (or two) of its own, as separately defined
@@ -429,19 +424,19 @@ struct use_counter
     size_t uses = 0;
 };
 
-// Use a field of `size` bytes and type `type`, and initialize it if it's new.
+// Use a field of type `type` (which fixes its size), and initialize it if
+// it's new.
 inline void*
 use_bytes(
     alia_kernel_context* ctx,
     use_counter& counter,
-    alia_substrate_field_type const* type,
-    size_t size)
+    alia_substrate_field_type const* type)
 {
     ++counter.uses;
     alia_substrate_use_result const r
-        = alia_substrate_use(ctx, type, size, ALIA_SITE("plain"));
+        = alia_substrate_use_inline(ctx, type, ALIA_SITE("plain"));
     if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
-        std::memset(r.ptr, 0, size);
+        std::memset(r.ptr, 0, type->size);
     return r.ptr;
 }
 
@@ -449,8 +444,8 @@ inline object*
 use_object(alia_kernel_context* ctx, use_counter& counter)
 {
     ++counter.uses;
-    alia_substrate_use_result const r = alia_substrate_use(
-        ctx, &object_type, sizeof(object), ALIA_SITE("object"));
+    alia_substrate_use_result const r
+        = alia_substrate_use_inline(ctx, &object_type, ALIA_SITE("object"));
     auto* o = static_cast<object*>(r.ptr);
     if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         *o = object{0, 0};
@@ -461,7 +456,7 @@ inline alia_instance_id
 use_id(alia_kernel_context* ctx, use_counter& counter)
 {
     ++counter.uses;
-    return alia_substrate_use_id(ctx, ALIA_SITE("id"));
+    return alia_substrate_use_id_inline(ctx, ALIA_SITE("id"));
 }
 
 inline alia_substrate_anchor*
@@ -519,7 +514,7 @@ struct tree_scenario
                 for (int k = 0; k != plain_fields_per_item; ++k)
                 {
                     varied_types[s * plain_fields_per_item + k].type
-                        = *plain_positions[k].type;
+                        = *plain_types[k];
                 }
             }
         }
@@ -531,7 +526,7 @@ struct tree_scenario
         return varied
                  ? &varied_types[section * plain_fields_per_item + position]
                         .type
-                 : plain_positions[position].type;
+                 : plain_types[position];
     }
 
     // Forget every block type, so that the next pass discovers them all.
@@ -550,8 +545,8 @@ struct tree_scenario
         sink += use_id(ctx, counter).value;
         for (int k = 0; k != plain_fields_per_item; ++k)
         {
-            auto* p = static_cast<uint8_t*>(use_bytes(
-                ctx, counter, plain_type(section, k), plain_positions[k].size));
+            auto* p = static_cast<uint8_t*>(
+                use_bytes(ctx, counter, plain_type(section, k)));
             sink += p[0];
         }
         for (int k = 0; k != objects_per_item; ++k)
@@ -562,8 +557,7 @@ struct tree_scenario
     section(alia_kernel_context* ctx, int s)
     {
         sink += use_id(ctx, counter).value;
-        sink += *static_cast<int*>(
-            use_bytes(ctx, counter, &int_type, sizeof(int)));
+        sink += *static_cast<int*>(use_bytes(ctx, counter, &int_type));
         for (int i = 0; i != items_per_section; ++i)
         {
             alia_substrate_anchor* anchor = use_anchor(ctx, counter);
@@ -608,8 +602,7 @@ struct flat_scenario
         alia_substrate_begin_block(ctx, anchor, &slot, ALIA_SITE("flat"));
         for (int i = 0; i != field_count; ++i)
         {
-            sink += *static_cast<int*>(
-                use_bytes(ctx, counter, &int_type, sizeof(int)));
+            sink += *static_cast<int*>(use_bytes(ctx, counter, &int_type));
         }
         alia_substrate_end_block(ctx);
     }
@@ -671,8 +664,7 @@ struct keyed_scenario
                 &slot,
                 ALIA_SITE("keyed"));
             sink += use_id(ctx, counter).value;
-            sink += *static_cast<int*>(
-                use_bytes(ctx, counter, &int_type, sizeof(int)));
+            sink += *static_cast<int*>(use_bytes(ctx, counter, &int_type));
             sink += use_object(ctx, counter)->value;
             alia_substrate_end_keyed_block(ctx);
         }

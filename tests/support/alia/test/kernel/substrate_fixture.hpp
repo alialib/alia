@@ -61,13 +61,14 @@ test_block_free(void* user_data, void* ptr, size_t size, size_t alignment)
 }
 
 // Make a slot for a new block type that has only a layout. (Its fields are
-// recorded by the first traversal that initializes a block of it.)
+// recorded by the first traversal that initializes a block of it, and there
+// can be at most `max_fields` of them.)
 inline alia_substrate_block_type_slot
-layout_slot(size_t size, size_t align, uint32_t identity_count)
+layout_slot(size_t size, size_t align, uint32_t max_fields = 256)
 {
     return alia_substrate_block_type_slot{
         .index
-        = alia_test_substrate_create_block_type(size, align, identity_count)};
+        = alia_test_substrate_create_block_type(size, align, max_fields)};
 }
 
 struct substrate_fixture

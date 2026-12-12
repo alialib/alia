@@ -127,8 +127,8 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   byte range of a block (e.g., an `int` of state named `clicks` in
   `counter.c`, holding 3). Descriptions are recorded once for each type,
   during discovery, so nothing is recorded on each pass. Describe functions
-  must handle objects that have been deactivated. An instance ID field
-  reports the ID that it holds. (See "Presenting the substrate" for what
+  must handle objects that have been deactivated. A field that only holds
+  an instance ID shows that ID. (See "Presenting the substrate" for what
   they report.)
   - The C++ API names its field types after the stored types (as the compiler
     spells them), and it describes arithmetic types and types that describe
@@ -222,7 +222,7 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   Outside development builds, they compile to nothing.
   - *Rejected:* markers as zero-size fields - Field indices then differed
     between development and release builds, and so would anything numbered
-    by them (e.g., the planned instance ID of every field).
+    by them (e.g., the instance ID of every field).
   - "Component" was chosen over "zone" (which sounds like memory) and "scope"
     (which key scopes already use).
   - *Rejected:* recording components only in traces of passes - That misses

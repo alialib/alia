@@ -940,13 +940,13 @@ alia_style_override_use(alia_ui_context* ctx)
     ALIA_ASSERT(ctx);
     static constexpr alia_substrate_field_type alia_style_override_record_field
         = {.alignment = alignof(alia_style_override_record),
+           .size = sizeof(alia_style_override_record),
            .cleanup = style_override_record_cleanup,
            .name = "alia_style_override_record",
            .describe = nullptr};
-    alia_substrate_use_result const r = alia_substrate_use(
+    alia_substrate_use_result const r = alia_substrate_use_inline(
         alia_ctx_kernel(ctx),
         &alia_style_override_record_field,
-        sizeof(alia_style_override_record),
         ALIA_SITE(nullptr));
     auto* record = static_cast<alia_style_override_record*>(r.ptr);
     if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)

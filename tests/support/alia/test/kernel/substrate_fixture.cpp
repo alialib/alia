@@ -242,9 +242,9 @@ alia_test_substrate_fixture_advance_refresh(
 
 uint32_t
 alia_test_substrate_create_block_type(
-    size_t size, size_t align, uint32_t identity_count)
+    size_t size, size_t align, uint32_t max_fields)
 {
-    return alia::substrate_create_block_type(size, align, identity_count);
+    return alia::substrate_create_block_type(size, align, max_fields);
 }
 
 size_t
@@ -260,9 +260,9 @@ alia_test_substrate_block_type_align(uint32_t index)
 }
 
 uint32_t
-alia_test_substrate_block_type_identity_count(uint32_t index)
+alia_test_substrate_block_type_id_count(uint32_t index)
 {
-    return alia::substrate_block_type(index)->identity_count;
+    return alia::substrate_block_type(index)->id_count;
 }
 
 } // extern "C"

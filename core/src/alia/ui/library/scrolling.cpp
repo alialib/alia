@@ -476,11 +476,8 @@ alia_use_scroll_state(alia_ui_context* ctx)
 {
     static constexpr alia_substrate_field_type alia_scroll_state_field
         = ALIA_FIELD_TYPE(alia_scroll_state, "alia_scroll_state");
-    alia_substrate_use_result const result = alia_substrate_use(
-        alia_ctx_kernel(ctx),
-        &alia_scroll_state_field,
-        sizeof(alia_scroll_state),
-        ALIA_SITE(nullptr));
+    alia_substrate_use_result const result = alia_substrate_use_inline(
+        alia_ctx_kernel(ctx), &alia_scroll_state_field, ALIA_SITE(nullptr));
     auto* state = static_cast<alia_scroll_state*>(result.ptr);
     if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
         *state = alia_scroll_state{};
@@ -520,11 +517,8 @@ alia_scroll_region_begin(
 
     static constexpr alia_substrate_field_type scroll_region_data_field
         = ALIA_FIELD_TYPE(scroll_region_data, "scroll_region_data");
-    alia_substrate_use_result const result = alia_substrate_use(
-        alia_ctx_kernel(ctx),
-        &scroll_region_data_field,
-        sizeof(scroll_region_data),
-        ALIA_SITE(nullptr));
+    alia_substrate_use_result const result = alia_substrate_use_inline(
+        alia_ctx_kernel(ctx), &scroll_region_data_field, ALIA_SITE(nullptr));
     auto* data = static_cast<scroll_region_data*>(result.ptr);
     if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
         new (data) scroll_region_data;
@@ -731,11 +725,8 @@ alia_scrollbar_do(
 
     static constexpr alia_substrate_field_type scrollbar_data_field
         = ALIA_FIELD_TYPE(scrollbar_data, "scrollbar_data");
-    alia_substrate_use_result const result = alia_substrate_use(
-        alia_ctx_kernel(ctx),
-        &scrollbar_data_field,
-        sizeof(scrollbar_data),
-        ALIA_SITE(nullptr));
+    alia_substrate_use_result const result = alia_substrate_use_inline(
+        alia_ctx_kernel(ctx), &scrollbar_data_field, ALIA_SITE(nullptr));
     auto* data = static_cast<scrollbar_data*>(result.ptr);
     if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
         new (data) scrollbar_data;

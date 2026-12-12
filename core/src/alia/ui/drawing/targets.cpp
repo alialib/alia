@@ -80,14 +80,12 @@ alia_draw_target_use(alia_ui_context* ctx)
     ALIA_ASSERT(ctx);
     static constexpr alia_substrate_field_type draw_target_slot_field
         = {.alignment = alignof(draw_target_slot),
+           .size = sizeof(draw_target_slot),
            .cleanup = draw_target_slot_cleanup,
            .name = "draw_target_slot",
            .describe = nullptr};
-    alia_substrate_use_result const result = alia_substrate_use(
-        alia_ctx_kernel(ctx),
-        &draw_target_slot_field,
-        sizeof(draw_target_slot),
-        ALIA_SITE(nullptr));
+    alia_substrate_use_result const result = alia_substrate_use_inline(
+        alia_ctx_kernel(ctx), &draw_target_slot_field, ALIA_SITE(nullptr));
     auto* slot = reinterpret_cast<draw_target_slot*>(result.ptr);
     if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         *slot = draw_target_slot{};

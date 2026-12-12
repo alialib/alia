@@ -19,9 +19,9 @@ Terms are in [glossary.md](glossary.md).
 
 - **Component code annotates its control flow, and the substrate traces each
   traversal**, building blocks for regions of code that run (or don't) as a
-  unit. Within a block, components use fields (memory, instance IDs, objects
-  with cleanup functions, anchors and key tables) in the same order on every
-  traversal.
+  unit. Within a block, components use fields (memory, objects with cleanup
+  functions, anchors and key tables, each with an instance ID) in the same
+  order on every traversal.
 - **Each block's fields are recorded on its site's first traversal
   (discovery)** in a block type, which the site's slot memoizes, so later
   instances are allocated at exactly the right size. A refresh pass that
@@ -35,8 +35,8 @@ Terms are in [glossary.md](glossary.md).
 ### Block types
 
 - **A block type describes every block at one site**, the way a struct type
-  describes its instances. It holds the size, alignment and instance ID
-  count, the list of all its fields (each one's offset, size and field type)
+  describes its instances. It holds the size, alignment and number of
+  instance IDs (one for each field), the list of all its fields (each one's offset, size and field type)
   and the indices of the fields that need cleanup (run in reverse order). In
   development builds, it also holds the block's own site, the site of each
   field and its component markers (see "Presenting the substrate" in
@@ -92,7 +92,8 @@ Terms are in [glossary.md](glossary.md).
   discovery needs (where to publish the new type) lives in its recorder, the
   block's site and component depth are only kept in development builds, and
   a block's position in its parent is read from the parent's saved state.
-  The fields that every use reads come first. Measured with
+  What every use reads comes first, as the public cursor (see "Inline
+  uses"). Measured with
   `alia_substrate_benchmarks`, trimming the state from 128 bytes cut a use
   in the tree scenario by about 8% and in the keyed scenarios by 5 to 11%.
   (Those were single builds of each side. Moving identical code to another
@@ -110,8 +111,11 @@ Terms are in [glossary.md](glossary.md).
   takes its fields from the first traversal that finishes a block of it, and
   nothing can tell whether that record is complete. A traversal that
   initializes a block of it before it has its fields records them instead of
-  being checked against them. The tests use these instead of discovery when
-  they need a pass to initialize blocks. This is an interim form. A
+  being checked against them. Since a block's instance IDs are allocated when
+  it's created, such a type also declares the most fields that it can record,
+  the way its size bounds their memory, and each of its blocks owns that many
+  IDs. The tests use these instead of discovery when they need a pass to
+  initialize blocks. This is an interim form. A
   precompiled type should carry its field offsets and sizes too, so that the
   first traversal only fills in the field type pointers (see "Precompiled
   block types"), and layout-only types should take that shape.
@@ -126,9 +130,11 @@ Terms are in [glossary.md](glossary.md).
 
 - **Everything that a block stores is a field, and each "use" of the substrate
   is accessing one.** The usage site passes a pointer to a static field type,
-  which describes what the field stores (its alignment and cleanup function,
-  and optionally a name, a describe function, a role and a doc string, which
-  only development tooling reads), and the size of the field. The struct's
+  which describes what the field stores (its alignment, usually its size,
+  its cleanup function, and optionally a name, a describe function, a role
+  and a doc string, which only development tooling reads). A use of a type
+  whose size is variable is used with `alia_substrate_use_sized`, which also
+  takes the size of the field. The struct's
   layout is the same in every build mode, so code built in one mode can be
   linked with code built in another. "Use" stays the verb (e.g., `use_memory`
   and `use_state`).
@@ -137,8 +143,9 @@ Terms are in [glossary.md](glossary.md).
     for each field. A use is one traversal reaching a value, so a value gets
     one use on every traversal of its block. A field type describes the
     stored type at run time (the way `std::type_info` describes a C++ type),
-    with only what the substrate needs. It fixes the alignment but not the
-    size, as with a C struct that ends in a flexible array member.
+    with only what the substrate needs. It fixes the alignment, and usually
+    the size. A type with a variable size can describe a C struct that ends
+    in a flexible array member.
   - *Rejected:* "field kind" and "field descriptor" for the field type. A
     kind would describe a family of types, and a field type is the field's
     type, only represented at run time.
@@ -151,23 +158,63 @@ Terms are in [glossary.md](glossary.md).
     core's field type statics, so the blog's substrate view compares type
     names. (A field kind or flag in the walk that says a field holds child
     blocks is tracked in the roadmap.)
-  - **Each use passes the size of its field**, since the size can depend on
-    the caller rather than on what's stored (e.g., a text buffer's capacity
-    or a color program's step count). The size is still fixed for each
-    field. Every use at a position must pass the same size, and discovery
-    records it like an offset. The C++ API passes `sizeof`, and C callers
-    pass it themselves.
-    - *Rejected:* two calls, one taking the size from the field type and one
-      taking it from the use. The field type's size would only have been a
-      default, and validation compares sizes per field either way.
+  - **A field type fixes the size of its fields**, and
+    `alia_substrate_use` takes no size. A type whose fields' sizes depend on
+    the caller (e.g., a text buffer's capacity or a color program's step
+    count) has `ALIA_SUBSTRATE_VARIABLE_SIZE` as its size, and each use of it
+    passes the size of its field (`alia_substrate_use_sized`). The size is
+    still fixed for each field. Every use at a position must pass the same
+    size, and discovery records it like an offset. `ALIA_FIELD_TYPE` and the
+    C++ API's field types fill in `sizeof`.
+    - Fixing the size lets an inline use check only the field's type, since
+      every entry for the type in a field table has its size. For that, a
+      sized use of a type that fixes its size has to pass that size, which
+      hardened builds check when they record the field. Leaving out the size
+      compare made hardened uses 2.5 to 3% faster in the tree scenarios and
+      4.6% faster in the flat one, where they then matched unhardened uses.
+    - The size has to be set, like the alignment. That's an exception to the
+      rule that the fields a designated initializer leaves out give the
+      default (see [c_abi.md](c_abi.md)), since there's no sensible default.
+      A type that leaves it out has empty fields, and since only instance
+      IDs are empty, hardened builds report any other empty field when they
+      record it. Hardened builds also report a type with a variable size
+      that's used without one.
+    - *Rejected:* making 0 mean a variable size, so that leaving the size
+      out would keep working. Variable sizes are rare, so the plain names
+      (and the default) belong to fixed sizes.
+    - This reverses an earlier rejection of two calls (one taking the size
+      from the field type and one taking it from the use), which assumed
+      that validation would compare sizes per field either way. Inline uses
+      don't have to.
     - *Rejected:* a C macro in the ABI that passes `sizeof`. It wouldn't
       check that the result is cast to the type that the field type
       describes, so it would only save writing `sizeof(T)`. Typed wrappers
       that do the use and the cast together belong in API layers (as in the
       C++ API), and a C API layer could add one without changing the ABI.
-  - An instance ID is a field with no bytes, whose value is the next of the
-    block's instance IDs. That keeps one sequence of fields for each block
-    type, which identity validation checks.
+  - **Every field has an instance ID.** Field `i` of a block has the ID at
+    `i` in the block's range, and every use returns it (in
+    `alia_substrate_use_result`), so a component that needs state and an
+    identity needs one use. Using just an ID is using a field with no bytes
+    (`alia_substrate_use_id`). That keeps one sequence of fields for each
+    block type, which identity validation checks, and tools and anything
+    numbered by field index get IDs without counting.
+    - The result puts the mode before the ID. MSVC callers of the exported
+      function copy the last 8 bytes of the 24-byte result with one load, and
+      with the 4-byte mode there, that load misses the store that wrote it
+      and stalls, which doubled the cost of a use in
+      `alia_substrate_benchmarks`. Inline uses (see below) don't return the
+      result through memory, and they don't compute the ID unless the caller
+      reads it.
+    - Fields that nothing identifies (e.g., anchors and caches) take IDs
+      too. IDs are 64 bits and only have to be unique, and a block's range is
+      still one allocation and one entry in the deactivation log.
+    - *Rejected:* a flag in the block type for blocks whose fields don't
+      need IDs. Deactivation logging is already cold, and blocks with no
+      field that needs an ID are rare (a widget with state usually has an
+      identity too).
+    - *Rejected:* IDs only for fields that are used as IDs, numbered
+      separately from the fields. Each use then needed its own bookkeeping,
+      and tools had to count ID fields to find a field's ID.
   - In C++, the field type is a variable template (one for each stored type),
     and inline calls fold its constants. Across the C ABI, it costs the callee
     one extra load. In C, `ALIA_FIELD_TYPE` initializes the static.
@@ -190,6 +237,71 @@ Terms are in [glossary.md](glossary.md).
     all its callers (e.g., every `use_state<int>`), and `std::source_location`
     can't be a template argument, so a static can't carry the site of each
     call.
+
+### Inline uses
+
+- **The ABI has inline versions of the uses** (`alia_substrate_use_inline`,
+  `alia_substrate_use_sized_inline` and `alia_substrate_use_id_inline`), which
+  handle the common case (a block whose type has its fields) in the caller and
+  call the exported functions for everything else. They're `static inline` C
+  functions, so C and C++ callers both get them. The exported functions keep
+  the full semantics, which makes the inline ones the kind of convenience that
+  [c_abi.md](c_abi.md) allows. Bindings that can't use them call the exported
+  functions or reimplement them from the cursor. The C++ API, the UI library
+  and the shell use the inline versions.
+  - Measured with `alia_substrate_benchmarks`, against the exported path
+    before every use returned an ID, inline uses (with the ID, fixed sizes
+    and the 64-byte state) made a use 17 to 30% faster in the tree
+    scenarios, 24 to 50% faster in the flat one and 4 to 14% faster in the
+    keyed ones. Hardening costs 2 to 7% of an inline use. In `alia_widgets_sandbox` (about 45 inline uses), the code
+    stays within 1 KB of its size with the fast path compiled out.
+  - The toolchain wouldn't do this. The builds don't use link-time code
+    generation, nothing is inlined across a DLL or a foreign function
+    interface, and the exported function (with recording, site checks and
+    reports) is too large to inline whole. Compilers don't reliably inline
+    just its hot path.
+  - *Rejected:* giving the inline versions the plain names and suffixing
+    the exported ones. Binding generators skip inline functions, so
+    bindings would never see the plain names.
+- **The cursor is the public part of the traversal state**
+  (`alia_substrate_cursor`): the current block, its type's field table, the
+  instance ID of its first field, the index of the next field, the
+  traversal mode and whether the block is under discovery. It's at the start of the traversal's state (which the core
+  asserts), so `alia_ctx_substrate_cursor` converts the context's traversal
+  pointer. The field table's entry (`alia_substrate_field`) is public too.
+  Everything else stays private.
+  - The cursor caches the block's `id_base`, which keeps the block header
+    private and saves a load when the ID is read. It costs 8 bytes in the
+    state that beginning a block copies.
+  - `under_discovery` is in the cursor because it fits in the cursor's
+    padding. Keeping it private made the state 72 bytes rather than 64,
+    which measured as 3 to 5% slower in `keyed/stable` and about 1% slower
+    in the tree scenarios. Inline uses don't read it, but it's a fact about
+    the traversal that code can check before doing anything with effects
+    outside the pass.
+  - *Rejected:* making "a block starts with its `id_base`" part of the ABI
+    instead of caching it.
+- **An inline use builds its result from the cursor after either path**,
+  since the mode is the block's and the ID follows from the field index.
+  When the slow path returned the exported function's result instead, MSVC
+  kept the result in memory on the fast path too, and copying it stalled.
+  That relies on the core keeping the cursor consistent (see "Contracts").
+- **Each caller's `ALIA_HARDENED` covers its inline uses.** A hardened
+  inline use makes the core's check (the field type, and the size if the
+  type doesn't fix it), and a mismatch goes to the exported function, which
+  reports it. A use past the
+  last field reaches the entry that ends the table, whose type is null, so
+  it fails the check the same way. A caller can also write the cursor, but a
+  C caller can already write any memory it can reach. Hardening guards
+  against mistakes made through the API.
+- **Development builds take the exported path for every use**, since it
+  checks sites. A caller built without `ALIA_DEVELOPMENT` passes empty sites,
+  so its inline uses skip nothing that the core could check.
+- **The ID field type is exported** (`alia_substrate_id_field_type`), since
+  an inline `use_id` compares the field table's entry against it. It's the
+  ABI's first exported data symbol, so a DLL build will need to import it.
+  - *Rejected:* marking ID fields with a null type. The entry that ends a
+    table has a null type, so an ID use past the last field would match it.
 
 ### Standalone blocks
 
@@ -268,14 +380,17 @@ Terms are in [glossary.md](glossary.md).
   for a memory-safe language needs in release builds (see "One checked mode"
   in [memory_safety.md](memory_safety.md)). Hardened builds also check that
   an anchor's block has the type that the traversal expects, and that a block
-  whose type only has its layout stays within its size while its fields are
-  recorded. An extra instance ID is an extra field, so it's caught like one.
+  whose type only has its layout stays within its size and its declared
+  number of fields while its fields are recorded, and that a use of a type
+  that fixes its size passes that size. Using just an instance ID
+  is using a field, so an extra one is caught like any other.
 - **Hardened builds don't check sites.** Two fields with the same type and
   size can still be swapped by misannotated control flow (e.g., two pieces
   of `int` state), which attaches state to the wrong component without
   breaking memory safety. Only development builds catch that. An application
   that trusts its own code can turn the hardened checks off by defining
-  `ALIA_HARDENED` as 0 when the core is built. The fallback for an incomplete
+  `ALIA_HARDENED` as 0 when the core is built (for the core's checks) and
+  when its own code is built (for its inline uses). The fallback for an incomplete
   initialization (see "Block types") and the check that a key is visited at
   most once per pass (see "Keyed blocks") belong to this level too.
 
@@ -302,7 +417,9 @@ Terms are in [glossary.md](glossary.md).
 - **Discovery's instance IDs come from a reserved range** (starting at 2^63)
   that the pool never hands out, so anything that a refresh keys by instance
   ID can't be attached to the wrong instance during a pass that discovers a
-  block. Shadow discovery (tracked in the roadmap) would mean that nothing
+  block. Each discovered block takes 2^32 of them (more than it can have
+  fields), so a use's ID is its block's first ID plus its field index either
+  way. Shadow discovery (tracked in the roadmap) would mean that nothing
   is given IDs.
 - **Discovery discards every write to state**, so a refresh must have no side
   effects. The principle of explicit effects already requires that (see
@@ -461,6 +578,11 @@ Terms are in [glossary.md](glossary.md).
   to (or a standalone block).
 - Field types are statics, identified by their addresses, and they must
   outlive every block type that records them.
+- After any use, the cursor's `field_index` counts the uses so far in the
+  current block, so the last field's ID is `id_base + field_index - 1`. The
+  cursor's `fields` is null whenever the current block's uses can't be
+  checked against a table (while its fields are recorded, and outside of any
+  block). Inline uses rely on both.
 - A refresh pass that discovers a block is incomplete.
 - The refresh counter advances once per refresh (not per refresh pass), so it
   doesn't change on the passes between refreshes. That's why stamping on

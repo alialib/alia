@@ -83,7 +83,7 @@ enum alia_substrate_block_traversal_mode
     ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT = 1,
     // discovery mode - This is used to discover the shape of the graph.
     // Specifically, when traversing a block, this is used to record the
-    // block's fields and measure its memory layout and identity slot count.
+    // block's fields and measure its memory layout.
     ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY = 2,
 };
 
@@ -125,6 +125,9 @@ typedef struct alia_substrate_site
 // type of each of its fields when the block is discovered, and every later
 // traversal of a block of that type has to use the same fields, with the same
 // sizes, in the same order. (Development builds check this.)
+//
+// Each field also has an instance ID, which identifies it for as long as its
+// block lives. A block's fields have consecutive IDs.
 
 // the level of cleanup that a field is asked to perform - Each level includes
 // everything that the levels before it do.
@@ -295,16 +298,24 @@ typedef enum alia_substrate_field_role
     ALIA_SUBSTRATE_ROLE_STRUCTURE
 } alia_substrate_field_role;
 
+// the `size` of a field type whose fields' sizes are passed by their uses
+#define ALIA_SUBSTRATE_VARIABLE_SIZE UINT32_MAX
+
 // `alia_substrate_field_type` describes what a field stores. Field types are
 // identified by their addresses, so each one must have static storage
 // duration, and every use of a field must pass the same one. A field type
-// doesn't include a size, since one type can describe values of different
-// sizes (e.g., a struct that ends in a flexible array member). Each use passes
-// the size of its field instead.
+// usually fixes the size of its fields, but one type can also describe values
+// of different sizes (e.g., a struct that ends in a flexible array member).
+// Such a type's size is `ALIA_SUBSTRATE_VARIABLE_SIZE`, and each use passes
+// the size of its field (with `alia_substrate_use_sized`).
 typedef struct alia_substrate_field_type
 {
     // alignment of the field in bytes
     uint32_t alignment;
+    // size of every field of the type in bytes, or
+    // `ALIA_SUBSTRATE_VARIABLE_SIZE` - Note that this has to be set like the
+    // alignment. (Leaving it out makes every field of the type empty.)
+    uint32_t size;
     // cleanup function, or null if the field doesn't need cleaning up - Note
     // that it's called on every field of the type that was initialized,
     // including fields in blocks that are being discovered.
@@ -326,20 +337,47 @@ typedef struct alia_substrate_field_type
 #ifdef __cplusplus
 #define ALIA_FIELD_TYPE(T, name)                                              \
     ALIA_BRACED_INIT(                                                         \
-        alia_substrate_field_type, (uint32_t) alignof(T), NULL, (name), NULL)
+        alia_substrate_field_type,                                            \
+        (uint32_t) alignof(T),                                                \
+        (uint32_t) sizeof(T),                                                 \
+        NULL,                                                                 \
+        (name),                                                               \
+        NULL)
 #else
-#define ALIA_FIELD_TYPE(T, name) {(uint32_t) _Alignof(T), NULL, (name), NULL}
+#define ALIA_FIELD_TYPE(T, name)                                              \
+    {(uint32_t) _Alignof(T), (uint32_t) sizeof(T), NULL, (name), NULL}
 #endif
 
+// entry in a block type's table of fields - Each use of a field is checked
+// against its entry (in hardened and development builds), and the entry says
+// where the field is in its block. A table ends with an entry whose type is
+// null, so a use past the last field fails the check.
+typedef struct alia_substrate_field
+{
+    // offset of the field within its block
+    uint32_t offset;
+    // size of the field in bytes
+    uint32_t size;
+    alia_substrate_field_type const* type;
+} alia_substrate_field;
+
+// the result of a use - Note that `mode` comes before `id`. MSVC callers copy
+// the last 8 bytes of the result with one load, and with the mode there, that
+// load would also cover the padding after it and miss the 4-byte store that
+// wrote it, which stalls (and doubled the cost of a use).
 typedef struct alia_substrate_use_result
 {
     // pointer to the field
     void* ptr;
     enum alia_substrate_block_traversal_mode mode;
+    // the field's instance ID - In a block that's being discovered, this is
+    // only valid until the end of the pass, and it can't be the ID of a field
+    // that lives longer.
+    alia_instance_id id;
 } alia_substrate_use_result;
 
-// Use a field of type `type` whose size is `size` bytes in the current
-// substrate block. Every use of the field must pass the same size.
+// Use a field of type `type` in the current substrate block. The type has to
+// fix the size of its fields.
 //
 // The `mode` field in the result indicates how the field should be treated:
 // - `NORMAL`: The field has been seen before.
@@ -353,13 +391,182 @@ alia_substrate_use_result
 alia_substrate_use(
     alia_kernel_context* ctx,
     alia_substrate_field_type const* type,
+    alia_substrate_site site);
+
+// Use a field of type `type` whose size is `size` bytes in the current
+// substrate block, as `alia_substrate_use` does. Every use of the field must
+// pass the same size. This is for types whose size is
+// `ALIA_SUBSTRATE_VARIABLE_SIZE`, but a type that fixes its size can be used
+// too, if `size` is that size.
+alia_substrate_use_result
+alia_substrate_use_sized(
+    alia_kernel_context* ctx,
+    alia_substrate_field_type const* type,
     size_t size,
     alia_substrate_site site);
 
-// Use a single instance ID. The ID is a field with no bytes, whose value is
-// the next of the block's instance IDs.
+// Use a field with no bytes, and return its instance ID.
 alia_instance_id
 alia_substrate_use_id(alia_kernel_context* ctx, alia_substrate_site site);
+
+// the field type of the fields that `alia_substrate_use_id` uses, which only
+// hold their instance IDs
+extern alia_substrate_field_type const alia_substrate_id_field_type;
+
+// INLINE USES
+//
+// `alia_substrate_use_inline`, `alia_substrate_use_sized_inline` and
+// `alia_substrate_use_id_inline` do what `alia_substrate_use`,
+// `alia_substrate_use_sized` and `alia_substrate_use_id` do, but they handle
+// the common case inline, where the current block's type has its fields. They
+// read and advance the traversal's cursor, and anything else calls the
+// exported functions. So they're a convenience for C and C++ callers.
+// Bindings that can't use them can call the exported functions or reimplement
+// them from the cursor.
+//
+// The core keeps the cursor consistent with what the inline uses expect:
+// - After any use, `field_index` counts the uses so far in the current
+//   block, and the last field's ID is `id_base + field_index - 1`.
+// - `fields` is null whenever the current block's uses can't be checked
+//   against a table (i.e., while its fields are being recorded, and outside
+//   of any block).
+//
+// `ALIA_HARDENED` and `ALIA_DEVELOPMENT` apply to each caller's inline uses.
+// A hardened caller checks each inline use against the field's entry and
+// leaves any mismatch to the exported function, which reports it. (A use of a
+// type that fixes its size only compares the type, since every field of the
+// type has its size.) In development builds, every use calls the exported
+// function, which also checks its site.
+
+// `alia_substrate_cursor` is the part of a traversal's state that inline uses
+// read and advance. It describes the current block.
+typedef struct alia_substrate_cursor
+{
+    alia_substrate_block* block;
+    // the table of the block's fields, or null if the block's uses can't be
+    // checked against one
+    alia_substrate_field const* fields;
+    // instance ID of the block's first field
+    alia_instance_id id_base;
+    // index of the next field within the block
+    uint32_t field_index;
+    // the block's traversal mode (an `alia_substrate_block_traversal_mode`)
+    uint8_t mode;
+    // whether the block or one of its ancestors is being discovered - What's
+    // created under such a block is destroyed when the pass finishes, so code
+    // can check this before doing anything with effects outside the pass.
+    bool under_discovery;
+} alia_substrate_cursor;
+
+// Get the cursor of the traversal that `ctx` is part of. (It's at the start
+// of the traversal's state.)
+static inline alia_substrate_cursor*
+alia_ctx_substrate_cursor(alia_kernel_context* ctx)
+{
+    return (alia_substrate_cursor*) alia_ctx_substrate(ctx);
+}
+
+// Determine whether the next use at `cursor`, of a field of type `type`, can
+// be handled inline. If `check_size` is set, the field must also have size
+// `size`.
+static inline bool
+alia_substrate_cursor_accepts(
+    alia_substrate_cursor const* cursor,
+    alia_substrate_field_type const* type,
+    size_t size,
+    bool check_size)
+{
+#if ALIA_DEVELOPMENT
+    // Development builds perform extra checks internally.
+    (void) cursor;
+    (void) type;
+    (void) size;
+    (void) check_size;
+    return false;
+#elif ALIA_HARDENED
+    return cursor->fields && cursor->fields[cursor->field_index].type == type
+        && (!check_size || cursor->fields[cursor->field_index].size == size);
+#else
+    (void) type;
+    (void) size;
+    (void) check_size;
+    return cursor->fields != NULL;
+#endif
+}
+
+// Use a field of type `type` in the current substrate block, as
+// `alia_substrate_use` does.
+static inline alia_substrate_use_result
+alia_substrate_use_inline(
+    alia_kernel_context* ctx,
+    alia_substrate_field_type const* type,
+    alia_substrate_site site)
+{
+    alia_substrate_cursor* cursor = alia_ctx_substrate_cursor(ctx);
+    void* ptr;
+    if (alia_substrate_cursor_accepts(cursor, type, 0, false))
+    {
+        ptr = (uint8_t*) cursor->block
+            + cursor->fields[cursor->field_index++].offset;
+    }
+    else
+    {
+        ptr = alia_substrate_use(ctx, type, site).ptr;
+    }
+    // The rest of the result comes from the cursor, whichever way the field
+    // was reached. (Returning the exported function's result from its branch
+    // made MSVC keep the result in memory on both, and copying it out
+    // stalled.) So a caller that doesn't read the ID doesn't compute it.
+    return ALIA_BRACED_INIT(
+        alia_substrate_use_result,
+        ptr,
+        (enum alia_substrate_block_traversal_mode) cursor->mode,
+        alia_instance_id_at(cursor->id_base, cursor->field_index - 1));
+}
+
+// Use a field of type `type` whose size is `size` bytes in the current
+// substrate block, as `alia_substrate_use_sized` does.
+static inline alia_substrate_use_result
+alia_substrate_use_sized_inline(
+    alia_kernel_context* ctx,
+    alia_substrate_field_type const* type,
+    size_t size,
+    alia_substrate_site site)
+{
+    alia_substrate_cursor* cursor = alia_ctx_substrate_cursor(ctx);
+    void* ptr;
+    if (alia_substrate_cursor_accepts(cursor, type, size, true))
+    {
+        ptr = (uint8_t*) cursor->block
+            + cursor->fields[cursor->field_index++].offset;
+    }
+    else
+    {
+        ptr = alia_substrate_use_sized(ctx, type, size, site).ptr;
+    }
+    // (See `alia_substrate_use_inline`.)
+    return ALIA_BRACED_INIT(
+        alia_substrate_use_result,
+        ptr,
+        (enum alia_substrate_block_traversal_mode) cursor->mode,
+        alia_instance_id_at(cursor->id_base, cursor->field_index - 1));
+}
+
+// Use a field with no bytes, and return its instance ID, as
+// `alia_substrate_use_id` does. (This only compares the field's type, since
+// it doesn't touch the field's memory.)
+static inline alia_instance_id
+alia_substrate_use_id_inline(
+    alia_kernel_context* ctx, alia_substrate_site site)
+{
+    alia_substrate_cursor* cursor = alia_ctx_substrate_cursor(ctx);
+    if (alia_substrate_cursor_accepts(
+            cursor, &alia_substrate_id_field_type, 0, false))
+    {
+        return alia_instance_id_at(cursor->id_base, cursor->field_index++);
+    }
+    return alia_substrate_use_id(ctx, site);
+}
 
 // An anchor is a point of attachment for a substrate block. - Technically it's
 // just a pointer to a block, but it tends to act as a slot where blocks
@@ -399,10 +606,10 @@ alia_substrate_clear_caches(alia_substrate_system* system);
 // DEACTIVATION LOG
 //
 // Whenever a block goes from active to inactive (or is destroyed while
-// active), the substrate system records the block's range of instance IDs in
-// its deactivation log. This lets consumers of content that's keyed by
-// instance IDs (e.g., retained display trees) learn which content has gone
-// away without searching for it.
+// active), the substrate system records the block's range of instance IDs (the
+// IDs of its fields) in its deactivation log. This lets consumers of content
+// that's keyed by instance IDs (e.g., retained display trees) learn which
+// content has gone away without searching for it.
 //
 // Each entry has a sequence number, and readers keep a cursor (the sequence
 // number of the next entry they haven't read). Whoever owns the readers is
@@ -454,9 +661,9 @@ alia_substrate_set_deactivation_log_capacity(
 // BLOCK TYPES
 //
 // A block type describes every block at one site: its size, alignment and
-// instance ID count, and its fields. Block types are discovered the first
-// time a site's block is traversed (during a refresh pass), and they're kept
-// in a table for the whole process.
+// fields. Block types are discovered the first time a site's block is
+// traversed (during a refresh pass), and they're kept in a table for the whole
+// process.
 
 // opaque block type
 typedef struct alia_substrate_block_type alia_substrate_block_type;
@@ -672,11 +879,13 @@ typedef struct alia_substrate_block_info
     alia_substrate_block_type const* type;
     // where blocks of the type begin (empty outside of development builds)
     alia_substrate_site site;
-    // instance IDs that the block owns
+    // instance IDs that the block owns - Field `i` has the ID at `i` in the
+    // range. (The range can be longer than the field count, if the block's
+    // type declared more fields than it recorded.)
     alia_instance_id_range ids;
     // size of the block in bytes, including its header
     uint32_t size;
-    // number of fields in the block, including instance IDs
+    // number of fields in the block
     uint32_t field_count;
     // number of component markers in the block (0 outside of development
     // builds)
@@ -690,7 +899,8 @@ typedef enum alia_substrate_field_kind
 {
     // memory that the block holds
     ALIA_SUBSTRATE_FIELD_DATA,
-    // an instance ID (which takes up no bytes in the block)
+    // a field that only holds its instance ID (which takes up no bytes in the
+    // block)
     ALIA_SUBSTRATE_FIELD_INSTANCE_ID
 } alia_substrate_field_kind;
 
@@ -707,8 +917,7 @@ typedef struct alia_substrate_field_info
     uint32_t size;
     // the field's value (which is what the type's describe function takes)
     void const* value;
-    // instance ID that the field holds, if it's an instance ID field, or
-    // `ALIA_INSTANCE_ID_NONE` otherwise
+    // the field's instance ID
     alia_instance_id id;
     // number of child blocks that the field holds - This is at most one for
     // an anchor, one per entry that a key scope owns and 0 for other fields

@@ -29,12 +29,13 @@ counter_in_c(void* user_data, alia_ui_context* ctx)
     // Its name, role and describe function let tools show it.
     static alia_substrate_field_type const count_type = {
         .alignment = _Alignof(int),
+        .size = sizeof(int),
         .name = "int",
         .describe = describe_count,
         .role = ALIA_SUBSTRATE_ROLE_STATE,
     };
-    alia_substrate_use_result const usage = alia_substrate_use(
-        kernel, &count_type, sizeof(int), ALIA_SITE("clicks"));
+    alia_substrate_use_result const usage
+        = alia_substrate_use(kernel, &count_type, ALIA_SITE("clicks"));
     int* clicks = (int*) usage.ptr;
     // If this is the first time we've used this memory, initialize it.
     if (usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)

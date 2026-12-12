@@ -68,9 +68,10 @@
 // declares). Unlike the checks under `ALIA_DEVELOPMENT`, these are meant for
 // release builds too, so it's on by default in every build. Defining it as 0
 // removes them, for applications that would rather trust their own code.
-// Since the checks are in the core, that has to be done when the core is
-// built. Like `ALIA_DEVELOPMENT`, it doesn't change the layout of any ABI
-// type.
+// Most of the checks are in the core, so that has to be done when the core is
+// built. Inline substrate uses make their own checks, so it also applies to
+// each caller's inline uses. Like `ALIA_DEVELOPMENT`, it doesn't change the
+// layout of any ABI type.
 #ifndef ALIA_HARDENED
 #define ALIA_HARDENED 1
 #endif

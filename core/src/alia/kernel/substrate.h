@@ -5,24 +5,13 @@
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/prelude.h>
 
+#include <stddef.h>
 #include <stdint.h>
 
 struct alia_substrate_system;
 struct alia_substrate_key_map;
 struct alia_substrate_key_table;
 struct alia_substrate_key_scope;
-
-// a field of a block type - Every use of the field is checked against this
-// (in hardened and development builds), and it says where the field's value
-// is.
-struct alia_substrate_field
-{
-    // offset of the field within the block
-    uint32_t offset;
-    // size of the field in bytes
-    uint32_t size;
-    alia_substrate_field_type const* type;
-};
 
 // a component marker of a block type, as recorded in development builds
 struct alia_substrate_marker
@@ -51,9 +40,12 @@ struct alia_substrate_block_type
     // size and alignment of a block of this type, including its header
     uint32_t size;
     uint32_t align;
-    // number of instance IDs owned by each block of this type
-    uint32_t identity_count;
-    // number of fields in a block of this type, including instance IDs
+    // number of instance IDs owned by each block of this type - Each field
+    // has one, so this is the number of fields, except in a type that was
+    // created with only its layout. That declares the most fields that it can
+    // record (which might be more than it records).
+    uint32_t id_count;
+    // number of fields in a block of this type
     uint32_t field_count;
     // all fields, in order - This is null until the fields are recorded. The
     // list ends with an extra entry whose type is null, so that a use past
@@ -108,9 +100,11 @@ static_assert(
 // need cleaning up) comes from its type.
 struct alia_substrate_block
 {
-    // first instance ID owned by this block - This is assigned on INIT from
-    // the type's identity count. Identity slot `i` within the block has ID
-    // `alia_instance_id_at(id_base, i)`. Discovery blocks leave this as NONE.
+    // first instance ID owned by this block - Field `i` of the block has ID
+    // `alia_instance_id_at(id_base, i)`. The IDs are allocated when the block
+    // is created (from the type's ID count, so a type without any leaves this
+    // as `ALIA_INSTANCE_ID_NONE`). A block that's being discovered gets IDs
+    // from the traversal's discovery range instead.
     alia_instance_id id_base;
     // the index of the block's type, with `ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT`
     // set if the block has been deactivated since it was last traversed -
@@ -271,28 +265,13 @@ struct alia_substrate_type_recorder
 // `alia_substrate_block_traversal_state` is the state of the traversal of
 // one block. The current block's state lives in the traversal, and beginning
 // a block pushes a copy of its parent's onto the context's stack, so this is
-// kept small. The fields that every use reads come first.
+// kept small.
 struct alia_substrate_block_traversal_state
 {
-    alia_substrate_block* block;
-
-    // the fields of the block's type (copied from it so that a use only
-    // needs one load to reach them), or null while the block's fields are
-    // being recorded
-    alia_substrate_field const* fields;
-
-    // index of the next field within this block
-    uint32_t field_index;
-
-    // the traversal mode (an `alia_substrate_block_traversal_mode`)
-    uint8_t mode;
-
-    // whether this block or one of its ancestors is being discovered - What's
-    // created under such a block is destroyed when the pass finishes.
-    bool under_discovery;
-
-    // next identity slot index within this block
-    uint32_t identity_index;
+    // the part that every use reads - This comes first, since the current
+    // block's state is at the start of the traversal, and inline uses find
+    // the cursor there (see `alia_ctx_substrate_cursor`).
+    alia_substrate_cursor cursor;
 
     // the block's type - This is null in discovery mode.
     alia_substrate_block_type* type;
@@ -334,7 +313,8 @@ static_assert(
 // of an `alia_substrate_system`.
 struct alia_substrate_traversal
 {
-    // the current block's state - This comes first, since every use reads it.
+    // the current block's state - This comes first, since it starts with the
+    // cursor that inline uses read.
     alia_substrate_block_traversal_state block;
     alia_bump_allocator scratch;
     alia_substrate_system* system;
@@ -348,11 +328,17 @@ struct alia_substrate_traversal
     // blocks that were discovered in this pass, whose fields are cleaned up
     // at the end of the pass (see `substrate_traversal_finish`)
     alia_substrate_type_recorder* discovered;
-    // next instance ID to hand out to blocks that are being discovered -
-    // These come from a range that the instance ID pool never reaches, so
-    // they can't alias real IDs.
+    // first instance ID of the next block that's discovered - These come
+    // from a range that the instance ID pool never reaches, so they can't
+    // alias real IDs. Each discovered block takes enough of it for any number
+    // of fields.
     uint64_t next_discovery_id;
 };
+
+// Inline uses find the cursor at the start of the traversal, by converting a
+// pointer to the traversal.
+static_assert(offsetof(alia_substrate_traversal, block) == 0);
+static_assert(offsetof(alia_substrate_block_traversal_state, cursor) == 0);
 
 namespace alia {
 
@@ -390,10 +376,11 @@ substrate_reset_anchor(
 
 // Create a block type that has only its layout (as a precompiled one would),
 // and return its index. Its fields are recorded by the first traversal that
-// initializes a block of it.
+// initializes a block of it, and they have to fit within `size` bytes and
+// `max_fields` fields. (Each block of the type owns `max_fields` instance
+// IDs.)
 uint32_t
-substrate_create_block_type(
-    size_t size, size_t align, uint32_t identity_count);
+substrate_create_block_type(size_t size, size_t align, uint32_t max_fields);
 
 // Get the block type with the given index (which must be valid).
 alia_substrate_block_type const*

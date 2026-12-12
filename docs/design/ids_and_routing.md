@@ -27,8 +27,8 @@ and how events are routed to elements. Terms are in
 
 - **An instance ID (`alia_instance_id`) identifies one incarnation of an
   instance.** It's 64 bits, minted from a kernel-owned pool and never reused.
-  Each block's type records how many it needs, so a block's IDs form a
-  contiguous range (`alia_instance_id_range`). Ranges make bulk operations
+  Each field of a block has one, so a block's IDs form a contiguous range
+  (`alia_instance_id_range`), and a field's ID is the one at its index. Ranges make bulk operations
   cheap. For example, the deactivation log records a block's range, and
   retained display trees use that to drop content without searching.
 - **Instance IDs only live as long as their block.** A recreated instance gets

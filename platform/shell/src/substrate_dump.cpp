@@ -191,7 +191,7 @@ dump_field(
     if (field.size != 0)
         std::fprintf(out, ", %u bytes", field.size);
     print_site(out, field.site);
-    if (field.id.value != 0)
+    if (field.kind == ALIA_SUBSTRATE_FIELD_INSTANCE_ID)
     {
         std::fprintf(out, " = ID %" PRIu64, field.id.value);
     }

@@ -374,14 +374,15 @@ alia_text(
 {
     ALIA_BEGIN_CORE_COMPONENT(alia_ctx_kernel(ctx), "text");
     // The text's draw IDs come from this instance ID, so it's used on every
-    // pass to keep the block's identity slots consistent.
-    alia_instance_id const id
-        = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
+    // pass to keep the block's fields consistent.
+    alia_instance_id const id = alia_substrate_use_id_inline(
+        alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
 
     // The handle's role is CACHE, since the block it refers to can be
     // prepared again.
     static constexpr alia_substrate_field_type text_block_handle_field = {
         .alignment = alignof(text_block_handle),
+        .size = sizeof(text_block_handle),
         .cleanup = text_block_handle_cleanup,
         .name = "text_block_handle",
         .describe = describe_text_block_handle,
@@ -390,11 +391,8 @@ alia_text(
         = "holds the engine's shaped text, so that it's only shaped again "
           "when the text or its font changes - Its font_size is in physical "
           "pixels."};
-    alia_substrate_use_result const result = alia_substrate_use(
-        alia_ctx_kernel(ctx),
-        &text_block_handle_field,
-        sizeof(text_block_handle),
-        ALIA_SITE(nullptr));
+    alia_substrate_use_result const result = alia_substrate_use_inline(
+        alia_ctx_kernel(ctx), &text_block_handle_field, ALIA_SITE(nullptr));
     auto* handle = reinterpret_cast<text_block_handle*>(result.ptr);
     bool const fresh = result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
     if (fresh)

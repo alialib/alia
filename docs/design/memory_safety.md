@@ -224,7 +224,8 @@ the proposals below have to cover.
   every build (or the data is verified once, where it enters). A cheap check
   against wrong code that would otherwise corrupt memory stays on too, under
   `ALIA_HARDENED`, which is on by default and can be turned off when the core
-  is built. The substrate's are the first. Each use is checked against the
+  is built (and in callers, for their inline substrate uses). The
+  substrate's are the first. Each use is checked against the
   field type and size that its block's type records at its position, and an
   anchor's block against the type that the traversal expects. Sites aren't
   checked (see "Identity validation" in [substrate.md](substrate.md)).

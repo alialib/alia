@@ -164,6 +164,7 @@ describe_cached_text(void const* field, alia_substrate_value_sink const* sink)
 template<class Storage, class... Args>
 inline constexpr alia_substrate_field_type cached_text_field_type
     = {.alignment = alignof(Storage),
+       .size = sizeof(Storage),
        .cleanup = std::is_trivially_destructible_v<Storage>
                     ? nullptr
                     : object_cleanup<Storage>,
@@ -179,10 +180,9 @@ template<class Storage, std::size_t Capacity, class... Args>
 ALIA_ALWAYS_INLINE Storage&
 use_cached_text_storage(kernel_context ctx)
 {
-    alia_substrate_use_result const usage = alia_substrate_use(
+    alia_substrate_use_result const usage = alia_substrate_use_inline(
         ctx,
         &cached_text_field_type<Storage, Args...>,
-        sizeof(Storage),
         make_site(std::source_location::current()));
     auto* const storage = static_cast<Storage*>(usage.ptr);
     if (usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)

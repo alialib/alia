@@ -253,12 +253,13 @@ alia_use_text_buffer(alia_kernel_context* ctx, uint32_t capacity)
     ALIA_ASSERT(ctx && capacity != 0);
     static constexpr alia_substrate_field_type field_type
         = {.alignment = alignof(alia_text_buffer),
+           .size = ALIA_SUBSTRATE_VARIABLE_SIZE,
            .cleanup = nullptr,
            .name = "alia_text_buffer",
            .describe = describe_text_buffer,
            .role = ALIA_SUBSTRATE_ROLE_CACHE,
            .doc = text_buffer_doc};
-    alia_substrate_use_result const usage = alia_substrate_use(
+    alia_substrate_use_result const usage = alia_substrate_use_sized_inline(
         ctx,
         &field_type,
         sizeof(alia_text_buffer) + capacity,
@@ -279,16 +280,14 @@ alia_use_growable_text_buffer(alia_kernel_context* ctx)
     ALIA_ASSERT(ctx);
     static constexpr alia_substrate_field_type alia_text_buffer_field
         = {.alignment = alignof(alia_text_buffer),
+           .size = sizeof(alia_text_buffer),
            .cleanup = growable_cleanup,
            .name = "alia_text_buffer",
            .describe = describe_text_buffer,
            .role = ALIA_SUBSTRATE_ROLE_CACHE,
            .doc = text_buffer_doc};
-    alia_substrate_use_result const usage = alia_substrate_use(
-        ctx,
-        &alia_text_buffer_field,
-        sizeof(alia_text_buffer),
-        ALIA_SITE(nullptr));
+    alia_substrate_use_result const usage = alia_substrate_use_inline(
+        ctx, &alia_text_buffer_field, ALIA_SITE(nullptr));
     auto* const buffer = static_cast<alia_text_buffer*>(usage.ptr);
     if (usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         reset_growable(buffer);

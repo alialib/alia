@@ -231,11 +231,8 @@ alia_radio_button(
 {
     static constexpr alia_substrate_field_type radio_button_data_field
         = ALIA_FIELD_TYPE(radio_button_data, "radio_button_data");
-    alia_substrate_use_result result = alia_substrate_use(
-        alia_ctx_kernel(ctx),
-        &radio_button_data_field,
-        sizeof(radio_button_data),
-        ALIA_SITE(nullptr));
+    alia_substrate_use_result result = alia_substrate_use_inline(
+        alia_ctx_kernel(ctx), &radio_button_data_field, ALIA_SITE(nullptr));
     radio_button_data* data = (radio_button_data*) result.ptr;
     if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
     {

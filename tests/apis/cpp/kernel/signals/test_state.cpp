@@ -97,7 +97,7 @@ TEST_CASE("use_state persists across traversals")
     // each use.
     auto const site = std::source_location::current();
 
-    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u, 0);
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
 
     t.reset_traversal();
     alia_substrate_begin_block(

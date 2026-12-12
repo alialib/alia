@@ -89,10 +89,9 @@ alia_do_shader(
 {
     static constexpr alia_substrate_field_type shader_component_data_field
         = ALIA_FIELD_TYPE(shader_component_data, "shader_component_data");
-    alia_substrate_use_result result = alia_substrate_use(
+    alia_substrate_use_result result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx),
         &shader_component_data_field,
-        sizeof(shader_component_data),
         ALIA_SITE(nullptr));
     shader_component_data* data = (shader_component_data*) result.ptr;
     if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)

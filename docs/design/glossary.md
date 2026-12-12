@@ -183,23 +183,30 @@ a scope under discovery doesn't take blocks from other scopes). Entries whose
 scope ran without visiting them are swept after the refresh.
 
 **discovery** - the first traversal of a block (or the code that defines it),
-during which Alia measures its memory layout and the number of instance IDs it
-needs - The result is a block type, which the block's site memoizes.
+during which Alia records its fields and measures its memory layout - The
+result is a block type, which the block's site memoizes.
 
 **block type** - the description of every block at one site: its size,
-alignment, instance ID count and cleanups, and in development builds, its
-fields and their sites - Block types live in a table for the whole process, and
-each block stores the index of its type. See "Block types" in
+alignment, fields and cleanups, and in development builds, its fields' sites
+and its component markers - Block types live in a table for the whole
+process, and each block stores the index of its type. See "Block types" in
 [substrate.md](substrate.md).
 
 **field** - a position in a block type (an offset, a size, a field type and a
 site), for which each block has a value - Each traversal of a block reaches
-the value through a **use**. An instance ID is a field with no bytes.
+the value through a **use**. Each field has an instance ID, and a field with no
+bytes is used for just its ID.
+
+**cursor** - the public part of a substrate traversal's state, which inline
+uses read and advance: the current block, its field table, its first field's
+instance ID, the next field's index, the traversal mode and whether the block
+is under discovery - See "Inline uses" in [substrate.md](substrate.md).
 
 **field type** - the type of a field, as a static description of the stored
-type at run time: its alignment, its cleanup function, and optionally a name
-and a describe function for development tooling - It doesn't include a size,
-which each use passes.
+type at run time: its alignment, its size, its cleanup function, and
+optionally a name and a describe function for development tooling - A type
+with a variable size (e.g., for a struct that ends in a flexible array
+member) has each use pass the size of its field.
 
 **site** - a place in the code (a file, line and column, and a label) that's
 passed with each use of the substrate and each block in development builds -
@@ -213,7 +220,7 @@ its parent's memory rather than allocated on its own - See
 "Inline blocks" in [substrate.md](substrate.md).
 
 **instance ID** - a 64-bit ID that identifies one incarnation of a component
-instance (or the value of an instance ID field in a block) - Instance IDs are
+instance (or one field of a block, since each field has one) - Instance IDs are
 minted from a pool and never reused, so an instance that's destroyed and
 recreated gets a new ID.
 
@@ -270,7 +277,8 @@ in one program, so CMake makes it a public definition of `alia_core`.
 
 **hardened build** - a build with `ALIA_HARDENED` on (the default in every
 build), whose cheap checks make each substrate use match the field type and
-size that its block's type records
+size that its block's type records - The setting covers the core's checks and
+each caller's inline uses separately.
 
 **checked mode** (provisional, proposed) - a way of building or running Alia
 in which a violated contract (e.g., a substrate use that doesn't match its
