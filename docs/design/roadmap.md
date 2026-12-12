@@ -1434,6 +1434,20 @@ The inspector is described in [inspection.md](inspection.md).
   draw commands), so that cost changes show up as diffs (see "Measured costs"
   in [docs_app.md](docs_app.md)).
 - Improve test coverage. [cleanup]
+- Test the build configurations that the usual builds don't cover. CI builds
+  Debug and Release with the default options, and so do the local build
+  directories (plus ReleaseUnhardened, which only has the benchmarks). So
+  these are only tested when someone reconfigures a build by hand and has to
+  remember to change it back. Extra CI jobs (or one job that combines several
+  configurations) would be simplest, along with a script that does the same
+  locally in build directories of its own. [cleanup]
+  - Test with `ALIA_HARDENED` off.
+  - Test `ALIA_ENABLE_DEVELOPMENT` in an optimized build.
+  - Test with a small `ALIA_SUBSTRATE_MAX_BLOCK_TYPES`, which makes the block
+    type table a static array. The test suites fit in a limit of 255 (as
+    checked by hand).
+  - Test with `ALIA_THREADSAFE` (see the item under "Kernel" about whether to
+    keep it).
 - Flesh out the benchmarks and keep them separate from the tests. [cleanup]
 - Track benchmark results over time in CI. Hosted runners are too noisy for
   wall time, so the options are instruction counts under Cachegrind (which
@@ -1450,7 +1464,12 @@ The inspector is described in [inspection.md](inspection.md).
   should show whether it's the op cache, branch prediction or something
   else, and whether the substrate's code can avoid it. (Inline uses took
   most of the substrate's code out of the hot path, so this needs measuring
-  again.) [probe]
+  again.) A case to start from: three changes together (`bool` flags in the
+  cursor, the option for the block type limit and separate key scope
+  traversals) made the flat scenario 6.7% slower across a set (2.04 against
+  2.18 ns), though flat uses no key scopes and its loop's code was the same
+  apart from one instruction fewer. The loop has internal linkage, so it
+  only moves by the variants' padding (see the next item). [probe]
 - Let the benchmark variants reorder functions with internal linkage. The
   MSVC linker's /ORDER only takes external names, so `use_field` and the
   benchmark's own scenarios keep their relative order in every variant and

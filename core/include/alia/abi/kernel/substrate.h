@@ -801,6 +801,11 @@ alia_substrate_path_for_object(alia_kernel_context* ctx, void* object);
 
 typedef struct alia_substrate_key_table alia_substrate_key_table;
 typedef struct alia_substrate_key_entry alia_substrate_key_entry;
+
+// `alia_substrate_key_scope` is one traversal of a key scope, from
+// `alia_substrate_begin_key_scope` to `alia_substrate_end_key_scope`. It lives
+// on the context's stack. (What the scope retains between passes is a field
+// of its block, which callers never see.)
 typedef struct alia_substrate_key_scope alia_substrate_key_scope;
 
 typedef enum alia_substrate_key_table_flags

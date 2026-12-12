@@ -11,7 +11,7 @@
 struct alia_substrate_system;
 struct alia_substrate_key_map;
 struct alia_substrate_key_table;
-struct alia_substrate_key_scope;
+struct alia_substrate_key_scope_record;
 
 // a component marker of a block type, as recorded in development builds
 struct alia_substrate_marker
@@ -131,7 +131,7 @@ struct alia_substrate_key_entry
     void* key_storage;
     // scope that owns the entry (the one that last visited it on a refresh
     // pass), or null while the entry is being destroyed
-    alia_substrate_key_scope* scope;
+    alia_substrate_key_scope_record* scope;
     // links within the owning scope's list of entries
     alia_substrate_key_entry* prev;
     alia_substrate_key_entry* next;
@@ -153,10 +153,10 @@ struct alia_substrate_key_table
     alia_substrate_key_table* registry_next;
 };
 
-// `alia_substrate_key_scope` is the retained record of a key scope. It's a
-// field of the block where the scope opens, and it owns the entries that it
-// visited most recently.
-struct alia_substrate_key_scope
+// `alia_substrate_key_scope_record` is the retained record of a key scope.
+// It's a field of the block where the scope opens, and it owns the entries
+// that it visited most recently.
+struct alia_substrate_key_scope_record
 {
     alia_substrate_key_table* table;
     // entries that the scope owns, in last-visited order - The entries that
@@ -169,12 +169,20 @@ struct alia_substrate_key_scope
     // refresh counter value of the last pass that traversed the scope - An
     // entry that the scope owns is stale if it wasn't seen then.
     uint32_t last_seen;
-    // entry most recently visited in the current traversal of the scope, or
-    // null if there isn't one yet - Prediction expects the entry after it.
+};
+
+// `alia_substrate_key_scope` is one traversal of a key scope. It's on the
+// context's stack from `alia_substrate_begin_key_scope` to
+// `alia_substrate_end_key_scope`.
+struct alia_substrate_key_scope
+{
+    // retained record of the scope
+    alia_substrate_key_scope_record* record;
+    // entry most recently visited in the traversal, or null if there isn't
+    // one yet - Prediction expects the entry after it.
     alia_substrate_key_entry* cursor;
-    // whether the current traversal of the scope is under discovery - Such a
-    // scope is destroyed when the pass finishes, so it doesn't take entries
-    // from other scopes.
+    // whether the scope is under discovery - Such a scope is destroyed when
+    // the pass finishes, so it doesn't take entries from other scopes.
     bool under_discovery;
 };
 

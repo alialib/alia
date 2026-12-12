@@ -509,6 +509,36 @@ Terms are in [glossary.md](glossary.md).
   by `alia_substrate_begin_keyed_block`/`end_keyed_block`. The C++
   `key_scope` has a form that uses a table of its own, for the common case of
   one scope per table.
+- **A scope's traversal is separate from its retained record.** Beginning a
+  scope pushes its traversal onto the context's stack and returns a pointer
+  to it (`alia_substrate_key_scope`), which the caller passes to its keyed
+  blocks and the scope's end (which pops it). The traversal holds the record,
+  the entry that it visited last and whether the scope is under discovery,
+  none of which outlives the traversal. The record (a field of the scope's
+  block, which callers never see) keeps the scope's table, its list of
+  entries and its stamp. Since callers only handle traversals, the ABI's
+  name for a key scope means the traversal, and the record has an internal
+  name.
+  - *Rejected:* returning the traversal by value, for the caller to hold. Its
+    members would be part of the ABI, though only the core uses them, and
+    returning structs by value is awkward for some bindings. Scoped calls
+    elsewhere keep their state on the context's stack and hand out opaque
+    pointers to it (e.g., `alia_layout_grid_handle`), and the end can check
+    that it's popping its own traversal. The stack cost 1.7% in the
+    `keyed/stable` benchmark scenario (0.2 ns per use), and nothing
+    measurable elsewhere.
+  - An entry's move to another scope doesn't update any traversal's cursor.
+    It can only be a traversal's cursor if that traversal visited it in the
+    same pass, so the move would be a second visit, which is reported before
+    the entry moves.
+  - *Rejected:* splitting the use of a scope from beginning it, so that a
+    scope could be skipped while keeping its entries (e.g., for a collapsed
+    tree node). Skipping is already safe for staleness, since a scope that
+    doesn't begin doesn't advance its stamp. But the skipped blocks would
+    stay active without being traversed, which within a refresh is only
+    allowed for memoization, so the split would also need a call that
+    deactivates a scope. An `ALIA_IF` around the scope does all of this at
+    the cost of one block, and one call keeps the common case simple.
 - **A scope owns the entries that it visited most recently, in last-visited
   order.** On a refresh pass, visiting a key moves its entry after the one
   that the scope visited before it, taking it from another scope of the same

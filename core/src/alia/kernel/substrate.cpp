@@ -552,8 +552,8 @@ alia_substrate_field_type const key_table_field_type
        .doc = "holds the keys of keyed content (e.g., the items of a list)"};
 
 alia_substrate_field_type const key_scope_field_type
-    = {.alignment = alignof(alia_substrate_key_scope),
-       .size = sizeof(alia_substrate_key_scope),
+    = {.alignment = alignof(alia_substrate_key_scope_record),
+       .size = sizeof(alia_substrate_key_scope_record),
        .cleanup = key_scope_cleanup,
        .name = "alia_substrate_key_scope",
        .describe = nullptr,
@@ -1529,7 +1529,7 @@ entry_is_collectible(
 void
 unlink_key_entry(alia_substrate_key_entry* entry)
 {
-    alia_substrate_key_scope* scope = entry->scope;
+    alia_substrate_key_scope_record* scope = entry->scope;
     if (!scope)
         return;
     if (entry->prev)
@@ -1540,8 +1540,6 @@ unlink_key_entry(alia_substrate_key_entry* entry)
         entry->next->prev = entry->prev;
     else
         scope->last = entry->prev;
-    if (scope->cursor == entry)
-        scope->cursor = entry->prev;
     --scope->count;
     entry->scope = nullptr;
     entry->prev = nullptr;
@@ -1552,23 +1550,24 @@ unlink_key_entry(alia_substrate_key_entry* entry)
 // put it after `scope`'s cursor (or first, if the scope has no cursor).
 void
 link_key_entry(
-    alia_substrate_key_scope* scope, alia_substrate_key_entry* entry)
+    alia_substrate_key_scope const& scope, alia_substrate_key_entry* entry)
 {
     ALIA_ASSERT(!entry->scope);
-    alia_substrate_key_entry* const prev = scope->cursor;
-    alia_substrate_key_entry* const next = prev ? prev->next : scope->first;
+    alia_substrate_key_scope_record* const record = scope.record;
+    alia_substrate_key_entry* const prev = scope.cursor;
+    alia_substrate_key_entry* const next = prev ? prev->next : record->first;
     entry->prev = prev;
     entry->next = next;
     if (prev)
         prev->next = entry;
     else
-        scope->first = entry;
+        record->first = entry;
     if (next)
         next->prev = entry;
     else
-        scope->last = entry;
-    ++scope->count;
-    entry->scope = scope;
+        record->last = entry;
+    ++record->count;
+    entry->scope = record;
 }
 
 // Release `entry`, which must already be out of its table's map and its
@@ -1688,7 +1687,7 @@ void
 key_scope_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
-    auto* scope = static_cast<alia_substrate_key_scope*>(ptr);
+    auto* scope = static_cast<alia_substrate_key_scope_record*>(ptr);
     switch (mode)
     {
         case ALIA_SUBSTRATE_CLEAR_CACHE:
@@ -1775,24 +1774,45 @@ create_key_entry(
 alia_substrate_key_entry*
 resolve_key_entry(
     alia_kernel_context* ctx,
-    alia_substrate_key_scope* scope,
+    alia_substrate_key_scope& scope,
     alia_id_view key)
 {
     alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
+    alia_substrate_key_scope_record* const record = scope.record;
     // The scope's list is in last-visited order, so the entry after the
     // cursor is the one that's expected next.
     alia_substrate_key_entry* const predicted
-        = scope->cursor ? scope->cursor->next : scope->first;
-    alia_substrate_key_entry* entry;
-    if (predicted && alia_captured_id_matches_view(&predicted->key, key))
+        = scope.cursor ? scope.cursor->next : record->first;
+    bool const is_predicted
+        = predicted && alia_captured_id_matches_view(&predicted->key, key);
+    alia_substrate_key_entry* entry
+        = is_predicted ? predicted
+                       : find_entry_by_view(record->table->map, key);
+
+    // A key that was already visited in this pass would have its block
+    // traversed twice (or, if it's open, entered again). This is checked
+    // before the entry moves, since the entry could be the cursor of a
+    // traversal (this one or another that's in progress), which wouldn't
+    // follow it.
+    if (entry)
     {
-        entry = predicted;
+#if ALIA_HARDENED
+        if (entry->last_pass == traversal.pass)
+        {
+            report_block_misuse(
+                traversal.block,
+                "A key was visited twice in one pass (in any scope of its "
+                "table)");
+        }
+#else
+        ALIA_ASSERT(entry->last_pass != traversal.pass);
+#endif
     }
-    else
+
+    if (!is_predicted)
     {
-        entry = find_entry_by_view(scope->table->map, key);
         if (!entry)
-            entry = create_key_entry(traversal.system, scope->table, key);
+            entry = create_key_entry(traversal.system, record->table, key);
         // Only refresh passes decide which scope owns an entry and the order
         // of a scope's entries, and a scope that's under discovery doesn't
         // take an entry from another scope, since it would destroy the entry
@@ -1800,7 +1820,7 @@ resolve_key_entry(
         // discovery, when it's there to stay.) A new entry needs an owner
         // regardless.
         if ((traversal.allow_prediction_updates
-             && !(scope->under_discovery && entry->scope))
+             && !(scope.under_discovery && entry->scope))
             || !entry->scope)
         {
             unlink_key_entry(entry);
@@ -1808,22 +1828,10 @@ resolve_key_entry(
         }
     }
 
-    // A key that was already visited in this pass would have its block
-    // traversed twice (or, if it's open, entered again).
-#if ALIA_HARDENED
-    if (entry->last_pass == traversal.pass)
-    {
-        report_block_misuse(
-            traversal.block,
-            "A key was visited twice in one pass (in any scope of its table)");
-    }
-#else
-    ALIA_ASSERT(entry->last_pass != traversal.pass);
-#endif
     entry->last_pass = traversal.pass;
     entry->last_seen = traversal.current_refresh;
-    if (entry->scope == scope)
-        scope->cursor = entry;
+    if (entry->scope == record)
+        scope.cursor = entry;
     return entry;
 }
 
@@ -1881,7 +1889,8 @@ field_child_count(alia_substrate_field_type const* type, void const* value)
                  : 0u;
     }
     if (type == &key_scope_field_type)
-        return static_cast<alia_substrate_key_scope const*>(value)->count;
+        return static_cast<alia_substrate_key_scope_record const*>(value)
+            ->count;
     return 0;
 }
 
@@ -2382,35 +2391,39 @@ alia_substrate_begin_key_scope(
     alia_substrate_use_result r = use_field(
         traversal,
         &key_scope_field_type,
-        sizeof(alia_substrate_key_scope),
+        sizeof(alia_substrate_key_scope_record),
         site);
-    auto* scope = static_cast<alia_substrate_key_scope*>(r.ptr);
+    auto* record = static_cast<alia_substrate_key_scope_record*>(r.ptr);
     if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
-        *scope = alia_substrate_key_scope{
+        *record = alia_substrate_key_scope_record{
             .table = table,
             .first = nullptr,
             .last = nullptr,
             .count = 0,
-            .last_seen = 0,
-            .cursor = nullptr,
-            .under_discovery = false};
+            .last_seen = 0};
     }
     // The scope's entries are in its table, so the scope can't switch tables.
-    ALIA_ASSERT(scope->table == table);
-    scope->last_seen = traversal.current_refresh;
-    scope->cursor = nullptr;
-    scope->under_discovery = traversal.block.cursor.under_discovery;
-    return scope;
+    ALIA_ASSERT(record->table == table);
+    record->last_seen = traversal.current_refresh;
+    auto& scope = alia::stack_push<alia_substrate_key_scope>(ctx);
+    scope
+        = {.record = record,
+           .cursor = nullptr,
+           .under_discovery = traversal.block.cursor.under_discovery};
+    return &scope;
 }
 
 void
 alia_substrate_end_key_scope(
     alia_kernel_context* ctx, alia_substrate_key_scope* scope)
 {
-    ALIA_ASSERT(ctx && scope && scope->table);
-    (void) ctx;
-    scope->cursor = nullptr;
+    ALIA_ASSERT(ctx && scope && scope->record);
+    // The scope must be the last thing on the stack, or a block or another
+    // scope inside it was left open.
+    [[maybe_unused]] auto& popped
+        = alia::stack_pop<alia_substrate_key_scope>(ctx);
+    ALIA_ASSERT(&popped == scope);
 }
 
 void
@@ -2421,8 +2434,8 @@ alia_substrate_begin_keyed_block(
     alia_substrate_block_type_slot* slot,
     alia_substrate_site site)
 {
-    ALIA_ASSERT(ctx && scope && scope->table && slot);
-    alia_substrate_key_entry* entry = resolve_key_entry(ctx, scope, key);
+    ALIA_ASSERT(ctx && scope && scope->record && slot);
+    alia_substrate_key_entry* entry = resolve_key_entry(ctx, *scope, key);
     begin_block(ctx, &entry->anchor, slot, nullptr, site);
 }
 
@@ -2578,7 +2591,7 @@ alia_substrate_list_children(
     }
     ALIA_ASSERT(field.type == &key_scope_field_type);
     auto const* scope
-        = static_cast<alia_substrate_key_scope const*>(field.value);
+        = static_cast<alia_substrate_key_scope_record const*>(field.value);
     alia_substrate_key_entry const* entry = scope->first;
     for (uint32_t i = 0; i != first; ++i)
         entry = entry->next;
