@@ -740,11 +740,18 @@ bench_init_destroy(ankerl::nanobench::Bench& bench)
     harness.settle(scenario);
     size_t const uses = count_uses(harness, scenario);
     report_shape(name, harness, uses);
+    // The first passes are slower while the allocator settles, and runs are
+    // short enough that they would count, so they're run as warmup. (The
+    // setting is restored afterward, for any benchmarks that follow.)
+    uint64_t const warmup = bench.warmup();
+    if (!benchmark_smoke_mode())
+        bench.warmup(200);
     bench.batch(uses).unit("use").run(name, [&] {
         alia_substrate_reset_anchor(&harness.system, scenario.tree_anchor);
         harness.run_pass(scenario);
         ankerl::nanobench::doNotOptimizeAway(scenario.sink);
     });
+    bench.warmup(warmup);
 }
 
 // Benchmark discovering the whole tree. Every pass registers new block types

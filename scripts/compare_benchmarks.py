@@ -24,6 +24,12 @@ interval excludes 1. With several benchmarks, about one in twenty that didn't
 change will be marked anyway, so a mark on a benchmark that the change
 shouldn't affect is likely to be chance.
 
+Since layouts matter more than the noise within a run, Alia's benchmarks keep
+each run short (about half a second for the substrate's), and this runs each
+executable several times. Comparing a set of ten with itself this way gives
+95% intervals of about 0.5% for the substrate's steady-state scenarios and 4%
+for creating and destroying the tree.
+
 The executables must print nanobench's CSV output (as Alia's benchmarks do).
 Times are per unit of the benchmark's batch (e.g., per substrate use). Each
 run happens in a temporary directory, so result files that the benchmarks
@@ -166,8 +172,8 @@ def main():
     parser.add_argument(
         "--rounds",
         type=int,
-        help="number of times to run each executable (default: 5 if both sides"
-        " are single executables, 1 otherwise)",
+        help="number of times to run each executable (default: 10 if both"
+        " sides are single executables, 3 otherwise)",
     )
     parser.add_argument(
         "--fixed-layout",
@@ -178,7 +184,7 @@ def main():
 
     sides = {"a": executables_of(args.a), "b": executables_of(args.b)}
     size = max(len(sides["a"]), len(sides["b"]))
-    rounds = args.rounds or (5 if size == 1 else 1)
+    rounds = args.rounds or (10 if size == 1 else 3)
     order = []
     for round in range(rounds):
         for i in range(size):

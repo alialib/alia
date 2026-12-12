@@ -23,6 +23,12 @@ make_bench()
             .epochs(1);
     }
     else
-        bench.minEpochIterations(1000);
+    {
+        // A run doesn't need many iterations. Its result depends more on where
+        // its code and data landed than on the noise within it, so it's
+        // better to spend time on more runs with other layouts (see
+        // `scripts/compare_benchmarks.py`).
+        bench.minEpochIterations(100);
+    }
     return bench;
 }
