@@ -53,6 +53,14 @@ main(int argc, char** argv)
             {"greeting", greeting, "Greeting"},
             {"counter", counter, "Counter"},
             {"counter-c", c_counter, "Counter (C)"},
+            {.name = "counter-substrate",
+             .component = BLOG_COMPONENT(counter),
+             .title = "Counter, with its substrate",
+             .substrate = true},
+            {.name = "counter-c-substrate",
+             .component = BLOG_COMPONENT(c_counter),
+             .title = "Counter (C), with its substrate",
+             .substrate = true},
         },
         {.title = "Template Post"});
 }

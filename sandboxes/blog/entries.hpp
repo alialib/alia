@@ -33,6 +33,9 @@
 // should fill its frame (e.g., one with a scroll view at the top level) sets
 // `flush`.
 //
+// An entry that sets `substrate` shows its substrate below it, live (see
+// substrate_view.hpp).
+//
 // When the demo is embedded and the user presses Escape and nothing in the
 // entry uses it, the demo tells the embedding page, which may use it (e.g., to
 // close an expanded demo). This is the `escape` message of the embedding
@@ -43,6 +46,8 @@
 #include <alia/platform/app.hpp>
 #include <alia/ui/layout/api.hpp>
 #include <alia/ui/text.hpp>
+
+#include "substrate_view.hpp"
 
 #include <cstring>
 #include <initializer_list>
@@ -114,6 +119,8 @@ struct entry
     char const* title = nullptr;
     // whether the entry fills its frame, without the usual margin
     bool flush = false;
+    // whether the entry shows its substrate below it
+    bool substrate = false;
 };
 
 namespace detail {
@@ -163,6 +170,20 @@ inline void
 run_shown_entry(alia::ui_context ctx)
 {
     shown_entry->component.function(ctx);
+    pass_on_escape(ctx);
+}
+
+// Run the entry in `shown_entry`, with its substrate below it. The column
+// fills its frame, so that the substrate view can grow into any extra height.
+inline void
+entry_with_substrate(alia::ui_context ctx)
+{
+    alia::column(ctx, alia::GROW, [&] {
+        substrate_view::entry_block(ctx, shown_entry->component.name, [&] {
+            shown_entry->component.function(ctx);
+        });
+        substrate_view::view(ctx);
+    });
     pass_on_escape(ctx);
 }
 
@@ -242,6 +263,12 @@ run_entries(
     if (chosen->title)
         config.title = chosen->title;
     detail::shown_entry = chosen;
+    if (chosen->substrate)
+    {
+        ALIA_ASSERT(!config.frame.fn);
+        config.frame = {substrate_view::frame, nullptr};
+        return alia::run_app(detail::entry_with_substrate, config);
+    }
     return alia::run_app(detail::run_shown_entry, config);
 }
 
