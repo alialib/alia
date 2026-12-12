@@ -117,14 +117,21 @@ The core and C++ API share the same internal organization:
 
 #### The Platform
 
-- `shell/` *[owned]* - a lightweight application framework built around the
+- `platform/` *[owned]* - a lightweight application framework built around the
   core that aims to provide a cross-platform, browser-like feel - It is
   designed for cases where you aren't bringing your own windowing code or event
   loops and you just want somewhere for your Alia component code to run. It
   provides stock fonts and icons. On the desktop, it uses native APIs and can
-  mimic many familar browser behaviors and shortcuts. On the web, it can do
-  both DOM rendering and GPU rendering and defers. This is what Alia uses to
-  build most of its examples.
+  mimic many familiar browser behaviors and shortcuts. On the web, it can do
+  both DOM rendering and GPU rendering and will defer to the browser for those
+  behaviors. This is what Alia uses to build most of its examples.
+
+- `drivers/` *[delegated]* - the drivers and renderers that connect the core to
+  real systems - The platform itself is implemented using these, but they are
+  also intended to be useful in apps that want more control. (e.g., An app
+  could have its own event loop and OpenGL rendering pipeline but still use the
+  OpenGL renderer in `drivers/` so that it can render the display lists that
+  Alia's core outputs.)
 
 #### Documentation
 
