@@ -269,7 +269,10 @@ test_assign(void)
     buffer_fixture_init(&t);
     begin_pass(&t, true);
     alia_text_buffer* const buffer = alia_use_text_buffer(kernel(&t), 8);
+    // A new buffer has no text until something is written to it.
+    TEST_CHECK(!alia_text_buffer_has_text(buffer));
     alia_text_buffer_assign(kernel(&t), buffer, "abcdef", 3);
+    TEST_CHECK(alia_text_buffer_has_text(buffer));
     end_pass(&t);
     TEST_CHECK(text_is(alia_text_buffer_signal(buffer), "abc"));
     buffer_fixture_destroy(&t);
@@ -316,17 +319,33 @@ test_growable_buffers(void)
 }
 
 static void
-test_revisions_differ_across_call_sites(void)
+test_revisions_count_changes(void)
+{
+    buffer_fixture t;
+    buffer_fixture_init(&t);
+    alia_text_input_signal const first = run_items_pass(&t, true, 3);
+    // The low bit says that the buffer has text, and the rest counts its
+    // changes.
+    TEST_CHECK(alia_id_view_equal(first.value_id, alia_id_view_make_u32(3)));
+    run_items_pass(&t, true, 3);
+    alia_text_input_signal const changed = run_items_pass(&t, true, 4);
+    TEST_CHECK(alia_id_view_equal(changed.value_id, alia_id_view_make_u32(5)));
+    buffer_fixture_destroy(&t);
+}
+
+static void
+test_revisions_are_local_to_their_buffers(void)
 {
     buffer_fixture t;
     buffer_fixture_init(&t);
     begin_pass(&t, true);
-    alia_text_input_signal const a = alia_snprintf(kernel(&t), 8, "same");
-    alia_text_input_signal const b = alia_snprintf(kernel(&t), 8, "same");
+    alia_text_input_signal const a = alia_snprintf(kernel(&t), 8, "a");
+    alia_text_input_signal const b = alia_snprintf(kernel(&t), 8, "b");
     end_pass(&t);
-    TEST_CHECK(text_is(a, "same") && text_is(b, "same"));
-    // A consumer that's fed by either call site must see different values.
-    TEST_CHECK(!alia_id_view_equal(a.value_id, b.value_id));
+    // Each buffer counts its own changes, so buffers with the same history
+    // have the same value ID. Whatever chooses between them must tag the
+    // choice.
+    TEST_CHECK(alia_id_view_equal(a.value_id, b.value_id));
     buffer_fixture_destroy(&t);
 }
 
@@ -365,18 +384,34 @@ test_growable_buffers_after_cache_clears(void)
     buffer_fixture_init(&t);
 
     begin_pass(&t, true);
-    alia_text_input_signal text = alia_sprintf(kernel(&t), "%d items", 3);
+    alia_text_buffer* const buffer = alia_use_growable_text_buffer(kernel(&t));
+    // A new buffer has no text.
+    TEST_CHECK(!alia_text_buffer_has_text(buffer));
+    alia_text_buffer_printf(kernel(&t), buffer, "%d items", 3);
+    TEST_CHECK(alia_text_buffer_has_text(buffer));
     end_pass(&t);
+    alia_text_input_signal const text = alia_text_buffer_signal(buffer);
     TEST_CHECK(text_is(text, "3 items"));
+    uint32_t const written = buffer->revision;
 
     alia_substrate_clear_caches(alia_test_substrate_fixture_system(t.fixture));
+
+    // Clearing caches drops the text, and dropping it counts as a change.
+    TEST_CHECK(!alia_text_buffer_has_text(buffer));
+    TEST_CHECK((buffer->revision >> 1) == (written >> 1) + 1);
 
     // The buffer has no text after the clear, so even a pass that isn't a
     // refresh pass writes it.
     begin_pass(&t, false);
-    text = alia_sprintf(kernel(&t), "%d items", 3);
+    TEST_CHECK(alia_use_growable_text_buffer(kernel(&t)) == buffer);
+    alia_text_buffer_printf(kernel(&t), buffer, "%d items", 3);
     end_pass(&t);
-    TEST_CHECK(text_is(text, "3 items"));
+    TEST_CHECK(alia_text_buffer_has_text(buffer));
+    alia_text_input_signal const rewritten = alia_text_buffer_signal(buffer);
+    TEST_CHECK(text_is(rewritten, "3 items"));
+    // The rewritten text has a different value ID from the original text,
+    // even though its bytes are the same.
+    TEST_CHECK(!alia_id_view_equal(text.value_id, rewritten.value_id));
 
     buffer_fixture_destroy(&t);
 }
@@ -424,7 +459,8 @@ text_buffer_tests(void)
     test_branches_share_a_buffer();
     test_assign();
     test_growable_buffers();
-    test_revisions_differ_across_call_sites();
+    test_revisions_count_changes();
+    test_revisions_are_local_to_their_buffers();
     test_discovery_passes();
     test_growable_buffers_after_cache_clears();
     test_large_fixed_buffers();

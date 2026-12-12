@@ -8,9 +8,9 @@
 #include <cstdio>
 #include <cstring>
 
-// The growable flag shares a field with the capacity so that the struct has no
-// padding.
-static_assert(sizeof(alia_text_buffer) == 24);
+// The growable flag shares a field with the capacity so that the struct is 16
+// bytes on 32-bit platforms. (It's 24 on 64-bit ones either way.)
+static_assert(sizeof(alia_text_buffer) == (sizeof(void*) == 8 ? 24 : 16));
 
 namespace {
 
@@ -33,13 +33,13 @@ substrate_allocator(alia_kernel_context* ctx)
 bool
 writable(alia_kernel_context* ctx, alia_text_buffer const* buffer)
 {
-    return alia_is_refresh_pass(ctx) || buffer->revision == 0;
+    return alia_is_refresh_pass(ctx) || !alia_text_buffer_has_text(buffer);
 }
 
 bool
 text_matches(alia_text_buffer const* buffer, char const* chars, size_t length)
 {
-    return buffer->revision != 0 && buffer->length == length
+    return alia_text_buffer_has_text(buffer) && buffer->length == length
         && std::memcmp(buffer->chars, chars, length) == 0;
 }
 
@@ -81,6 +81,13 @@ release_heap(alia_general_allocator* alloc, alia_text_buffer* buffer)
     }
 }
 
+// Record that `buffer` has new text.
+void
+count_new_text(alia_text_buffer* buffer)
+{
+    buffer->revision = (buffer->revision | 1u) + 2u;
+}
+
 void
 reset_growable(alia_text_buffer* buffer)
 {
@@ -95,8 +102,13 @@ growable_cleanup(
     auto* buffer = static_cast<alia_text_buffer*>(ptr);
     release_heap(alia_substrate_system_allocator(system), buffer);
     // The text can always be written again, so it's dropped at every level.
+    // Dropping it counts as a change, since the revision never goes back.
     if (mode != ALIA_SUBSTRATE_DESTROY)
+    {
+        uint32_t const revision = buffer->revision;
         reset_growable(buffer);
+        buffer->revision = (revision & ~1u) + 2u;
+    }
 }
 
 // Store the `length` bytes at `chars` as the text of `buffer` (if they differ
@@ -120,8 +132,6 @@ store(
     }
     if (text_matches(buffer, chars, length))
         return;
-    // Revisions are minted by the kernel.
-    ALIA_ASSERT(alia_ctx_object(ctx));
     if (growable && length + 1 > capacity)
     {
         alia_general_allocator* const alloc = substrate_allocator(ctx);
@@ -134,7 +144,7 @@ store(
     std::memcpy(buffer->chars, chars, length);
     buffer->chars[length] = '\0';
     buffer->length = uint32_t(length);
-    buffer->revision = alia_kernel_mint_revision(alia_ctx_object(ctx));
+    count_new_text(buffer);
 }
 
 void
@@ -202,22 +212,23 @@ vprintf_growable(
     release_heap(alloc, buffer);
     set_heap_storage(buffer, chars, length + 1);
     buffer->length = uint32_t(length);
-    buffer->revision = alia_kernel_mint_revision(alia_ctx_object(ctx));
+    count_new_text(buffer);
 }
 
 // what the substrate fields that hold text buffers are for (for inspection)
 constexpr char const* text_buffer_doc
     = "keeps text, so that its revision only changes when the text does";
 
-// Report the text that a text buffer holds, and its revision.
+// Report the text that a text buffer holds, and the parts of its revision.
 void
 describe_text_buffer(void const* field, alia_substrate_value_sink const* sink)
 {
     auto const* buffer = static_cast<alia_text_buffer const*>(field);
     alia_substrate_report_string(
         sink, nullptr, buffer->chars ? buffer->chars : "", buffer->length);
-    alia_substrate_report_uint(sink, "revision", buffer->revision);
-    alia_substrate_report_bool(sink, "valid", buffer->revision != 0);
+    alia_substrate_report_uint(sink, "revision", buffer->revision >> 1);
+    alia_substrate_report_bool(
+        sink, "valid", alia_text_buffer_has_text(buffer));
 }
 
 } // namespace

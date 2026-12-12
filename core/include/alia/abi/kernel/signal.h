@@ -67,10 +67,13 @@ typedef struct alia_double_signal
 // only when - the content changes. It doesn't need to be globally unique,
 // since each consumer is identified by its call site, but a consumer that's
 // fed by different sources at different times (e.g., from the branches of a
-// conditional) must never see the same `value_id` for different text.
-// Revisions counted separately by each source can collide that way, so
-// revisions should come from `alia_kernel_mint_revision`. See the constructors
-// below for the common cases.
+// conditional) must never see the same `value_id` for different text. So
+// whatever chooses between sources tags the choice (e.g., by pairing the
+// branch with the source's value ID). A revision that a source counts for
+// itself is enough for consumers below it in the component tree. Text that's
+// cached outside the tree needs a wider scope, e.g., a revision from
+// `alia_kernel_mint_revision`. See the constructors below for the common
+// cases.
 
 // `length` sentinel meaning "text is null-terminated; the length is unknown".
 // Consumers resolve the actual length lazily - only when they must (re)prepare
@@ -113,9 +116,10 @@ alia_text_literal(char const* text)
         alia_id_view_make_string_literal(text));
 }
 
-// Construct a text input signal from bytes tagged with a revision. The app
-// takes a new revision (see `alia_kernel_mint_revision`) whenever the
-// referenced bytes change.
+// Construct a text input signal from bytes tagged with a revision, which
+// changes whenever the referenced bytes do. It can be a count that the source
+// keeps (and that never goes back) or a revision from
+// `alia_kernel_mint_revision`.
 static inline alia_text_input_signal
 alia_text_with_revision(char const* text, size_t length, uint64_t revision)
 {

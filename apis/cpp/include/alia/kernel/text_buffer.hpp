@@ -144,7 +144,8 @@ struct cached_text_storage
     char chars[Capacity];
 };
 
-// Report the text that `field` (a `Storage`) holds, and its revision.
+// Report the text that `field` (a `Storage`) holds, and the parts of its
+// revision.
 template<class Storage>
 void
 describe_cached_text(void const* field, alia_substrate_value_sink const* sink)
@@ -152,8 +153,9 @@ describe_cached_text(void const* field, alia_substrate_value_sink const* sink)
     auto const& storage = *static_cast<Storage const*>(field);
     alia_substrate_report_string(
         sink, nullptr, storage.buffer.chars, storage.buffer.length);
-    alia_substrate_report_uint(sink, "revision", storage.buffer.revision);
-    alia_substrate_report_bool(sink, "valid", storage.buffer.revision != 0);
+    alia_substrate_report_uint(sink, "revision", storage.buffer.revision >> 1);
+    alia_substrate_report_bool(
+        sink, "valid", alia_text_buffer_has_text(&storage.buffer));
 }
 
 // field type for the storage of a call site whose text is a function of
@@ -223,12 +225,13 @@ cached_text(kernel_context ctx, Write const& write, Args const&... args)
     storage_type& storage
         = use_cached_text_storage<storage_type, Capacity, Args...>(ctx);
     alia_text_buffer& buffer = storage.buffer;
-    if (is_refresh_event(ctx) || buffer.revision == 0)
+    if (is_refresh_event(ctx) || !alia_text_buffer_has_text(&buffer))
     {
         bool ready = true;
         bool const changed = update_text_inputs(
             storage, ready, ctx, std::index_sequence_for<Args...>{}, args...);
-        if (changed || !storage.captured || buffer.revision == 0)
+        if (changed || !storage.captured
+            || !alia_text_buffer_has_text(&buffer))
         {
             storage.captured = true;
             if (ready)
@@ -292,13 +295,16 @@ as_text(kernel_context ctx, Arg const& x)
 {
     using value_type = detail::text_value_t<Arg>;
     constexpr std::size_t capacity = detail::as_text_capacity<value_type>;
-    return detail::cached_text<capacity>(
+    begin_core_component(ctx, "as_text");
+    alia_text_input_signal const text = detail::cached_text<capacity>(
         ctx,
         [&](alia_text_buffer& buffer) {
             detail::write_as_text<capacity, value_type>(
                 ctx, buffer, detail::read_text_argument(x));
         },
         x);
+    end_core_component(ctx);
+    return text;
 }
 
 } // namespace alia

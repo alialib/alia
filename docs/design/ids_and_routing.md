@@ -5,6 +5,8 @@ structured IDs exist, and structural paths can be computed
 (`alia_substrate_path_for_object`). Path overrides, sole substrate ownership
 of instance IDs and targeted routing (including the routing table) don't. The
 route field of element IDs is always 0 for now (see `alia_element_id_here`).
+Value IDs are scoped (see "Value IDs"). States and text buffers count their
+own changes.
 
 This covers how Alia identifies component instances, their parts and values,
 and how events are routed to elements. Terms are in
@@ -25,7 +27,7 @@ and how events are routed to elements. Terms are in
 
 - **An instance ID (`alia_instance_id`) identifies one incarnation of an
   instance.** It's 64 bits, minted from a kernel-owned pool and never reused.
-  Each block memoizes how many it needs (in its spec), so a block's IDs form a
+  Each block's type records how many it needs, so a block's IDs form a
   contiguous range (`alia_instance_id_range`). Ranges make bulk operations
   cheap. For example, the deactivation log records a block's range, and
   retained display trees use that to drop content without searching.
@@ -49,6 +51,7 @@ and how events are routed to elements. Terms are in
   paths are made of block offsets. They're stable within one run but can change
   with the code, so they may only be externalized if the data is never reused
   across versions.
+
 ### Part identity
 
 - **Element IDs and draw IDs both pair the component's instance ID with a part
@@ -103,11 +106,67 @@ and how events are routed to elements. Terms are in
   rule.
 - Revisit this if the unqualified name causes real confusion.
 
+### Value IDs
+
+- **Value IDs have scopes, like other IDs.** A value ID only has to be
+  unique within its scope, and whatever uses one has to respect its scope.
+- **A source whose value only flows down the component tree counts its own
+  changes.** Its value ID is unique for the consumers below it, each of which
+  is identified by its call site. A count is small (32 bits), and it says how
+  often the value has changed, which the inspector shows. States and text
+  buffers do this, with the low bit of the revision saying whether there's a
+  value.
+- **Counts only flow down the component tree.** Every consumer of a source
+  is in the source's block or below it, so a block's consumers are destroyed
+  along with its sources, and a recreated source's count only starts over
+  for consumers that are new too. This mostly follows from what memory
+  safety already requires: a signal can't outlive the block that owns its
+  storage. Something that passes a value upward or sideways (e.g., a callback
+  that an ancestor keeps, a context slot that a descendant writes, or a list
+  item that publishes its state to a header above the list) copies the value
+  into storage that the receiver owns, which counts its own changes.
+- **A count never goes back while its storage exists.** Clearing a value (or
+  dropping it from a cache) counts as a change, since a consumer in the same
+  block may have seen the old count.
+- **Whatever chooses between sources tags the choice.** A consumer that's fed
+  by different sources at different times could otherwise see the same count
+  for different values. So a selection combines the branch with the chosen
+  source's value ID (e.g., as a pair). This is a rule for code that chooses,
+  and nothing enforces it yet. In C++, `conditional` should use a variant of
+  its branches' value IDs, whose index is the branch. (It currently uses the
+  value itself, which only makes sense for small values.) C's value IDs are
+  structured IDs, so C can do the same, with a helper. Both are tracked in
+  the roadmap.
+  Note that `if (x) push(A) else push(B)`, where the content that follows
+  picks up either value from the context, is a choice with nothing to tag
+  it, so values that are pushed that way need a wider scope.
+- **Minted revisions have the kernel's scope.** `alia_kernel_mint_revision`
+  gives revisions that are unique across the kernel, for values whose IDs
+  leave the tree: caches that are shared between call sites (which the style
+  system may grow) and the async result store
+  ([async.md](async.md)). Nothing outside the tests calls it (or
+  `alia_text_with_revision`, which pairs text with such a revision) yet, so
+  whether they stay is open (tracked in the roadmap). Palettes have serial
+  numbers with the UI system's scope, from a counter of their own (see
+  [style_environment.md](style_environment.md)).
+- **An instance ID paired with a count lifts the count to the kernel's
+  scope.** It's unique across sources and incarnations, so a source could
+  offer it to consumers outside the tree.
+- **A cache that's shared between call sites can't be keyed on counts.**
+  Today, the consumers of value IDs in the core are the text block handle and
+  style overrides (`alia_style_override_push`), and both are per call site.
+- *Rejected:* minting a revision for every source (as text buffers did) -
+  Every source paid 64 bits, and the numbers said nothing about the value,
+  though most values only flow down the tree.
+
 ## Contracts
 
 - Instance IDs are never reused.
 - Components should keep their draw part numbers stable from frame to frame.
 - A value ID must change whenever its value does.
+- A value ID that counts its source's changes only flows down the component
+  tree, and the count never goes back while its storage exists (see "Value
+  IDs").
 
 ## Rejected
 

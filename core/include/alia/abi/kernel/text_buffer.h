@@ -19,10 +19,12 @@ ALIA_EXTERN_C_BEGIN
 // text from the last refresh, so writing is a no-op.
 //
 // A write only takes a new revision if it changes the buffer's bytes (or if
-// the buffer had no text yet). Revisions are minted by the kernel (see
-// `alia_kernel_mint_revision`), so a consumer that's fed by different buffers
-// at different times never mistakes one buffer's text for another's. Note
-// that this means writes require a kernel object on the context.
+// the buffer had no text). A buffer's revision counts its own changes, so its
+// value ID is only unique for the consumers below it in the component tree
+// (see "Value IDs" in docs/design/ids_and_routing.md). Whatever chooses
+// between buffers must tag the choice, and text that leaves the tree (e.g.,
+// for a cache that's shared between call sites) needs an ID with a wider
+// scope.
 //
 // Using the buffer is the only part that must happen at a stable point in the
 // component's control flow. What's written to it can be decided by ordinary
@@ -37,8 +39,8 @@ ALIA_EXTERN_C_BEGIN
 //
 // Note that if no write happens on a refresh pass, the buffer keeps its text.
 // A call site that only writes when its own inputs change must still write
-// while the buffer's revision is 0, since a growable buffer drops its text
-// when its caches are cleared.
+// while the buffer has no text (see `alia_text_buffer_has_text`), since a
+// growable buffer drops its text when its caches are cleared.
 //
 // LIFETIMES
 //
@@ -64,8 +66,10 @@ ALIA_EXTERN_C_BEGIN
 // revision.
 typedef struct alia_text_buffer
 {
-    // revision of the text, or 0 if the buffer has no text yet
-    uint64_t revision;
+    // revision of the text - Its low bit says whether the buffer has text,
+    // and the rest counts the buffer's changes. It never goes back (even when
+    // the text is dropped), since a consumer may have seen the old revision.
+    uint32_t revision;
     // the text (which is always null-terminated), or NULL if a growable
     // buffer has no storage yet
     char* chars;
@@ -73,7 +77,8 @@ typedef struct alia_text_buffer
     uint32_t length;
     // size of `chars`, in bytes (including the terminator), in the low bits,
     // and `ALIA_TEXT_BUFFER_GROWABLE_FLAG` - Sharing the field keeps the
-    // struct at 24 bytes, and it limits the capacity to 2 GB.
+    // struct at 16 bytes on 32-bit platforms, and it limits the capacity to
+    // 2 GB.
     uint32_t capacity_and_flags;
 } alia_text_buffer;
 
@@ -139,6 +144,13 @@ alia_text_buffer_assign(
 
 // READING
 
+// Does `buffer` have text?
+static inline bool
+alia_text_buffer_has_text(alia_text_buffer const* buffer)
+{
+    return (buffer->revision & 1u) != 0;
+}
+
 // Get the text in `buffer` as a text input signal.
 static inline alia_text_input_signal
 alia_text_buffer_signal(alia_text_buffer const* buffer)
@@ -146,7 +158,7 @@ alia_text_buffer_signal(alia_text_buffer const* buffer)
     return alia_text_input_signal_make(
         buffer->chars ? buffer->chars : "",
         buffer->length,
-        alia_id_view_make_u64(buffer->revision));
+        alia_id_view_make_u32(buffer->revision));
 }
 
 // ONE-CALL FORMS

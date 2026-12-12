@@ -39,12 +39,12 @@ alia_substrate_system*
 alia_kernel_substrate(alia_kernel* kernel);
 
 // Mint a revision number that nothing else in `kernel` has been given.
-// Revisions are what value IDs are made from when a value is tracked by
-// counting its changes (e.g., `alia_text_with_revision`). Since the kernel's
-// revisions are unique, a consumer that's fed by different sources at
-// different times can't mistake one source's value for another's (as it could
-// if each source counted its own revisions). Revisions start at 1, so 0 can
-// mean "no revision". Note that this isn't thread-safe.
+// Minted revisions are unique across the kernel, so they're for values whose
+// value IDs leave the component tree (e.g., ones that a cache shared between
+// call sites keys on). Values that only flow down the tree can count their
+// own changes instead (see "Value IDs" in docs/design/ids_and_routing.md).
+// Revisions start at 1, so 0 can mean "no revision". Note that this isn't
+// thread-safe.
 uint64_t
 alia_kernel_mint_revision(alia_kernel* kernel);
 

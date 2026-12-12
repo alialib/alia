@@ -61,12 +61,15 @@ format(
         (detail::text_argument<Args> && ...),
         "format arguments must be arithmetic values, enumerations or signals "
         "(e.g., value(\"...\") for a string)");
-    return detail::cached_text<Capacity>(
+    begin_core_component(ctx, "format");
+    alia_text_input_signal const text = detail::cached_text<Capacity>(
         ctx,
         [&](alia_text_buffer& buffer) {
             detail::write_format<Capacity>(ctx, buffer, fmt, args...);
         },
         args...);
+    end_core_component(ctx);
+    return text;
 }
 
 } // namespace alia
