@@ -112,7 +112,6 @@ TEST_CASE("use_state persists across traversals")
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    t.advance_refresh();
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
@@ -157,7 +156,6 @@ TEST_CASE("use_state reports modified state when its block is deactivated")
 
     // Run a pass whose block holds a state, and return its binding.
     auto run_pass = [&]() {
-        t.advance_refresh();
         t.reset_traversal();
         alia_substrate_begin_block(
             alia_ctx_kernel(t.ctx),

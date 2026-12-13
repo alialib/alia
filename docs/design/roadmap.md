@@ -423,42 +423,32 @@ The design is described in [assets.md](assets.md).
 - Make the substrate the only source of instance IDs (see "The substrate owns
   instance ID lifetimes" in [ids_and_routing.md](ids_and_routing.md)).
   [cleanup]
-- Restrict key scope and entry stamping to refresh passes (see "Only refresh
-  passes make lifecycle decisions" in [substrate.md](substrate.md)). Stamps
-  are currently recorded on every pass. [demo:memoization]
-- Consider hardening the rule that a key scope must be in its table's block
-  or a block nested in it (e.g., a check in development builds). [cleanup]
-  {discuss}
+- Consider hardening the rule that a key scope must be in the block of the
+  field whose ID is its key space, or a block nested in it (e.g., a check in
+  development builds). [cleanup] {discuss}
 - Give keyed blocks distinct, stable paths in `alia_substrate_path_for_object`
-  (probably the path to their table's field followed by their key), and close
+  (probably the path to their scope's field followed by their key), and close
   the matching gap in the routing proposal (see "Whose path does a keyed block
   hang off?" in [ids_and_routing.md](ids_and_routing.md)). Today, every keyed
   block in a scope gets the same path. [cleanup] {discuss}
-- Replace `REQUIRES_EXPLICIT_DELETE` with retention policies on key scopes
-  (`KEEP_NONE`, `KEEP_MODIFIED` and `KEEP_ALL`), applied when a refresh
-  doesn't visit an entry (see "Retention policies" in
-  [substrate.md](substrate.md)). [demo:virtualization] {discuss}
-  - Show how many modified inactive blocks each owner keeps, in the substrate
-    dump and the inspector. [demo:retention]
-- Move key tables' maps into the block store, so that a key table becomes a
-  key space (see "The block store and key spaces" in
-  [substrate.md](substrate.md)). The store's core (inactive blocks and owner
-  headers, in `alia/kernel/block_store.h`) exists, and conditionals use it.
-  This is the specialized structure that "Improve key tables" calls for.
-  [cleanup] {discuss}
-  - Index key scopes' active entries in the store, so that a miss can find
-    an entry further down a scope's list.
-  - Move the entries that a sweep keeps into the store, and make a scope's
-    answer on deactivation use its header's count instead of its entries'
-    recorded bits (see "Modified state" in [substrate.md](substrate.md)).
+- Show how many modified inactive blocks each owner (a key scope, a conditional
+  or a switch) keeps, in the substrate dump and the inspector. The walk lists
+  kept blocks after an owner's active ones, as not visited. [demo:retention]
 - Build on conditionals (see "Conditionals" in [substrate.md](substrate.md)).
-  Index conditionals exist in the ABI (`alia_substrate_begin_conditional`).
+  Conditionals exist in the ABI (`alia_substrate_begin_conditional`).
   [probe] {discuss}
-  - Add a C++ `ALIA_SWITCH` on conditionals. [demo:retention]
-  - Show a conditional's branches in the substrate dump and the inspector.
-    The walk lists them, but the blog's substrate view only recognizes
-    anchors and key scopes. [demo:inspector]
-  - Add keyed conditionals once something (e.g., a router) needs one.
+  - Add switches, after the work on key spaces and conditionals is in (see
+    "Switches" in [substrate.md](substrate.md)). That's
+    `alia_substrate_begin_switch`, `alia_substrate_take_case` and
+    `alia_substrate_end_switch`, with the current case's key in the record,
+    a development-build report for fallthrough (a second case in one pass)
+    and C++ `ALIA_SWITCH`, `ALIA_CASE` and `ALIA_DEFAULT` on them.
+    [demo:retention]
+  - Report a second branch taken in one pass in development builds, naming
+    its site. It's currently only an assertion. {atomic}
+  - Show a conditional's branches (and a switch's cases) in the substrate
+    dump and the inspector. The walk lists them, but the blog's substrate
+    view only recognizes anchors and key scopes. [demo:inspector]
   - Make changing a conditional's branch cheaper. A lone `if` that changes on
     every pass costs about 120 ns more per change than an anchor that's
     deactivated and reactivated (see "Conditionals" in
@@ -475,11 +465,11 @@ The design is described in [assets.md](assets.md).
     it, since a discovering block's fields are discarded.
   - Traverse content nested within a discovering block in a shadow mode,
     using scratch memory and no instance IDs, whether or not its own type is
-    already known. It's currently created for real (key tables with their
-    hash maps, entries and captured keys from the system allocator, and
-    blocks whose types are known, with instance IDs), then destroyed at the
-    end of the pass. This still matters in development builds even with
-    precompiled block types.
+    already known. Blocks whose types are known are currently created for
+    real (from the system allocator, with instance IDs), then destroyed at
+    the end of the pass. (Key scopes under discovery already keep their
+    entries in scratch memory.) This still matters in development builds even
+    with precompiled block types.
 - Add the remaining substrate features in [substrate.md](substrate.md).
   [probe]
   - Merge contiguous deactivation log entries (see "Merging deactivation log
@@ -501,11 +491,21 @@ The design is described in [assets.md](assets.md).
     e.g., for an exit animation). Exit animations may not need it, since the
     component often can't run once its data is gone (see "Open questions" in
     [animation.md](animation.md)). {discuss}
-- Improve key tables: inline keys and blocks, a specialized structure (which
-  would also take the map and the sweeps off the standard library's
-  allocator, a known deviation in [substrate.md](substrate.md)), better
-  discovery for keyed blocks, and an API that doesn't expose the substrate
-  system type. [cleanup, demo:zero-alloc]
+- Improve keyed blocks. [cleanup, demo:zero-alloc]
+  - Allocate a keyed block along with its entry, after the entry's captured
+    key, so that each key costs one allocation rather than two. It also
+    removes a hop to separately allocated memory on every visit. This needs
+    `begin_block` to build a block in memory that its owner provides, as
+    inline blocks would (see "Inline blocks" in
+    [substrate.md](substrate.md)). The block's type is usually known when the
+    entry is created, and a block whose type changes (which release builds
+    allow) falls back to an allocation of its own. A conditional's kept
+    branches can't do this, since their blocks exist before they're kept,
+    and blocks can't move.
+  - Sweep and destroy key scopes without collecting entries in
+    `std::vector`s (a known deviation in [substrate.md](substrate.md)).
+  - Improve discovery for keyed blocks.
+  - Make the sweep not take the substrate system type.
 - Measure what child block allocations cost (their count and the time in
   `block_allocate`) in the widgets sandbox and the pass log overlay, to decide
   whether the parked inline block proposal is worth building (see "Inline
@@ -516,6 +516,15 @@ The design is described in [assets.md](assets.md).
   of those conditionals inside another, which gives about 130 anchored blocks
   for a few rows of text, but those slots should become keyed blocks instead.
   [probe]
+- Measure moving the substrate cursor into the kernel context, as a first
+  case of inlining a subsystem's pass state in the context (see "How much
+  context access can be inlined in general?" in
+  [passes_and_effects.md](passes_and_effects.md)). An inline use currently
+  loads the traversal pointer from the context before it reads the cursor.
+  The cursor is already public, so the rest of the traversal could stay
+  private behind the pointer, but `begin_block`'s save and restore would
+  copy the cursor from the context, and the traversal's state would be split
+  in two. The tree and flat benchmarks are where it would show. [probe]
 - Precompute block types for release builds (see "Precompiled block types" in
   [substrate.md](substrate.md)). [probe] {discuss}
 - Update the header comment in `abi/kernel/ids.h` to describe the `alia_id_*`
@@ -571,8 +580,6 @@ The design is described in [assets.md](assets.md).
   - Set the STATIC flag in the C++ API for any ID expression whose type
     determines its captured size (including absent optional IDs, which produce
     a STATIC NONE with the size of the present case).
-  - Store a substrate key entry and its captured key in one allocation. (An
-    `i32` key currently costs two.)
 - Incorporate services into the system (see "System composition" in
   [glossary.md](glossary.md)). [cleanup] {discuss}
 - Design a bidirectional string signal API. [demo:forms] {discuss}
@@ -676,6 +683,17 @@ plans for memoization are under "What reruns when" in
   covering incomplete refreshes, layout assumptions, state assumptions,
   downstream components, box readers and "last measured" slots (see "Backward
   dependencies" in [passes_and_effects.md](passes_and_effects.md)). [cleanup]
+  {discuss}
+  - Replace the UI system's cap of 100 refresh passes. Discovery needs no
+    cap, but development builds should report a block that's discovered on a
+    pass after one that discovered something and changed nothing. Refreshes
+    that are repeated for failed assumptions need a budget, after which the
+    last pass's output is used and the system stays dirty. The refresh event
+    then has to say why a pass is incomplete.
+- Decide whether the effects that a refresh's last pass posts should leave the
+  system dirty. The UI system clears the dirty flag when a refresh finishes,
+  so the state that they change isn't refreshed until something else marks
+  it (see "Open questions" in [passes_and_effects.md](passes_and_effects.md)).
   {discuss}
 - Implement targeted routing. [demo:memoization]
 - Add dirty tracking through the routing table (see "Dirty tracking" in
@@ -1423,10 +1441,9 @@ The inspector is described in [inspection.md](inspection.md).
   - Show the code tree, with expansion, library code collapsed by default and
     totals on collapsed nodes.
   - Show loops as nodes with iteration counts, with paged iterations.
-  - Show the number of keys in a key table, and which table each key scope
-    uses (which matters once scopes share a table). The walk doesn't report
-    either yet, so the kernel would need describe functions for tables and
-    scopes, or a walk call. [demo:inspector] {discuss}
+  - Show which key space each key scope uses (which matters once scopes
+    share one). The walk doesn't report it yet, so the kernel would need a
+    describe function for scopes, or a walk call. [demo:inspector] {discuss}
   - Show inactive content, dimmed, with its retained bytes, as the blog's
     substrate view already does for blocks. [demo:inspector,
     demo:retention]

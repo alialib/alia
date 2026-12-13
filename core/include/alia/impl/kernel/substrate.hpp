@@ -208,30 +208,33 @@ class if_chain
         false)                                                                \
     {                                                                         \
     }                                                                         \
-    else if (_alia_if_chain.branch(                                           \
-                 (condition),                                                 \
-                 ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(  \
-                     alia_if_block_type_memo_tag_)>(),                        \
-                 ALIA_SITE("if (" #condition ")")))                           \
+    else if (                                                                 \
+        _alia_if_chain.branch(                                                \
+            (condition),                                                      \
+            ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(       \
+                alia_if_block_type_memo_tag_)>(),                             \
+            ALIA_SITE("if (" #condition ")")))                                \
     ALIA_REENABLE_MACRO_WARNINGS
 
 #define ALIA_IF(condition) ALIA_IF_ (ctx, condition)
 
 #define ALIA_ELSE_IF(condition)                                               \
     ALIA_DISABLE_MACRO_WARNINGS                                               \
-    else if (_alia_if_chain.branch(                                           \
-                 (condition),                                                 \
-                 ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(  \
-                     alia_if_block_type_memo_tag_)>(),                        \
-                 ALIA_SITE("else if (" #condition ")")))                      \
+    else if (                                                                 \
+        _alia_if_chain.branch(                                                \
+            (condition),                                                      \
+            ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(       \
+                alia_if_block_type_memo_tag_)>(),                             \
+            ALIA_SITE("else if (" #condition ")")))                           \
         ALIA_REENABLE_MACRO_WARNINGS
 
 #define ALIA_ELSE                                                             \
     ALIA_DISABLE_MACRO_WARNINGS                                               \
-    else if (_alia_if_chain.branch_else(                                      \
-                 ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(  \
-                     alia_if_block_type_memo_tag_)>(),                        \
-                 ALIA_SITE("else"))) ALIA_REENABLE_MACRO_WARNINGS
+    else if (                                                                 \
+        _alia_if_chain.branch_else(                                           \
+            ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(       \
+                alia_if_block_type_memo_tag_)>(),                             \
+            ALIA_SITE("else"))) ALIA_REENABLE_MACRO_WARNINGS
 
 #ifndef ALIA_STRICT_MACROS
 #define alia_if_(ctx, condition) ALIA_IF_ (ctx, condition)
@@ -240,25 +243,28 @@ class if_chain
 #define alia_else ALIA_ELSE
 #endif
 
-// Run `content` inside a key scope that visits keys of `table` (which other
-// scopes can share). `content` is invoked as `content(scope)`. Keys that
-// `content` stops visiting are destroyed by the next sweep (which the UI
-// system does after each refresh).
+// Run `content` inside a key scope that visits keys of `space`, or of a
+// space of its own if `space` is `ALIA_INSTANCE_ID_NONE`. `content` is
+// invoked as `content(scope)`. `policy` decides what happens to the blocks of
+// keys that `content` stops visiting. That happens at the next sweep, which
+// the UI system does after each refresh.
 template<class Content>
 void
 key_scope(
     ui_context ctx,
-    alia_substrate_key_table* table,
+    alia_instance_id space,
+    alia_substrate_retention_policy policy,
     Content&& content,
     std::source_location const& location = std::source_location::current())
 {
     alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
-        alia_ctx_kernel(ctx), table, make_site(location));
+        alia_ctx_kernel(ctx), space, policy, make_site(location));
     std::forward<Content>(content)(scope);
     alia_substrate_end_key_scope(alia_ctx_kernel(ctx), scope);
 }
 
-// Run `content` inside a key scope with a key table of its own. `content` is
+// Run `content` inside a key scope with a key space of its own, which
+// destroys the blocks of keys that `content` stops visiting. `content` is
 // invoked as `content(scope)`.
 template<class Content>
 void
@@ -267,11 +273,12 @@ key_scope(
     Content&& content,
     std::source_location const& location = std::source_location::current())
 {
-    alia_substrate_key_table* table = alia_substrate_use_key_table(
-        alia_ctx_kernel(ctx),
-        ALIA_SUBSTRATE_KEY_TABLE_NORMAL,
-        make_site(location));
-    key_scope(ctx, table, std::forward<Content>(content), location);
+    key_scope(
+        ctx,
+        ALIA_INSTANCE_ID_NONE,
+        ALIA_SUBSTRATE_KEEP_NONE,
+        std::forward<Content>(content),
+        location);
 }
 
 // Run `content` inside a keyed substrate block for `key`.

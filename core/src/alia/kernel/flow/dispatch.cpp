@@ -54,7 +54,6 @@ invoke_controller(ui_system& sys, event_traversal& events)
         substrate_traversal,
         sys.kernel.substrate,
         &substrate_bump_allocator,
-        sys.kernel.refresh_counter,
         refresh);
 
     alia_ui_context ctx = {};

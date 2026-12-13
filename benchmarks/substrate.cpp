@@ -250,17 +250,16 @@ struct substrate_harness
     operator=(substrate_harness const&) = delete;
 
     // Run one refresh pass, calling `content` inside the root block, and
-    // sweep the key tables afterward (as the UI system does). Return whether
-    // the pass was complete (i.e., it didn't discover anything).
+    // sweep the keys afterward if the pass was complete (as the UI system
+    // does). Return whether it was complete (i.e., it didn't discover
+    // anything).
     template<class Content>
     bool
     run_pass(Content&& content)
     {
-        ++refresh_counter;
         alia_arena_reset(&scratch);
         alia_stack_reset(&stack);
-        alia::substrate_traversal_init(
-            traversal, system, &scratch, refresh_counter, true);
+        alia::substrate_traversal_init(traversal, system, &scratch, true);
 
         refresh_event = alia_make_refresh_event(alia_refresh{false});
         events = alia_event_traversal{};
@@ -284,9 +283,11 @@ struct substrate_harness
         alia_substrate_end_block(&ctx);
 
         alia::substrate_traversal_finish(traversal);
-        alia_substrate_sweep_system_keys(&system);
-
-        return !alia::as_refresh_event(refresh_event).incomplete;
+        bool const complete
+            = !alia::as_refresh_event(refresh_event).incomplete;
+        if (complete)
+            alia_substrate_sweep_system_keys(&system);
+        return complete;
     }
 
     // Run passes until one is complete, so that every block type is known
@@ -651,11 +652,11 @@ struct keyed_scenario
         next_order = (next_order + 1) % orders.size();
 
         ++counter.uses;
-        alia_substrate_key_table* table = alia_substrate_use_key_table(
-            ctx, ALIA_SUBSTRATE_KEY_TABLE_NORMAL, ALIA_SITE("table"));
-        ++counter.uses;
-        alia_substrate_key_scope* scope
-            = alia_substrate_begin_key_scope(ctx, table, ALIA_SITE("scope"));
+        alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
+            ctx,
+            ALIA_INSTANCE_ID_NONE,
+            ALIA_SUBSTRATE_KEEP_NONE,
+            ALIA_SITE("scope"));
         for (uint64_t key : order)
         {
             alia_substrate_begin_keyed_block(

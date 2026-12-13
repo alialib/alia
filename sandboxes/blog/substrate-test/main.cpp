@@ -1,7 +1,7 @@
 // This is a test bed for the substrate view, not a post's demo. One entry has
 // conditional blocks nested two deep, so that the view's block lines can be
 // checked, and the others have keyed blocks: a list, a list inside a
-// conditional block and two lists that share a key table. It isn't meant to be
+// conditional block and two lists that share a key space. It isn't meant to be
 // published.
 
 #include <alia/impl/kernel/substrate.hpp>
@@ -113,18 +113,18 @@ movable_item(
     });
 }
 
-// Show two lists whose key scopes share a key table, so an item that moves
-// from one to the other keeps its block (and its count). The table and the
-// scopes are named, to show how names appear in the substrate view.
+// Show two lists whose key scopes share a key space, so an item that moves
+// from one to the other keeps its block (and its count). The space (an ID
+// field) and the scopes are named, to show how names appear in the substrate
+// view.
 void
 two_lists(ui_context ctx)
 {
     // the items in the right list, as a bit mask with bit `i` for item `i`
     auto sides = use_state(ctx, 0b100);
     int const n = signal_has_value(sides) ? read_signal(sides) : 0;
-    alia_substrate_key_table* table = alia_substrate_use_key_table(
+    alia_instance_id const space = alia_substrate_use_id(
         alia_ctx_kernel(ctx),
-        ALIA_SUBSTRATE_KEY_TABLE_NORMAL,
         make_site(std::source_location::current(), "items"));
     // Show the list for `side` (0 for the left and 1 for the right), in a key
     // scope named `name`.
@@ -132,7 +132,8 @@ two_lists(ui_context ctx)
         column(ctx, [&] {
             alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
                 alia_ctx_kernel(ctx),
-                table,
+                space,
+                ALIA_SUBSTRATE_KEEP_NONE,
                 make_site(std::source_location::current(), name));
             for (int i = 0; i != 3; ++i)
             {
@@ -169,7 +170,7 @@ main(int argc, char** argv)
              .substrate = true},
             {.name = "shared-table-substrate",
              .component = BLOG_COMPONENT(two_lists),
-             .title = "Two lists that share a key table",
+             .title = "Two lists that share a key space",
              .substrate = true},
         },
         {.title = "Substrate view test"});

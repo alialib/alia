@@ -21,7 +21,7 @@ entries that it does have.
 
 `substrate-test` isn't a post's demo. It's a test bed for the substrate view,
 with blocks nested inside each other and keyed blocks (in a list, a list in a
-conditional block and two lists that share a key table), and it isn't meant
+conditional block and two lists that share a key space), and it isn't meant
 to be published.
 
 Published demos are frozen in the blog, along with their source, so a

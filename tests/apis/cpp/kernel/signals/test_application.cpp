@@ -126,7 +126,6 @@ TEST_CASE("apply caches across refreshes")
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    t.advance_refresh();
     begin_refresh_block(t, slot);
     {
         auto s = apply(t.ctx, f, value(2), value(3));
@@ -135,7 +134,6 @@ TEST_CASE("apply caches across refreshes")
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    t.advance_refresh();
     begin_refresh_block(t, slot);
     {
         auto s = apply(t.ctx, f, value(4), value(3));
@@ -189,7 +187,6 @@ TEST_CASE("apply recomputes after destructive move")
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    t.advance_refresh();
     begin_refresh_block(t, slot);
     {
         auto s = apply(t.ctx, f, value(10));
@@ -274,7 +271,6 @@ TEST_CASE("apply with use_state input")
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    t.advance_refresh();
     begin_refresh_block(t, slot);
     {
         auto n = use_state(t.ctx, 3, site);
@@ -309,7 +305,6 @@ TEST_CASE("apply with id_view value ID")
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    t.advance_refresh();
     begin_refresh_block(t, slot);
     {
         auto input
@@ -321,7 +316,6 @@ TEST_CASE("apply with id_view value ID")
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
     key = "beta";
-    t.advance_refresh();
     begin_refresh_block(t, slot);
     {
         auto input

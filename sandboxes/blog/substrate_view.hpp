@@ -17,7 +17,7 @@
 //
 // The view mirrors the tree. Each node is a keyed block with a row and a flag
 // that says whether it's expanded, and an expanded node opens a key scope for
-// its details and children. Every scope shares one key table, so the rows are
+// its details and children. Every scope shares one key space, so the rows are
 // keyed by what they show (the inspected block's address and the field's
 // index) rather than by their positions. A collapsed node's scope goes
 // inactive with it, so the nodes under it keep their own flags.
@@ -125,8 +125,7 @@ struct row_key
     uint32_t detail = 0;
 
     auto
-    operator<=>(row_key const&) const
-        = default;
+    operator<=>(row_key const&) const = default;
 };
 
 // field index of the key of a node that's a keyed block
@@ -142,8 +141,7 @@ struct detail_line
     std::string value;
 
     bool
-    operator==(detail_line const&) const
-        = default;
+    operator==(detail_line const&) const = default;
 };
 
 // what a node's row shows, formatted
@@ -173,8 +171,7 @@ struct view_row
     std::string totals;
 
     bool
-    operator==(view_row const&) const
-        = default;
+    operator==(view_row const&) const = default;
 };
 
 // one node of a resolved substrate tree
@@ -200,8 +197,9 @@ struct node
     bool inactive = false;
     // whether the most recent pass through the key scope that owns the block
     // visited it - This is always true for a node that isn't a keyed block.
-    // An entry that wasn't visited can still be active (e.g., in a table that
-    // requires explicit deletion).
+    // An entry that wasn't visited can still be active (e.g., if a pass that
+    // wasn't a refresh skipped it), and it's never true of a block that a
+    // scope keeps.
     bool visited = true;
     // whether the node is an anchor (whether or not it holds a block)
     bool anchor = false;
@@ -231,8 +229,7 @@ struct node
     std::vector<node> children;
 
     bool
-    operator==(node const&) const
-        = default;
+    operator==(node const&) const = default;
 };
 
 // copy of the entry's block, as the view shows it
@@ -245,8 +242,7 @@ struct snapshot
     std::vector<node> nodes;
 
     bool
-    operator==(snapshot const&) const
-        = default;
+    operator==(snapshot const&) const = default;
 };
 
 namespace detail {
@@ -392,10 +388,11 @@ describe(alia_substrate_field_type const& type, void const* field)
                 }
                 else
                 {
-                    result.details.push_back(detail_line{
-                        .name = name,
-                        .style = style_of(*value),
-                        .value = format_value(*value)});
+                    result.details.push_back(
+                        detail_line{
+                            .name = name,
+                            .style = style_of(*value),
+                            .value = format_value(*value)});
                 }
             },
         .user_data = &result};
@@ -428,10 +425,11 @@ add_byte_lines(
             line += hex;
         }
         line.pop_back();
-        lines.push_back(detail_line{
-            .name = start == 0 ? "bytes" : "",
-            .style = value_style::raw,
-            .value = std::move(line)});
+        lines.push_back(
+            detail_line{
+                .name = start == 0 ? "bytes" : "",
+                .style = value_style::raw,
+                .value = std::move(line)});
     }
 }
 
@@ -1546,12 +1544,12 @@ union_of(alia_box const& a, alia_box const& b)
 // holds the lines that run through its row from above. `inactive` says
 // whether the node is in an inactive block, and `set` holds the styles for
 // rows in active and inactive blocks. The scopes that expanded nodes open
-// use `table`.
+// use the key space `space`.
 inline void
 emit_node(
     alia::ui_context ctx,
     alia_layout_grid_handle grid,
-    alia_substrate_key_table* table,
+    alia_instance_id space,
     alia_substrate_key_scope* scope,
     node const& n,
     int depth,
@@ -1631,49 +1629,53 @@ emit_node(
         alia_box group = head.box;
         ALIA_IF (open)
         {
-            key_scope(ctx, table, [&](alia_substrate_key_scope* inner) {
-                for (size_t i = 0; i != n.details.size(); ++i)
-                {
-                    detail_line const& line = n.details[i];
-                    row_key key = n.key;
-                    key.detail = uint32_t(i + 1);
-                    keyed_block(ctx, inner, make_row_id(key), [&] {
-                        view_row const r{
-                            .detail = true,
-                            .label = line.name,
-                            .style = line.style,
-                            .value = line.value};
-                        row_output const detail = emit_row(
+            key_scope(
+                ctx,
+                space,
+                ALIA_SUBSTRATE_KEEP_NONE,
+                [&](alia_substrate_key_scope* inner) {
+                    for (size_t i = 0; i != n.details.size(); ++i)
+                    {
+                        detail_line const& line = n.details[i];
+                        row_key key = n.key;
+                        key.detail = uint32_t(i + 1);
+                        keyed_block(ctx, inner, make_row_id(key), [&] {
+                            view_row const r{
+                                .detail = true,
+                                .label = line.name,
+                                .style = line.style,
+                                .value = line.value};
+                            row_output const detail = emit_row(
+                                ctx,
+                                grid,
+                                r,
+                                false,
+                                depth + 1,
+                                inner_lines,
+                                anchor_dot{},
+                                s,
+                                s,
+                                [&] {
+                                    expander_spacer(ctx);
+                                    return alia_element_id{};
+                                });
+                            group = union_of(group, detail.box);
+                        });
+                    }
+                    for (node const& child : n.children)
+                    {
+                        emit_node(
                             ctx,
                             grid,
-                            r,
-                            false,
+                            space,
+                            inner,
+                            child,
                             depth + 1,
                             inner_lines,
-                            anchor_dot{},
-                            s,
-                            s,
-                            [&] {
-                                expander_spacer(ctx);
-                                return alia_element_id{};
-                            });
-                        group = union_of(group, detail.box);
-                    });
-                }
-                for (node const& child : n.children)
-                {
-                    emit_node(
-                        ctx,
-                        grid,
-                        table,
-                        inner,
-                        child,
-                        depth + 1,
-                        inner_lines,
-                        faded,
-                        set);
-                }
-            });
+                            faded,
+                            set);
+                    }
+                });
         }
         add_toggle_target(ctx, draw_id, head.toggle, group, s);
     });
@@ -1737,11 +1739,10 @@ view(alia::ui_context ctx)
     // Each refresh records the nodes whose bytes it shows.
     if (is_refresh_event(ctx))
         detail::wanted_bytes.clear();
-    // One table holds the rows' keys, and each expanded node opens a scope
-    // of it.
-    alia_substrate_key_table* table = alia_substrate_use_key_table(
+    // The rows' keys are in one key space, and each expanded node opens a
+    // scope of it.
+    alia_instance_id const space = alia_substrate_use_id(
         alia_ctx_kernel(ctx),
-        ALIA_SUBSTRATE_KEY_TABLE_NORMAL,
         make_site(std::source_location::current(), "substrate rows"));
     // The scrollbars are drawn over the rows rather than in gutters, and they
     // have no arrow buttons. (The browser's own scrollbars take a gutter when
@@ -1790,19 +1791,23 @@ view(alia::ui_context ctx)
     scroll_view(ctx, height(detail::min_view_height) | GROW, [&] {
         clamped(ctx, {detail::max_view_width, 0}, FILL_X | ALIGN_LEFT, [&] {
             grid(ctx, FILL_X, [&](alia_layout_grid_handle grid_handle) {
-                key_scope(ctx, table, [&](alia_substrate_key_scope* scope) {
-                    for (auto const& n : shown.nodes)
-                        detail::emit_node(
-                            ctx,
-                            grid_handle,
-                            table,
-                            scope,
-                            n,
-                            0,
-                            {},
-                            false,
-                            styles);
-                });
+                key_scope(
+                    ctx,
+                    space,
+                    ALIA_SUBSTRATE_KEEP_NONE,
+                    [&](alia_substrate_key_scope* scope) {
+                        for (auto const& n : shown.nodes)
+                            detail::emit_node(
+                                ctx,
+                                grid_handle,
+                                space,
+                                scope,
+                                n,
+                                0,
+                                {},
+                                false,
+                                styles);
+                    });
             });
         });
     });

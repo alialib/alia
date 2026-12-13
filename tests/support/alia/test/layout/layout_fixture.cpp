@@ -148,8 +148,7 @@ wire_context(layout_fixture& fixture, bool refresh)
             fixture.substrate_traversal,
             fixture.substrate_system,
             &fixture.substrate_scratch,
-            0,
-            true);
+            refresh);
     }
 
     fixture.context = alia_ui_context{
@@ -243,7 +242,6 @@ layout_fixture_create()
         fixture->substrate_traversal,
         fixture->substrate_system,
         &fixture->substrate_scratch,
-        0,
         true);
     fixture->substrate_ready = true;
 

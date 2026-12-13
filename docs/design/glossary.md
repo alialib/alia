@@ -171,16 +171,19 @@ conditional one) attaches
 
 **keyed block** - a block whose identity comes from an application-supplied
 key rather than its position in the traversal - Keyed blocks are visited in
-key scopes, and their keys are held in key tables. (These were "named blocks"
-in previous generations of Alia.)
+key scopes, and their keys are qualified by key spaces. (These were "named
+blocks" in previous generations of Alia.)
 
-**key table** - a field of a block that maps keys to keyed blocks - Many key
-scopes can share a table, and a key can move between them.
+**key space** - an instance ID that qualifies keys, so that the same key can
+mean different things in different places - Many key scopes can share a
+space, and a key can move between them. A scope can also have a space of its
+own.
 
-**key scope** - a field of a block within which a pass visits a key table's
-keyed blocks - It owns the blocks that it visited most recently (except that
-a scope under discovery doesn't take blocks from other scopes). Entries whose
-scope ran without visiting them are swept after the refresh.
+**key scope** - a field of a block within which a pass visits the keyed
+blocks of a key space - It owns the blocks that it visited most recently
+(except that a scope under discovery only has temporary blocks). After a
+complete refresh, its retention policy decides what happens to the blocks
+that the refresh didn't visit.
 
 **discovery** - the first traversal of a block (or the code that defines it),
 during which Alia records its fields and measures its memory layout - The

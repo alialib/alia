@@ -104,16 +104,12 @@ begin_pass_with_slot(
     buffer_fixture* t, bool refresh, alia_substrate_block_type_slot* slot)
 {
     alia_test_substrate_fixture_prepare_refresh_event(t->fixture, &t->ctx);
-    if (refresh)
-    {
-        alia_test_substrate_fixture_advance_refresh(t->fixture);
-    }
-    else
+    if (!refresh)
     {
         t->ctx.kernel.events->event = &t->input_event;
         t->ctx.kernel.refresh = false;
     }
-    alia_test_substrate_fixture_reset_traversal(t->fixture, true);
+    alia_test_substrate_fixture_reset_traversal(t->fixture, refresh);
     alia_stack_reset(&t->stack);
     alia_arena_reset(&t->ctx.kernel.scratch);
     alia_substrate_site const site = {0};

@@ -12,8 +12,6 @@
 #include <stdint.h>
 
 struct alia_substrate_system;
-struct alia_substrate_key_map;
-struct alia_substrate_key_table;
 struct alia_substrate_key_scope_record;
 
 // a component marker of a block type, as recorded in development builds
@@ -142,53 +140,35 @@ struct alia_substrate_block
 static_assert(
     sizeof(alia_substrate_block) == 16, "substrate block header size changed");
 
-// an entry of a key table, which holds the block for one key (see "Keyed
-// blocks" in `docs/design/substrate.md`)
-struct alia_substrate_key_entry
-{
-    alia_substrate_anchor anchor;
-    alia_captured_id key;
-    void* key_storage;
-    // scope that owns the entry (the one that last visited it on a refresh
-    // pass), or null while the entry is being destroyed
-    alia_substrate_key_scope_record* scope;
-    // links within the owning scope's list of entries
-    alia_substrate_key_entry* prev;
-    alia_substrate_key_entry* next;
-    // refresh counter value of the last pass that visited the entry
-    uint32_t last_seen;
-    // serial number of the last pass that visited the entry - This catches
-    // keys that are visited twice in one pass.
-    uint32_t last_pass;
-    uint8_t flags;
-};
-
-// `alia_substrate_key_table` owns the keys of keyed blocks. It maps them to
-// their entries. The entries' lifetimes are up to the scopes that own them.
-struct alia_substrate_key_table
-{
-    bool requires_explicit_delete;
-    alia_substrate_key_map* map;
-    alia_substrate_system* system;
-    alia_substrate_key_table* registry_next;
-};
-
 // `alia_substrate_key_scope_record` is the retained record of a key scope.
-// It's a field of the block where the scope opens, and it owns the entries
-// that it visited most recently.
+// It's a field of the block where the scope opens, and it owns the active
+// entries that it visited most recently. (The entries are in the block store,
+// which indexes them by the scope's key space and their keys. The entries
+// that the scope keeps are in the store's list for the record's address.)
 struct alia_substrate_key_scope_record
 {
-    alia_substrate_key_table* table;
+    // the scope's key space
+    alia_instance_id space;
     // entries that the scope owns, in last-visited order - The entries that
     // the most recent refresh visited come first, in the order it visited
-    // them, followed by the ones that it didn't visit.
-    alia_substrate_key_entry* first;
-    alia_substrate_key_entry* last;
+    // them, followed by the ones that it didn't visit (until the sweep after
+    // that refresh).
+    alia_substrate_store_entry* first;
+    alia_substrate_store_entry* last;
+    // serial number of the last pass that traversed the scope
+    uint64_t last_pass;
     // number of entries in the list
     uint32_t count;
-    // refresh counter value of the last pass that traversed the scope - An
-    // entry that the scope owns is stale if it wasn't seen then.
-    uint32_t last_seen;
+    // index of the scope in the system's sweep list, or `UINT32_MAX` if it
+    // isn't there - This is only meaningful if `sweep_pass` is the system's.
+    uint32_t sweep_index;
+    // serial number of the refresh whose sweep list the scope is in
+    uint64_t sweep_pass;
+    // what the scope does with the blocks of keys that it stops visiting
+    alia_substrate_retention_policy policy;
+    // whether the scope is under discovery - Its entries are then in scratch
+    // memory rather than the block store, and nothing indexes them.
+    bool transient;
 };
 
 // `alia_substrate_key_scope` is one traversal of a key scope. It's on the
@@ -200,10 +180,47 @@ struct alia_substrate_key_scope
     alia_substrate_key_scope_record* record;
     // entry most recently visited in the traversal, or null if there isn't
     // one yet - Prediction expects the entry after it.
-    alia_substrate_key_entry* cursor;
-    // whether the scope is under discovery - Such a scope is destroyed when
-    // the pass finishes, so it doesn't take entries from other scopes.
-    bool under_discovery;
+    alia_substrate_store_entry* cursor;
+};
+
+// the state of the system's sweep list, which depends on the most recent
+// traversal
+enum alia_substrate_sweep_state : uint8_t
+{
+    // nothing to sweep - The traversal wasn't a refresh, or its list was
+    // already swept.
+    ALIA_SUBSTRATE_SWEEP_NONE,
+    // a refresh that's in progress, which is filling the list
+    ALIA_SUBSTRATE_SWEEP_COLLECTING,
+    // a complete refresh, whose list can be swept
+    ALIA_SUBSTRATE_SWEEP_READY,
+    // a refresh that discovered something, whose list can't be swept
+    ALIA_SUBSTRATE_SWEEP_INCOMPLETE
+};
+
+// a key scope that a refresh traversed without visiting all of its entries,
+// which the sweep after the refresh will look at
+struct alia_substrate_sweep_item
+{
+    // the scope's record, or null if the scope was destroyed before the sweep
+    alia_substrate_key_scope_record* scope;
+    // the last entry that the refresh visited, or null if it visited none -
+    // The entries after it weren't visited.
+    alia_substrate_store_entry* last_visited;
+};
+
+// the key scopes that the most recent refresh traversed without visiting all
+// of their entries, in the order that they ended (see "Keyed blocks" in
+// `docs/design/substrate.md`) - Storage comes from the system's allocator.
+struct alia_substrate_sweep_list
+{
+    alia_substrate_sweep_item* items;
+    uint32_t count;
+    uint32_t capacity;
+    // serial number of the traversal that the list is for
+    uint64_t pass;
+    // what the list holds
+    alia_substrate_sweep_state state;
 };
 
 // `alia_substrate_deactivation_log` records the ID ranges of the blocks that
@@ -231,13 +248,16 @@ struct alia_substrate_system
     alia_substrate_block_type* root_type;
     // instance ID pool used by this system - This is owned by the kernel.
     alia_instance_id_pool* instance_ids;
-    alia_substrate_key_table* key_table_registry;
     alia_substrate_deactivation_log deactivation_log;
-    // inactive blocks that scopes and conditionals keep
+    // key scopes to sweep after the most recent refresh
+    alia_substrate_sweep_list sweep_list;
+    // the entries of keyed blocks and the inactive blocks that scopes and
+    // conditionals keep
     alia_substrate_block_store block_store;
     // serial number of the most recent traversal - Each traversal takes the
-    // next one.
-    uint32_t pass_serial;
+    // next one. It's 64 bits so that it never wraps, since stamps that hold
+    // it can sit untouched for any number of passes (e.g., in kept entries).
+    uint64_t pass_serial;
     // whether a traversal is in progress - Development builds check this
     // before walking the system.
     bool traversing;
@@ -348,13 +368,8 @@ struct alia_substrate_traversal
     alia_substrate_block_traversal_state block;
     alia_bump_allocator scratch;
     alia_substrate_system* system;
-    uint32_t current_refresh;
     // serial number of this traversal (from the system's `pass_serial`)
-    uint32_t pass;
-    // whether this is a refresh pass, which can change which scope owns a
-    // keyed block and the order of a scope's entries - This is false on
-    // partial passes.
-    bool allow_prediction_updates;
+    uint64_t pass;
     // blocks that were discovered in this pass, whose fields are cleaned up
     // at the end of the pass (see `substrate_traversal_finish`)
     alia_substrate_type_recorder* discovered;
@@ -386,13 +401,15 @@ substrate_system_destroy(alia_substrate_system& system);
 void
 substrate_system_reset(alia_substrate_system& system);
 
+// Begin a traversal of `system`, using `scratch` for anything that the pass
+// discovers. `refresh` says whether the pass is a refresh, which must match
+// the context that the traversal runs under.
 void
 substrate_traversal_init(
     alia_substrate_traversal& traversal,
     alia_substrate_system& system,
     alia_bump_allocator* scratch,
-    uint32_t current_refresh,
-    bool allow_prediction_updates);
+    bool refresh);
 
 // Finish a traversal. This cleans up the fields of the blocks that were
 // discovered during it, so it must be called at the end of every pass

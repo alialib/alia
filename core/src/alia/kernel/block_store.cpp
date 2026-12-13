@@ -213,14 +213,46 @@ release(alia_general_allocator const& allocator, T* object)
 // Get the size and alignment of the allocation that holds an entry whose
 // captured key has `key_spec`, and the offset of the key within it.
 alia_struct_spec
-entry_spec(alia_struct_spec key_spec, uint32_t* key_offset)
+entry_spec(alia_struct_spec key_spec, uint16_t* key_offset)
 {
     size_t const offset = alia::align_offset(
         sizeof(alia_substrate_store_entry), key_spec.align);
-    *key_offset = static_cast<uint32_t>(offset);
+    ALIA_ASSERT(offset <= UINT16_MAX);
+    *key_offset = static_cast<uint16_t>(offset);
     return {
         offset + key_spec.size,
-        (std::max)(alignof(alia_substrate_store_entry), key_spec.align)};
+        (std::max) (alignof(alia_substrate_store_entry), key_spec.align)};
+}
+
+// Allocate an entry under `space` and `key`, with `hash`, and capture the
+// key into it. Everything else in the entry is empty.
+alia_substrate_store_entry*
+allocate_entry(
+    alia_general_allocator const& allocator,
+    alia_instance_id space,
+    alia_id_view key,
+    uint32_t hash)
+{
+    alia_struct_spec const key_spec = alia_captured_id_spec(key);
+    uint16_t key_offset;
+    alia_struct_spec const spec = entry_spec(key_spec, &key_offset);
+    void* mem = allocator.alloc(allocator.user_data, spec.size, spec.align);
+    ALIA_ASSERT(mem);
+    alia_captured_id_capture_into(
+        key, static_cast<char*>(mem) + key_offset, key_spec.size);
+    auto* entry = static_cast<alia_substrate_store_entry*>(mem);
+    *entry = alia_substrate_store_entry{
+        .anchor = {.block = nullptr},
+        .space = space,
+        .hash = hash,
+        .key_offset = key_offset,
+        .deleted = false,
+        .scope = nullptr,
+        .owner = nullptr,
+        .prev = nullptr,
+        .next = nullptr,
+        .last_pass = 0};
+    return entry;
 }
 
 // Release `entry`, which must already be out of the store and its owner's
@@ -230,7 +262,7 @@ free_entry(
     alia_general_allocator const& allocator, alia_substrate_store_entry* entry)
 {
     auto* key = const_cast<alia_captured_id*>(entry_key(entry));
-    uint32_t key_offset;
+    uint16_t key_offset;
     alia_struct_spec const spec
         = entry_spec(alia_captured_id_spec(key->view), &key_offset);
     ALIA_ASSERT(key_offset == entry->key_offset);
@@ -242,6 +274,75 @@ bool
 block_is_modified(alia_substrate_block const* block)
 {
     return (block->type_bits & ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT) != 0;
+}
+
+// Add `entry` (which is in no list) to the list of `owner`, creating the
+// owner's header if it doesn't have one.
+void
+link_to_owner(
+    alia_substrate_block_store& store,
+    alia_general_allocator const& allocator,
+    void const* owner,
+    alia_substrate_store_entry* entry)
+{
+    ALIA_ASSERT(!entry->scope && !entry->owner);
+    alia_substrate_block* block = entry->anchor.block;
+    ALIA_ASSERT(block);
+    ALIA_ASSERT(block->type_bits & ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT);
+    alia_substrate_store_owner* header = find_owner(store, owner);
+    if (!header)
+    {
+        header = allocate<alia_substrate_store_owner>(allocator);
+        *header = alia_substrate_store_owner{
+            .owner = owner,
+            .first = nullptr,
+            .last = nullptr,
+            .count = 0,
+            .modified_count = 0};
+        insert(allocator, store.owners, header);
+    }
+    entry->owner = header;
+    entry->prev = header->last;
+    entry->next = nullptr;
+    if (header->last)
+        header->last->next = entry;
+    else
+        header->first = entry;
+    header->last = entry;
+    ++header->count;
+    if (block_is_modified(block))
+        ++header->modified_count;
+}
+
+// Remove `entry` from its owner's list, releasing the owner's header if it
+// has nothing left.
+void
+unlink_from_owner(
+    alia_substrate_block_store& store,
+    alia_general_allocator const& allocator,
+    alia_substrate_store_entry* entry)
+{
+    alia_substrate_store_owner* header = entry->owner;
+    ALIA_ASSERT(header);
+    if (entry->prev)
+        entry->prev->next = entry->next;
+    else
+        header->first = entry->next;
+    if (entry->next)
+        entry->next->prev = entry->prev;
+    else
+        header->last = entry->prev;
+    entry->owner = nullptr;
+    entry->prev = nullptr;
+    entry->next = nullptr;
+    --header->count;
+    if (block_is_modified(entry->anchor.block))
+        --header->modified_count;
+    if (header->count == 0)
+    {
+        erase(store.owners, header);
+        release(allocator, header);
+    }
 }
 
 } // namespace
@@ -257,6 +358,49 @@ block_store_destroy(alia_substrate_system* system)
     free_slots(system->allocator, store.owners);
 }
 
+alia_substrate_store_entry*
+block_store_find_entry(
+    alia_substrate_system const* system,
+    alia_instance_id space,
+    alia_id_view key)
+{
+    return find_entry(system->block_store, space, key, entry_hash(space, key));
+}
+
+alia_substrate_store_entry*
+block_store_add_entry(
+    alia_substrate_system* system, alia_instance_id space, alia_id_view key)
+{
+    alia_substrate_block_store& store = system->block_store;
+    uint32_t const hash = entry_hash(space, key);
+    ALIA_ASSERT(!find_entry(store, space, key, hash));
+    alia_substrate_store_entry* entry
+        = allocate_entry(system->allocator, space, key, hash);
+    insert(system->allocator, store.entries, entry);
+    return entry;
+}
+
+void
+block_store_remove_entry(
+    alia_substrate_system* system, alia_substrate_store_entry* entry)
+{
+    ALIA_ASSERT(!entry->scope && !entry->owner);
+    erase(system->block_store.entries, entry);
+}
+
+void
+block_store_free_entry(
+    alia_substrate_system* system, alia_substrate_store_entry* entry)
+{
+    free_entry(system->allocator, entry);
+}
+
+alia_captured_id const*
+block_store_entry_key(alia_substrate_store_entry const* entry)
+{
+    return entry_key(entry);
+}
+
 void
 block_store_keep(
     alia_substrate_system* system,
@@ -266,51 +410,14 @@ block_store_keep(
     alia_substrate_block* block)
 {
     ALIA_ASSERT(block);
-    ALIA_ASSERT(block->type_bits & ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT);
     alia_substrate_block_store& store = system->block_store;
     alia_general_allocator const& allocator = system->allocator;
     uint32_t const hash = entry_hash(space, key);
     ALIA_ASSERT(!find_entry(store, space, key, hash));
-
-    alia_substrate_store_owner* header = find_owner(store, owner);
-    if (!header)
-    {
-        header = allocate<alia_substrate_store_owner>(allocator);
-        *header = alia_substrate_store_owner{
-            .owner = owner,
-            .first = nullptr,
-            .last = nullptr,
-            .count = 0,
-            .modified_count = 0};
-        insert(allocator, store.owners, header);
-    }
-
-    alia_struct_spec const key_spec = alia_captured_id_spec(key);
-    uint32_t key_offset;
-    alia_struct_spec const spec = entry_spec(key_spec, &key_offset);
-    void* mem = allocator.alloc(allocator.user_data, spec.size, spec.align);
-    ALIA_ASSERT(mem);
-    alia_captured_id_capture_into(
-        key, static_cast<char*>(mem) + key_offset, key_spec.size);
-
-    auto* entry = static_cast<alia_substrate_store_entry*>(mem);
-    *entry = alia_substrate_store_entry{
-        .space = space,
-        .hash = hash,
-        .key_offset = key_offset,
-        .block = block,
-        .owner = header,
-        .prev = header->last,
-        .next = nullptr};
-    if (header->last)
-        header->last->next = entry;
-    else
-        header->first = entry;
-    header->last = entry;
-    ++header->count;
-    if (block_is_modified(block))
-        ++header->modified_count;
-
+    alia_substrate_store_entry* entry
+        = allocate_entry(allocator, space, key, hash);
+    entry->anchor.block = block;
+    link_to_owner(store, allocator, owner, entry);
     insert(allocator, store.entries, entry);
 }
 
@@ -325,28 +432,26 @@ block_store_reclaim(
     if (!entry)
         return nullptr;
     erase(store.entries, entry);
-
-    alia_substrate_store_owner* header = entry->owner;
-    if (entry->prev)
-        entry->prev->next = entry->next;
-    else
-        header->first = entry->next;
-    if (entry->next)
-        entry->next->prev = entry->prev;
-    else
-        header->last = entry->prev;
-    --header->count;
-    if (block_is_modified(entry->block))
-        --header->modified_count;
-    if (header->count == 0)
-    {
-        erase(store.owners, header);
-        release(allocator, header);
-    }
-
-    alia_substrate_block* block = entry->block;
+    unlink_from_owner(store, allocator, entry);
+    alia_substrate_block* block = entry->anchor.block;
     free_entry(allocator, entry);
     return block;
+}
+
+void
+block_store_keep_entry(
+    alia_substrate_system* system,
+    void const* owner,
+    alia_substrate_store_entry* entry)
+{
+    link_to_owner(system->block_store, system->allocator, owner, entry);
+}
+
+void
+block_store_unkeep_entry(
+    alia_substrate_system* system, alia_substrate_store_entry* entry)
+{
+    unlink_from_owner(system->block_store, system->allocator, entry);
 }
 
 void
@@ -371,7 +476,7 @@ block_store_destroy_owner(alia_substrate_system* system, void const* owner)
     while (entry)
     {
         alia_substrate_store_entry* next = entry->next;
-        alia_substrate_block* block = entry->block;
+        alia_substrate_block* block = entry->anchor.block;
         free_entry(allocator, entry);
         substrate_destroy_block(system, block);
         entry = next;

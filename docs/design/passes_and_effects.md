@@ -103,12 +103,13 @@ and "what reruns when". Terms are in [glossary.md](glossary.md).
   application state) and re-specifies the UI.** It can't be aborted, but
   subtrees can be culled when they're known not to need it.
 - **A refresh pass can be marked incomplete**, and refresh passes repeat until
-  one completes cleanly. The passes of one refresh share a refresh counter
-  value. Today, the main cause is substrate discovery.
+  one completes cleanly. Today, the only cause is substrate discovery, and
+  only a complete refresh is swept for keys that it didn't visit (see "Keyed
+  blocks" in [substrate.md](substrate.md)). The UI system gives up after 100
+  passes, and it doesn't sweep then.
 - **A failed layout assumption would also trigger another refresh** (proposed in
-  "Layout assumptions" in [layout.md](layout.md)). Both kinds of repetition need
-  cycle detection, a pass cap and development-build reports of what didn't
-  converge.
+  "Layout assumptions" in [layout.md](layout.md)). The two kinds of repetition
+  call for different limits (see "Backward dependencies" under "Proposals").
 - **Only refresh passes make substrate lifecycle decisions** (see
   [substrate.md](substrate.md)).
 
@@ -325,6 +326,27 @@ what they show.
   built separately.
 - **State-dependent layout belongs here too** (see "Contracts" in
   [style_programs.md](style_programs.md)).
+- **Discovery doesn't need a pass cap.** Each pass that discovers something
+  records the type of a block that had none (in the process-wide type table,
+  or in a standalone type that its owner keeps), and there are only so many
+  sites, so the passes always end. If nothing changes after a discovering
+  pass, the next one takes the same paths, so it discovers nothing.
+  Development builds could report a block that's discovered on such a pass,
+  since that means the refresh observed something that isn't deterministic
+  (e.g., external state that changed between the passes). That needs a
+  definition of "nothing changed" (the system-wide dirty flag is too coarse,
+  and it's due to be replaced) and a refresh event that says why a pass is
+  incomplete. (The current cap also lets layout read the output of a pass
+  that discovered something, which discovery doesn't allow.)
+- **A refresh that's repeated for a failed assumption needs a budget**, since
+  assumptions can oscillate. When it runs out, the last pass's output is used.
+  (Unlike a discovering pass's, it's usable, just inaccurate.) The system
+  stays dirty, so the next frame refreshes again, and development builds
+  report the assumption that didn't settle. A pass whose assumption failed
+  may be repeated, while one that discovered something must be, so the
+  refresh event has to say which happened. Such a pass can still be swept
+  for keys if it didn't discover anything, since it visited every key that's
+  in use.
 
 ### Asynchronous work within a frame
 
@@ -414,7 +436,10 @@ touch and pen, with device type, pressure and tilt.
   The work-step API is a middle ground. The first matters for languages where
   calling back into application code from the core is awkward.
 - **Is changing internal state during refresh allowed** if the pass is marked
-  incomplete?
+  incomplete? Relatedly, effects that a refresh pass posts mark the kernel
+  dirty, but the UI system clears that when the refresh finishes, so the
+  state that the last pass's effects change isn't refreshed until something
+  else marks the system dirty.
 - **Should events bubble, and how?** (See also the stale-route question in
   [ids_and_routing.md](ids_and_routing.md).)
 - **How much context access can be inlined in general?**

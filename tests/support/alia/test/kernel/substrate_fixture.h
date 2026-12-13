@@ -32,8 +32,7 @@ alia_test_substrate_fixture_root_anchor(alia_test_substrate_fixture* fixture);
 
 // instance ID pool used by this fixture's substrate system
 alia_instance_id_pool*
-alia_test_substrate_fixture_instance_ids(
-    alia_test_substrate_fixture* fixture);
+alia_test_substrate_fixture_instance_ids(alia_test_substrate_fixture* fixture);
 
 // Discovery mode requires a refresh event on the context, so wire one from the
 // fixture into `ctx` before beginning a block whose slot needs discovery. This
@@ -42,11 +41,12 @@ void
 alia_test_substrate_fixture_prepare_refresh_event(
     alia_test_substrate_fixture* fixture, alia_ui_context* ctx);
 
-// Finish the current traversal and reset the traversal state (especially the
-// scratch arena allocation offset).
+// Finish the current traversal and begin a new one (with a fresh scratch
+// arena), which is a refresh if `refresh` is set. The context that the
+// traversal runs under must agree.
 void
 alia_test_substrate_fixture_reset_traversal(
-    alia_test_substrate_fixture* fixture, bool allow_prediction_updates);
+    alia_test_substrate_fixture* fixture, bool refresh);
 
 // Finish the current traversal, so that the substrate can be walked. (The next
 // call to `alia_test_substrate_fixture_reset_traversal` starts a new one.)
@@ -57,11 +57,6 @@ alia_test_substrate_fixture_finish_traversal(
 // Cleanup the root block and run all registered destructors for it.
 void
 alia_test_substrate_fixture_cleanup_root_block(
-    alia_test_substrate_fixture* fixture);
-
-// Advance the refresh counter before a full refresh traversal.
-void
-alia_test_substrate_fixture_advance_refresh(
     alia_test_substrate_fixture* fixture);
 
 // Create a block type that has only its layout (as a precompiled one would)

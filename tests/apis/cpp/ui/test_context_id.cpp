@@ -134,7 +134,8 @@ struct collapse_pass
     visit(Body&& body)
     {
         alia_stack_reset(&pass.stack);
-        alia_test_substrate_fixture_reset_traversal(fixture, true);
+        alia_test_substrate_fixture_reset_traversal(
+            fixture, pass.ctx.kernel.refresh);
         alia_substrate_begin_block(
             alia_ctx_kernel(&pass.ctx),
             alia_test_substrate_fixture_root_anchor(fixture),

@@ -354,9 +354,8 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     a tall diamond. (See the roadmap's item on paths.)
   - The block that a key scope is in keeps its line through the scope's
     keyed blocks, since it owns their lifetimes. (Deactivating it
-    deactivates them.) A key table has no mark or line. Its entries hold
-    the keyed blocks' anchors, but the walk lists the blocks under the
-    scopes that visit them.
+    deactivates them.) A key space has no mark or line. It's only an ID,
+    and the walk lists keyed blocks under the scopes that own them.
   - Indentation guides run down under each expanded row's expander, through
     the rows below it. They start at the next row, so that they don't crowd
     the expander. They're all faint, since the layout column shows where
@@ -390,8 +389,8 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     already show where blocks begin.
   - *Rejected:* a dot on the parent's line for each keyed block - The
     parent's block holds one field (the scope), not one per keyed block.
-  - *Rejected:* an open square for a key table - It read as an empty key
-    scope.
+  - *Rejected:* an open square for a key table (before key tables became
+    key spaces) - It read as an empty key scope.
   - *Rejected:* "key scope" and "key table" as the names of the C++
     helpers' fields - They repeated the types, which made those rows two
     lines tall (with the mark centered on the first).
@@ -413,18 +412,16 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     same type, and nothing needs a placeholder.
   - Instance IDs show as `instance_id` with a value like `#5` in the identity
     tint, and no offset, since they take no bytes.
-  - Anchors and key scopes are places where blocks attach, so they're
-    shown as control flow rather than as fields with types. A key scope's
-    keyword is `keys`, and its name, if its code gives it one, takes the
-    place of a condition (e.g., `keys left`). The C++ `key_scope` gives
-    its scope no name, so that shows as `keys` alone, all muted, like
-    `else`. A key table is a field like any other, labeled by its type,
-    with its name below it if it has one. Its type is in the identity tint,
-    like instance IDs, since it holds the keys that identify keyed blocks.
-    (The kernel gives it the identity role.) Keyed blocks are labeled by
-    their keys as `alia_id_view_format` writes them (e.g., `[i32 2]` or
-    `[ptr 0x19cc]`). A pointer's address says little, but it's what the key
-    is, and the view's readers work at that level.
+  - Anchors and key scopes are places where blocks attach, so they're shown as
+    control flow rather than as fields with types. A key scope's keyword is
+    `keys`, and its name, if its code gives it one, takes the place of a
+    condition (e.g., `keys left`). The C++ `key_scope` gives its scope no name,
+    so that shows as `keys` alone, all muted, like `else`. A shared key space
+    is the instance ID of a field that the code declares for it, so it shows
+    like any other instance ID, with its name below it if it has one. Keyed
+    blocks are labeled by their keys as `alia_id_view_format` writes them
+    (e.g., `[i32 2]` or `[ptr 0x19cc]`). A pointer's address says little, but
+    it's what the key is, and the view's readers work at that level.
   - The value column has a fixed width, which fits a line of bytes or a
     string that's cut short (at 28 characters), and the label column takes
     the rest of the view's width (with a minimum), with the indentation
@@ -498,7 +495,7 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     expander already does it, with its ID covering the row.
   - The view mirrors the tree in the substrate. Each node is a keyed block
     that holds the row's flag, and an expanded node opens a key scope for its
-    details and children. Every scope shares one key table, so a collapsed
+    details and children. Every scope shares one key space, so a collapsed
     node's scope goes inactive with it, and the rows under it keep their
     flags until it's expanded again (see "Keyed blocks" in
     [substrate.md](substrate.md)).

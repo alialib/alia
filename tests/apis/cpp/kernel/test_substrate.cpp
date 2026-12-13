@@ -40,7 +40,6 @@ traverse_until_complete(
         if (!as_refresh_event(*ctx).incomplete)
             break;
     }
-    t.advance_refresh();
 }
 
 TEST_CASE("use_object persists across traversals")
@@ -69,7 +68,6 @@ TEST_CASE("use_object persists across traversals")
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    t.advance_refresh();
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
@@ -103,7 +101,6 @@ TEST_CASE("use_memory persists across traversals")
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    t.advance_refresh();
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
@@ -154,7 +151,6 @@ TEST_CASE("use_object clear_cache is a no-op without the member")
     alia_substrate_deactivate_anchor(
         alia_test_substrate_fixture_system(t.fixture), child);
 
-    t.advance_refresh();
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx),
@@ -219,7 +215,6 @@ TEST_CASE("use_object clear_cache runs the member")
     alia_substrate_deactivate_anchor(
         alia_test_substrate_fixture_system(t.fixture), child);
 
-    t.advance_refresh();
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx),
@@ -300,7 +295,6 @@ TEST_CASE("use_object resets transient state only on deactivation")
     alia_substrate_deactivate_anchor(system, child);
     CHECK(std::string(obj->calls) == "cct");
 
-    t.advance_refresh();
     traverse();
     CHECK(std::string(obj->calls) == "cct");
 
@@ -345,7 +339,6 @@ TEST_CASE("use_cache recreates after deactivate")
     alia_substrate_deactivate_anchor(
         alia_test_substrate_fixture_system(t.fixture), child);
 
-    t.advance_refresh();
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx),
@@ -365,7 +358,6 @@ TEST_CASE("use_cache recreates after deactivate")
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    t.advance_refresh();
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx),
@@ -512,14 +504,8 @@ TEST_CASE("alia_if only changes its branch on refresh passes")
     // last refresh decided.
     condition = false;
     {
-        t.reset_traversal();
-        alia_event input_event{};
-        input_event.category = ALIA_CATEGORY_INPUT;
-        alia_event_traversal input_traversal{};
-        input_traversal.event = &input_event;
+        t.reset_traversal(false);
         ui_context ctx = t.ctx;
-        alia_ctx_kernel(ctx)->events = &input_traversal;
-        alia_ctx_kernel(ctx)->refresh = false;
         alia_substrate_begin_block(
             alia_ctx_kernel(ctx),
             t.root_anchor(),

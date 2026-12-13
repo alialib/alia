@@ -22,7 +22,6 @@ struct format_fixture
 {
     substrate_fixture t;
     alia_substrate_block_type_slot slot = layout_slot(4096u, 16u);
-    alia_event input_event = {.category = ALIA_CATEGORY_INPUT};
 
     ~format_fixture()
     {
@@ -34,12 +33,7 @@ struct format_fixture
     void
     pass(bool refresh, Content&& content)
     {
-        t.reset_traversal();
-        if (!refresh)
-        {
-            t.storage.kernel.events->event = &input_event;
-            t.storage.kernel.refresh = false;
-        }
+        t.reset_traversal(refresh);
         alia_substrate_begin_block(
             alia_ctx_kernel(t.ctx),
             t.root_anchor(),
@@ -47,8 +41,6 @@ struct format_fixture
             alia_substrate_site{});
         content(t.ctx);
         alia_substrate_end_block(alia_ctx_kernel(t.ctx));
-        if (refresh)
-            t.advance_refresh();
     }
 };
 

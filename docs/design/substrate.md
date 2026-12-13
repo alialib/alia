@@ -2,14 +2,12 @@
 
 Status: partially implemented. Blocks, anchors, block types, fields and sites,
 standalone blocks, identity validation, discovery (with most of its guarantee),
-deactivation, the deactivation log, key tables with sweeping and explicit
-deletion, modified state, the core of the block store (inactive blocks and
-owner headers), index conditionals (with retention policies), the C++ if/else
-macros on them and the checking of branch decisions outside refresh exist.
-Precompiled block types, inline blocks, the rest of the block store (indexing
-key scopes' entries), retention policies for key scopes, `ALIA_SWITCH`, keyed
-conditionals, merging deactivation log entries and the work tracked in the
-roadmap don't.
+deactivation, the deactivation log, key scopes on key spaces (swept after
+complete refreshes), modified state, the block store, retention policies, index
+conditionals, the C++ if/else macros on them and the checking of branch
+decisions outside refresh exist. Precompiled block types, inline blocks,
+switches (with `ALIA_SWITCH`), merging deactivation log entries and the work
+tracked in the roadmap don't.
 
 The substrate holds the retained data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -24,8 +22,8 @@ Terms are in [glossary.md](glossary.md).
 - **Component code annotates its control flow, and the substrate traces each
   traversal**, building blocks for regions of code that run (or don't) as a
   unit. Within a block, components use fields (memory, objects with cleanup
-  functions, anchors and key tables, each with an instance ID) in the same
-  order on every traversal.
+  functions, anchors, key scopes and conditionals, each with an instance ID)
+  in the same order on every traversal.
 - **Each block's fields are recorded on its site's first traversal
   (discovery)** in a block type, which the site's slot memoizes, so later
   instances are allocated at exactly the right size. A refresh pass that
@@ -33,8 +31,8 @@ Terms are in [glossary.md](glossary.md).
   Discovery uses scratch memory that's discarded at the end of the pass.
 - **Substrate memory should all come from the memory system** (see
   [principles.md](principles.md)). Blocks do. Block types are an exception by
-  design (see "Open questions"), and parts of key tables are one that remains
-  to be fixed (see "Known deviations from the rules").
+  design (see "Open questions"), and the sweep's temporary lists are one that
+  remains to be fixed (see "Known deviations from the rules").
 
 ### Block types
 
@@ -85,12 +83,12 @@ Terms are in [glossary.md](glossary.md).
 - **Each block stores the index of its type.** The header is 16 bytes:
   `id_base`, the type index (with the inactive flag in its high bit) and
   `log_entry`. The size, alignment, ID count and cleanups come from the type.
-- **Cleanup comes from the type, not from records in the block.** Every
-  object, anchor and key table in the block is cleaned up, since nothing
+- **Cleanup comes from the type, not from records in the block.** Every object,
+  anchor, key scope and conditional in the block is cleaned up, since nothing
   registers itself. That makes the block invariant (a traversal that
-  initializes a block always runs it to its end) a matter of memory safety,
-  not just correctness. Blocks pay nothing for each object, and only their
-  types do.
+  initializes a block always runs it to its end) a matter of memory safety, not
+  just correctness. Blocks pay nothing for each object, and only their types
+  do.
 - **A traversal that doesn't reach all of a block's fields breaks the block
   invariant.** Development builds panic when the block ends (see "Identity
   validation"). Otherwise, with `ALIA_HARDENED`, a traversal that was
@@ -459,14 +457,14 @@ Terms are in [glossary.md](glossary.md).
     data and resets its transient state, including in nested blocks. Objects
     get `ALIA_SUBSTRATE_DEACTIVATE`, and the deactivation is logged. A
     conditional block is deactivated explicitly
-    (`alia_substrate_deactivate_anchor`), and a key table's blocks are
-    deactivated with the table's own block.
+    (`alia_substrate_deactivate_anchor`), and a key scope's blocks are
+    deactivated with the scope's own block.
   - **Reactivation** is implicit on the next traversal, and it retracts the
     log entry.
   - **Destruction** releases the block and everything in it. Objects get
     `ALIA_SUBSTRATE_DESTROY`. It happens when the parent is destroyed, the
-    anchor is reset or the key table entry is swept (and, later, when a
-    retention policy doesn't keep a block).
+    anchor is reset, a kept key is deleted or a retention policy doesn't keep
+    a block that its owner stopped visiting.
 - **Cleanup has three levels, each including the ones before it.**
   `ALIA_SUBSTRATE_CLEAR_CACHE` drops regenerable data,
   `ALIA_SUBSTRATE_DEACTIVATE` also resets transient state and
@@ -492,12 +490,11 @@ Terms are in [glossary.md](glossary.md).
   reactivated outside a refresh pass**, naming the block's site. It means that
   the UI's structure changed without a refresh (e.g., state that changed in
   place during a pass). `if_block` only deactivates on refresh passes, so its
-  anchor holds the last refresh's decision. Key scopes still don't follow
-  this rule (see "Known deviations from the rules").
+  anchor holds the last refresh's decision.
 - **Within a refresh, only memoization skips content.** That's safe because
   conditional blocks are deactivated explicitly, and key scopes inside a
-  skipped component don't advance their stamps either. The one exception
-  is below.
+  skipped component aren't swept, since the sweep only looks at the scopes
+  that the refresh traversed. The one exception is below.
 
 ### Checking branch decisions outside refresh
 
@@ -518,28 +515,32 @@ Terms are in [glossary.md](glossary.md).
 
 ### Keyed blocks
 
-- **A key table owns keys, and a key scope owns the lifetime of what it
-  visits.** Both are fields of the block that uses them
-  (`alia_substrate_use_key_table` and `alia_substrate_begin_key_scope`). A
-  table holds a hash map from captured keys to entries, and many scopes can
-  share it. An entry holds the anchor for its keyed block, a captured copy of
-  its key, the scope that owns it, "last seen" stamps and some flags. Every
-  table is also registered in a system-wide registry.
+- **A key scope owns the lifetime of what it visits, and a key space
+  qualifies the keys.** A scope is a field of the block that uses it
+  (`alia_substrate_begin_key_scope`), and its keys are in a key space, which
+  is an instance ID (see "The block store and key spaces"). A scope can have a
+  space of its own (passing `ALIA_INSTANCE_ID_NONE` makes its own field's ID
+  its space), or several scopes can share a space that the code declares
+  (e.g., with `alia_substrate_use_id`), and then keys can move between them.
+  Each key's entry is in the block store, which indexes it by its space and
+  key. An entry holds the anchor for its keyed block, a captured copy of its
+  key, the scope that owns it (or, if it's kept, the owner that keeps it), the
+  serial number of the last pass that visited it and a deletion flag.
 - **Keyed blocks are visited within a key scope**
   (`alia_substrate_begin_key_scope`/`end_key_scope`), and each is bracketed
   by `alia_substrate_begin_keyed_block`/`end_keyed_block`. The C++
-  `key_scope` has a form that uses a table of its own, for the common case of
-  one scope per table.
+  `key_scope` has a form that uses a space of its own and `KEEP_NONE`, for
+  the common case.
 - **A scope's traversal is separate from its retained record.** Beginning a
   scope pushes its traversal onto the context's stack and returns a pointer
   to it (`alia_substrate_key_scope`), which the caller passes to its keyed
-  blocks and the scope's end (which pops it). The traversal holds the record,
-  the entry that it visited last and whether the scope is under discovery,
-  none of which outlives the traversal. The record (a field of the scope's
-  block, which callers never see) keeps the scope's table, its list of
-  entries and its stamp. Since callers only handle traversals, the ABI's
-  name for a key scope means the traversal, and the record has an internal
-  name.
+  blocks and the scope's end (which pops it). The traversal holds the record
+  and the entry that it visited last, neither of which outlives the
+  traversal. The record (a field of the scope's block, which callers never
+  see) keeps the scope's space, its policy, its list of entries, the last
+  pass that traversed it, its place in the sweep list and whether it's under
+  discovery. Since callers only handle traversals, the ABI's name for a key
+  scope means the traversal, and the record has an internal name.
   - *Rejected:* returning the traversal by value, for the caller to hold. Its
     members would be part of the ABI, though only the core uses them, and
     returning structs by value is awkward for some bindings. Scoped calls
@@ -554,76 +555,99 @@ Terms are in [glossary.md](glossary.md).
     the entry moves.
   - *Rejected:* splitting the use of a scope from beginning it, so that a
     scope could be skipped while keeping its entries (e.g., for a collapsed
-    tree node). Skipping is already safe for staleness, since a scope that
-    doesn't begin doesn't advance its stamp. But the skipped blocks would
-    stay active without being traversed, which within a refresh is only
-    allowed for memoization, so the split would also need a call that
+    tree node). Skipping is already safe for sweeping, since the sweep only
+    looks at the scopes that the refresh traversed. But the skipped blocks
+    would stay active without being traversed, which within a refresh is
+    only allowed for memoization, so the split would also need a call that
     deactivates a scope. An `ALIA_IF` around the scope does all of this at
     the cost of one block, and one call keeps the common case simple.
-- **A scope owns the entries that it visited most recently, in last-visited
-  order.** On a refresh pass, visiting a key moves its entry after the one
-  that the scope visited before it, taking it from another scope of the same
-  table if it was there. So the entries that the most recent refresh visited
-  come first, in order, followed by the ones that it didn't visit. Partial
-  passes don't change which scope owns an entry or the order of a scope's
-  entries (except that a new entry needs an owner).
+- **A scope owns the active entries that it visited most recently, in
+  last-visited order.** On a refresh pass, visiting a key moves its entry
+  after the one that the scope visited before it, taking it from another
+  scope of the same space (or from the store, if it was kept) if it was
+  there. So the entries that the most recent refresh visited come first, in
+  order, followed by the ones that it didn't visit, until the sweep moves
+  those out of the list. Partial passes don't change which scope owns an
+  entry or the order of a scope's entries (except that a new entry needs an
+  owner).
 - **Key resolution tries a prediction first.** The entry after the one that
-  the scope visited last is expected next. If it matches, no hash lookup is
-  needed, so an unchanged list costs one key comparison per item.
+  the scope visited last is expected next. If it matches, no lookup is
+  needed, so an unchanged list costs one key comparison per item. A miss
+  looks the key up in the store.
 - **Entries can move between scopes** and keep their blocks (e.g., an item
   that's dragged from one list to another keeps its state). A key's block
   must then have the same block type in every scope that visits it. In C++,
   `keyed_block` memoizes its slot by the type of its content, so two lists
   whose items' content has different types (e.g., two different lambdas)
   can't share keys.
-- **A scope under discovery doesn't take entries from other scopes.** A
-  scope is under discovery when its block is being discovered or is nested
-  (at any depth) in a block that is. Such a scope is destroyed when the pass
-  finishes, so on that pass it leaves an entry with its owner. The entry is
-  still stamped as seen, and the scope takes it on a later pass, once it's
-  there to stay. A new key that's first visited under discovery belongs to
-  that scope, so its block is destroyed when the pass finishes and created
-  again on the next pass.
-- **Each key is visited at most once per pass, in any scope of its table.**
+- **A scope under discovery never touches real entries.** A scope is under
+  discovery when its block is being discovered or is nested (at any depth) in
+  a block that is. Such a scope is destroyed when the pass finishes, so its
+  entries are temporary ones in the traversal's scratch memory, which nothing
+  indexes, and it doesn't look its keys up at all. Each visit gets a block of
+  its own (if the block's type is known), which is destroyed with the scope.
+  A key's real entry stays with its owner, and the refresh is incomplete, so
+  nothing is swept until a complete refresh decides where the key belongs.
+  - *Rejected:* letting a scope under discovery visit real entries without
+    taking them. Its visits had to stamp entries as seen, so that the sweep
+    wouldn't destroy them, and an entry's block was traversed (or, if its
+    owner's block was deactivated in the same pass, deactivated for that
+    pass) by a scope whose results were going to be discarded.
+- **Each key is visited at most once per pass, in any scope of its space.**
   Each entry records the serial number of the last pass that visited it, and
   a second visit panics with `ALIA_HARDENED` (and asserts otherwise), since it
   would traverse the block twice, or enter it while it's open.
-- **Sweeping destroys the entries whose scopes have been traversed since they
-  were last seen.** Visiting an entry stamps it with the current refresh
-  counter, and beginning a scope stamps the scope. An entry is stale if its
-  scope has been traversed more recently than the entry was seen, so an entry
-  that a scope visited without taking it isn't stale. A scope that doesn't run
-  (because its block is inactive, or because a memoized component skipped it)
-  doesn't advance its stamp, so its entries live. With
-  `REQUIRES_EXPLICIT_DELETE`, only stale entries that were marked with
-  `alia_substrate_delete_key` are destroyed, and unmarked ones are left alone
-  (not even deactivated). That flag would be replaced by retention policies
-  (see "Retention policies" under "Proposals").
-- **The UI system sweeps every table after each refresh**, between passes,
-  through the registry. Sweeping when each scope ends would destroy an entry
-  that moved to a scope later in the pass before that scope visited it.
+- **Sweeping goes by the scopes that the refresh traversed.** On a refresh, a
+  scope that ends without having visited all of its entries puts itself (with
+  the last entry that it visited) on the system's sweep list, which each
+  traversal clears when it begins. The sweep
+  (`alia_substrate_sweep_system_keys`) applies each listed scope's policy to
+  the entries after the last one that it visited (see "Retention policies"). A
+  scope that doesn't run (because its block is inactive, or because a
+  memoized component skipped it) isn't on the list, so its entries live.
+  - The list's order doesn't matter. A scope on the list can't be in a block
+    that another scope's sweep destroys or deactivates, since that block
+    wasn't visited, so the scope in it wasn't traversed. A scope that's
+    destroyed some other way (e.g., by a reset anchor) takes itself off the
+    list.
+  - *Rejected:* staleness stamps (an entry stamped with a refresh counter when
+    it's seen and a scope when it begins, with an entry stale if its scope ran
+    more recently). They were recorded on every pass, and the passes of one
+    refresh shared a counter value, so an entry that was seen in an
+    incomplete pass but not in the pass after it survived the sweep.
+  - *Rejected:* sweeping every key table through a system-wide registry. It
+    walked every entry of every table after every refresh, whether or not
+    anything had changed.
+- **Only a complete refresh is swept.** A refresh that discovered something
+  didn't visit the keys of its scopes under discovery, so it can't tell
+  which keys are still in use. The substrate records whether the most recent
+  traversal was a complete refresh, and the sweep does nothing if it wasn't.
+  Development builds panic if a sweep follows an incomplete refresh. A sweep
+  after a pass that isn't a refresh, or a second sweep, does nothing.
+- **The UI system sweeps after each complete refresh**, between passes.
+  Sweeping when each scope ends would destroy an entry that moved to a scope
+  later in the pass before that scope visited it. (The UI system gives up on
+  a refresh after 100 passes, and then it doesn't sweep.)
 - **A scope's lifecycle reaches its entries.** Deactivating the scope's block
   (or clearing its caches) does the same to the blocks that the scope owns,
-  and destroying the scope destroys them. An entry that moved to another
-  scope isn't affected. A table only cleans up its entries when it's
-  destroyed, and by then its scopes have normally destroyed them.
-- **A scope must be in its table's block or in a block nested in it.**
-  Otherwise, destroying the table could leave a scope with entries that no
-  longer exist. Nothing enforces this yet.
+  and destroying the scope destroys them, along with the ones that it keeps.
+  An entry that moved to another scope isn't affected.
+- **A scope must be in the block of the field whose ID is its space, or in a
+  block nested in it.** Otherwise, the space's ID could be reused while
+  entries are still under it. Nothing enforces this yet.
 - **Entries are freed in two phases.** Freeing an entry destroys its block,
   which can destroy scopes nested in it, which free their own entries
-  (possibly of the same table). So entries are first taken out of their
-  tables and scopes, and then freed.
+  (possibly of the same space). So entries are first taken out of their
+  scopes and the store's index, and then freed.
 - **The walk lists keyed blocks under the scopes that own them**, where the
-  scopes are in the code, in each scope's order. A table's field has no
-  children.
-- *Rejected:* transient scopes, with the table deciding lifetimes from its own
-  stamp. A keyed block lived and died with its table's block, so keyed blocks
-  visited inside an `ALIA_IF` whose table was outside it weren't deactivated
-  with the `if`. They were just unseen, and the next sweep destroyed them.
-- *Rejected:* a key table for each nested scope. It handles nesting, but it
-  costs a hash map per scope (e.g., for each expanded node of a tree), and
-  keys can't move between scopes.
+  scopes are in the code. A scope's active entries come first, in its order,
+  followed by the ones that it keeps. An active entry was visited if the last
+  pass that traversed its scope visited it, and a kept one wasn't.
+- *Rejected:* transient scopes, with the table (now the key space) deciding
+  lifetimes from its own stamp. A keyed block lived and died with its table's
+  block, so keyed blocks visited inside an `ALIA_IF` whose table was outside
+  it weren't deactivated with the `if`. They were just unseen, and the next
+  sweep destroyed them.
 
 ### Memoization and key scopes
 
@@ -633,7 +657,7 @@ Terms are in [glossary.md](glossary.md).
   make the next sweep drop live blocks. Memoizing around the whole scope or
   within a keyed block is fine. Development builds can check this.
 - If memoizing at that level is ever needed, the memoized region can open a
-  scope of its own (on the same table, if keys need to move in and out of
+  scope of its own (in the same space, if keys need to move in and out of
   it), since a scope that doesn't run keeps its entries.
 
 ## Contracts
@@ -655,24 +679,13 @@ Terms are in [glossary.md](glossary.md).
   checked against a table (while its fields are recorded, and outside of any
   block). Inline uses rely on both.
 - A refresh pass that discovers a block is incomplete.
-- The refresh counter advances once per refresh (not per refresh pass), so it
-  doesn't change on the passes between refreshes. That's why stamping on
-  non-refresh passes is currently harmless.
+- Keys are only swept after a complete refresh, before the next traversal
+  begins.
 
 ## Known deviations from the rules
 
-- Key scopes and entries are stamped on every pass, not just on refresh
-  passes.
-- The passes of one refresh share a refresh counter value, so an entry that's
-  seen in an incomplete pass but not in the pass after it survives the sweep.
-  Stamps should come from a counter that advances on every refresh pass.
-- Not all of a key table's memory comes from the memory system. Its entries
-  and their captured keys do, but its map is a `std::unordered_map` with the
-  default allocator, and sweeping collects entries in `std::vector`s.
-- If the block of the scope that owns a key is deactivated in the same pass
-  in which a scope under discovery visits the key, the key's block is
-  deactivated for that pass. It keeps its state, and it's reactivated when
-  the new scope takes it on a later pass.
+- Sweeping and destroying a key scope collect the entries that they destroy
+  in `std::vector`s, which use the default allocator.
 
 ## Rejected
 
@@ -807,7 +820,7 @@ the widgets sandbox and the pass log overlay.
   policy applies when it doesn't visit the entry (see "Retention policies"). An
   entry that another owner in its space visits moves to that owner, as entries
   move between scopes now.
-- **A key space is just an ID.** It's what a key table becomes once its map is
+- **A key space is just an ID.** It's what a key table became once its map was
   in the store. The instance ID of the field that declares it is enough, and
   such a field takes no memory. Scopes must be in the space's block or nested
   in it, so the space's entries are gone before its ID can be reused. A scope
@@ -830,25 +843,27 @@ the widgets sandbox and the pass log overlay.
   pass to pass, so whatever they put in the store has to be gone by the end of
   the pass. (Destroying the block does that.)
   - *Rejected:* the owner's instance ID. Cleanup functions don't get their
-    fields' IDs, so the substrate had to finish a conditional's cleanup for
-    it.
+    fields' IDs, so the substrate had to finish a conditional's cleanup for it.
     Passing IDs to every cleanup function would also work, but nothing else
     needs them.
 - **A key scope's active entries are indexed but held inline.** A scope can't
   find an entry further down its list (e.g., when items are reordered) without
-  the index, so the store indexes all of a scope's entries. A conditional
-  always knows where its current branch is, so only its inactive branches are
-  in the store.
+  the index, so the store indexes all of a scope's entries. A keyed block's
+  entry stays in the store for as long as the block lives, whether it's
+  active or kept, so keeping it and bringing it back only move it between
+  lists. A conditional always knows where its current branch is, so only its
+  inactive branches are in the store.
 - **A key scope's list only holds what it visited.** The sweep moves the
   entries that a refresh didn't visit out of the scope's list (to the store or
   to destruction), so the prediction no longer passes over items that left
   (e.g., the rows of a virtual list that scrolled away). Tools still list an
   owner's inactive blocks under it, from its header.
-- **A key table's other parts go away.** Its map moves to the store. Its entry
-  in the registry of tables goes away if sweeps go by the owners that a
-  refresh traversed.
-- **A space costs nothing beyond its ID**, which removes the cost behind the
-  rejection of a key table for each nested scope (see "Keyed blocks").
+- **Key tables are gone.** Their maps moved to the store, and their registry
+  went away, since sweeps go by the scopes that a refresh traversed (see
+  "Keyed blocks").
+- **A space costs nothing beyond its ID**, so nested scopes (e.g., one for
+  each expanded node of a tree) can each have a space of their own. A key
+  table for each one cost a hash map.
 
 ### Retention policies
 
@@ -881,7 +896,9 @@ the widgets sandbox and the pass log overlay.
   owner follows its new owner's policy. The ABI has no default. The C++
   wrappers keep what each structure does now: key scopes use `KEEP_NONE`, and
   conditionals use `KEEP_ALL` (as the untaken branches of `ALIA_IF` do).
-- **`alia_substrate_delete_key` depends on the policy.** Under
+- **`alia_substrate_delete_key` depends on the policy.** It destroys a kept
+  entry right away, and it marks an active one, which is destroyed whenever
+  its scope stops visiting it, whatever the scope's policy. Under
   `KEEP_MODIFIED` and `KEEP_ALL`, it's how an entry whose item is gone (e.g.,
   a row that was deleted from the data) is destroyed before its owner. Under
   `KEEP_NONE`, it changes nothing. A virtual list that misses a deletion only
@@ -897,9 +914,9 @@ the widgets sandbox and the pass log overlay.
   should outlive a block (e.g., decoded images) belong at a level that's keyed
   by their content.
 - *Rejected:* explicit deletion as the way that virtual lists bound their
-  memory (what `REQUIRES_EXPLICIT_DELETE` does now, without even deactivating
-  entries). Keeping every item ever scrolled past doesn't scale, and reporting
-  every deletion is easy to get wrong.
+  memory (what a key table's `REQUIRES_EXPLICIT_DELETE` flag did, without even
+  deactivating entries). Keeping every item ever scrolled past doesn't scale,
+  and reporting every deletion is easy to get wrong.
 
 ### Modified state
 
@@ -968,22 +985,15 @@ the widgets sandbox and the pass log overlay.
 ### Conditionals
 
 - **A conditional is an owner that takes at most one branch per pass.** Its
-  keyed blocks are its branches, and its key space is its own. It comes in
-  two forms:
-  - An **index conditional** has branches that are numbered, and each branch
-    has a site of its own. The branches of an if/else chain, the cases of a
-    C++ `switch` statement and the pages of a tab view are the branches of
-    index conditionals.
-  - A **keyed conditional** has branches with keys of any kind (e.g., a
-    string or a route), which can share a site (e.g., a router that runs each
-    page's code through one call). It also keeps its current branch's key, so
-    its record is a different field type. It's deferred until something
-    needs one. Until then, a key scope that visits one key does the same job,
-    with a record instead of an anchor.
+  keyed blocks are its branches, and its key space is its own. Its branches
+  are numbered, and each branch has a site of its own. The branches of an
+  if/else chain and the pages of a tab view are the branches of
+  conditionals. (The keyed form is a switch, whose branches are cases. See
+  "Switches".)
 - **The current branch stays in the conditional's anchor**, which points at
   the current branch's block. While the choice doesn't change, a pass doesn't
   touch the store.
-- **An index conditional identifies its branches by their block types.**
+- **A conditional identifies its branches by their block types.**
   Each index has a site of its own, so the block type that the current
   branch's header records stands in for its index, and the record is only the
   anchor. The branches that it keeps are in the store under their block
@@ -991,7 +1001,7 @@ the widgets sandbox and the pass log overlay.
   check: development builds record each branch's index with its block type
   and report two indices that share a site. Storing the index would cost 4
   bytes, which alignment turns into 8.
-- **A lone `if` is an index conditional with one branch.** It costs one
+- **A lone `if` is a conditional with one branch.** It costs one
   anchor (8 bytes), as `ALIA_IF` did with anchors. A pass in which it doesn't
   change never touches the store, and one in which it does goes through the
   store like any other change.
@@ -1020,7 +1030,7 @@ the widgets sandbox and the pass log overlay.
   Beginning a conditional (`alia_substrate_begin_conditional`, with a policy
   and a site) fills in its traversal (`alia_substrate_conditional`), which
   the caller holds. Taking a branch (`alia_substrate_take_branch`) passes its
-  index or its key, along with its slot and site, at most once per pass, and
+  index, along with its slot and site, at most once per pass, and
   begins the branch's block. Ending the conditional
   (`alia_substrate_end_conditional`) ends that block, or applies the policy
   to the current branch if a refresh took none. A conditional needs an end,
@@ -1091,26 +1101,21 @@ the widgets sandbox and the pass log overlay.
     above.
   - `ALIA_ELSE_IF` and `ALIA_ELSE` don't take the context, so there are no
     `ALIA_ELSE_IF_` or `ALIA_ELSE_` forms.
-  - A C++ `switch` statement can probably use its own init statement in the
-    same way.
 - **Inline branches are the exception.** With inline blocks (see "Inline
-  blocks"), each branch of an index conditional can have its own room after
-  the parent's fields, and the anchor points at whichever is current. An
-  inactive inline branch stays where it is and never goes to the store, since
-  blocks
+  blocks"), each branch of a conditional can have its own room after the
+  parent's fields, and the anchor points at whichever is current. An inactive
+  inline branch stays where it is and never goes to the store, since blocks
   can't move (objects in them can be registered by address). One that isn't
   kept is destroyed in place and returns to unborn. So a few conditional
   widgets on a line can live entirely inside the line's block.
-- **Tools show the branches under the conditional.** The walk lists the
-  current branch and then the inactive ones (from the conditional's header)
-  under the conditional's field, each labelled as a branch with its key, or
-  with its site in an index conditional (e.g., `branch "settings"` or
-  `branch else if (x > 0)`). The branches of a chain used to appear at their
-  own anchors, which were consecutive fields, so they appear in the same
-  place, grouped. A branch's path can be the path to the conditional's field
-  followed by its key, as proposed for keyed blocks (see
-  "Whose path does a keyed block hang off?" in
-  [ids_and_routing.md](ids_and_routing.md)).
+- **Tools show the branches under the conditional.** The walk lists the current
+  branch and then the inactive ones (from the conditional's header) under the
+  conditional's field, each labelled as a branch with its site (e.g., `branch
+  else if (x > 0)`). The branches of a chain used to appear at their own
+  anchors, which were consecutive fields, so they appear in the same place,
+  grouped. A branch's path can be the path to the conditional's field followed
+  by its key, as proposed for keyed blocks (see "Whose path does a keyed block
+  hang off?" in [ids_and_routing.md](ids_and_routing.md)).
 - **A transition is a general scope with data keys.** It visits the current
   key along with the keys whose exits haven't finished, and it stops visiting
   a key when its exit ends, so its policy then applies. The transition keeps
@@ -1126,15 +1131,64 @@ the widgets sandbox and the pass log overlay.
   changing its branch is a change, so going through the store is within the
   rule, and a pass in which nothing changes doesn't touch the store either
   way.
-- *Rejected:* other names. "Switch" (with "case" for its arms, as it was
-  first) is also the name of a toggle widget, which the library has, so a
-  tool that labels a field "switch" could be read as one. It also brings
-  "case" along, while the most common conditional is an if/else chain, whose
-  arms are branches. "Variant" fits the representation (an anchor that holds
-  one of several block types), but it means a component variant in UI
-  design. "Choice" names the decision rather than the structure, a
-  "selector" is usually a query function (as in CSS), "fork" suggests that
-  both paths run and "junction" isn't familiar.
+- *Rejected:* other names. "Switch" (with "case" for its arms, as it was first)
+  suits dispatching on a value, so it names the keyed form instead (see
+  "Switches"), but the most common conditional is an if/else chain, whose arms
+  are branches. "Variant" fits the representation (an anchor that holds one of
+  several block types), but it means a component variant in UI design. "Choice"
+  names the decision rather than the structure, a "selector" is usually a query
+  function (as in CSS), "fork" suggests that both paths run and "junction"
+  isn't familiar.
+
+### Switches
+
+Proposed. To be built after the work on key spaces and conditionals.
+
+- **A switch is the keyed form of a conditional, and its branches are
+  cases.** A case is identified by a key of any kind (e.g., an integer, an
+  enum value, a string or a route), and cases can share a site (e.g., a
+  router that runs each page's code through one call). Otherwise, it's a
+  conditional. It takes at most one case per pass, the current case's block
+  is in its anchor, and the cases that it keeps are in the store under the
+  switch's own key space and their keys.
+- **A switch's record also holds the current case's key**, so it's a field
+  type of its own (an anchor and a captured key, with a small key stored
+  inline). So a switch has calls of its own: `alia_substrate_begin_switch`,
+  `alia_substrate_take_case` (with the key, a slot and a site) and
+  `alia_substrate_end_switch`. As with a branch, a case has no end of its
+  own, since it's the last thing in the switch.
+- **There's no fallthrough.** Falling into another case would take two cases
+  in one pass, which development builds report, naming the second case's
+  site and saying that fallthrough isn't supported. (Taking a second branch
+  of a conditional is currently only an assertion.) Code that wants several
+  keys in one pass uses a key scope.
+  - The legacy `alia_switch` allowed fallthrough because it was a key scope.
+    It was a naming context, and each case was a named block that was only
+    deleted explicitly.
+- **It's cheaper than a key scope that visits one key.** The current case's
+  anchor and key are in the record, so a pass goes from the record to the
+  block, without a hop to a separately allocated store entry, and there's no
+  list, pass stamp or sweep. A case that stops being taken is handled under
+  the switch's policy when the switch ends, since a case can't move to
+  another owner, so a switch's retention doesn't depend on a complete
+  refresh either. Each of these is small for one switch, so it matters for
+  switches that are numerous (e.g., one in each list item).
+- **`ALIA_SWITCH` and `ALIA_CASE` are built on switches**, with the case
+  values as keys (as the legacy macros were). Case values are usually small
+  integers or enum values, so they're stored inline. `ALIA_DEFAULT` takes a
+  key of a type of its own, so that no case value can equal it. The C++
+  `switch` statement can declare the switch's guard in its init statement,
+  as `ALIA_IF` does, so there's no `ALIA_END`.
+  - *Rejected:* a conditional with a branch for each case label. Its cases
+    would be identified by their sites, so tools would show source sites
+    rather than case values, and "switch" would name two structures.
+- **Tools label cases with their keys** (e.g., `case "settings"` or
+  `case 3`), under the switch's field, with the current case first and then
+  the ones that it keeps.
+- **"Switch" is also the name of a toggle widget**, which the library has.
+  That was weighed and isn't a real ambiguity. Tools show the control
+  structure as a field and the widget as a component, and "switch" with
+  "case" is the natural pair for dispatching on a value.
 
 ### Merging deactivation log entries
 
@@ -1156,11 +1210,11 @@ parent.
 
 | Structure | Paths | Inactive paths |
 | --------- | ----- | -------------- |
-| if/else chain | one for each branch, at most one active | keep state, lose cached data (an index conditional under `KEEP_ALL`; see "Conditionals") |
+| if/else chain | one for each branch, at most one active | keep state, lose cached data (a conditional under `KEEP_ALL`; see "Conditionals") |
 | collapsible | like a single `if` block | keep state, lose cached data |
 | binary transition | two, one properly active, the other briefly active during a transition | keep state, lose cached data |
 | n-ary transition | any number, one properly active, one or more others briefly active during a transition | keep state, lose cached data |
-| switch | unknown number, at most one active | keep state, lose cached data (an index or keyed conditional under `KEEP_ALL` or `KEEP_MODIFIED`; see "Conditionals") |
+| switch | unknown number, at most one active | keep state, lose cached data (a switch under `KEEP_ALL` or `KEEP_MODIFIED`; see "Switches") |
 | non-virtual list | any number active | can be discarded (`KEEP_NONE`) |
 | virtual list | any number active | lose cached data (e.g., when scrolled offscreen), kept only if their state was modified (`KEEP_MODIFIED`; see "Retention policies" and [virtualization.md](virtualization.md)) |
 

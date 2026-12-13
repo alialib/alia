@@ -80,6 +80,9 @@ struct substrate_fixture
     void* scratch_buffer = nullptr;
     // UI context storage
     alia_ui_context storage{};
+    // event and event traversal for input passes
+    alia_event input_event{.category = ALIA_CATEGORY_INPUT};
+    alia_event_traversal input_traversal{};
     // handle for `storage`
     ui_context ctx{&storage};
 
@@ -97,14 +100,22 @@ struct substrate_fixture
     substrate_fixture&
     operator=(substrate_fixture const&) = delete;
 
+    // Begin a new traversal, for a refresh pass or (if `refresh` is false) an
+    // input pass. The context follows.
     void
-    reset_traversal()
+    reset_traversal(bool refresh = true)
     {
-        alia_test_substrate_fixture_reset_traversal(fixture, true);
+        alia_test_substrate_fixture_reset_traversal(fixture, refresh);
         alia_stack_reset(&stack);
         alia_arena_reset(&storage.kernel.scratch);
         storage.kernel.effects = {};
         alia_test_substrate_fixture_prepare_refresh_event(fixture, ctx);
+        if (!refresh)
+        {
+            input_traversal.event = &input_event;
+            storage.kernel.events = &input_traversal;
+            storage.kernel.refresh = false;
+        }
     }
 
     // Run posted effects and reset the scratch arena for the next posting
@@ -127,12 +138,6 @@ struct substrate_fixture
     cleanup_root_block()
     {
         alia_test_substrate_fixture_cleanup_root_block(fixture);
-    }
-
-    void
-    advance_refresh()
-    {
-        alia_test_substrate_fixture_advance_refresh(fixture);
     }
 
  private:

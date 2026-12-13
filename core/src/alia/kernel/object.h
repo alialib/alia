@@ -50,10 +50,6 @@ struct alia_kernel
     // may wrap.
     alia_nanosecond_count tick_count = 0;
 
-    // refresh pass counter - This increments once per refresh. Passes that
-    // belong to one incomplete refresh share a value.
-    uint32_t refresh_counter = 0;
-
     // last revision minted by `alia_kernel_mint_revision`
     uint64_t revision_counter = 0;
 

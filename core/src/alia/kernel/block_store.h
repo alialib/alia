@@ -2,14 +2,16 @@
 
 #include <alia/abi/kernel/ids.h>
 #include <alia/abi/kernel/instance_ids.h>
+#include <alia/abi/kernel/substrate.h>
 
 #include <stdint.h>
 
-// The block store holds the inactive blocks that scopes and conditionals
-// keep, indexed by a key space and a key, along with a header for each owner
-// that lists its blocks and counts the modified ones. (See "The block store
-// and key spaces" in `docs/design/substrate.md`.) It's only used when
-// something changes, so a pass in which nothing changes never touches it.
+// The block store holds the entries of keyed blocks and the inactive blocks
+// that scopes and conditionals keep, indexed by a key space and a key, along
+// with a header for each owner that lists the blocks that it keeps and counts
+// the modified ones. (See "The block store and key spaces" in
+// `docs/design/substrate.md`.) Conditionals only use it when something
+// changes, so a pass in which nothing changes never touches it.
 //
 // Owners are identified by the addresses of their records (e.g., a
 // conditional's field). Blocks never move, and an owner's blocks are gone from
@@ -20,24 +22,45 @@
 struct alia_substrate_block;
 struct alia_substrate_system;
 struct alia_substrate_store_owner;
+struct alia_substrate_key_scope_record;
 
-// a block in the store - The entry and its captured key share one
-// allocation, with the key after the entry.
+// an entry of the store, which holds the block for one key in one key space
+// - The entry and its captured key share one allocation, with the key after
+// the entry. A keyed block's entry is in the store for as long as the block
+// lives, and it's indexed while it's active too. A block that a conditional
+// keeps only has an entry while it's kept.
 struct alia_substrate_store_entry
 {
-    // key space that the block is stored under
+    // the entry's block - A keyed block is traversed through this anchor, so
+    // it's empty until the block is created.
+    alia_substrate_anchor anchor;
+    // key space that the entry is under
     alia_instance_id space;
     // hash of the space and the key
     uint32_t hash;
     // offset of the captured key from the start of the entry
-    uint32_t key_offset;
-    alia_substrate_block* block;
-    // owner that kept the block
+    uint16_t key_offset;
+    // whether the key was deleted while its block was active - The block is
+    // then destroyed when its scope stops visiting it, regardless of the
+    // scope's policy.
+    bool deleted;
+    // key scope that owns the entry while it's active, or null
+    alia_substrate_key_scope_record* scope;
+    // owner that keeps the entry while it's inactive, or null
     alia_substrate_store_owner* owner;
-    // links within the owner's list of blocks
+    // links within the scope's list or the owner's list
     alia_substrate_store_entry* prev;
     alia_substrate_store_entry* next;
+    // serial number of the last pass that visited the entry - This catches
+    // keys that are visited twice in one pass.
+    uint64_t last_pass;
 };
+
+// The entry fills a cache line on 64-bit targets. (The fields are ordered
+// and sized to keep it that way.)
+static_assert(
+    sizeof(void*) != 8 || sizeof(alia_substrate_store_entry) == 64,
+    "substrate store entry size changed");
 
 // the header of an owner (a scope or a conditional) that keeps blocks in the
 // store
@@ -82,6 +105,48 @@ namespace alia {
 // owner has been destroyed.
 void
 block_store_destroy(alia_substrate_system* system);
+
+// Find the entry under `space` and `key`, or return null if there isn't one.
+alia_substrate_store_entry*
+block_store_find_entry(
+    alia_substrate_system const* system,
+    alia_instance_id space,
+    alia_id_view key);
+
+// Add an entry under `space` and `key` (where there must be none), and
+// return it. It has no block, and it's in no scope's or owner's list.
+alia_substrate_store_entry*
+block_store_add_entry(
+    alia_substrate_system* system, alia_instance_id space, alia_id_view key);
+
+// Take `entry` out of the store's index. It must already be out of every
+// scope's and owner's list.
+void
+block_store_remove_entry(
+    alia_substrate_system* system, alia_substrate_store_entry* entry);
+
+// Release `entry`'s memory. It must already be out of the index. This
+// doesn't touch its block.
+void
+block_store_free_entry(
+    alia_substrate_system* system, alia_substrate_store_entry* entry);
+
+// Get the key of `entry`.
+alia_captured_id const*
+block_store_entry_key(alia_substrate_store_entry const* entry);
+
+// Keep `entry` (which is indexed but in no scope's or owner's list) for
+// `owner`. Its block must already be inactive.
+void
+block_store_keep_entry(
+    alia_substrate_system* system,
+    void const* owner,
+    alia_substrate_store_entry* entry);
+
+// Take `entry` (which is kept) out of its owner's list, leaving it indexed.
+void
+block_store_unkeep_entry(
+    alia_substrate_system* system, alia_substrate_store_entry* entry);
 
 // Keep `block` (which must be inactive) in the store for `owner`, under
 // `space` and `key`. Nothing else may be stored under them.

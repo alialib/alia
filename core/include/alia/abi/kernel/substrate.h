@@ -306,8 +306,7 @@ typedef enum alia_substrate_field_role
     // data that can be regenerated (and is dropped by
     // `ALIA_SUBSTRATE_CLEAR_CACHE`)
     ALIA_SUBSTRATE_ROLE_CACHE,
-    // identity (instance IDs, and key tables, which hold the keys that keyed
-    // blocks are identified by)
+    // identity (instance IDs)
     ALIA_SUBSTRATE_ROLE_IDENTITY,
     // the substrate's own structure (anchors, key scopes and conditionals)
     ALIA_SUBSTRATE_ROLE_STRUCTURE
@@ -794,31 +793,47 @@ alia_substrate_end_component(alia_kernel_context* ctx);
 alia_id_view
 alia_substrate_path_for_object(alia_kernel_context* ctx, void* object);
 
-// KEY TABLES AND SCOPES
+// RETENTION POLICIES
+
+// what an owner of blocks does with a block that it stops visiting (see
+// "Retention policies" in `docs/design/substrate.md`) - A block that's kept
+// is deactivated, and it's kept until its owner visits it again or is
+// destroyed.
+typedef enum alia_substrate_retention_policy
+{
+    // always destroy of the block
+    ALIA_SUBSTRATE_KEEP_NONE,
+    // keep the block if and only if it holds modified state
+    ALIA_SUBSTRATE_KEEP_MODIFIED,
+    // always keep the block
+    ALIA_SUBSTRATE_KEEP_ALL
+} alia_substrate_retention_policy;
+
+// KEY SCOPES
 //
 // Keyed blocks are blocks that are identified by explicit `alia_id_view` keys
 // rather than by their place in the code, so they can move within the
 // evaluation order without losing state (e.g., the items of a list).
 //
-// A key table owns the keys. A key scope is where keyed blocks are visited,
-// and it owns the lifetimes of the blocks that it visits (see "Keyed blocks"
-// in `docs/design/substrate.md`). Both are fields of the block that uses
-// them. Many scopes can share one table, and a key can move from one
-// scope to another, taking its block with it. A scope must be in its table's
-// block or in a block nested in it.
+// A key scope is where keyed blocks are visited, and it owns the lifetimes of
+// the blocks that it visits (see "Keyed blocks" in
+// `docs/design/substrate.md`). It's a field of the block that uses it. Its
+// keys are in a key space, which is an instance ID. A scope can have a space
+// of its own, or several scopes can share one (e.g., the instance ID of a
+// field that the code declares for it), and then a key can move from one
+// scope to another, taking its block with it. A scope must be in the block of
+// the field whose ID is its space, or in a block nested in it.
 //
-// - Deactivating or destroying a scope's block does the same to the blocks
-//   that the scope owns.
-// - Each key is visited at most once per pass, in any scope of its table.
-// - Sweeping is explicit (`alia_substrate_sweep_table_keys` and
-//   `alia_substrate_sweep_system_keys`). It destroys the entries whose scopes
-//   have been traversed since they were last seen. A table with the
-//   `REQUIRES_EXPLICIT_DELETE` flag only collects those that were marked with
-//   `alia_substrate_delete_key`. The UI system sweeps every table after each
-//   refresh.
-
-typedef struct alia_substrate_key_table alia_substrate_key_table;
-typedef struct alia_substrate_key_entry alia_substrate_key_entry;
+// - Each key is visited at most once per pass, in any scope of its space.
+// - Sweeping is explicit (`alia_substrate_sweep_system_keys`), and it only
+//   happens after a complete refresh (one that discovered nothing). In the
+//   scopes that the refresh traversed, it applies each scope's retention
+//   policy to the blocks of the keys that the refresh didn't visit. The UI
+//   system sweeps after each refresh.
+// - A block that a scope keeps comes back when any scope of its space visits
+//   its key again.
+// - Deactivating a scope's block deactivates the blocks that the scope owns,
+//   and destroying it destroys them (including the ones that it keeps).
 
 // `alia_substrate_key_scope` is one traversal of a key scope, from
 // `alia_substrate_begin_key_scope` to `alia_substrate_end_key_scope`. It lives
@@ -826,30 +841,15 @@ typedef struct alia_substrate_key_entry alia_substrate_key_entry;
 // of its block, which callers never see.)
 typedef struct alia_substrate_key_scope alia_substrate_key_scope;
 
-typedef enum alia_substrate_key_table_flags
-{
-    ALIA_SUBSTRATE_KEY_TABLE_NORMAL = 0,
-    ALIA_SUBSTRATE_KEY_TABLE_REQUIRES_EXPLICIT_DELETE = 1,
-} alia_substrate_key_table_flags;
-
-enum
-{
-    ALIA_SUBSTRATE_KEY_EXPLICITLY_DELETED = 1u << 0,
-};
-
-// Use a key table in the current substrate block.
-alia_substrate_key_table*
-alia_substrate_use_key_table(
-    alia_kernel_context* ctx,
-    alia_substrate_key_table_flags flags,
-    alia_substrate_site site);
-
-// Begin a key scope that visits keys of `table`. The scope is a field of the
-// current block, at `site`, and it must use the same table on every pass.
+// Begin a key scope that visits keys of `space`, or of a space of its own if
+// `space` is `ALIA_INSTANCE_ID_NONE`. The scope is a field of the current
+// block, at `site`, and it must use the same space on every pass. `policy`
+// decides what happens to the blocks of keys that the scope stops visiting.
 alia_substrate_key_scope*
 alia_substrate_begin_key_scope(
     alia_kernel_context* ctx,
-    alia_substrate_key_table* table,
+    alia_instance_id space,
+    alia_substrate_retention_policy policy,
     alia_substrate_site site);
 
 // End a key scope.
@@ -871,36 +871,21 @@ alia_substrate_begin_keyed_block(
 void
 alia_substrate_end_keyed_block(alia_kernel_context* ctx);
 
-// Destroy the stale entries of a key table.
-void
-alia_substrate_sweep_table_keys(
-    alia_kernel_context* ctx, alia_substrate_key_table* table);
-
-// Destroy the stale entries of every key table in `system`.
+// Destroy the blocks of the keys that the most recent refresh didn't visit,
+// in the key scopes that it traversed. This does nothing if the refresh
+// discovered something (and development builds report it), or if the
+// refresh has already been swept.
 void
 alia_substrate_sweep_system_keys(alia_substrate_system* system);
 
-// Mark a key for deletion when it becomes stale.
-// TODO: Add a scope-based version of this?
+// Delete `key` from `space`. If the key's block is inactive (because its
+// scope stopped visiting it and kept it), the block is destroyed now. If it's
+// active, it's destroyed by the first sweep after a refresh that doesn't visit
+// it, regardless of its scope's policy. (This is how a scope that keeps all of
+// its blocks lets go of one.)
 void
-alia_substrate_delete_key(alia_substrate_key_table* table, alia_id_view key);
-
-// RETENTION POLICIES
-
-// what an owner of blocks does with a block that it stops visiting (see
-// "Retention policies" in `docs/design/substrate.md`) - A block that's kept
-// is deactivated, and it's kept until its owner visits it again or is
-// destroyed.
-typedef enum alia_substrate_retention_policy
-{
-    // destruction of the block
-    ALIA_SUBSTRATE_KEEP_NONE,
-    // keeping the block if it holds modified state (and destroying it
-    // otherwise)
-    ALIA_SUBSTRATE_KEEP_MODIFIED,
-    // keeping the block
-    ALIA_SUBSTRATE_KEEP_ALL
-} alia_substrate_retention_policy;
+alia_substrate_delete_key(
+    alia_kernel_context* ctx, alia_instance_id space, alia_id_view key);
 
 // CONDITIONALS
 //
@@ -1089,9 +1074,9 @@ typedef struct alia_substrate_field_info
     // the field's instance ID
     alia_instance_id id;
     // number of child blocks that the field holds - This is at most one for
-    // an anchor, one per entry that a key scope owns, one per branch that a
-    // conditional holds (its current branch and the ones that it keeps) and
-    // 0 for other fields (including key tables).
+    // an anchor, one per entry that a key scope owns (active or kept), one
+    // per branch that a conditional holds (its current branch and the ones
+    // that it keeps) and 0 for other fields.
     uint32_t child_count;
 } alia_substrate_field_info;
 

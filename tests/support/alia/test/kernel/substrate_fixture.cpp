@@ -61,7 +61,6 @@ struct alia_test_substrate_fixture
     alia_instance_id_pool instance_ids{};
     alia_substrate_system system;
     alia_substrate_traversal traversal;
-    uint32_t refresh_counter = 0;
 
     // scratch bump used by substrate discovery-mode allocations
     void* scratch_buffer = nullptr;
@@ -119,11 +118,7 @@ alia_test_substrate_fixture_create(alia_general_allocator allocator)
     alia::substrate_system_init(
         fixture->system, allocator, &fixture->instance_ids);
     alia::substrate_traversal_init(
-        fixture->traversal,
-        fixture->system,
-        &fixture->scratch,
-        fixture->refresh_counter,
-        false);
+        fixture->traversal, fixture->system, &fixture->scratch, false);
 
     return fixture;
 }
@@ -191,7 +186,7 @@ alia_test_substrate_fixture_prepare_refresh_event(
 
 void
 alia_test_substrate_fixture_reset_traversal(
-    alia_test_substrate_fixture* fixture, bool allow_prediction_updates)
+    alia_test_substrate_fixture* fixture, bool refresh)
 {
     if (!fixture)
         return;
@@ -205,8 +200,7 @@ alia_test_substrate_fixture_reset_traversal(
         fixture->traversal,
         fixture->system,
         &fixture->scratch,
-        fixture->refresh_counter,
-        allow_prediction_updates);
+        refresh);
 }
 
 void
@@ -228,16 +222,6 @@ alia_test_substrate_fixture_cleanup_root_block(
 
     if (fixture->system.root_anchor.block)
         alia::substrate_system_reset(fixture->system);
-}
-
-void
-alia_test_substrate_fixture_advance_refresh(
-    alia_test_substrate_fixture* fixture)
-{
-    if (!fixture)
-        return;
-
-    ++fixture->refresh_counter;
 }
 
 uint32_t

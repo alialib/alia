@@ -359,8 +359,8 @@ refresh_system(ui_system& sys)
     // A refresh may take multiple passes. Each pass dispatches one REFRESH
     // event. If that pass marks the event incomplete (e.g. substrate
     // discovery), another pass is issued until the UI settles.
-    ++sys.kernel.refresh_counter;
     int pass_index = 0;
+    bool complete = false;
     while (true)
     {
         auto refresh_event = alia_make_refresh_event({.incomplete = false});
@@ -376,17 +376,23 @@ refresh_system(ui_system& sys)
             }
         }
         if (!as_refresh_event(refresh_event).incomplete)
+        {
+            complete = true;
             break;
+        }
         ++pass_index;
         ALIA_ASSERT(pass_index < 100);
         if (pass_index >= 100)
             break;
     }
 
-    // Keyed blocks that the refresh didn't visit are destroyed now, between
+    // Keyed blocks that the refresh didn't visit are swept now, between
     // passes, rather than when each key scope ends, so that a key can move to
-    // a scope that comes later in the pass.
-    alia_substrate_sweep_system_keys(&sys.kernel.substrate);
+    // a scope that comes later in the pass. Only a complete refresh visits
+    // every key that's still in use, so a refresh that gave up can't be
+    // swept.
+    if (complete)
+        alia_substrate_sweep_system_keys(&sys.kernel.substrate);
 
     sys.kernel.dirty = false;
 }
