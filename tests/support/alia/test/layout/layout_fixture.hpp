@@ -18,6 +18,10 @@ struct alia_layout_node;
 extern "C" {
 #endif
 
+// Create a fixture for running a single UI function. The fixture's root
+// substrate block keeps the type that its first refresh discovers, so running
+// UI with different root content through the same fixture is an error. Create
+// a separate fixture for each UI function.
 struct layout_fixture*
 layout_fixture_create();
 

@@ -7,10 +7,6 @@
 int
 main()
 {
-    layout_fixture* fixture = layout_fixture_create();
-    if (!fixture)
-        return 1;
-
     layout_bench_scenario const scenarios[] = {
         {"nested_grid_10x10x10",
          alia_layout_scenario_nested_grid_10,
@@ -28,7 +24,15 @@ main()
 
     ankerl::nanobench::Bench suite = make_bench();
     for (auto const& scenario : scenarios)
+    {
+        // Each scenario gets its own fixture, since the fixture's root block
+        // keeps the type that its first refresh discovers.
+        layout_fixture* fixture = layout_fixture_create();
+        if (!fixture)
+            return 1;
         bench_layout_phases(suite, fixture, scenario);
+        layout_fixture_destroy(fixture);
+    }
 
     ankerl::nanobench::render(
         ankerl::nanobench::templates::csv(), suite, std::cout);
@@ -38,6 +42,5 @@ main()
         suite.render(ankerl::nanobench::templates::json(), json_out);
     }
 
-    layout_fixture_destroy(fixture);
     return 0;
 }
