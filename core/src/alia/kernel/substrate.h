@@ -77,12 +77,12 @@ struct alia_substrate_block_type
     alia_substrate_marker* markers;
     // where blocks of this type begin
     alia_substrate_site site;
-    // index of the switch case that blocks of this type are, or `UINT32_MAX`
-    // if no switch has begun one - A switch tells its cases apart by their
-    // types, so this checks that each index has a site of its own. It's set
-    // by the first switch that begins a block of the type, which might be on
-    // any thread.
-    std::atomic<uint32_t> case_index;
+    // index of the conditional branch that blocks of this type are, or
+    // `UINT32_MAX` if no conditional has taken one - A conditional tells its
+    // branches apart by their types, so this checks that each index has a
+    // site of its own. It's set by the first conditional that takes a block
+    // of the type, which might be on any thread.
+    std::atomic<uint32_t> branch_index;
 #endif
 };
 
@@ -233,7 +233,7 @@ struct alia_substrate_system
     alia_instance_id_pool* instance_ids;
     alia_substrate_key_table* key_table_registry;
     alia_substrate_deactivation_log deactivation_log;
-    // inactive blocks that scopes and switches keep
+    // inactive blocks that scopes and conditionals keep
     alia_substrate_block_store block_store;
     // serial number of the most recent traversal - Each traversal takes the
     // next one.

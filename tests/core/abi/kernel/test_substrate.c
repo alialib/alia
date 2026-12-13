@@ -4381,57 +4381,59 @@ test_substrate_modified_state_in_key_scope(void)
     substrate_fixture_destroy(&t);
 }
 
-// number of switch cases that have been destroyed
-static int destroyed_cases = 0;
+// number of conditional branches that have been destroyed
+static int destroyed_branches = 0;
 
 static bool
-case_counter_cleanup(
+branch_counter_cleanup(
     alia_substrate_system* system, void* p, alia_substrate_cleanup_mode mode)
 {
     (void) system;
     (void) p;
     if (mode == ALIA_SUBSTRATE_DESTROY)
-        ++destroyed_cases;
+        ++destroyed_branches;
     return false;
 }
 
 // field that counts the destruction of its block
-static alia_substrate_field_type const case_counter_type
+static alia_substrate_field_type const branch_counter_type
     = {.alignment = 1,
        .size = 1,
-       .cleanup = case_counter_cleanup,
-       .name = "case counter",
+       .cleanup = branch_counter_cleanup,
+       .name = "branch counter",
        .describe = NULL};
 
-// a root block whose first field is a switch with three cases, each with a
-// plain state field
-typedef struct switch_fixture
+// a root block whose first field is a conditional with three branches, each
+// with a plain state field
+typedef struct conditional_fixture
 {
     substrate_fixture t;
     alia_substrate_block_type_slot root_slot;
-    alia_substrate_block_type_slot case_slots[3];
+    alia_substrate_block_type_slot branch_slots[3];
     alia_substrate_retention_policy policy;
-    // state of the case that the most recent pass visited, or null
+    // state of the branch that the most recent pass took, or null
     int* state;
-} switch_fixture;
+} conditional_fixture;
 
 static void
-switch_fixture_init(switch_fixture* s, alia_substrate_retention_policy policy)
+conditional_fixture_init(
+    conditional_fixture* s, alia_substrate_retention_policy policy)
 {
     memset(s, 0, sizeof(*s));
     substrate_fixture_init(&s->t);
     s->root_slot = layout_slot(256u, 16u);
     for (int i = 0; i != 3; ++i)
-        s->case_slots[i] = layout_slot(64u, 16u);
+        s->branch_slots[i] = layout_slot(64u, 16u);
     s->policy = policy;
 }
 
-// Begin a pass over the root block and its switch. The switch visits case
-// `index` (which uses the slot of case `slot_index`), or none if `index` is
-// negative. (The switch uses the inline functions, which call the exported
-// ones whenever they can't handle a call themselves, so this covers both.)
+// Begin a pass over the root block and its conditional. The conditional takes
+// branch `index` (which uses the slot of branch `slot_index`), or none if
+// `index` is negative. (The conditional uses the inline functions, which call
+// the exported ones whenever they can't handle a call themselves, so this
+// covers both.)
 static void
-traverse_switch(switch_fixture* s, int index, int slot_index)
+traverse_conditional(conditional_fixture* s, int index, int slot_index)
 {
     alia_kernel_context* ctx = alia_ctx_kernel(&s->t.ctx);
     alia_substrate_begin_block(
@@ -4439,36 +4441,40 @@ traverse_switch(switch_fixture* s, int index, int slot_index)
         alia_test_substrate_fixture_root_anchor(s->t.fixture),
         &s->root_slot,
         NO_SITE);
-    alia_substrate_switch sw;
-    alia_substrate_begin_switch_inline(ctx, &sw, s->policy, NO_SITE);
+    alia_substrate_conditional cond;
+    alia_substrate_begin_conditional_inline(ctx, &cond, s->policy, NO_SITE);
     s->state = NULL;
     if (index >= 0)
     {
-        alia_substrate_visit_case(
-            ctx, &sw, (uint32_t) index, &s->case_slots[slot_index], NO_SITE);
+        alia_substrate_take_branch(
+            ctx,
+            &cond,
+            (uint32_t) index,
+            &s->branch_slots[slot_index],
+            NO_SITE);
         s->state = (int*) alia_substrate_use(ctx, &plain_state_type, NO_SITE)
                        .ptr;
-        alia_substrate_use(ctx, &case_counter_type, NO_SITE);
+        alia_substrate_use(ctx, &branch_counter_type, NO_SITE);
     }
-    alia_substrate_end_switch_inline(ctx, &sw);
+    alia_substrate_end_conditional_inline(ctx, &cond);
     alia_substrate_end_block(ctx);
 }
 
-// Run a refresh pass in which the switch visits case `index` (or none if
+// Run a refresh pass in which the conditional takes branch `index` (or none if
 // it's negative), and finish its traversal.
 static void
-run_switch_pass(switch_fixture* s, int index)
+run_conditional_pass(conditional_fixture* s, int index)
 {
     alia_test_substrate_fixture_reset_traversal(s->t.fixture, true);
     alia_stack_reset(&s->t.stack);
-    traverse_switch(s, index, index);
+    traverse_conditional(s, index, index);
     alia_test_substrate_fixture_finish_traversal(s->t.fixture);
 }
 
-// Fill `children` with the cases that the walk lists under the switch, and
-// return how many there are.
+// Fill `children` with the branches that the walk lists under the
+// conditional, and return how many there are.
 static uint32_t
-list_cases(switch_fixture* s, alia_substrate_child_info* children)
+list_branches(conditional_fixture* s, alia_substrate_child_info* children)
 {
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(s->t.fixture);
@@ -4483,7 +4489,8 @@ list_cases(switch_fixture* s, alia_substrate_child_info* children)
 
 // Is the block that the walk reports as `child` modified?
 static bool
-case_is_modified(switch_fixture* s, alia_substrate_child_info const* child)
+branch_is_modified(
+    conditional_fixture* s, alia_substrate_child_info const* child)
 {
     alia_substrate_block_info info;
     alia_substrate_get_block_info(
@@ -4492,151 +4499,152 @@ case_is_modified(switch_fixture* s, alia_substrate_child_info const* child)
 }
 
 static void
-test_switch_keeps_all_cases(void)
+test_conditional_keeps_all_branches(void)
 {
-    switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    conditional_fixture s;
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
     alia_substrate_child_info children[4];
-    destroyed_cases = 0;
+    destroyed_branches = 0;
 
-    // Case 0 is created and holds its state while it stays current.
-    run_switch_pass(&s, 0);
+    // Branch 0 is created and holds its state while it stays current.
+    run_conditional_pass(&s, 0);
     int* state0 = s.state;
     *state0 = 10;
-    run_switch_pass(&s, 0);
+    run_conditional_pass(&s, 0);
     TEST_CHECK(s.state == state0);
-    TEST_CHECK(list_cases(&s, children) == 1);
+    TEST_CHECK(list_branches(&s, children) == 1);
     TEST_CHECK(children[0].visited);
 
-    // Taking case 1 keeps case 0, which comes back with its state.
-    run_switch_pass(&s, 1);
+    // Taking branch 1 keeps branch 0, which comes back with its state.
+    run_conditional_pass(&s, 1);
     TEST_CHECK(s.state != state0);
     TEST_CHECK(*s.state == 0);
     *s.state = 11;
-    TEST_CHECK(list_cases(&s, children) == 2);
+    TEST_CHECK(list_branches(&s, children) == 2);
     TEST_CHECK(children[0].visited);
     TEST_CHECK(!children[1].visited);
-    TEST_CHECK(case_is_modified(&s, &children[1]));
-    run_switch_pass(&s, 0);
+    TEST_CHECK(branch_is_modified(&s, &children[1]));
+    run_conditional_pass(&s, 0);
     TEST_CHECK(s.state == state0);
     TEST_CHECK(*s.state == 10);
-    TEST_CHECK(destroyed_cases == 0);
+    TEST_CHECK(destroyed_branches == 0);
 
-    // Taking no case keeps the current one too.
-    run_switch_pass(&s, -1);
-    TEST_CHECK(list_cases(&s, children) == 2);
+    // Taking no branch keeps the current one too.
+    run_conditional_pass(&s, -1);
+    TEST_CHECK(list_branches(&s, children) == 2);
     TEST_CHECK(!children[0].visited);
     TEST_CHECK(!children[1].visited);
-    run_switch_pass(&s, 1);
+    run_conditional_pass(&s, 1);
     TEST_CHECK(*s.state == 11);
 
-    // Destroying the switch's block destroys every case.
+    // Destroying the conditional's block destroys every branch.
     alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
-    TEST_CHECK(destroyed_cases == 2);
+    TEST_CHECK(destroyed_branches == 2);
     substrate_fixture_destroy(&s.t);
 }
 
 static void
-test_switch_keeps_no_cases(void)
+test_conditional_keeps_no_branches(void)
 {
-    switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_NONE);
+    conditional_fixture s;
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_NONE);
     alia_substrate_child_info children[4];
-    destroyed_cases = 0;
+    destroyed_branches = 0;
 
-    // A case that the switch stops visiting is destroyed, even if it's
-    // modified, and it's created again when the switch comes back to it.
-    run_switch_pass(&s, 0);
+    // A branch that the conditional stops taking is destroyed, even if it's
+    // modified, and it's created again when the conditional comes back to
+    // it.
+    run_conditional_pass(&s, 0);
     *s.state = 10;
-    run_switch_pass(&s, 1);
-    TEST_CHECK(destroyed_cases == 1);
-    TEST_CHECK(list_cases(&s, children) == 1);
-    run_switch_pass(&s, 0);
+    run_conditional_pass(&s, 1);
+    TEST_CHECK(destroyed_branches == 1);
+    TEST_CHECK(list_branches(&s, children) == 1);
+    run_conditional_pass(&s, 0);
     TEST_CHECK(*s.state == 0);
-    TEST_CHECK(destroyed_cases == 2);
-    run_switch_pass(&s, -1);
-    TEST_CHECK(destroyed_cases == 3);
-    TEST_CHECK(list_cases(&s, children) == 0);
+    TEST_CHECK(destroyed_branches == 2);
+    run_conditional_pass(&s, -1);
+    TEST_CHECK(destroyed_branches == 3);
+    TEST_CHECK(list_branches(&s, children) == 0);
 
     alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
-    TEST_CHECK(destroyed_cases == 3);
+    TEST_CHECK(destroyed_branches == 3);
     substrate_fixture_destroy(&s.t);
 }
 
 static void
-test_switch_keeps_modified_cases(void)
+test_conditional_keeps_modified_branches(void)
 {
-    switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_MODIFIED);
+    conditional_fixture s;
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_MODIFIED);
     alia_substrate_child_info children[4];
-    destroyed_cases = 0;
+    destroyed_branches = 0;
 
-    // Case 0 is modified and kept, and case 1 isn't, so it's destroyed.
-    run_switch_pass(&s, 0);
+    // Branch 0 is modified and kept, and branch 1 isn't, so it's destroyed.
+    run_conditional_pass(&s, 0);
     int* state0 = s.state;
     *state0 = 10;
-    run_switch_pass(&s, 1);
-    TEST_CHECK(destroyed_cases == 0);
-    run_switch_pass(&s, 2);
-    TEST_CHECK(destroyed_cases == 1);
-    TEST_CHECK(list_cases(&s, children) == 2);
-    // Coming back to case 0 destroys case 2, which isn't modified either.
-    run_switch_pass(&s, 0);
+    run_conditional_pass(&s, 1);
+    TEST_CHECK(destroyed_branches == 0);
+    run_conditional_pass(&s, 2);
+    TEST_CHECK(destroyed_branches == 1);
+    TEST_CHECK(list_branches(&s, children) == 2);
+    // Coming back to branch 0 destroys branch 2, which isn't modified either.
+    run_conditional_pass(&s, 0);
     TEST_CHECK(s.state == state0);
     TEST_CHECK(*s.state == 10);
-    TEST_CHECK(destroyed_cases == 2);
-    TEST_CHECK(list_cases(&s, children) == 1);
+    TEST_CHECK(destroyed_branches == 2);
+    TEST_CHECK(list_branches(&s, children) == 1);
 
     alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
-    TEST_CHECK(destroyed_cases == 3);
+    TEST_CHECK(destroyed_branches == 3);
     substrate_fixture_destroy(&s.t);
 }
 
 static void
-test_switch_deactivation(void)
+test_conditional_deactivation(void)
 {
-    switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    conditional_fixture s;
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(s.t.fixture);
     alia_substrate_anchor* root
         = alia_test_substrate_fixture_root_anchor(s.t.fixture);
     alia_substrate_block_info info;
 
-    // Deactivating the switch's block deactivates its current case. Neither
-    // case is modified, so neither is the block.
-    run_switch_pass(&s, 0);
-    run_switch_pass(&s, 1);
+    // Deactivating the conditional's block deactivates its current branch.
+    // Neither branch is modified, so neither is the block.
+    run_conditional_pass(&s, 0);
+    run_conditional_pass(&s, 1);
     alia_substrate_deactivate_anchor(system, root);
     alia_substrate_get_block_info(system, root->block, &info);
     TEST_CHECK(!info.modified);
     alia_substrate_child_info children[4];
-    TEST_CHECK(list_cases(&s, children) == 2);
+    TEST_CHECK(list_branches(&s, children) == 2);
     alia_substrate_get_block_info(system, children[0].block, &info);
     TEST_CHECK(!info.active);
 
-    // A modified case that the switch keeps makes the block modified.
-    run_switch_pass(&s, 0);
+    // A modified branch that the conditional keeps makes the block modified.
+    run_conditional_pass(&s, 0);
     *s.state = 10;
-    run_switch_pass(&s, 1);
+    run_conditional_pass(&s, 1);
     alia_substrate_deactivate_anchor(system, root);
     alia_substrate_get_block_info(system, root->block, &info);
     TEST_CHECK(info.modified);
 
-    // So does a modified current case.
-    run_switch_pass(&s, 0);
+    // So does a modified current branch.
+    run_conditional_pass(&s, 0);
     *s.state = 0;
-    run_switch_pass(&s, 1);
+    run_conditional_pass(&s, 1);
     *s.state = 10;
     alia_substrate_deactivate_anchor(system, root);
     alia_substrate_get_block_info(system, root->block, &info);
     TEST_CHECK(info.modified);
 
-    // An inactive current case is kept like an active one when a refresh
-    // visits another case.
-    run_switch_pass(&s, 2);
-    TEST_CHECK(list_cases(&s, children) == 3);
-    run_switch_pass(&s, 1);
+    // An inactive current branch is kept like an active one when a refresh
+    // takes another branch.
+    run_conditional_pass(&s, 2);
+    TEST_CHECK(list_branches(&s, children) == 3);
+    run_conditional_pass(&s, 1);
     TEST_CHECK(*s.state == 10);
 
     alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
@@ -4644,25 +4652,25 @@ test_switch_deactivation(void)
 }
 
 static void
-test_switch_discovers_cases(void)
+test_conditional_discovers_branches(void)
 {
-    switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
-    // Case 1's type is discovered rather than created with its layout.
-    s.case_slots[1].index = 0;
+    conditional_fixture s;
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    // Branch 1's type is discovered rather than created with its layout.
+    s.branch_slots[1].index = 0;
     alia_substrate_child_info children[4];
 
-    // Discovering case 1 retires case 0, and case 1's block is created on
-    // the next pass.
-    run_switch_pass(&s, 0);
+    // Discovering branch 1 retires branch 0, and branch 1's block is created
+    // on the next pass.
+    run_conditional_pass(&s, 0);
     *s.state = 10;
-    run_switch_pass(&s, 1);
-    TEST_CHECK(!alia_substrate_block_needs_discovery(&s.case_slots[1]));
-    TEST_CHECK(list_cases(&s, children) == 1);
+    run_conditional_pass(&s, 1);
+    TEST_CHECK(!alia_substrate_block_needs_discovery(&s.branch_slots[1]));
+    TEST_CHECK(list_branches(&s, children) == 1);
     TEST_CHECK(!children[0].visited);
-    run_switch_pass(&s, 1);
-    TEST_CHECK(list_cases(&s, children) == 2);
-    run_switch_pass(&s, 0);
+    run_conditional_pass(&s, 1);
+    TEST_CHECK(list_branches(&s, children) == 2);
+    run_conditional_pass(&s, 0);
     TEST_CHECK(*s.state == 10);
 
     alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
@@ -4671,27 +4679,27 @@ test_switch_discovers_cases(void)
 
 #if ALIA_DEVELOPMENT
 
-// a pass for `panics` that traverses a switch fixture
-typedef struct switch_pass
+// a pass for `panics` that traverses a conditional fixture
+typedef struct conditional_pass
 {
-    switch_fixture* s;
+    conditional_fixture* s;
     int index;
     int slot_index;
-} switch_pass;
+} conditional_pass;
 
 static void
-run_switch_pass_for_panics(substrate_fixture* t, void const* data)
+run_conditional_pass_for_panics(substrate_fixture* t, void const* data)
 {
     (void) t;
-    switch_pass const* pass = (switch_pass const*) data;
-    traverse_switch(pass->s, pass->index, pass->slot_index);
+    conditional_pass const* pass = (conditional_pass const*) data;
+    traverse_conditional(pass->s, pass->index, pass->slot_index);
 }
 
 static void
-test_switch_misuse_panics(void)
+test_conditional_misuse_panics(void)
 {
-    switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    conditional_fixture s;
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
 
     alia_event input_event;
     memset(&input_event, 0, sizeof(input_event));
@@ -4700,28 +4708,29 @@ test_switch_misuse_panics(void)
     memset(&input_traversal, 0, sizeof(input_traversal));
     input_traversal.event = &input_event;
 
-    switch_pass const case0 = {&s, 0, 0};
-    switch_pass const case1 = {&s, 1, 1};
-    switch_pass const no_case = {&s, -1, -1};
-    switch_pass const case2_at_case0 = {&s, 2, 0};
+    conditional_pass const branch0 = {&s, 0, 0};
+    conditional_pass const branch1 = {&s, 1, 1};
+    conditional_pass const no_branch = {&s, -1, -1};
+    conditional_pass const branch2_at_branch0 = {&s, 2, 0};
 
-    // A refresh visits case 0, and an input pass that follows it is fine.
-    TEST_CHECK(!panics(&s.t, run_switch_pass_for_panics, &case0));
+    // A refresh takes branch 0, and an input pass that follows it is fine.
+    TEST_CHECK(!panics(&s.t, run_conditional_pass_for_panics, &branch0));
     s.t.ctx.kernel.events = &input_traversal;
     s.t.ctx.kernel.refresh = false;
-    TEST_CHECK(!panics(&s.t, run_switch_pass_for_panics, &case0));
+    TEST_CHECK(!panics(&s.t, run_conditional_pass_for_panics, &branch0));
 
-    // But an input pass can't visit another case or none.
-    TEST_CHECK(panics(&s.t, run_switch_pass_for_panics, &case1));
-    TEST_CHECK(strstr(panic_message, "different case outside") != NULL);
+    // But an input pass can't take another branch or none.
+    TEST_CHECK(panics(&s.t, run_conditional_pass_for_panics, &branch1));
+    TEST_CHECK(strstr(panic_message, "different branch outside") != NULL);
     TEST_MSG("message: %s", panic_message);
-    TEST_CHECK(panics(&s.t, run_switch_pass_for_panics, &no_case));
-    TEST_CHECK(strstr(panic_message, "didn't visit the case") != NULL);
+    TEST_CHECK(panics(&s.t, run_conditional_pass_for_panics, &no_branch));
+    TEST_CHECK(strstr(panic_message, "didn't take the branch") != NULL);
     TEST_MSG("message: %s", panic_message);
 
     // Two indices can't share a site.
     alia_test_substrate_fixture_prepare_refresh_event(s.t.fixture, &s.t.ctx);
-    TEST_CHECK(panics(&s.t, run_switch_pass_for_panics, &case2_at_case0));
+    TEST_CHECK(
+        panics(&s.t, run_conditional_pass_for_panics, &branch2_at_branch0));
     TEST_CHECK(strstr(panic_message, "share a site") != NULL);
     TEST_MSG("message: %s", panic_message);
 
@@ -4743,11 +4752,11 @@ substrate_tests(void)
     test_substrate_modified_state();
     test_substrate_modified_state_in_key_scope();
     test_substrate_transient_state();
-    test_switch_keeps_all_cases();
-    test_switch_keeps_no_cases();
-    test_switch_keeps_modified_cases();
-    test_switch_deactivation();
-    test_switch_discovers_cases();
+    test_conditional_keeps_all_branches();
+    test_conditional_keeps_no_branches();
+    test_conditional_keeps_modified_branches();
+    test_conditional_deactivation();
+    test_conditional_discovers_branches();
     test_substrate_deactivation_log();
     test_substrate_clear_caches();
     test_substrate_deactivation_log_capacity();
@@ -4802,6 +4811,6 @@ substrate_tests(void)
     test_substrate_lifecycle_outside_refresh_panics();
     test_substrate_walk_during_pass_panics();
     test_substrate_components();
-    test_switch_misuse_panics();
+    test_conditional_misuse_panics();
 #endif
 }

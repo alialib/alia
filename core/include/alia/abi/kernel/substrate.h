@@ -309,7 +309,7 @@ typedef enum alia_substrate_field_role
     // identity (instance IDs, and key tables, which hold the keys that keyed
     // blocks are identified by)
     ALIA_SUBSTRATE_ROLE_IDENTITY,
-    // the substrate's own structure (anchors, key scopes and switches)
+    // the substrate's own structure (anchors, key scopes and conditionals)
     ALIA_SUBSTRATE_ROLE_STRUCTURE
 } alia_substrate_field_role;
 
@@ -902,118 +902,125 @@ typedef enum alia_substrate_retention_policy
     ALIA_SUBSTRATE_KEEP_ALL
 } alia_substrate_retention_policy;
 
-// SWITCHES
+// CONDITIONALS
 //
-// A switch holds content that's one of several cases, such as the branches
-// of an if/else chain or the pages of a tab view (see "Switches" in
-// `docs/design/substrate.md`). It visits at most one case per pass, and its
-// current case is the one that the most recent refresh visited. Its record is
-// a field of the current block, which is the size of an anchor.
+// A conditional holds content that's one of several branches, such as the
+// branches of an if/else chain or the pages of a tab view (see
+// "Conditionals" in `docs/design/substrate.md`). It takes at most one branch
+// per pass, and its current branch is the one that the most recent refresh
+// took. Its record is a field of the current block, which is the size of an
+// anchor.
 //
-// - Each case is identified by its index, and it has a site of its own (and
-//   so a block type of its own).
-// - A case's block holds everything from the call that visits it to the end
-//   of the switch. So a case has no end of its own.
-// - When a refresh visits a different case or none, the switch's retention
-//   policy decides what happens to the case that it stopped visiting. A case
-//   that's kept comes back when the switch visits it again.
-// - Other passes must follow the most recent refresh, visiting the case that
-//   it visited, or none if it visited none. Development builds report passes
-//   that don't.
-// - Deactivating the switch's block deactivates its current case, and
-//   destroying it destroys all of its cases.
+// - Each branch is identified by its index, and it has a site of its own
+//   (and so a block type of its own).
+// - A branch's block holds everything from the call that takes it to the end
+//   of the conditional. So a branch has no end of its own.
+// - When a refresh takes a different branch or none, the conditional's
+//   retention policy decides what happens to the branch that it stopped
+//   taking. A branch that's kept comes back when the conditional takes it
+//   again.
+// - Other passes must follow the most recent refresh, taking the branch that
+//   it took, or none if it took none. Development builds report passes that
+//   don't.
+// - Deactivating the conditional's block deactivates its current branch, and
+//   destroying it destroys all of its branches.
 // - A pass in which nothing changes never touches the block store, and its
-//   switches have inline fast paths (`alia_substrate_begin_switch_inline`
-//   and `alia_substrate_end_switch_inline`), which follow the rules for
+//   conditionals have inline fast paths
+//   (`alia_substrate_begin_conditional_inline` and
+//   `alia_substrate_end_conditional_inline`), which follow the rules for
 //   inline uses (see "INLINE USES" above).
 
-// `alia_substrate_switch` is one traversal of a switch, from
-// `alia_substrate_begin_switch` to `alia_substrate_end_switch`. The caller
-// holds it (e.g., in a local variable), and only the substrate writes to it.
-typedef struct alia_substrate_switch
+// `alia_substrate_conditional` is one traversal of a conditional, from
+// `alia_substrate_begin_conditional` to `alia_substrate_end_conditional`. The
+// caller holds it (e.g., in a local variable), and only the substrate writes
+// to it.
+typedef struct alia_substrate_conditional
 {
-    // the switch's record, which holds its current case - Its address
-    // identifies the switch as an owner in the block store.
+    // the conditional's record, which holds its current branch - Its address
+    // identifies the conditional as an owner in the block store.
     alia_substrate_anchor* anchor;
-    // the switch's instance ID, which is the key space of its cases
+    // the conditional's instance ID, which is the key space of its branches
     alia_instance_id id;
-    // the switch's retention policy (an `alia_substrate_retention_policy`)
+    // the conditional's retention policy (an
+    // `alia_substrate_retention_policy`)
     uint8_t policy;
-    // whether the traversal has visited a case
-    bool case_visited;
-} alia_substrate_switch;
+    // whether the traversal has taken a branch
+    bool branch_taken;
+} alia_substrate_conditional;
 
-// the field type of a switch's record
-extern alia_substrate_field_type const alia_substrate_switch_field_type;
+// the field type of a conditional's record
+extern alia_substrate_field_type const alia_substrate_conditional_field_type;
 
-// Begin a switch whose cases are numbered, filling in `sw`. The switch is a
-// field of the current block, at `site`. `policy` applies to the cases that
-// the switch stops visiting, and it should be the same on every pass.
+// Begin a conditional whose branches are numbered, filling in `cond`. The
+// conditional is a field of the current block, at `site`. `policy` applies
+// to the branches that the conditional stops taking, and it should be the
+// same on every pass.
 void
-alia_substrate_begin_switch(
+alia_substrate_begin_conditional(
     alia_kernel_context* ctx,
-    alia_substrate_switch* sw,
+    alia_substrate_conditional* cond,
     alia_substrate_retention_policy policy,
     alia_substrate_site site);
 
-// End a switch, ending the block of the case that it visited (if any). If a
-// refresh didn't visit a case, the switch's policy applies to its current
-// case (if it has one).
+// End a conditional, ending the block of the branch that it took (if any).
+// If a refresh didn't take a branch, the conditional's policy applies to its
+// current branch (if it has one).
 void
-alia_substrate_end_switch(alia_kernel_context* ctx, alia_substrate_switch* sw);
+alia_substrate_end_conditional(
+    alia_kernel_context* ctx, alia_substrate_conditional* cond);
 
-// Begin a switch, as `alia_substrate_begin_switch` does, handling the common
-// case inline.
+// Begin a conditional, as `alia_substrate_begin_conditional` does, handling
+// the common case inline.
 static inline void
-alia_substrate_begin_switch_inline(
+alia_substrate_begin_conditional_inline(
     alia_kernel_context* ctx,
-    alia_substrate_switch* sw,
+    alia_substrate_conditional* cond,
     alia_substrate_retention_policy policy,
     alia_substrate_site site)
 {
     alia_substrate_cursor* cursor = alia_ctx_substrate_cursor(ctx);
     if (alia_substrate_cursor_accepts(
-            cursor, &alia_substrate_switch_field_type, 0, false))
+            cursor, &alia_substrate_conditional_field_type, 0, false))
     {
         alia_substrate_anchor* anchor
             = (alia_substrate_anchor*) ((uint8_t*) cursor->block
                                         + cursor->fields[cursor->field_index]
                                               .offset);
-        sw->id = alia_instance_id_at(cursor->id_base, cursor->field_index);
+        cond->id = alia_instance_id_at(cursor->id_base, cursor->field_index);
         ++cursor->field_index;
         if (cursor->mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
             anchor->block = NULL;
-        sw->anchor = anchor;
-        sw->policy = (uint8_t) policy;
-        sw->case_visited = false;
+        cond->anchor = anchor;
+        cond->policy = (uint8_t) policy;
+        cond->branch_taken = false;
     }
     else
     {
-        alia_substrate_begin_switch(ctx, sw, policy, site);
+        alia_substrate_begin_conditional(ctx, cond, policy, site);
     }
 }
 
-// End a switch, as `alia_substrate_end_switch` does, handling the common
-// case inline. (Beyond ending the block of a case that it visited, ending a
-// switch only does something when a pass visited no case and the switch has
-// one.)
+// End a conditional, as `alia_substrate_end_conditional` does, handling the
+// common case inline. (Beyond ending the block of a branch that it took,
+// ending a conditional only does something when a pass took no branch and
+// the conditional has one.)
 static inline void
-alia_substrate_end_switch_inline(
-    alia_kernel_context* ctx, alia_substrate_switch* sw)
+alia_substrate_end_conditional_inline(
+    alia_kernel_context* ctx, alia_substrate_conditional* cond)
 {
-    if (sw->case_visited)
+    if (cond->branch_taken)
         alia_substrate_end_block(ctx);
-    else if (sw->anchor->block)
-        alia_substrate_end_switch(ctx, sw);
+    else if (cond->anchor->block)
+        alia_substrate_end_conditional(ctx, cond);
 }
 
-// Visit case `index` of `sw`, beginning its block, which lasts until the
-// switch ends. `slot` and `site` are as for `alia_substrate_begin_block`,
-// and each index must always use the same site.
+// Take branch `index` of `cond`, beginning its block, which lasts until the
+// conditional ends. `slot` and `site` are as for
+// `alia_substrate_begin_block`, and each index must always use the same site.
 void
-alia_substrate_visit_case(
+alia_substrate_take_branch(
     alia_kernel_context* ctx,
-    alia_substrate_switch* sw,
+    alia_substrate_conditional* cond,
     uint32_t index,
     alia_substrate_block_type_slot* slot,
     alia_substrate_site site);
@@ -1023,8 +1030,8 @@ alia_substrate_visit_case(
 // Tools can read the structure of a substrate by walking its blocks (see
 // "Walking the substrate" in `docs/design/inspection.md`). The walk starts at
 // the root block, lists the fields of each block and follows the fields that
-// hold child blocks (anchors, key scopes and switches). It reaches inactive
-// blocks too.
+// hold child blocks (anchors, key scopes and conditionals). It reaches
+// inactive blocks too.
 //
 // The walk must happen between passes, on the thread that runs them. Every
 // pointer that it returns is only valid until the next pass or substrate
@@ -1082,9 +1089,9 @@ typedef struct alia_substrate_field_info
     // the field's instance ID
     alia_instance_id id;
     // number of child blocks that the field holds - This is at most one for
-    // an anchor, one per entry that a key scope owns, one per case that a
-    // switch holds (its current case and the ones that it keeps) and 0 for
-    // other fields (including key tables).
+    // an anchor, one per entry that a key scope owns, one per branch that a
+    // conditional holds (its current branch and the ones that it keeps) and
+    // 0 for other fields (including key tables).
     uint32_t child_count;
 } alia_substrate_field_info;
 
@@ -1118,13 +1125,13 @@ typedef struct alia_substrate_child_info
 {
     // the child block, or null if a key's entry has none
     alia_substrate_block const* block;
-    // the child's key (null for the child of an anchor or the case of a
-    // switch, whose site identifies it)
+    // the child's key (null for the child of an anchor or the branch of a
+    // conditional, whose site identifies it)
     alia_id_view key;
     // whether the most recent pass that went through the key scope visited
-    // the child (always true for the child of an anchor) - For a switch,
-    // this is true for its current case and false for the ones that it
-    // keeps.
+    // the child (always true for the child of an anchor) - For a
+    // conditional, this is true for its current branch and false for the
+    // ones that it keeps.
     bool visited;
 } alia_substrate_child_info;
 
@@ -1161,9 +1168,9 @@ alia_substrate_get_marker_info(
 // Fill `children` with up to `capacity` of the child blocks held by the field
 // at `field_index` in `block`, starting with child `first`, and return how
 // many were written. A key scope lists its children in the order of the most
-// recent refresh, followed by the entries that it didn't visit. A switch
-// lists its current case, followed by the cases that it keeps, in the order
-// that it stopped visiting them.
+// recent refresh, followed by the entries that it didn't visit. A
+// conditional lists its current branch, followed by the branches that it
+// keeps, in the order that it stopped taking them.
 uint32_t
 alia_substrate_list_children(
     alia_substrate_system const* system,

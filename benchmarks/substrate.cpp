@@ -680,8 +680,8 @@ struct keyed_scenario
 //
 // - with an anchor for each branch, deactivating the branches that aren't
 //   taken (as `ALIA_IF` used to)
-// - with a switch, keeping the branches that aren't taken (as `ALIA_IF` does
-//   now)
+// - with a substrate conditional, keeping the branches that aren't taken (as
+//   `ALIA_IF` does now)
 //
 // Each conditional's choice either stays the same or changes on every pass.
 // The use counter counts conditionals, so times are per conditional.
@@ -691,11 +691,11 @@ struct branch_scenario
     static constexpr int max_branches = 3;
 
     int branch_count;
-    bool use_switch;
+    bool use_conditional;
     bool flip;
 
     alia_substrate_block_type_slot block_slot{};
-    alia_substrate_block_type_slot case_slots[max_branches]{};
+    alia_substrate_block_type_slot branch_slots[max_branches]{};
 
     // number of passes so far, which changes the choices when `flip` is set
     int pass = 0;
@@ -703,8 +703,10 @@ struct branch_scenario
     use_counter counter;
     uint64_t sink = 0;
 
-    branch_scenario(int branch_count, bool use_switch, bool flip)
-        : branch_count(branch_count), use_switch(use_switch), flip(flip)
+    branch_scenario(int branch_count, bool use_conditional, bool flip)
+        : branch_count(branch_count),
+          use_conditional(use_conditional),
+          flip(flip)
     {
     }
 
@@ -739,7 +741,7 @@ struct branch_scenario
             if (b == t)
             {
                 alia_substrate_begin_block(
-                    ctx, anchor, &case_slots[b], ALIA_SITE("branch"));
+                    ctx, anchor, &branch_slots[b], ALIA_SITE("branch"));
                 branch_content(ctx);
                 alia_substrate_end_block(ctx);
             }
@@ -752,19 +754,23 @@ struct branch_scenario
     }
 
     void
-    with_switch(alia_kernel_context* ctx, int i)
+    with_conditional(alia_kernel_context* ctx, int i)
     {
         int const t = taken(i);
-        alia_substrate_switch sw;
-        alia_substrate_begin_switch_inline(
-            ctx, &sw, ALIA_SUBSTRATE_KEEP_ALL, ALIA_SITE("switch"));
+        alia_substrate_conditional cond;
+        alia_substrate_begin_conditional_inline(
+            ctx, &cond, ALIA_SUBSTRATE_KEEP_ALL, ALIA_SITE("conditional"));
         if (t >= 0)
         {
-            alia_substrate_visit_case(
-                ctx, &sw, uint32_t(t), &case_slots[t], ALIA_SITE("case"));
+            alia_substrate_take_branch(
+                ctx,
+                &cond,
+                uint32_t(t),
+                &branch_slots[t],
+                ALIA_SITE("branch"));
             branch_content(ctx);
         }
-        alia_substrate_end_switch_inline(ctx, &sw);
+        alia_substrate_end_conditional_inline(ctx, &cond);
     }
 
     void
@@ -778,8 +784,8 @@ struct branch_scenario
         for (int i = 0; i != conditional_count; ++i)
         {
             ++counter.uses;
-            if (use_switch)
-                with_switch(ctx, i);
+            if (use_conditional)
+                with_conditional(ctx, i);
             else
                 with_anchors(ctx, i);
         }
@@ -931,22 +937,23 @@ run_benchmarks(int argc, char** argv)
         {
             char const* name;
             int branch_count;
-            bool use_switch;
+            bool use_conditional;
             bool flip;
         };
         branch_case const cases[] = {
             {"if/anchors", 1, false, false},
-            {"if/switch", 1, true, false},
+            {"if/conditional", 1, true, false},
             {"if/anchors/flip", 1, false, true},
-            {"if/switch/flip", 1, true, true},
+            {"if/conditional/flip", 1, true, true},
             {"chain/anchors", 3, false, false},
-            {"chain/switch", 3, true, false},
+            {"chain/conditional", 3, true, false},
             {"chain/anchors/flip", 3, false, true},
-            {"chain/switch/flip", 3, true, true},
+            {"chain/conditional/flip", 3, true, true},
         };
         for (branch_case const& c : cases)
         {
-            branch_scenario scenario(c.branch_count, c.use_switch, c.flip);
+            branch_scenario scenario(
+                c.branch_count, c.use_conditional, c.flip);
             bench_steady_state(bench, c.name, scenario);
         }
     }

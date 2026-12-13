@@ -93,24 +93,24 @@ condition_is_strictly_false(T&& x)
 #define ALIA_REENABLE_MACRO_WARNINGS
 #endif
 
-// `if_chain` is the switch of an `ALIA_IF` chain. It numbers the chain's
-// branches as they're reached, decides which one is taken and visits its
-// case. The chain declares it in the init statement of an `if` that encloses
-// all of its branches, so it ends the switch (and with it, the taken branch's
-// case) when the chain ends.
+// `if_chain` is the conditional of an `ALIA_IF` chain. It numbers the chain's
+// branches as they're reached and decides which one is taken. The chain
+// declares it in the init statement of an `if` that encloses all of its
+// branches, so it ends the conditional (and with it, the taken branch's
+// block) when the chain ends.
 class if_chain
 {
  public:
     if_chain(ui_context ctx, alia_substrate_site const& site)
         : ctx_(alia_ctx_kernel(ctx))
     {
-        alia_substrate_begin_switch_inline(
-            ctx_, &switch_, ALIA_SUBSTRATE_KEEP_ALL, site);
+        alia_substrate_begin_conditional_inline(
+            ctx_, &conditional_, ALIA_SUBSTRATE_KEEP_ALL, site);
     }
 
     ~if_chain()
     {
-        alia_substrate_end_switch_inline(ctx_, &switch_);
+        alia_substrate_end_conditional_inline(ctx_, &conditional_);
     }
 
     if_chain(if_chain const&) = delete;
@@ -135,7 +135,7 @@ class if_chain
         // the overloads for signals, wherever they're declared.
         if (condition_is_strictly_true(condition))
         {
-            alia_substrate_visit_case(ctx_, &switch_, index, slot, site);
+            alia_substrate_take_branch(ctx_, &conditional_, index, slot, site);
             return true;
         }
         if (!condition_is_strictly_false(condition))
@@ -152,21 +152,22 @@ class if_chain
         uint32_t const index = next_index_++;
         if (blocked_)
             return false;
-        alia_substrate_visit_case(ctx_, &switch_, index, slot, site);
+        alia_substrate_take_branch(ctx_, &conditional_, index, slot, site);
         return true;
     }
 
  private:
     alia_kernel_context* ctx_;
-    alia_substrate_switch switch_;
+    alia_substrate_conditional conditional_;
     // index of the next branch that's reached
     uint32_t next_index_ = 0;
     // whether a condition was neither true nor false
     bool blocked_ = false;
 };
 
-// The following macros make if/else chains whose branches are cases of a
-// switch (see "Switches" in `docs/design/substrate.md`). They're used like
+// The following macros make if/else chains whose branches are the branches
+// of a substrate conditional (see "Conditionals" in
+// `docs/design/substrate.md`). They're used like
 // their C++ equivalents, and they need no macro to end them:
 //
 //     ALIA_IF (x > 0)

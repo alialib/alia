@@ -585,19 +585,19 @@ anchor_cleanup(
     return false;
 }
 
-// A switch's record is the anchor that holds its current case, and its
-// address identifies the switch as an owner in the block store, where the
-// cases that it keeps are.
+// A conditional's record is the anchor that holds its current branch, and its
+// address identifies the conditional as an owner in the block store, where
+// the branches that it keeps are.
 bool
-switch_cleanup(
+conditional_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
     bool modified = anchor_cleanup(system, ptr, mode);
     switch (mode)
     {
         case ALIA_SUBSTRATE_CLEAR_CACHE:
-            // The cases that the switch keeps are inactive, so deactivation
-            // already cleared their caches.
+            // The branches that the conditional keeps are inactive, so
+            // deactivation already cleared their caches.
             break;
         case ALIA_SUBSTRATE_DEACTIVATE:
             modified |= alia::block_store_owner_is_modified(system, ptr);
@@ -777,7 +777,7 @@ create_discovered_type(
         .marker_count = 0,
         .markers = nullptr,
         .site = site,
-        .case_index = UINT32_MAX,
+        .branch_index = UINT32_MAX,
 #endif
     };
     (void) site;
@@ -1988,7 +1988,7 @@ field_child_count(
     alia_substrate_field_type const* type,
     void const* value)
 {
-    if (type == &alia_substrate_switch_field_type)
+    if (type == &alia_substrate_conditional_field_type)
     {
         alia_substrate_store_owner const* header
             = alia::block_store_find_owner(system, value);
@@ -2017,26 +2017,26 @@ field_kind(alia_substrate_field_type const* type)
     return ALIA_SUBSTRATE_FIELD_DATA;
 }
 
-// SWITCHES
+// CONDITIONALS
 
-// Get the key that the switch keeps a case of type index `type_index` under
-// in the block store. (A switch tells its cases apart by their types, so
-// their indices aren't needed.)
+// Get the key that a conditional keeps a branch of type index `type_index`
+// under in the block store. (A conditional tells its branches apart by their
+// types, so their indices aren't needed.)
 alia_id_view
-case_key(uint32_t type_index)
+branch_key(uint32_t type_index)
 {
     return alia_id_view_make_u32(type_index);
 }
 
-// Apply the policy of `sw` to its current case, which it stopped visiting,
+// Apply the policy of `cond` to its current branch, which it stopped taking,
 // and empty its anchor.
 void
-retire_case(alia_substrate_system* system, alia_substrate_switch& sw)
+retire_branch(alia_substrate_system* system, alia_substrate_conditional& cond)
 {
-    alia_substrate_block* block = sw.anchor->block;
-    sw.anchor->block = nullptr;
+    alia_substrate_block* block = cond.anchor->block;
+    cond.anchor->block = nullptr;
     bool keep = false;
-    switch (alia_substrate_retention_policy(sw.policy))
+    switch (alia_substrate_retention_policy(cond.policy))
     {
         case ALIA_SUBSTRATE_KEEP_NONE:
             break;
@@ -2052,9 +2052,9 @@ retire_case(alia_substrate_system* system, alia_substrate_switch& sw)
     {
         alia::block_store_keep(
             system,
-            sw.anchor,
-            sw.id,
-            case_key(block_type_index(block)),
+            cond.anchor,
+            cond.id,
+            branch_key(block_type_index(block)),
             block);
     }
     else
@@ -2065,23 +2065,24 @@ retire_case(alia_substrate_system* system, alia_substrate_switch& sw)
 
 #if ALIA_DEVELOPMENT
 
-// Check that blocks of `type` are always case `index`, since switches tell
-// their cases apart by their types. `block` is the block that holds the
-// switch.
+// Check that blocks of `type` are always branch `index`, since conditionals
+// tell their branches apart by their types. `block` is the block that holds
+// the conditional.
 void
-check_case_index(
+check_branch_index(
     alia_substrate_block_traversal_state const& block,
     alia_substrate_block_type* type,
     uint32_t index)
 {
     uint32_t recorded = UINT32_MAX;
-    if (!type->case_index.compare_exchange_strong(
+    if (!type->branch_index.compare_exchange_strong(
             recorded, index, std::memory_order_relaxed)
         && recorded != index)
     {
         report_block_misuse(
             block,
-            "Two cases of a switch with different indices share a site");
+            "Two branches of a conditional with different indices share a "
+            "site");
     }
 }
 
@@ -2091,14 +2092,15 @@ check_case_index(
 
 // (This is defined here, after the anonymous namespace, so that it's
 // exported. Its cleanup function is above.)
-alia_substrate_field_type const alia_substrate_switch_field_type
+alia_substrate_field_type const alia_substrate_conditional_field_type
     = {.alignment = alignof(alia_substrate_anchor),
        .size = sizeof(alia_substrate_anchor),
-       .cleanup = switch_cleanup,
-       .name = "alia_substrate_switch",
+       .cleanup = conditional_cleanup,
+       .name = "alia_substrate_conditional",
        .describe = nullptr,
        .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
-       .doc = "holds a switch's current case and the cases that it keeps"};
+       .doc = "holds a conditional's current branch and the branches that it "
+              "keeps"};
 
 namespace alia {
 
@@ -2224,7 +2226,7 @@ substrate_create_block_type(size_t size, size_t align, uint32_t max_fields)
         .marker_count = 0,
         .markers = nullptr,
         .site = {},
-        .case_index = UINT32_MAX,
+        .branch_index = UINT32_MAX,
 #endif
     };
     return register_block_type(type);
@@ -2647,77 +2649,79 @@ alia_substrate_end_keyed_block(alia_kernel_context* ctx)
 }
 
 void
-alia_substrate_begin_switch(
+alia_substrate_begin_conditional(
     alia_kernel_context* ctx,
-    alia_substrate_switch* sw,
+    alia_substrate_conditional* cond,
     alia_substrate_retention_policy policy,
     alia_substrate_site site)
 {
-    ALIA_ASSERT(ctx && sw);
+    ALIA_ASSERT(ctx && cond);
     alia_substrate_use_result r = use_field(
         *alia_ctx_substrate(ctx),
-        &alia_substrate_switch_field_type,
+        &alia_substrate_conditional_field_type,
         sizeof(alia_substrate_anchor),
         site);
     auto* anchor = static_cast<alia_substrate_anchor*>(r.ptr);
     if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         new (anchor) alia_substrate_anchor{.block = nullptr};
-    *sw = alia_substrate_switch{
+    *cond = alia_substrate_conditional{
         .anchor = anchor,
         .id = r.id,
         .policy = uint8_t(policy),
-        .case_visited = false};
+        .branch_taken = false};
 }
 
 void
-alia_substrate_end_switch(alia_kernel_context* ctx, alia_substrate_switch* sw)
+alia_substrate_end_conditional(
+    alia_kernel_context* ctx, alia_substrate_conditional* cond)
 {
-    ALIA_ASSERT(ctx && sw);
-    if (sw->case_visited)
+    ALIA_ASSERT(ctx && cond);
+    if (cond->branch_taken)
     {
         alia_substrate_end_block(ctx);
     }
-    else if (sw->anchor->block)
+    else if (cond->anchor->block)
     {
         alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
         if (alia_is_refresh_pass(ctx))
         {
-            retire_case(traversal.system, *sw);
+            retire_branch(traversal.system, *cond);
         }
         else
         {
 #if ALIA_DEVELOPMENT
             report_block_misuse(
                 traversal.block,
-                "A switch didn't visit the case that the last refresh visited");
+                "A conditional didn't take the branch that the last refresh "
+                "took");
 #endif
         }
     }
 }
 
 void
-alia_substrate_visit_case(
+alia_substrate_take_branch(
     alia_kernel_context* ctx,
-    alia_substrate_switch* sw,
+    alia_substrate_conditional* cond,
     uint32_t index,
     alia_substrate_block_type_slot* slot,
     alia_substrate_site site)
 {
-    ALIA_ASSERT(ctx && sw && slot);
+    ALIA_ASSERT(ctx && cond && slot);
     alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
-    // A switch visits at most one case per pass.
-    ALIA_ASSERT(!sw->case_visited);
-    sw->case_visited = true;
+    // A conditional takes at most one branch per pass.
+    ALIA_ASSERT(!cond->branch_taken);
+    cond->branch_taken = true;
     uint32_t const type_index = load_slot(slot);
 #if ALIA_DEVELOPMENT
     if (type_index != 0)
-        check_case_index(
+        check_branch_index(
             traversal.block, lookup_block_type(type_index), index);
 #else
     (void) index;
 #endif
-    alia_substrate_block* current = sw->anchor->block;
-    // (A case that hasn't been discovered can't be the current one.)
+    alia_substrate_block* current = cond->anchor->block;
+    // (A branch that hasn't been discovered can't be the current one.)
     if (!current || type_index == 0 || block_type_index(current) != type_index)
     {
 #if ALIA_DEVELOPMENT
@@ -2725,21 +2729,22 @@ alia_substrate_visit_case(
         {
             report_block_misuse(
                 traversal.block,
-                "A switch visited a different case outside of a refresh pass");
+                "A conditional took a different branch outside of a refresh "
+                "pass");
         }
 #endif
         if (current)
-            retire_case(traversal.system, *sw);
-        // A case that the switch kept comes back from the block store. (It's
-        // reactivated when its block begins.) Otherwise, the anchor stays
-        // empty, and the case's block is created.
+            retire_branch(traversal.system, *cond);
+        // A branch that the conditional kept comes back from the block
+        // store. (It's reactivated when its block begins.) Otherwise, the
+        // anchor stays empty, and the branch's block is created.
         if (type_index != 0)
         {
-            sw->anchor->block = alia::block_store_take(
-                traversal.system, sw->id, case_key(type_index));
+            cond->anchor->block = alia::block_store_reclaim(
+                traversal.system, cond->id, branch_key(type_index));
         }
     }
-    begin_block(ctx, sw->anchor, slot, nullptr, site);
+    begin_block(ctx, cond->anchor, slot, nullptr, site);
 }
 
 void
@@ -2887,10 +2892,10 @@ alia_substrate_list_children(
             .visited = true};
         return 1;
     }
-    if (field.type == &alia_substrate_switch_field_type)
+    if (field.type == &alia_substrate_conditional_field_type)
     {
-        // The current case comes first, followed by the ones that the
-        // switch keeps.
+        // The current branch comes first, followed by the ones that the
+        // conditional keeps.
         alia_substrate_block const* current
             = static_cast<alia_substrate_anchor const*>(field.value)->block;
         uint32_t index = 0;

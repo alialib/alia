@@ -50,8 +50,8 @@ alia_substrate_field_type const state_type
        .describe = nullptr,
        .role = ALIA_SUBSTRATE_ROLE_STATE};
 
-// field that owns blocks in the store under its own address, as a switch
-// does, and destroys them with its block
+// field that owns blocks in the store under its own address, as a
+// conditional does, and destroys them with its block
 struct nested_owner
 {
     char unused;
@@ -76,7 +76,7 @@ alia_substrate_field_type const nested_owner_type
        .describe = nullptr};
 
 // a child block that was created in a pass, deactivated and taken out of its
-// anchor, as a switch does with a case that it keeps
+// anchor, as a conditional does with a branch that it keeps
 struct loose_block
 {
     alia_substrate_block* block;
@@ -185,14 +185,14 @@ TEST_CASE("block store keeps and returns blocks")
     CHECK(header->modified_count == 0);
 
     // A block is found by its space and key, once.
-    CHECK(block_store_take(system, space, key(1)) == blocks[1].block);
-    CHECK(block_store_take(system, space, key(1)) == nullptr);
-    CHECK(block_store_take(system, space_id(2), key(0)) == nullptr);
+    CHECK(block_store_reclaim(system, space, key(1)) == blocks[1].block);
+    CHECK(block_store_reclaim(system, space, key(1)) == nullptr);
+    CHECK(block_store_reclaim(system, space_id(2), key(0)) == nullptr);
     CHECK(block_store_find_owner(system, owner)->count == 2);
 
     // Taking an owner's last block removes its header.
-    CHECK(block_store_take(system, space, key(0)) == blocks[0].block);
-    CHECK(block_store_take(system, space, key(2)) == blocks[2].block);
+    CHECK(block_store_reclaim(system, space, key(0)) == blocks[0].block);
+    CHECK(block_store_reclaim(system, space, key(2)) == blocks[2].block);
     CHECK(block_store_find_owner(system, owner) == nullptr);
 
     destroyed_blocks = 0;
@@ -217,10 +217,11 @@ TEST_CASE("block store counts modified blocks")
     CHECK(block_store_owner_is_modified(system, owner));
     CHECK_FALSE(block_store_owner_is_modified(system, record(2)));
 
-    alia_substrate_block* taken = block_store_take(system, space, key(1));
-    CHECK(taken == blocks[1].block);
+    alia_substrate_block* reclaimed
+        = block_store_reclaim(system, space, key(1));
+    CHECK(reclaimed == blocks[1].block);
     CHECK_FALSE(block_store_owner_is_modified(system, owner));
-    substrate_destroy_block(system, taken);
+    substrate_destroy_block(system, reclaimed);
 
     block_store_destroy_owner(system, owner);
     t.cleanup_root_block();
@@ -244,7 +245,7 @@ TEST_CASE("block store destroys an owner's blocks")
     block_store_destroy_owner(system, record(1));
     CHECK(destroyed_blocks == 2);
     CHECK(block_store_find_owner(system, record(1)) == nullptr);
-    CHECK(block_store_take(system, space, key(0)) == nullptr);
+    CHECK(block_store_reclaim(system, space, key(0)) == nullptr);
     // Destroying an owner that keeps nothing does nothing.
     block_store_destroy_owner(system, record(1));
     CHECK(destroyed_blocks == 2);
@@ -319,7 +320,7 @@ TEST_CASE("block store grows and removes blocks in any order")
     for (int i : order)
     {
         CHECK(
-            block_store_take(system, space_id(i % 5), key_of(i))
+            block_store_reclaim(system, space_id(i % 5), key_of(i))
             == blocks[i].block);
     }
     for (int i = 0; i != 3; ++i)

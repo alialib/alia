@@ -5,17 +5,17 @@
 
 #include <stdint.h>
 
-// The block store holds the inactive blocks that scopes and switches keep,
-// indexed by a key space and a key, along with a header for each owner that
-// lists its blocks and counts the modified ones. (See "The block store and
-// key spaces" in `docs/design/substrate.md`.) It's only used when something
-// changes, so a pass in which nothing changes never touches it.
+// The block store holds the inactive blocks that scopes and conditionals
+// keep, indexed by a key space and a key, along with a header for each owner
+// that lists its blocks and counts the modified ones. (See "The block store
+// and key spaces" in `docs/design/substrate.md`.) It's only used when
+// something changes, so a pass in which nothing changes never touches it.
 //
-// Owners are identified by the addresses of their records (e.g., a switch's
-// field). Blocks never move, and an owner's blocks are gone from the store
-// before its record's memory is freed, so an address can't be reused while
-// the store still refers to it. Key spaces are identified by the instance IDs
-// of the fields that declare them.
+// Owners are identified by the addresses of their records (e.g., a
+// conditional's field). Blocks never move, and an owner's blocks are gone from
+// the store before its record's memory is freed, so an address can't be reused
+// while the store still refers to it. Key spaces are identified by the
+// instance IDs of the fields that declare them.
 
 struct alia_substrate_block;
 struct alia_substrate_system;
@@ -39,7 +39,8 @@ struct alia_substrate_store_entry
     alia_substrate_store_entry* next;
 };
 
-// the header of an owner (a scope or a switch) that keeps blocks in the store
+// the header of an owner (a scope or a conditional) that keeps blocks in the
+// store
 struct alia_substrate_store_owner
 {
     // the owner's identity (the address of its record)
@@ -94,9 +95,9 @@ block_store_keep(
 
 // Take the block stored under `space` and `key` out of the store, and return
 // it, or return null if there isn't one. The block stays inactive. Whoever
-// takes it owns it, whichever owner kept it.
+// reclaims it owns it, whichever owner kept it.
 alia_substrate_block*
-block_store_take(
+block_store_reclaim(
     alia_substrate_system* system, alia_instance_id space, alia_id_view key);
 
 // Destroy the blocks that `owner` keeps in the store (and its header).

@@ -1,15 +1,15 @@
 # The Substrate
 
 Status: partially implemented. Blocks, anchors, block types, fields and sites,
-standalone blocks, identity validation, discovery (with most of its
-guarantee), deactivation, the deactivation log, key tables with sweeping
-and explicit deletion, modified state, the core of the block store (inactive
-blocks and owner headers), index switches (with retention policies), the
-C++ if/else macros on them and the checking of branch decisions outside
-refresh exist. Precompiled block types, inline blocks, the rest of the block
-store (indexing key scopes' entries), retention policies for key scopes,
-`ALIA_SWITCH`, keyed switches, merging deactivation log entries and the work
-tracked in the roadmap don't.
+standalone blocks, identity validation, discovery (with most of its guarantee),
+deactivation, the deactivation log, key tables with sweeping and explicit
+deletion, modified state, the core of the block store (inactive blocks and
+owner headers), index conditionals (with retention policies), the C++ if/else
+macros on them and the checking of branch decisions outside refresh exist.
+Precompiled block types, inline blocks, the rest of the block store (indexing
+key scopes' entries), retention policies for key scopes, `ALIA_SWITCH`, keyed
+conditionals, merging deactivation log entries and the work tracked in the
+roadmap don't.
 
 The substrate holds the retained data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -501,12 +501,12 @@ Terms are in [glossary.md](glossary.md).
 
 ### Checking branch decisions outside refresh
 
-- **Development builds compare each branch decision on a non-refresh pass
-  with what the last refresh decided.** An `ALIA_IF` chain decides its branch
-  on every pass, and the chain is a switch, so the switch reports a pass that
-  visits a case other than the refresh's, or that ends without visiting the
-  refresh's case (see "Switches"). A decision that changed means that state
-  changed without a refresh in between (e.g., an unreported change under
+- **Development builds compare each branch decision on a non-refresh pass with
+  what the last refresh decided.** An `ALIA_IF` chain decides its branch on
+  every pass, and the chain is a conditional, so the conditional reports a pass
+  that takes a branch other than the refresh's, or that ends without taking the
+  refresh's branch (see "Conditionals"). A decision that changed means that
+  state changed without a refresh in between (e.g., an unreported change under
   `TRACKED`, or a write made in place during a pass), and it's reported where
   it happens rather than when placements are consumed.
 - **The recorded decision can't simply be followed instead.** If the refresh
@@ -776,20 +776,23 @@ the widgets sandbox and the pass log overlay.
   only changes need.** A pass in which nothing changes should cost what it
   costs now, so the hot paths stay in the fields of the blocks that use them.
   A key scope's record keeps its active entries in visit order (its
-  prediction), and a switch's anchor keeps its current case (see "Switches").
+  prediction), and a conditional's anchor keeps its current branch (see
+  "Conditionals").
   Everything else is in one block store for the whole system:
   - the index from a key space and a key to an entry, which only misses
     consult;
   - every inactive block that's kept;
-  - a header for each owner (a scope or a switch) that keeps inactive blocks,
-    which lists them and counts the modified ones (see "Modified state").
+  - a header for each owner (a scope or a conditional) that keeps inactive
+    blocks, which lists them and counts the modified ones (see "Modified
+    state").
 
   A pass in which nothing changes doesn't touch the store. Destroying an
   owner looks up its header, which is off the hot path.
   - *Rejected:* a bit in the owner's field that says whether it has a header.
-    It would save that lookup, but a switch would have to mask its anchor's
-    pointer on every hit, and the lookup leaves the frame anyway once cleanup
-    is deferred (see "Add offline cleanup" in [roadmap.md](roadmap.md)).
+    It would save that lookup, but a conditional would have to mask its
+    anchor's pointer on every hit, and the lookup leaves the frame anyway once
+    cleanup is deferred (see "Add offline cleanup" in
+    [roadmap.md](roadmap.md)).
 - **The store handles every transition.** Keeping a block that its owner
   stopped visiting, bringing it back when it's visited again, sweeping,
   deleting a key and destroying an owner's inactive blocks all go through it.
@@ -800,41 +803,42 @@ the widgets sandbox and the pass log overlay.
 - **Key spaces and owners are different things.** A key space is about
   identity. It qualifies keys, so that two lists can use the same keys without
   colliding, and keys can move between the scopes that share it. An owner is
-  about lifetime. It's the scope or switch that holds an entry, and its policy
-  applies when it doesn't visit the entry (see "Retention policies"). An entry
-  that another owner in its space visits moves to that owner, as entries move
-  between scopes now.
+  about lifetime. It's the scope or conditional that holds an entry, and its
+  policy applies when it doesn't visit the entry (see "Retention policies"). An
+  entry that another owner in its space visits moves to that owner, as entries
+  move between scopes now.
 - **A key space is just an ID.** It's what a key table becomes once its map is
   in the store. The instance ID of the field that declares it is enough, and
   such a field takes no memory. Scopes must be in the space's block or nested
   in it, so the space's entries are gone before its ID can be reused. A scope
   with a space of its own (the common case) doesn't need a separate field,
-  since its own ID can serve. Every switch has a space of its own. A space is
-  only needed while its scopes are traversed (or when a key is deleted), and
+  since its own ID can serve. Every conditional has a space of its own. A space
+  is only needed while its scopes are traversed (or when a key is deleted), and
   the code that declares the space always has its ID then.
   - *Rejected:* the address of the declaring field, as owners use. The field
     would need a byte of memory that holds nothing, since a field without
     bytes shares its address with the next field (e.g., a scope with a space
     of its own).
-- **An owner is identified by its address**, which is the address of its
-  record (e.g., a switch's field). An owner's header is needed when the owner
-  is deactivated or destroyed, which happens in its cleanup function, and a
-  cleanup function gets its field's address but not its ID. Blocks never
-  move, and an owner's blocks leave the store before its memory is freed, so
-  the store never refers to an address that was reused. (Deferring cleanup
-  keeps this, since a block can't be freed before its cleanup runs.) The
-  records of a block that's being discovered are in scratch memory, which is
-  reused from pass to pass, so whatever they put in the store has to be gone
-  by the end of the pass. (Destroying the block does that.)
+- **An owner is identified by its address**, which is the address of its record
+  (e.g., a conditional's field). An owner's header is needed when the owner is
+  deactivated or destroyed, which happens in its cleanup function, and a
+  cleanup function gets its field's address but not its ID. Blocks never move,
+  and an owner's blocks leave the store before its memory is freed, so the
+  store never refers to an address that was reused. (Deferring cleanup keeps
+  this, since a block can't be freed before its cleanup runs.) The records of a
+  block that's being discovered are in scratch memory, which is reused from
+  pass to pass, so whatever they put in the store has to be gone by the end of
+  the pass. (Destroying the block does that.)
   - *Rejected:* the owner's instance ID. Cleanup functions don't get their
-    fields' IDs, so the substrate had to finish a switch's cleanup for it.
+    fields' IDs, so the substrate had to finish a conditional's cleanup for
+    it.
     Passing IDs to every cleanup function would also work, but nothing else
     needs them.
 - **A key scope's active entries are indexed but held inline.** A scope can't
   find an entry further down its list (e.g., when items are reordered) without
-  the index, so the store indexes all of a scope's entries. A switch always
-  knows where its current case is, so only its inactive cases are in the
-  store.
+  the index, so the store indexes all of a scope's entries. A conditional
+  always knows where its current branch is, so only its inactive branches are
+  in the store.
 - **A key scope's list only holds what it visited.** The sweep moves the
   entries that a refresh didn't visit out of the scope's list (to the store or
   to destruction), so the prediction no longer passes over items that left
@@ -848,7 +852,7 @@ the widgets sandbox and the pass log overlay.
 
 ### Retention policies
 
-- **Each scope and switch says what happens to the blocks that it stops
+- **Each scope and conditional says what happens to the blocks that it stops
   visiting**, with one of three policies:
   - `KEEP_NONE` destroys them. It's for structures whose content is gone when
     it isn't visited (e.g., a list that isn't virtual).
@@ -868,15 +872,15 @@ the widgets sandbox and the pass log overlay.
   declared, which matters while code keeps state in fields that don't report
   it.
 - **A policy is applied when its owner stops visiting a block**: at the sweep
-  for a key scope, and when a switch visits another case or none. `KEEP_NONE`
-  destroys the block. `KEEP_MODIFIED` deactivates it, which gives the answer
-  (see "Modified state"), and destroys it if the answer is no. Nothing is
-  decided later, so nothing has to find an inactive block again to dispose of
-  it.
+  for a key scope, and when a conditional takes another branch or none.
+  `KEEP_NONE` destroys the block. `KEEP_MODIFIED` deactivates it, which gives
+  the answer (see "Modified state"), and destroys it if the answer is no.
+  Nothing is decided later, so nothing has to find an inactive block again to
+  dispose of it.
 - **The policy belongs to the owner**, and an entry that moves to another
   owner follows its new owner's policy. The ABI has no default. The C++
   wrappers keep what each structure does now: key scopes use `KEEP_NONE`, and
-  switches use `KEEP_ALL` (as the untaken branches of `ALIA_IF` do).
+  conditionals use `KEEP_ALL` (as the untaken branches of `ALIA_IF` do).
 - **`alia_substrate_delete_key` depends on the policy.** Under
   `KEEP_MODIFIED` and `KEEP_ALL`, it's how an entry whose item is gone (e.g.,
   a row that was deleted from the data) is destroyed before its owner. Under
@@ -930,7 +934,7 @@ the widgets sandbox and the pass log overlay.
   `memset` for each block that's created (and for each block that's
   discovered, on each pass that discovers it).
 - **The answer comes up through the structure.** An anchor's cleanup returns
-  its block's answer, and a scope's or switch's cleanup returns its active
+  its block's answer, and a scope's or conditional's cleanup returns its active
   entries' answers combined with the count in its header. So the walk that
   deactivation already does is the whole check.
 - **The answer is recorded in the block.** Deactivating a block stores its
@@ -961,106 +965,117 @@ the widgets sandbox and the pass log overlay.
   is modified. Cleanup covers everything that it did, and it lets
   `state_storage` answer without arranging its bytes for the substrate.
 
-### Switches
+### Conditionals
 
-- **A switch is an owner that visits at most one key per pass.** Its keyed
-  blocks are its cases, and its key space is its own. It comes in two forms:
-  - An **index switch** has cases that are numbered, and each case has a site
-    of its own. The branches of an if/else chain, the cases of a C++ `switch`
-    statement and the pages of a tab view are index switches.
-  - A **keyed switch** has cases with keys of any kind (e.g., a string or a
-    route), which can share a site (e.g., a router that runs each page's code
-    through one call). It also keeps its current case's key, so its record is
-    a different field type. It's deferred until something needs one. Until
-    then, a key scope that visits one key does the same job, with a record
-    instead of an anchor.
-- **The current case stays in the switch's anchor**, which points at the
-  current case's block. While the choice doesn't change, a pass doesn't touch
-  the store.
-- **An index switch identifies its cases by their block types.** Each index
-  has a site of its own, so the block type that the current case's header
-  records stands in for its index, and the record is only the anchor. The
-  cases that it keeps are in the store under their block types' indices (as
-  `u32` keys) too, so the index itself is only used by a check: development
-  builds record each case's index with its block type and report two indices
-  that share a site. Storing the index would cost 4 bytes, which alignment
-  turns into 8.
-- **A lone `if` is an index switch with one case.** It costs one anchor (8
-  bytes), as `ALIA_IF` did with anchors. A pass in which it doesn't change never
-  touches the store, and one in which it does goes through the store like any
-  other change.
-- **Inactive cases are in the store.** When a refresh visits a different
-  case or none, the current one is handled under the switch's policy (see
-  "Retention policies"). A case that's kept goes to the store, under the
-  switch's space and its key, and it's listed in the switch's header. A case
-  that's newly visited comes from the store if it's there, and it's created
-  otherwise. Deactivating the switch deactivates its current case.
-- **A switch differs from a plain anchor in its contract, not its
+- **A conditional is an owner that takes at most one branch per pass.** Its
+  keyed blocks are its branches, and its key space is its own. It comes in
+  two forms:
+  - An **index conditional** has branches that are numbered, and each branch
+    has a site of its own. The branches of an if/else chain, the cases of a
+    C++ `switch` statement and the pages of a tab view are the branches of
+    index conditionals.
+  - A **keyed conditional** has branches with keys of any kind (e.g., a
+    string or a route), which can share a site (e.g., a router that runs each
+    page's code through one call). It also keeps its current branch's key, so
+    its record is a different field type. It's deferred until something
+    needs one. Until then, a key scope that visits one key does the same job,
+    with a record instead of an anchor.
+- **The current branch stays in the conditional's anchor**, which points at
+  the current branch's block. While the choice doesn't change, a pass doesn't
+  touch the store.
+- **An index conditional identifies its branches by their block types.**
+  Each index has a site of its own, so the block type that the current
+  branch's header records stands in for its index, and the record is only the
+  anchor. The branches that it keeps are in the store under their block
+  types' indices (as `u32` keys) too, so the index itself is only used by a
+  check: development builds record each branch's index with its block type
+  and report two indices that share a site. Storing the index would cost 4
+  bytes, which alignment turns into 8.
+- **A lone `if` is an index conditional with one branch.** It costs one
+  anchor (8 bytes), as `ALIA_IF` did with anchors. A pass in which it doesn't
+  change never touches the store, and one in which it does goes through the
+  store like any other change.
+- **Inactive branches are in the store.** When a refresh takes a different
+  branch or none, the current one is handled under the conditional's policy
+  (see "Retention policies"). A branch that's kept goes to the store, under
+  the conditional's space and its key, and it's listed in the conditional's
+  header. A branch that's newly taken comes from the store if it's there, and
+  it's created otherwise. Deactivating the conditional deactivates its
+  current branch.
+- **A conditional differs from a plain anchor in its contract, not its
   representation.** A plain anchor holds one site's block, so a block of
-  another type there is misuse, which identity validation reports. A switch's
-  block can come from any of its cases, so another type means another case.
-  Plain anchors stay for structures built on top of them, and their
-  strictness catches two sites that share one by mistake.
-- **Only refresh passes change cases.** Other passes follow the last
-  refresh, and development builds report a pass that visits a case other
-  than the current one, or that ends the switch without visiting the case
-  that the refresh visited. That's both halves of the branch check (see
+  another type there is misuse, which identity validation reports. A
+  conditional's block can come from any of its branches, so another type
+  means another branch. Plain anchors stay for structures built on top of
+  them, and their strictness catches two sites that share one by mistake.
+- **Only refresh passes change branches.** Other passes follow the last
+  refresh, and development builds report a pass that takes a branch other
+  than the current one, or that ends the conditional without taking the
+  branch that the refresh took. That's both halves of the branch check (see
   "Checking branch decisions outside refresh"), with no extra fields. Other
-  builds still change to a case that such a pass visits, since the anchor
-  has to hold a block of the case's type, but a pass that ends the switch
-  without its case leaves the case alone.
-- **The calls mirror key scopes, except that a case has no end.** Beginning
-  a switch (`alia_substrate_begin_switch`, with a policy and a site) fills in
-  its traversal (`alia_substrate_switch`), which the caller holds. Visiting a
-  case (`alia_substrate_visit_case`) passes its index or its key, along with
-  its slot and site, at most once per pass, and begins the case's block.
-  Ending the switch (`alia_substrate_end_switch`) ends that block, or applies
-  the policy to the current case if a refresh visited none. A switch needs an
-  end, since a chain of conditions only knows that it took nothing when it
-  ends. The policy is passed on every pass rather than stored, since it's
-  only applied while the switch is traversed.
-  - A switch visits at most one case per pass, so the case is always the
-    last thing in it, and the switch's end can end the case too. Everything
-    from the visit to the end of the switch is in the case's block. (In C++,
-    a variable declared in an `if` condition lives through the `if`
-    statement's `else` part, so a chain's case already lasted until the
-    chain's end when each branch held a guard for its case.)
-  - *Rejected:* an end for each case (`alia_substrate_end_case`). It's a
-    call with nothing to decide, and a contract that can be broken (a case
-    left open, or ended twice). A key scope's keyed blocks each need an end,
-    since a scope visits many keys per pass.
-  - *Rejected:* other verbs for a case. "Begin" and "enter" suggest an end of
-    the case's own, "take" is what a chain does to a branch, and "select"
-    suggests a decision, while most passes visit the case that the switch
-    already holds. "Visit" is what owners already do with their keys.
-- **Beginning and ending a switch have inline fast paths.** In the steady
-  state, beginning a switch is an inline use of its field, and ending it does
-  nothing, so `alia_substrate_begin_switch_inline` and
-  `alia_substrate_end_switch_inline` handle those cases and call the exported
-  functions otherwise (as the inline uses do; see "Inline uses"). The
-  traversal's layout is public for them. Visiting a case isn't inline, since
-  it begins a block.
+  builds still change to a branch that such a pass takes, since the anchor
+  has to hold a block of the branch's type, but a pass that ends the
+  conditional without its branch leaves the branch alone.
+- **The calls mirror key scopes, except that a branch has no end.**
+  Beginning a conditional (`alia_substrate_begin_conditional`, with a policy
+  and a site) fills in its traversal (`alia_substrate_conditional`), which
+  the caller holds. Taking a branch (`alia_substrate_take_branch`) passes its
+  index or its key, along with its slot and site, at most once per pass, and
+  begins the branch's block. Ending the conditional
+  (`alia_substrate_end_conditional`) ends that block, or applies the policy
+  to the current branch if a refresh took none. A conditional needs an end,
+  since a chain of conditions only knows that it took nothing when it ends.
+  The policy is passed on every pass rather than stored, since it's only
+  applied while the conditional is traversed.
+  - A conditional takes at most one branch per pass, so the branch is always
+    the last thing in it, and the conditional's end can end the branch too.
+    Everything from taking the branch to the end of the conditional is in the
+    branch's block. (In C++, a variable declared in an `if` condition lives
+    through the `if` statement's `else` part, so a chain's branch already
+    lasted until the chain's end when each branch held a guard of its own.)
+  - *Rejected:* an end for each branch (`alia_substrate_end_case`, from when
+    branches were called cases). It's a call with nothing to decide, and a
+    contract that can be broken (a branch left open, or ended twice). A key
+    scope's keyed blocks each need an end, since a scope visits many keys per
+    pass.
+  - *Rejected:* other verbs for a branch. "Begin" and "enter" suggest an end
+    of the branch's own, and "enter" also means a branch appearing (as in an
+    enter transition), while most passes take the branch that the
+    conditional already holds. "Select" suggests a decision for the same
+    reason. "Visit" (which the calls used for a while) is what owners do
+    with their keys, but "take" is what code does with a branch, and it
+    matches the C++ layer, which takes a chain's branches. A C++ `if` takes a
+    branch every time it runs, so "take" doesn't suggest a change.
+- **Beginning and ending a conditional have inline fast paths.** In the steady
+  state, beginning a conditional is an inline use of its field, and ending it
+  either ends the taken branch's block or does nothing, so
+  `alia_substrate_begin_conditional_inline` and
+  `alia_substrate_end_conditional_inline` handle those situations and call the
+  exported functions otherwise (as the inline uses do; see "Inline uses"). The
+  traversal's layout is public for them. Taking a branch isn't inline, since it
+  begins a block.
   - In the Release benchmarks (1,024 conditionals in a block, in ns per
     conditional), a steady lone `if` costs 10.9 against 10.7 for the old
     anchors, and a steady three-branch chain costs 19.1 against 23.9. Before
     the fast paths and the caller-held traversal (and with the stack's push
     and pop out of line), they cost 29.4 and 38.9, against 12.5 and 29.0.
-  - A case that changes on every pass costs much more than an anchor that's
-    deactivated and reactivated (135 against 18 ns for a lone `if`, and 189
-    against 38 for a chain), since each change goes through the store. That
-    cost is per change, so it only matters for switches that change often.
+  - A branch that changes on every pass costs much more than an anchor
+    that's deactivated and reactivated (135 against 18 ns for a lone `if`,
+    and 189 against 38 for a chain), since each change goes through the
+    store. That cost is per change, so it only matters for conditionals that
+    change often.
   - *Rejected:* keeping the traversal on the context's stack, as key scopes
     do. Pushing and popping it cost 5 to 6 ns while the stack's push and pop
     were out of line, and the stack only added an assertion (in builds with
-    assertions) that nothing inside the switch was left open.
+    assertions) that nothing inside the conditional was left open.
 - **C++ if/else chains don't need `ALIA_END`.** `ALIA_IF` declares the
   chain's guard (`if_chain`) in the init statement of `if (...; false) {}
   else`, so the rest of the chain is that `else`, and the guard lives until
-  the chain ends, ending the switch (and the taken branch's case). Each
+  the chain ends, ending the conditional (and the taken branch's block). Each
   branch is an `else if` whose condition asks the guard whether to take it,
-  and the guard visits the branch's case if so. Each branch counts itself as
-  it's reached. None of the chain's own `if` statements has an `else` of its
-  own, so a following branch binds to the previous one, and `break` and
+  and the guard takes the branch if so. Each branch counts itself as it's
+  reached. None of the chain's own `if` statements has an `else` of its own,
+  so a following branch binds to the previous one, and `break` and
   `continue` still reach an enclosing loop. The chains use `KEEP_ALL`, as the
   untaken branches of `ALIA_IF` always did.
   - The chain follows C++ rules. A condition is only evaluated if the
@@ -1078,41 +1093,48 @@ the widgets sandbox and the pass log overlay.
     `ALIA_ELSE_IF_` or `ALIA_ELSE_` forms.
   - A C++ `switch` statement can probably use its own init statement in the
     same way.
-- **Inline cases are the exception.** With inline blocks (see "Inline
-  blocks"), each case of an index switch can have its own room after the
-  parent's fields, and the anchor points at whichever is current. An inactive
-  inline case stays where it is and never goes to the store, since blocks
+- **Inline branches are the exception.** With inline blocks (see "Inline
+  blocks"), each branch of an index conditional can have its own room after
+  the parent's fields, and the anchor points at whichever is current. An
+  inactive inline branch stays where it is and never goes to the store, since
+  blocks
   can't move (objects in them can be registered by address). One that isn't
   kept is destroyed in place and returns to unborn. So a few conditional
   widgets on a line can live entirely inside the line's block.
-- **Tools show the cases under the switch.** The walk lists the current case
-  and then the inactive ones (from the switch's header) under the switch's
-  field, each labelled as a case with its key, or with its site in an index
-  switch (e.g., `case "settings"` or `case else if (x > 0)`). The branches of
-  a chain used to appear at their own anchors, which were consecutive fields,
-  so they appear in the same place, grouped. A case's path can be the path to
-  the switch's field followed by its key, as proposed for keyed blocks (see
+- **Tools show the branches under the conditional.** The walk lists the
+  current branch and then the inactive ones (from the conditional's header)
+  under the conditional's field, each labelled as a branch with its key, or
+  with its site in an index conditional (e.g., `branch "settings"` or
+  `branch else if (x > 0)`). The branches of a chain used to appear at their
+  own anchors, which were consecutive fields, so they appear in the same
+  place, grouped. A branch's path can be the path to the conditional's field
+  followed by its key, as proposed for keyed blocks (see
   "Whose path does a keyed block hang off?" in
   [ids_and_routing.md](ids_and_routing.md)).
 - **A transition is a general scope with data keys.** It visits the current
   key along with the keys whose exits haven't finished, and it stops visiting
   a key when its exit ends, so its policy then applies. The transition keeps
   the leaving keys and their progress in its own state. It needs a way to run
-  any case's code by key (e.g., `transition(ctx, current, [&](auto key) {
+  any branch's code by key (e.g., `transition(ctx, current, [&](auto key) {
   ... })`), since a chain of conditions only runs the branch that's taken.
 - *Rejected:* an anchor for each branch of a chain, as `ALIA_IF` has now. The
   branches after the one that's taken still have to use their anchors, so the
   chain can't use native `else`, and it needs `ALIA_END`. It also costs an
   anchor for each branch.
-- *Rejected:* keeping a case that a refresh didn't visit in its anchor, so that
-  an `if` that turns false doesn't go through the store. A switch changing its
-  case is a change, so going through the store is within the rule, and a
-  pass in which nothing changes doesn't touch the store either way.
-- *Rejected:* other names. "Branch" means one arm of a conditional to most
-  programmers, "choice" names the decision rather than the structure, and a
-  "selector" is usually a query function (as in CSS). With "switch", tools
-  label each block as a case, which says most plainly which block the pass is
-  in.
+- *Rejected:* keeping a branch that a refresh didn't take in its anchor, so
+  that an `if` that turns false doesn't go through the store. A conditional
+  changing its branch is a change, so going through the store is within the
+  rule, and a pass in which nothing changes doesn't touch the store either
+  way.
+- *Rejected:* other names. "Switch" (with "case" for its arms, as it was
+  first) is also the name of a toggle widget, which the library has, so a
+  tool that labels a field "switch" could be read as one. It also brings
+  "case" along, while the most common conditional is an if/else chain, whose
+  arms are branches. "Variant" fits the representation (an anchor that holds
+  one of several block types), but it means a component variant in UI
+  design. "Choice" names the decision rather than the structure, a
+  "selector" is usually a query function (as in CSS), "fork" suggests that
+  both paths run and "junction" isn't familiar.
 
 ### Merging deactivation log entries
 
@@ -1134,11 +1156,11 @@ parent.
 
 | Structure | Paths | Inactive paths |
 | --------- | ----- | -------------- |
-| if/else chain | one for each branch, at most one active | keep state, lose cached data (an index switch under `KEEP_ALL`; see "Switches") |
+| if/else chain | one for each branch, at most one active | keep state, lose cached data (an index conditional under `KEEP_ALL`; see "Conditionals") |
 | collapsible | like a single `if` block | keep state, lose cached data |
 | binary transition | two, one properly active, the other briefly active during a transition | keep state, lose cached data |
 | n-ary transition | any number, one properly active, one or more others briefly active during a transition | keep state, lose cached data |
-| switch | unknown number, at most one active | keep state, lose cached data (an index or keyed switch under `KEEP_ALL` or `KEEP_MODIFIED`; see "Switches") |
+| switch | unknown number, at most one active | keep state, lose cached data (an index or keyed conditional under `KEEP_ALL` or `KEEP_MODIFIED`; see "Conditionals") |
 | non-virtual list | any number active | can be discarded (`KEEP_NONE`) |
 | virtual list | any number active | lose cached data (e.g., when scrolled offscreen), kept only if their state was modified (`KEEP_MODIFIED`; see "Retention policies" and [virtualization.md](virtualization.md)) |
 

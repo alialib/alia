@@ -315,7 +315,7 @@ block_store_keep(
 }
 
 alia_substrate_block*
-block_store_take(
+block_store_reclaim(
     alia_substrate_system* system, alia_instance_id space, alia_id_view key)
 {
     alia_substrate_block_store& store = system->block_store;
