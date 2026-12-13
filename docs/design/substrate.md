@@ -783,15 +783,19 @@ the widgets sandbox and the pass log overlay.
   - a header for each owner (a scope or a switch) that keeps inactive blocks,
     which lists them and counts the modified ones (see "Modified state").
 
-  A bit in the owner's field says whether it has a header, so neither a pass
-  in which nothing changes nor the destruction of an owner that never kept
-  anything touches the store.
+  A pass in which nothing changes doesn't touch the store. Destroying an
+  owner looks up its header, which is off the hot path.
+  - *Rejected:* a bit in the owner's field that says whether it has a header.
+    It would save that lookup, but a switch would have to mask its anchor's
+    pointer on every hit, and the lookup leaves the frame anyway once cleanup
+    is deferred (see "Add offline cleanup" in [roadmap.md](roadmap.md)).
 - **The store handles every transition.** Keeping a block that its owner
   stopped visiting, bringing it back when it's visited again, sweeping,
   deleting a key and destroying an owner's inactive blocks all go through it.
   Lookups only happen when something changes, once each time, so one map for
   everything keeps the structures that use it simple, and the lookups don't
-  need to be fast.
+  need to be fast. The transitions don't assume when they run, so that they
+  can be deferred until after the frame is presented.
 - **Key spaces and owners are different things.** A key space is about
   identity. It qualifies keys, so that two lists can use the same keys without
   colliding, and keys can move between the scopes that share it. An owner is
@@ -956,9 +960,8 @@ the widgets sandbox and the pass log overlay.
   "Retention policies"). A case that's kept goes to the store, under the
   switch's space and its key (an index is an `i32` key), and it's listed in
   the switch's header. A case that's newly taken comes from the store if it's
-  there, and it's created otherwise. A bit in the anchor (a spare low bit of
-  its pointer) says whether the switch has a header. Deactivating the switch
-  deactivates its current case.
+  there, and it's created otherwise. Deactivating the switch deactivates its
+  current case.
 - **A switch differs from a plain anchor in its contract, not its
   representation.** A plain anchor holds one site's block, so a block of
   another type there is misuse, which identity validation reports. A switch's

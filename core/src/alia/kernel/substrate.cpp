@@ -322,6 +322,8 @@ block_allocate(alia_substrate_system* system, alia_substrate_block_type* type)
         system->allocator.user_data,
         prefix + type->size,
         block_allocation_align(type)));
+    // Fields start out zeroed (see `alia_substrate_use`).
+    std::memset(base, 0, prefix + type->size);
     auto* const block = reinterpret_cast<alia_substrate_block*>(base + prefix);
     if (type->standalone)
     {
@@ -1201,6 +1203,8 @@ use_recording_field(
                 &traversal.scratch,
                 alia_arena_alloc_aligned(
                     &traversal.scratch, arena_size, arena_alignment));
+            // Fields start out zeroed, as they do in real blocks.
+            std::memset(ptr, 0, size);
         }
         discovered = ptr;
     }

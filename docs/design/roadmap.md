@@ -481,7 +481,15 @@ The design is described in [assets.md](assets.md).
     accumulates them (see "Open questions" in [substrate.md](substrate.md)).
     {discuss}
   - Add offline cleanup (clearing and deleting blocks outside traversals,
-    e.g., when idle or in bulk).
+    e.g., when idle or in bulk). A refresh records its decisions as it makes
+    them (a block's inactive bit and its deactivation log entry, which the
+    branch check and display list readers rely on), and queues the work
+    (cleanup calls, freeing, moving blocks into the block store, the modified
+    answer and counts). The shell drains the queue after presenting the
+    frame. Draining it before the next refresh needs no other machinery.
+    Deferring it longer (to idle time, or across frames for a large teardown)
+    needs a visit to withdraw a queued block, as reactivation retracts a log
+    entry.
   - Add external retention (keeping an inactive block alive from outside,
     e.g., for an exit animation). Exit animations may not need it, since the
     component often can't run once its data is gone (see "Open questions" in

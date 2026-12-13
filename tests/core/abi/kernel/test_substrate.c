@@ -282,6 +282,85 @@ test_basic_block(void)
     substrate_fixture_destroy(&t);
 }
 
+// Allocate memory for blocks, filled with a nonzero pattern, so that tests
+// can check that the substrate zeroes it.
+static void*
+dirty_block_alloc(void* user_data, size_t size, size_t alignment)
+{
+    void* p = test_block_alloc(user_data, size, alignment);
+    if (p)
+        memset(p, 0xa5, size);
+    return p;
+}
+
+// Check that none of the `size` bytes at `p` is nonzero.
+static int
+is_zeroed(void const* p, size_t size)
+{
+    uint8_t const* bytes = (uint8_t const*) p;
+    for (size_t i = 0; i != size; ++i)
+    {
+        if (bytes[i] != 0)
+            return 0;
+    }
+    return 1;
+}
+
+static void
+test_new_fields_are_zeroed(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    // Replace the fixture with one whose allocator hands out dirty memory.
+    alia_test_substrate_fixture_destroy(t.fixture);
+    alia_general_allocator allocator = {
+        .alloc = dirty_block_alloc, .free = test_block_free, .user_data = NULL};
+    t.fixture = alia_test_substrate_fixture_create(allocator);
+    TEST_ASSERT(t.fixture != NULL);
+    t.ctx.kernel.substrate = alia_test_substrate_fixture_traversal(t.fixture);
+    alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
+
+    alia_substrate_anchor* root
+        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_block_type_slot slot = {0};
+
+    // Discover the block twice, dirtying its fields each time, so that the
+    // second discovery gets scratch memory that the first one used.
+    for (int pass = 0; pass != 2; ++pass)
+    {
+        alia_test_substrate_fixture_reset_traversal(t.fixture, true);
+        alia_stack_reset(&t.stack);
+        alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
+        alia_substrate_block_type_slot discovery_slot = {0};
+        alia_substrate_begin_block(
+            alia_ctx_kernel(&t.ctx), root, &discovery_slot, NO_SITE);
+        alia_substrate_use_result a = use_bytes(alia_ctx_kernel(&t.ctx), 48u);
+        alia_substrate_use_result b = use_bytes(alia_ctx_kernel(&t.ctx), 16u);
+        TEST_ASSERT(a.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY);
+        TEST_CHECK(is_zeroed(a.ptr, 48u));
+        TEST_CHECK(is_zeroed(b.ptr, 16u));
+        memset(a.ptr, 0xff, 48u);
+        memset(b.ptr, 0xff, 16u);
+        alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
+        slot = discovery_slot;
+    }
+
+    // A block of the discovered type comes from the dirty allocator.
+    alia_test_substrate_fixture_reset_traversal(t.fixture, true);
+    alia_stack_reset(&t.stack);
+    alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
+    alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
+    alia_substrate_use_result a = use_bytes(alia_ctx_kernel(&t.ctx), 48u);
+    alia_substrate_use_result b = use_bytes(alia_ctx_kernel(&t.ctx), 16u);
+    TEST_ASSERT(a.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(is_zeroed(a.ptr, 48u));
+    TEST_CHECK(is_zeroed(b.ptr, 16u));
+    alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
+
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
+}
+
 static void
 test_basic_block_discovery(void)
 {
@@ -3975,6 +4054,7 @@ substrate_tests(void)
 {
     test_basic_block();
     test_basic_block_discovery();
+    test_new_fields_are_zeroed();
     test_substrate_use_anchor();
     test_substrate_destructors();
     test_substrate_deactivate_anchor();

@@ -389,6 +389,9 @@ typedef struct alia_substrate_use_result
 //   discarded at the end of the pass. You only need to initialize it to the
 //   extent that the calling function and the cleanup function require it.
 //
+// A new field's memory is zeroed (in both `INIT` and `DISCOVERY`), so a field
+// whose initial value is all zeros needs no initialization.
+//
 alia_substrate_use_result
 alia_substrate_use(
     alia_kernel_context* ctx,
