@@ -1,6 +1,7 @@
 // This is a test bed for the substrate view, not a post's demo. One entry has
 // conditional blocks nested two deep, so that the view's block lines can be
-// checked, and another has an if/else chain whose branches keep their state.
+// checked, another has an if/else chain whose branches keep their state, and
+// another has a switch whose cases keep theirs.
 // The others have keyed blocks: a list, a list inside a conditional block, two
 // lists that share a key space and a list that keeps the blocks of the items
 // that it stops showing. It isn't meant to be published.
@@ -72,6 +73,39 @@ panel_chain(ui_context ctx)
         ALIA_ELSE
         {
             counted_panel(ctx, "Third panel");
+        }
+    });
+}
+
+// Show one of several panels, chosen by a switch on a number that the user
+// steps through. Each case keeps its panel's count while it isn't shown.
+// Values 2 and 3 share their code through stacked labels, but they're
+// separate cases with counts of their own, and values above 3 share the
+// default case.
+void
+panel_switch(ui_context ctx)
+{
+    auto mode = use_state(ctx, 0);
+    int const m = read_signal_or(mode, 0);
+    column(ctx, [&] {
+        row(ctx, [&] {
+            button(ctx, "Next", mode <<= (m + 1) % 6);
+            text(ctx, format(ctx, "Mode: {}", mode));
+        });
+        ALIA_SWITCH(m)
+        {
+            ALIA_CASE(0):
+                counted_panel(ctx, "Zero");
+                break;
+            ALIA_CASE(1):
+                counted_panel(ctx, "One");
+                break;
+            ALIA_CASE(2):
+            ALIA_CASE(3):
+                counted_panel(ctx, "Two or three");
+                break;
+            ALIA_DEFAULT:
+                counted_panel(ctx, "Something else");
         }
     });
 }
@@ -229,6 +263,10 @@ main(int argc, char** argv)
             {.name = "chain-substrate",
              .component = BLOG_COMPONENT(panel_chain),
              .title = "An if/else chain that keeps its branches",
+             .substrate = true},
+            {.name = "switch-substrate",
+             .component = BLOG_COMPONENT(panel_switch),
+             .title = "A switch that keeps its cases",
              .substrate = true},
             {.name = "keyed-substrate",
              .component = BLOG_COMPONENT(keyed_list),

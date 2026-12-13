@@ -88,7 +88,7 @@ inline constexpr char const* entry_label = "blog entry";
 enum class node_kind
 {
     // control flow: a block that's entered conditionally or for a key, an
-    // anchor that holds no block, a key scope or a conditional
+    // anchor that holds no block, a key scope, a conditional or a switch
     control_flow,
     // a component that marks itself in the substrate
     marked_component,
@@ -193,8 +193,8 @@ struct node
     uint64_t block_bytes = 0;
     // bytes that the node costs in the block store - For a block, this is
     // its entry (if it has one) along with the store bytes of everything
-    // nested in it. For a key scope or a conditional, it's the header that
-    // the store holds for its kept blocks.
+    // nested in it. For a key scope, a conditional or a switch, it's the
+    // header that the store holds for its kept blocks.
     uint64_t store_bytes = 0;
     // number of instance IDs that the block (and its nested blocks) owns
     uint32_t block_ids = 0;
@@ -207,7 +207,7 @@ struct node
     // scope keeps.
     bool visited = true;
     // whether the block is kept (inactive, in the block store) by the key
-    // scope or conditional that owns it
+    // scope, conditional or switch that owns it
     bool kept = false;
     // whether the block held modified state when it was deactivated
     bool modified = false;
@@ -216,8 +216,8 @@ struct node
     // whether the node is a key scope - Its children are the keyed blocks
     // that it owns.
     bool key_scope = false;
-    // whether the node is a conditional - Its children are its current
-    // branch and the branches that it keeps.
+    // whether the node is a conditional or a switch - Its children are its
+    // current branch (or case) and the ones that it keeps.
     bool conditional = false;
 
     // field type name, as the view shows it
@@ -497,14 +497,38 @@ resolve_block(
     alia_substrate_block const* block,
     node& block_node);
 
-// Resolve the blocks held by the field at `field_index` in `block` as
-// children of `field_node`. Return the number of children (with or without
-// blocks) that the most recent pass through the field didn't visit.
+// Format `key`, the key of a switch's case, as the case's name (e.g.,
+// `case 2`, `case "settings"` or `default`). Integers (which include enum
+// values) are shown without their types.
+inline std::string
+format_case_name(alia_id_view key)
+{
+    if (alia_id_view_is_null(key))
+        return "default";
+    char text[64];
+    alia_id_view_format(key, text, sizeof(text));
+    std::string_view formatted = text;
+    for (std::string_view prefix : {"i32 ", "u32 ", "i64 ", "u64 "})
+    {
+        if (formatted.starts_with(prefix))
+        {
+            formatted.remove_prefix(prefix.size());
+            break;
+        }
+    }
+    return "case " + std::string(formatted);
+}
+
+// Resolve the blocks held by the field at `field_index` in `block` (whose
+// kind is `kind`) as children of `field_node`. Return the number of children
+// (with or without blocks) that the most recent pass through the field didn't
+// visit.
 inline uint32_t
 resolve_children(
     alia_substrate_system const* system,
     alia_substrate_block const* block,
     uint32_t field_index,
+    alia_substrate_field_kind kind,
     node& field_node)
 {
     uint32_t not_visited = 0;
@@ -530,7 +554,11 @@ resolve_children(
             n.key = row_key{
                 .block = reinterpret_cast<uintptr_t>(child.block),
                 .field = no_field};
-            if (!alia_id_view_is_null(child.key))
+            if (kind == ALIA_SUBSTRATE_FIELD_SWITCH)
+            {
+                n.name = format_case_name(child.key);
+            }
+            else if (!alia_id_view_is_null(child.key))
             {
                 char key[64];
                 alia_id_view_format(child.key, key, sizeof(key));
@@ -575,22 +603,23 @@ add_nested_totals(node& totals, node const& n)
     }
 }
 
-// Does `n` hold blocks without being one (i.e., is it a key scope or a
-// conditional)?
+// Does `n` hold blocks without being one (i.e., is it a key scope, a
+// conditional or a switch)?
 inline bool
 holds_blocks(node const& n)
 {
     return n.key_scope || n.conditional;
 }
 
-// Format how many of the blocks of a key scope or a conditional (`field`)
-// are kept, and how many of those are modified, as a suffix of its value.
+// Format how many of the blocks of a key scope, a conditional or a switch
+// (`field`) are inactive (i.e., kept), and how many of those are modified, as
+// a suffix of its value.
 inline std::string
-format_kept_count(alia_substrate_field_info const& field)
+format_inactive_count(alia_substrate_field_info const& field)
 {
     std::string result;
     if (field.kept_count != 0)
-        result += ", " + std::to_string(field.kept_count) + " kept";
+        result += ", " + std::to_string(field.kept_count) + " inactive";
     if (field.modified_count != 0)
         result += ", " + std::to_string(field.modified_count) + " modified";
     return result;
@@ -607,18 +636,20 @@ format_key_scope(alia_substrate_field_info const& field, uint32_t not_visited)
     std::string result = std::to_string(keys) + (keys == 1 ? " key" : " keys");
     if (not_visited != 0)
         result += ", " + std::to_string(not_visited) + " not visited";
-    result += format_kept_count(field);
+    result += format_inactive_count(field);
     if (!alia_instance_id_equal(field.space, field.id))
         result += ", space #" + std::to_string(field.space.value);
     return result;
 }
 
-// Format the value of a conditional (`field`).
+// Format the value of a conditional or a switch (`field`). `verb` says what
+// happens to its current branch or case ("taken" or "entered").
 inline std::string
-format_conditional(alia_substrate_field_info const& field)
+format_conditional(alia_substrate_field_info const& field, char const* verb)
 {
-    bool const taken = field.child_count != field.kept_count;
-    return (taken ? "1 taken" : "none taken") + format_kept_count(field);
+    bool const current = field.child_count != field.kept_count;
+    return (current ? "1 " : "none ") + std::string(verb)
+         + format_inactive_count(field);
 }
 
 // Resolve the fields of `block` as children of `block_node`, and total the
@@ -704,7 +735,7 @@ resolve_block(
         }
         uint32_t not_visited = 0;
         if (field.child_count != 0)
-            not_visited = resolve_children(system, block, i, n);
+            not_visited = resolve_children(system, block, i, field.kind, n);
         // Kept blocks are never visited, so they aren't counted as blocks
         // that the most recent pass didn't visit.
         not_visited -= field.kept_count;
@@ -756,7 +787,19 @@ resolve_block(
             n.conditional = true;
             n.name = "branches";
             n.style = value_style::plain;
-            n.value = format_conditional(field);
+            n.value = format_conditional(field, "taken");
+            n.store_bytes = field.header_size;
+        }
+        // A switch is shown like a conditional, but under its own label
+        // (e.g., `switch (mode)`), since its cases are labeled by their keys.
+        else if (field.kind == ALIA_SUBSTRATE_FIELD_SWITCH)
+        {
+            n.kind = node_kind::control_flow;
+            n.conditional = true;
+            if (n.name.empty())
+                n.name = "switch";
+            n.style = value_style::plain;
+            n.value = format_conditional(field, "entered");
             n.store_bytes = field.header_size;
         }
         open.back()->children.push_back(std::move(n));
@@ -865,6 +908,12 @@ present(node& n)
             r.prefix = name;
             r.label.clear();
         }
+        // A case's keyword is muted too, so that its value stands out.
+        else if (name.starts_with("case "))
+        {
+            r.prefix = "case ";
+            r.label = name.substr(5);
+        }
     }
     r.role = n.role;
     r.style = n.style;
@@ -890,13 +939,11 @@ present(node& n)
             {.bytes = n.block_bytes,
              .store_bytes = n.store_bytes,
              .ids = n.block_ids});
-        // A kept block is inactive and never visited, so being kept says
-        // both.
-        if (n.kept)
-            r.value += ", kept";
-        else if (!n.visited)
+        // A kept block is inactive and never visited, so being inactive says
+        // both for it.
+        if (!n.visited && !n.kept)
             r.value += ", not visited";
-        if (n.inactive && !n.kept)
+        if (n.inactive)
             r.value += ", inactive";
         if (n.modified)
             r.value += ", modified";

@@ -223,7 +223,9 @@ struct substrate_harness
         alia::substrate_system_init(
             system,
             alia_general_allocator{
-                .alloc = block_alloc, .free = block_free, .user_data = nullptr},
+                .alloc = block_alloc,
+                .free = block_free,
+                .user_data = nullptr},
             &instance_ids);
 
         alia_bump_allocator_bind(
@@ -375,7 +377,9 @@ struct object
 
 bool
 object_cleanup(
-    alia_substrate_system* system, void* field, alia_substrate_cleanup_mode mode)
+    alia_substrate_system* system,
+    void* field,
+    alia_substrate_cleanup_mode mode)
 {
     (void) system;
     auto* o = static_cast<object*>(field);
@@ -509,8 +513,8 @@ struct tree_scenario
     {
         if (varied)
         {
-            varied_types.reset(new padded_field_type
-                                   [section_count * plain_fields_per_item]);
+            varied_types.reset(
+                new padded_field_type[section_count * plain_fields_per_item]);
             for (int s = 0; s != section_count; ++s)
             {
                 for (int k = 0; k != plain_fields_per_item; ++k)
@@ -674,25 +678,37 @@ struct keyed_scenario
     }
 };
 
+// ways of writing the conditionals of a `branch_scenario`
+enum class branch_style
+{
+    // an anchor for each branch, deactivating the branches that aren't taken
+    // (as `ALIA_IF` used to)
+    anchors,
+    // a substrate conditional, keeping the branches that aren't taken (as
+    // `ALIA_IF` does now)
+    conditional,
+    // a substrate switch, keyed by the branch's index (as `ALIA_SWITCH` is
+    // keyed by its case values)
+    switch_case,
+    // a key scope that visits the branch's index as its only key (which is
+    // only measured while the choice stays the same, since a key scope only
+    // lets go of a key when it's swept)
+    key_scope
+};
+
 // `branch_scenario` is a block of conditionals. Each one has
 // `branch_count` branches, whose blocks hold an int, and it takes one of
 // them, or none if it's a lone `if`. The conditionals are written in one of
-// two ways:
-//
-// - with an anchor for each branch, deactivating the branches that aren't
-//   taken (as `ALIA_IF` used to)
-// - with a substrate conditional, keeping the branches that aren't taken (as
-//   `ALIA_IF` does now)
-//
-// Each conditional's choice either stays the same or changes on every pass.
-// The use counter counts conditionals, so times are per conditional.
+// the styles above. Each conditional's choice either stays the same or
+// changes on every pass. The use counter counts conditionals, so times are
+// per conditional.
 struct branch_scenario
 {
     static constexpr int conditional_count = 1024;
     static constexpr int max_branches = 3;
 
     int branch_count;
-    bool use_conditional;
+    branch_style style;
     bool flip;
 
     alia_substrate_block_type_slot block_slot{};
@@ -704,10 +720,8 @@ struct branch_scenario
     use_counter counter;
     uint64_t sink = 0;
 
-    branch_scenario(int branch_count, bool use_conditional, bool flip)
-        : branch_count(branch_count),
-          use_conditional(use_conditional),
-          flip(flip)
+    branch_scenario(int branch_count, branch_style style, bool flip)
+        : branch_count(branch_count), style(style), flip(flip)
     {
     }
 
@@ -775,6 +789,49 @@ struct branch_scenario
     }
 
     void
+    with_switch(alia_kernel_context* ctx, int i)
+    {
+        int const t = taken(i);
+        alia_substrate_switch sw;
+        alia_substrate_begin_switch_inline(
+            ctx, &sw, ALIA_SUBSTRATE_KEEP_ALL, ALIA_SITE("switch"));
+        if (t >= 0)
+        {
+            alia_substrate_enter_case(
+                ctx,
+                &sw,
+                alia_id_view_make_i64(t),
+                &branch_slots[t],
+                ALIA_SITE("case"));
+            branch_content(ctx);
+        }
+        alia_substrate_end_switch_inline(ctx, &sw);
+    }
+
+    void
+    with_key_scope(alia_kernel_context* ctx, int i)
+    {
+        int const t = taken(i);
+        alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
+            ctx,
+            ALIA_INSTANCE_ID_NONE,
+            ALIA_SUBSTRATE_KEEP_ALL,
+            ALIA_SITE("scope"));
+        if (t >= 0)
+        {
+            alia_substrate_begin_keyed_block(
+                ctx,
+                scope,
+                alia_id_view_make_i64(t),
+                &branch_slots[t],
+                ALIA_SITE("keyed"));
+            branch_content(ctx);
+            alia_substrate_end_keyed_block(ctx);
+        }
+        alia_substrate_end_key_scope(ctx, scope);
+    }
+
+    void
     operator()(alia_kernel_context* ctx)
     {
         ++pass;
@@ -785,10 +842,21 @@ struct branch_scenario
         for (int i = 0; i != conditional_count; ++i)
         {
             ++counter.uses;
-            if (use_conditional)
-                with_conditional(ctx, i);
-            else
-                with_anchors(ctx, i);
+            switch (style)
+            {
+                case branch_style::anchors:
+                    with_anchors(ctx, i);
+                    break;
+                case branch_style::conditional:
+                    with_conditional(ctx, i);
+                    break;
+                case branch_style::switch_case:
+                    with_switch(ctx, i);
+                    break;
+                case branch_style::key_scope:
+                    with_key_scope(ctx, i);
+                    break;
+            }
         }
         alia_substrate_end_block(ctx);
     }
@@ -908,7 +976,6 @@ run_benchmarks(int argc, char** argv)
     ankerl::nanobench::Bench bench = make_bench();
     bench.title("substrate").relative(false);
 
-
     {
         tree_scenario scenario(false);
         bench_steady_state(bench, "tree/uniform", scenario);
@@ -932,29 +999,32 @@ run_benchmarks(int argc, char** argv)
     bench_init_destroy(bench);
     bench_discovery(bench);
     {
-        // lone `if`s and three-branch chains, with each of the two ways of
-        // writing them, keeping or changing their choices
+        // lone `if`s and three-branch chains, written in each style,
+        // keeping or changing their choices
         struct branch_case
         {
             char const* name;
             int branch_count;
-            bool use_conditional;
+            branch_style style;
             bool flip;
         };
+        using enum branch_style;
         branch_case const cases[] = {
-            {"if/anchors", 1, false, false},
-            {"if/conditional", 1, true, false},
-            {"if/anchors/flip", 1, false, true},
-            {"if/conditional/flip", 1, true, true},
-            {"chain/anchors", 3, false, false},
-            {"chain/conditional", 3, true, false},
-            {"chain/anchors/flip", 3, false, true},
-            {"chain/conditional/flip", 3, true, true},
+            {"if/anchors", 1, anchors, false},
+            {"if/conditional", 1, conditional, false},
+            {"if/anchors/flip", 1, anchors, true},
+            {"if/conditional/flip", 1, conditional, true},
+            {"chain/anchors", 3, anchors, false},
+            {"chain/conditional", 3, conditional, false},
+            {"chain/anchors/flip", 3, anchors, true},
+            {"chain/conditional/flip", 3, conditional, true},
+            {"chain/switch", 3, switch_case, false},
+            {"chain/switch/flip", 3, switch_case, true},
+            {"chain/key-scope", 3, key_scope, false},
         };
         for (branch_case const& c : cases)
         {
-            branch_scenario scenario(
-                c.branch_count, c.use_conditional, c.flip);
+            branch_scenario scenario(c.branch_count, c.style, c.flip);
             bench_steady_state(bench, c.name, scenario);
         }
     }

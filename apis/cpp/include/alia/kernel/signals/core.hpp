@@ -792,6 +792,25 @@ condition_is_strictly_false(Signal const& x)
     return signal_is_false(x);
 }
 
+// The following overloads let signals serve as the values of `ALIA_SWITCH`.
+// A signal without a value enters no case, not even the default. (The generic
+// forms are in `alia/impl/kernel/substrate.hpp`, and these are more
+// constrained, so they win overload resolution.)
+
+template<view_signal Signal>
+bool
+condition_has_value(Signal const& x)
+{
+    return signal_has_value(x);
+}
+
+template<view_signal Signal>
+Signal::value_type const&
+read_condition(Signal const& x)
+{
+    return read_signal(x);
+}
+
 // When a value is written to a signal, the signal is allowed to throw a
 // validation_error if the value isn't acceptable.
 struct validation_error : std::runtime_error

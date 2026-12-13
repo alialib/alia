@@ -304,6 +304,19 @@ with `ALIA_SUBSTRATE_DEACTIVATE`.)
 **destruction** - the release of a block and everything in it - Objects are
 called with `ALIA_SUBSTRATE_DESTROY`.
 
+**retention policy** - what the owner of a block (a key scope, a conditional or
+a switch) does with the block when it stops using it (i.e., when a refresh
+doesn't visit its key, take its branch or enter its case) - The owner keeps none
+of these blocks, only the modified ones or all of them (`KEEP_NONE`,
+`KEEP_MODIFIED` or `KEEP_ALL`), and it destroys the rest. Deactivation doesn't
+apply the policy. See "Retention policies" in [substrate.md](substrate.md).
+
+**kept** - inactive and held in the block store by the owner that stopped using
+it, under its retention policy, so that it can come back with its state - A
+block is kept when its owner stops using it, not when it's deactivated. A block
+whose parent is deactivated is inactive too, but it stays where it is, and
+nothing keeps it. Tools show kept blocks as inactive.
+
 Data that components can access is either ephemeral or retained:
 
 - **ephemeral** - limited to a single pass (i.e., it lives for less than a

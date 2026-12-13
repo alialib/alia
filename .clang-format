@@ -150,6 +150,12 @@ MacroBlockEnd: ''
 Macros:
   - ALIA_ELSE=else
   - alia_else=else
+  - ALIA_SWITCH(x)=switch(x)
+  - alia_switch(x)=switch(x)
+  - ALIA_CASE(c)=case c
+  - alia_case(c)=case c
+  - ALIA_DEFAULT=default
+  - alia_default=default
 MaxEmptyLinesToKeep: 1
 NamespaceIndentation: None
 ObjCBinPackProtocolList: Auto
@@ -224,11 +230,6 @@ SpacesInParensOptions:
   Other: false
 SpacesInSquareBrackets: false
 Standard: Latest
-StatementMacros:
-  - ALIA_CASE
-  - ALIA_DEFAULT
-  - alia_case
-  - alia_default
 TabWidth: 8
 UseTab: Never
 VerilogBreakBetweenInstancePorts: true

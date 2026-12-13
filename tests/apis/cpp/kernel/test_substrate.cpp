@@ -752,6 +752,133 @@ TEST_CASE("alia_if takes a condition on a state signal")
     t.cleanup_root_block();
 }
 
+TEST_CASE("alia_switch keeps the state of each case")
+{
+    substrate_fixture t;
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
+
+    // Each visit is recorded as `100 * tag` plus the number of times that
+    // its field has been visited.
+    std::vector<int> visits;
+    auto visit = [&](ui_context ctx, int tag) {
+        auto count = use_memory<int>(ctx);
+        ++*count;
+        visits.push_back(100 * tag + *count);
+    };
+
+    int n = 0;
+    auto content = [&](ui_context ctx) {
+        visits.clear();
+        alia_switch(n)
+        {
+            alia_case(0):
+                visit(ctx, 0);
+                break;
+            alia_case(1):
+                visit(ctx, 1);
+            alia_case(2):
+            alia_case(3):
+                visit(ctx, 2);
+                break;
+            alia_default:
+                visit(ctx, 9);
+        }
+    };
+
+    traverse_until_complete(t, root_slot, content);
+    CHECK(visits == std::vector<int>{1});
+    traverse_until_complete(t, root_slot, content);
+    CHECK(visits == std::vector<int>{2});
+
+    // Falling through from case 1 stays in case 1, so the code after the
+    // next labels has state of its own there.
+    n = 1;
+    traverse_until_complete(t, root_slot, content);
+    CHECK(visits == std::vector<int>{101, 201});
+
+    // Stacked labels are separate cases, each with its own state.
+    n = 2;
+    traverse_until_complete(t, root_slot, content);
+    CHECK(visits == std::vector<int>{201});
+    n = 3;
+    traverse_until_complete(t, root_slot, content);
+    CHECK(visits == std::vector<int>{201});
+
+    // Every case keeps its state while it isn't entered.
+    n = 1;
+    traverse_until_complete(t, root_slot, content);
+    CHECK(visits == std::vector<int>{102, 202});
+    n = 2;
+    traverse_until_complete(t, root_slot, content);
+    CHECK(visits == std::vector<int>{202});
+    n = 0;
+    traverse_until_complete(t, root_slot, content);
+    CHECK(visits == std::vector<int>{3});
+
+    // Every value without a label of its own goes to the one default case.
+    n = 7;
+    traverse_until_complete(t, root_slot, content);
+    CHECK(visits == std::vector<int>{901});
+    n = 8;
+    traverse_until_complete(t, root_slot, content);
+    CHECK(visits == std::vector<int>{902});
+
+    t.cleanup_root_block();
+}
+
+namespace {
+
+enum class switch_mode
+{
+    view,
+    edit,
+    create
+};
+
+} // namespace
+
+TEST_CASE("alia_switch takes enum values and signals")
+{
+    substrate_fixture t;
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
+
+    int visited = -1;
+
+    // Run a switch on `mode`, which is empty when `mode` has no value.
+    auto run = [&](std::optional<switch_mode> mode) {
+        visited = -1;
+        traverse_until_complete(t, root_slot, [&](ui_context ctx) {
+            auto mode_signal = mask(
+                value(mode.value_or(switch_mode::view)), mode.has_value());
+            alia_switch(mode_signal)
+            {
+                alia_case(switch_mode::view):
+                    visited = 0;
+                    break;
+                alia_case(switch_mode::edit):
+                    visited = 1;
+                    break;
+                alia_default:
+                    visited = 2;
+            }
+        });
+    };
+
+    run(switch_mode::view);
+    CHECK(visited == 0);
+    run(switch_mode::edit);
+    CHECK(visited == 1);
+    run(switch_mode::create);
+    CHECK(visited == 2);
+    // A signal without a value enters no case, not even the default.
+    run(std::nullopt);
+    CHECK(visited == -1);
+    run(switch_mode::edit);
+    CHECK(visited == 1);
+
+    t.cleanup_root_block();
+}
+
 namespace {
 
 struct named_thing

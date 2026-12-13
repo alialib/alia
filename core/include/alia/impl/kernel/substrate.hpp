@@ -70,6 +70,25 @@ condition_is_strictly_false(T&& x)
     return x ? false : true;
 }
 
+// `condition_has_value(x)` and `read_condition(x)` get the value that
+// `ALIA_SWITCH` switches on. A plain value always has a value. (The C++
+// signals overload them in `alia/kernel/signals/core.hpp`, so that a signal
+// without a value enters no case.)
+
+template<class T>
+bool
+condition_has_value(T const&)
+{
+    return true;
+}
+
+template<class T>
+T const&
+read_condition(T const& x)
+{
+    return x;
+}
+
 // MSVC likes to warn about shadowed local variables and function parameters,
 // but there's really no way to implement these macros without potentially
 // shadowing things (e.g., the `if_chain` of a nested `ALIA_IF`), so we need
@@ -241,6 +260,158 @@ class if_chain
 #define alia_if(condition) ALIA_IF (condition)
 #define alia_else_if(condition) ALIA_ELSE_IF (condition)
 #define alia_else ALIA_ELSE
+#endif
+
+// Get the key of the case whose label's value is `value` (an integer or an
+// enum value). Labels in one switch have distinct values, so any encoding
+// that keeps them distinct works.
+template<class T>
+alia_id_view
+switch_case_key(T value)
+{
+    if constexpr (std::is_enum_v<T>)
+    {
+        return switch_case_key(static_cast<std::underlying_type_t<T>>(value));
+    }
+    else
+    {
+        static_assert(
+            std::is_integral_v<T>,
+            "ALIA_CASE values must be integers or enum values.");
+        if constexpr (std::is_signed_v<T>)
+            return alia_id_view_make_i64(static_cast<int64_t>(value));
+        else
+            return alia_id_view_make_u64(static_cast<uint64_t>(value));
+    }
+}
+
+// `switch_guard` is the switch of an `ALIA_SWITCH`. The macro declares it in
+// the init statement of an `if` that encloses the C++ `switch`, so it ends
+// the switch (and with it, the entered case's block) when the `switch` ends.
+class switch_guard
+{
+ public:
+    switch_guard(ui_context ctx, alia_substrate_site const& site)
+        : ctx_(alia_ctx_kernel(ctx))
+    {
+        alia_substrate_begin_switch_inline(
+            ctx_, &switch_, ALIA_SUBSTRATE_KEEP_ALL, site);
+    }
+
+    ~switch_guard()
+    {
+        alia_substrate_end_switch_inline(ctx_, &switch_);
+    }
+
+    switch_guard(switch_guard const&) = delete;
+    switch_guard&
+    operator=(switch_guard const&) = delete;
+
+    // Reach a case label whose key is `key` (null for `ALIA_DEFAULT`), and
+    // enter its case, unless control fell through to it from another label.
+    // In that case, the code that follows stays in the case of the label
+    // that control entered at.
+    void
+    reach_case(
+        alia_id_view key,
+        alia_substrate_block_type_slot* slot,
+        alia_substrate_site const& site)
+    {
+        if (!switch_.case_entered)
+            alia_substrate_enter_case(ctx_, &switch_, key, slot, site);
+    }
+
+ private:
+    alia_kernel_context* ctx_;
+    alia_substrate_switch switch_;
+};
+
+// The following macros make C++ switch statements whose cases are the cases
+// of a substrate switch (see "Switches" in `docs/design/substrate.md`). Their
+// case values are the cases' keys, so they must be integers or enum values,
+// as in C++. They're used like their C++ equivalents, with a colon after each
+// label, and they need no macro to end them:
+//
+//     ALIA_SWITCH(mode)
+//     {
+//         ALIA_CASE(mode::view):
+//             ...
+//             break;
+//         ALIA_CASE(mode::edit):
+//         ALIA_CASE(mode::create):
+//             ...
+//             break;
+//         ALIA_DEFAULT:
+//             ...
+//     }
+//
+// A case is the label that control enters at. A label that's reached by
+// falling through from another doesn't enter its case, so the code after it
+// stays in the entry label's case (and stacked labels work as they do in
+// C++). The cases that a refresh doesn't enter keep their state, inactive,
+// until the switch is destroyed. A signal without a value enters no case, not
+// even the default.
+//
+// `ALIA_SWITCH` declares the switch's `switch_guard` in the init statement of
+// an `if` whose body is empty, followed by an `else if` that enters no case if
+// the value is missing, so the C++ `switch` is the final `else`, and the
+// guard lives until it ends. Each label is a C++ case label followed by a
+// call that reaches it. The call is followed by a `goto` to a label that the
+// macro leaves unfinished, so the colon that follows the macro finishes it,
+// and the label's code reads as it would in C++.
+//
+// `ALIA_SWITCH_` takes the context as its first argument, and `ALIA_SWITCH`
+// assumes that it's a variable named `ctx`. The other macros don't need it.
+
+#define ALIA_SWITCH_(ctx, x)                                                  \
+    ALIA_DISABLE_MACRO_WARNINGS                                               \
+    if (::alia::switch_guard _alia_switch(                                    \
+            (ctx), ALIA_SITE("switch (" #x ")"));                             \
+        false)                                                                \
+    {                                                                         \
+    }                                                                         \
+    else if (                                                                 \
+        auto const& _alia_switch_value = (x);                                 \
+        !::alia::condition_has_value(_alia_switch_value))                     \
+    {                                                                         \
+    }                                                                         \
+    else                                                                      \
+        switch (::alia::read_condition(_alia_switch_value))                   \
+        ALIA_REENABLE_MACRO_WARNINGS
+
+#define ALIA_SWITCH(x) ALIA_SWITCH_(ctx, x)
+
+#define ALIA_CASE_WITH_LABEL_(c, label)                                       \
+    case c:                                                                   \
+        _alia_switch.reach_case(                                              \
+            ::alia::switch_case_key(c),                                       \
+            ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(       \
+                alia_case_block_type_memo_tag_)>(),                           \
+            ALIA_SITE("case " #c));                                           \
+        goto label;                                                           \
+        label
+
+#define ALIA_CASE(c)                                                          \
+    ALIA_CASE_WITH_LABEL_(c, ALIA_UNIQUE_ID(_alia_case_label_))
+
+#define ALIA_DEFAULT_WITH_LABEL_(label)                                       \
+    default:                                                                  \
+        _alia_switch.reach_case(                                              \
+            alia_id_view_null(),                                              \
+            ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(       \
+                alia_case_block_type_memo_tag_)>(),                           \
+            ALIA_SITE("default"));                                            \
+        goto label;                                                           \
+        label
+
+#define ALIA_DEFAULT                                                          \
+    ALIA_DEFAULT_WITH_LABEL_(ALIA_UNIQUE_ID(_alia_case_label_))
+
+#ifndef ALIA_STRICT_MACROS
+#define alia_switch_(ctx, x) ALIA_SWITCH_(ctx, x)
+#define alia_switch(x) ALIA_SWITCH(x)
+#define alia_case(c) ALIA_CASE(c)
+#define alia_default ALIA_DEFAULT
 #endif
 
 // Run `content` inside a key scope that visits keys of `space`, or of a

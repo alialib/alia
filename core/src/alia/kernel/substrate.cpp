@@ -575,6 +575,86 @@ conditional_cleanup(
     return modified;
 }
 
+// Get the key of the current case of the switch whose record is `record`.
+alia_captured_id const*
+switch_key(alia_substrate_switch_record const* record)
+{
+    return record->external_key ? record->external_key : &record->key;
+}
+
+// Capture `key` as the key of the current case in `record`, which must have
+// none. A key that doesn't fit in the record gets an allocation of its own.
+void
+capture_switch_key(
+    alia_substrate_system* system,
+    alia_substrate_switch_record* record,
+    alia_id_view key)
+{
+    ALIA_ASSERT(!record->external_key);
+    alia_struct_spec const spec = alia_captured_id_spec(key);
+    if (spec.size <= sizeof(alia_captured_id)
+        && spec.align <= alignof(alia_captured_id))
+    {
+        alia_captured_id_capture_into(
+            key, &record->key, sizeof(alia_captured_id));
+    }
+    else
+    {
+        alia_general_allocator const& allocator = system->allocator;
+        void* mem
+            = allocator.alloc(allocator.user_data, spec.size, spec.align);
+        ALIA_ASSERT(mem);
+        alia_captured_id_capture_into(key, mem, spec.size);
+        record->external_key = static_cast<alia_captured_id*>(mem);
+    }
+}
+
+// Release the key of the current case in `record`, leaving it null.
+void
+release_switch_key(
+    alia_substrate_system* system, alia_substrate_switch_record* record)
+{
+    if (alia_captured_id* external = record->external_key)
+    {
+        alia_struct_spec const spec = alia_captured_id_spec(external->view);
+        alia_captured_id_release(external);
+        alia_general_allocator const& allocator = system->allocator;
+        allocator.free(allocator.user_data, external, spec.size, spec.align);
+        record->external_key = nullptr;
+    }
+    else
+    {
+        alia_captured_id_release(&record->key);
+        record->key = alia_captured_id_null();
+    }
+}
+
+// A switch's record holds the current case and its key, and its address
+// identifies the switch as an owner in the block store, where the cases that
+// it keeps are.
+bool
+switch_cleanup(
+    alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
+{
+    auto* record = static_cast<alia_substrate_switch_record*>(ptr);
+    bool modified = anchor_cleanup(system, &record->anchor, mode);
+    switch (mode)
+    {
+        case ALIA_SUBSTRATE_CLEAR_CACHE:
+            // The cases that the switch keeps are inactive, so deactivation
+            // already cleared their caches.
+            break;
+        case ALIA_SUBSTRATE_DEACTIVATE:
+            modified |= alia::block_store_owner_is_modified(system, ptr);
+            break;
+        case ALIA_SUBSTRATE_DESTROY:
+            alia::block_store_destroy_owner(system, ptr);
+            release_switch_key(system, record);
+            break;
+    }
+    return modified;
+}
+
 bool
 key_scope_cleanup(
     alia_substrate_system* system,
@@ -917,6 +997,23 @@ report_block_misuse(
         .subsystem = "substrate",
         .msg = message};
     alia_panic_now(&info);
+}
+
+// Panic because a conditional took a second branch or a switch entered a
+// second case (at `site`) in one pass. `problem` says which, and `block` is
+// the block of the first one, which is still open.
+[[noreturn]] void
+report_second_choice(
+    alia_substrate_block_traversal_state const& block,
+    char const* problem,
+    alia_substrate_site const& site)
+{
+    char formatted_site[256];
+    format_site(formatted_site, sizeof(formatted_site), site);
+    char message[384];
+    std::snprintf(
+        message, sizeof(message), "%s, at %s", problem, formatted_site);
+    report_block_misuse(block, message);
 }
 
 #endif
@@ -1945,7 +2042,10 @@ field_child_count(
     alia_substrate_field_type const* type,
     void const* value)
 {
-    if (type == &alia_substrate_conditional_field_type)
+    // A switch's record begins with the anchor of its current case, like a
+    // conditional's.
+    if (type == &alia_substrate_conditional_field_type
+        || type == &alia_substrate_switch_field_type)
     {
         alia_substrate_store_owner const* header
             = alia::block_store_find_owner(system, value);
@@ -1982,6 +2082,8 @@ field_kind(alia_substrate_field_type const* type)
         return ALIA_SUBSTRATE_FIELD_KEY_SCOPE;
     if (type == &alia_substrate_conditional_field_type)
         return ALIA_SUBSTRATE_FIELD_CONDITIONAL;
+    if (type == &alia_substrate_switch_field_type)
+        return ALIA_SUBSTRATE_FIELD_SWITCH;
     return ALIA_SUBSTRATE_FIELD_DATA;
 }
 
@@ -1996,6 +2098,25 @@ branch_key(uint32_t type_index)
     return alia_id_view_make_u32(type_index);
 }
 
+// Apply `policy` to `block`, which its owner stopped using (as a branch or a
+// case), and return whether to keep it. A block that's kept is deactivated.
+bool
+apply_retention(
+    alia_substrate_system* system, uint8_t policy, alia_substrate_block* block)
+{
+    switch (alia_substrate_retention_policy(policy))
+    {
+        case ALIA_SUBSTRATE_KEEP_NONE:
+            return false;
+        case ALIA_SUBSTRATE_KEEP_MODIFIED:
+            return block_deactivate(system, block);
+        case ALIA_SUBSTRATE_KEEP_ALL:
+            block_deactivate(system, block);
+            return true;
+    }
+    return false;
+}
+
 // Apply the policy of `cond` to its current branch, which it stopped taking,
 // and empty its anchor.
 void
@@ -2003,20 +2124,7 @@ retire_branch(alia_substrate_system* system, alia_substrate_conditional& cond)
 {
     alia_substrate_block* block = cond.anchor->block;
     cond.anchor->block = nullptr;
-    bool keep = false;
-    switch (alia_substrate_retention_policy(cond.policy))
-    {
-        case ALIA_SUBSTRATE_KEEP_NONE:
-            break;
-        case ALIA_SUBSTRATE_KEEP_MODIFIED:
-            keep = block_deactivate(system, block);
-            break;
-        case ALIA_SUBSTRATE_KEEP_ALL:
-            block_deactivate(system, block);
-            keep = true;
-            break;
-    }
-    if (keep)
+    if (apply_retention(system, cond.policy, block))
     {
         alia::block_store_keep(
             system,
@@ -2029,6 +2137,28 @@ retire_branch(alia_substrate_system* system, alia_substrate_conditional& cond)
     {
         block_destroy(system, block);
     }
+}
+
+// SWITCHES
+
+// Apply the policy of `sw` to its current case, which it stopped entering, and
+// empty its record.
+void
+retire_case(alia_substrate_system* system, alia_substrate_switch& sw)
+{
+    alia_substrate_switch_record* record = sw.record;
+    alia_substrate_block* block = record->anchor.block;
+    record->anchor.block = nullptr;
+    if (apply_retention(system, sw.policy, block))
+    {
+        alia::block_store_keep(
+            system, record, sw.id, switch_key(record)->view, block);
+    }
+    else
+    {
+        block_destroy(system, block);
+    }
+    release_switch_key(system, record);
 }
 
 #if ALIA_DEVELOPMENT
@@ -2070,6 +2200,17 @@ alia_substrate_field_type const alia_substrate_conditional_field_type = {
     .doc
     = "holds a conditional's current branch and the branches that it "
       "keeps"};
+
+alia_substrate_field_type const alia_substrate_switch_field_type = {
+    .alignment = alignof(alia_substrate_switch_record),
+    .size = sizeof(alia_substrate_switch_record),
+    .cleanup = switch_cleanup,
+    .name = "alia_substrate_switch",
+    .describe = nullptr,
+    .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
+    .doc
+    = "holds a switch's current case and its key, along with the cases "
+      "that it keeps"};
 
 namespace alia {
 
@@ -2687,7 +2828,17 @@ alia_substrate_take_branch(
     ALIA_ASSERT(ctx && cond && slot);
     alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
     // A conditional takes at most one branch per pass.
+#if ALIA_DEVELOPMENT
+    if (cond->branch_taken)
+    {
+        report_second_choice(
+            traversal.block,
+            "A conditional took a second branch in one pass",
+            site);
+    }
+#else
     ALIA_ASSERT(!cond->branch_taken);
+#endif
     cond->branch_taken = true;
     uint32_t const type_index = load_slot(slot);
 #if ALIA_DEVELOPMENT
@@ -2722,6 +2873,116 @@ alia_substrate_take_branch(
         }
     }
     begin_block(ctx, cond->anchor, slot, nullptr, site);
+}
+
+void
+alia_substrate_begin_switch(
+    alia_kernel_context* ctx,
+    alia_substrate_switch* sw,
+    alia_substrate_retention_policy policy,
+    alia_substrate_site site)
+{
+    ALIA_ASSERT(ctx && sw);
+    alia_substrate_use_result r = use_field(
+        *alia_ctx_substrate(ctx),
+        &alia_substrate_switch_field_type,
+        sizeof(alia_substrate_switch_record),
+        site);
+    auto* record = static_cast<alia_substrate_switch_record*>(r.ptr);
+    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    {
+        new (record) alia_substrate_switch_record{
+            .anchor = {.block = nullptr},
+            .external_key = nullptr,
+            .key = alia_captured_id_null()};
+    }
+    *sw = alia_substrate_switch{
+        .record = record,
+        .id = r.id,
+        .policy = uint8_t(policy),
+        .case_entered = false};
+}
+
+void
+alia_substrate_end_switch(alia_kernel_context* ctx, alia_substrate_switch* sw)
+{
+    ALIA_ASSERT(ctx && sw);
+    if (sw->case_entered)
+    {
+        alia_substrate_end_block(ctx);
+    }
+    else if (sw->record->anchor.block)
+    {
+        alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
+        if (alia_is_refresh_pass(ctx))
+        {
+            retire_case(traversal.system, *sw);
+        }
+        else
+        {
+#if ALIA_DEVELOPMENT
+            report_block_misuse(
+                traversal.block,
+                "A switch skipped the case that the last refresh entered");
+#endif
+        }
+    }
+}
+
+void
+alia_substrate_enter_case(
+    alia_kernel_context* ctx,
+    alia_substrate_switch* sw,
+    alia_id_view key,
+    alia_substrate_block_type_slot* slot,
+    alia_substrate_site site)
+{
+    ALIA_ASSERT(ctx && sw && slot);
+    alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
+    // A switch enters at most one case per pass.
+#if ALIA_DEVELOPMENT
+    if (sw->case_entered)
+    {
+        report_second_choice(
+            traversal.block,
+            "A switch entered a second case in one pass",
+            site);
+    }
+#else
+    ALIA_ASSERT(!sw->case_entered);
+#endif
+    sw->case_entered = true;
+    alia_substrate_switch_record* record = sw->record;
+    alia_substrate_block* current = record->anchor.block;
+    if (!current || !alia_captured_id_matches_view(switch_key(record), key))
+    {
+#if ALIA_DEVELOPMENT
+        if (!alia_is_refresh_pass(ctx))
+        {
+            report_block_misuse(
+                traversal.block,
+                "A switch entered a different case outside of a refresh pass");
+        }
+#endif
+        // Retiring the current case releases its key. Without a current
+        // case, the record can still hold the key of a case that a pass
+        // discovered.
+        if (current)
+            retire_case(traversal.system, *sw);
+        else
+            release_switch_key(traversal.system, record);
+        capture_switch_key(traversal.system, record, key);
+        // A case that the switch kept comes back from the block store. (It's
+        // reactivated when its block begins.) Otherwise, the anchor stays
+        // empty, and the case's block is created. A case whose site hasn't
+        // been discovered can't have a block yet.
+        if (load_slot(slot) != 0)
+        {
+            record->anchor.block
+                = alia::block_store_reclaim(traversal.system, sw->id, key);
+        }
+    }
+    begin_block(ctx, &record->anchor, slot, nullptr, site);
 }
 
 void
@@ -2836,7 +3097,8 @@ alia_substrate_get_field_info(
     // Key scopes and conditionals keep their inactive children in the store,
     // under a header that their records identify.
     bool const keeps = kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE
-                    || kind == ALIA_SUBSTRATE_FIELD_CONDITIONAL;
+                    || kind == ALIA_SUBSTRATE_FIELD_CONDITIONAL
+                    || kind == ALIA_SUBSTRATE_FIELD_SWITCH;
     alia_substrate_store_owner const* const header
         = keeps ? alia::block_store_find_owner(system, value) : nullptr;
     *info = alia_substrate_field_info{
@@ -2911,23 +3173,36 @@ alia_substrate_list_children(
             .entry_size = 0};
         return 1;
     }
-    if (field.kind == ALIA_SUBSTRATE_FIELD_CONDITIONAL)
+    if (field.kind == ALIA_SUBSTRATE_FIELD_CONDITIONAL
+        || field.kind == ALIA_SUBSTRATE_FIELD_SWITCH)
     {
-        // The current branch comes first, followed by the ones that the
-        // conditional keeps.
+        // The current branch or case comes first, followed by the ones that
+        // the conditional or switch keeps. (A switch's record begins with the
+        // anchor of its current case.)
         alia_substrate_block const* current
             = static_cast<alia_substrate_anchor const*>(field.value)->block;
+        alia_substrate_switch_record const* const record
+            = field.kind == ALIA_SUBSTRATE_FIELD_SWITCH
+                ? static_cast<alia_substrate_switch_record const*>(field.value)
+                : nullptr;
         uint32_t index = 0;
         uint32_t count = 0;
-        // A kept branch is listed without its key, since the branch's site
-        // identifies it.
+        // A case is listed with its key. A branch is listed without its key,
+        // since the branch's site identifies it.
         auto add = [&](alia_substrate_block const* child,
                        alia_substrate_store_entry const* entry) {
             if (index++ >= first && count != capacity)
             {
+                alia_id_view key = alia_id_view_null();
+                if (record)
+                {
+                    key = entry ? *alia_captured_id_as_view(
+                                      alia::block_store_entry_key(entry))
+                                : switch_key(record)->view;
+                }
                 children[count++] = alia_substrate_child_info{
                     .block = child,
-                    .key = alia_id_view_null(),
+                    .key = key,
                     .visited = !entry,
                     .kept = entry != nullptr,
                     .entry_size
