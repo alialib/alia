@@ -738,6 +738,35 @@ read_signal(Signal const& signal)
     return signal.read();
 }
 
+// Read a signal's value, or return `fallback` if it doesn't have one. The
+// result is a copy, since `fallback` may be a temporary.
+template<view_signal Signal, class Fallback>
+Signal::value_type
+read_signal_or(Signal const& signal, Fallback&& fallback)
+{
+    if (signal.has_value())
+        return signal.read();
+    return typename Signal::value_type(std::forward<Fallback>(fallback));
+}
+
+// Does `signal` have a value that's true? Note that this and
+// `signal_is_false` aren't opposites, since a signal without a value is
+// neither.
+template<view_signal Signal>
+bool
+signal_is_true(Signal const& signal)
+{
+    return signal.has_value() && (signal.read() ? true : false);
+}
+
+// Does `signal` have a value that's false?
+template<view_signal Signal>
+bool
+signal_is_false(Signal const& signal)
+{
+    return signal.has_value() && (signal.read() ? false : true);
+}
+
 // The following overloads let signals serve as conditions in the control flow
 // macros (`ALIA_IF`, etc.). A signal condition is strictly true only if it has
 // a value and that value is true, and it's strictly false only if it has a
@@ -749,20 +778,18 @@ read_signal(Signal const& signal)
 // pass their conditions as const lvalues, these are more specialized than the
 // generic forms and win overload resolution.
 
-// Does `x` have a value that's true?
 template<view_signal Signal>
 bool
 condition_is_strictly_true(Signal const& x)
 {
-    return signal_has_value(x) && (read_signal(x) ? true : false);
+    return signal_is_true(x);
 }
 
-// Does `x` have a value that's false?
 template<view_signal Signal>
 bool
 condition_is_strictly_false(Signal const& x)
 {
-    return signal_has_value(x) && (read_signal(x) ? false : true);
+    return signal_is_false(x);
 }
 
 // When a value is written to a signal, the signal is allowed to throw a

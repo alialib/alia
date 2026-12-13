@@ -148,9 +148,9 @@ Work on the applications and examples themselves.
   they have seen almost no current Alia code. [probe]
   - Give agents a compact reference, generated where possible (e.g., from the
     machine-readable description of the C ABI under "Tooling").
-  - Let agents check results without a human, using the text dump, the
-    inspection and event injection interface (also under "Tooling") and
-    headless screenshots.
+  - Let agents check results without a human, using a text rendering of the
+    substrate (under "Tooling"), the inspection and event injection interface
+    (also under "Tooling") and headless screenshots.
   - Define a small set of tasks (e.g., the settings panel, a TODO app and
     restyling an existing UI) and compare the results with the same tasks done
     in a web stack.
@@ -386,8 +386,19 @@ The design is described in [assets.md](assets.md).
   UIs are real. No build defines it, so its code paths (the atomic slots and
   the block type table's atomic count and chunks) are never compiled.
   [cleanup] {discuss}
+- Let text engines describe their blocks: a `describe_block` entry in the
+  engine interface, which `describe_text_block_handle` forwards to, so that
+  the engine reports what it knows (e.g., glyphs, lines and exclusive bytes)
+  through the same sink (see "Memory" in [inspection.md](inspection.md)).
+  [demo:inspector] {discuss}
+- Let field types report the memory that their values own exclusively outside
+  the substrate, as a detail with a conventional name (e.g., `owned_bytes`),
+  shown next to a field's substrate bytes but never added to them, unless
+  the reporter also gives a revision (see "Memory" and "What a tool shows
+  must be maintainable incrementally" in [inspection.md](inspection.md)).
+  [demo:inspector] {discuss}
 - Give the core's field types roles and describe functions where their values
-  are worth showing (e.g., a checkbox's state), so that the substrate dump
+  are worth showing (e.g., a checkbox's state), so that the substrate view
   shows more than their names. Most of them have neither yet (see "Presenting
   the substrate" in [inspection.md](inspection.md)).
   [cleanup, demo:inspector]
@@ -431,9 +442,6 @@ The design is described in [assets.md](assets.md).
   the matching gap in the routing proposal (see "Whose path does a keyed block
   hang off?" in [ids_and_routing.md](ids_and_routing.md)). Today, every keyed
   block in a scope gets the same path. [cleanup] {discuss}
-- Show how many modified inactive blocks each owner (a key scope, a conditional
-  or a switch) keeps, in the substrate dump and the inspector. The walk lists
-  kept blocks after an owner's active ones, as not visited. [demo:retention]
 - Build on conditionals (see "Conditionals" in [substrate.md](substrate.md)).
   Conditionals exist in the ABI (`alia_substrate_begin_conditional`).
   [probe] {discuss}
@@ -442,13 +450,11 @@ The design is described in [assets.md](assets.md).
     `alia_substrate_begin_switch`, `alia_substrate_take_case` and
     `alia_substrate_end_switch`, with the current case's key in the record,
     a development-build report for fallthrough (a second case in one pass)
-    and C++ `ALIA_SWITCH`, `ALIA_CASE` and `ALIA_DEFAULT` on them.
-    [demo:retention]
+    and C++ `ALIA_SWITCH`, `ALIA_CASE` and `ALIA_DEFAULT` on them. The walk
+    needs a field kind for switches, and the blog's substrate view needs to
+    show their cases by key. [demo:retention]
   - Report a second branch taken in one pass in development builds, naming
     its site. It's currently only an assertion. {atomic}
-  - Show a conditional's branches (and a switch's cases) in the substrate
-    dump and the inspector. The walk lists them, but the blog's substrate
-    view only recognizes anchors and key scopes. [demo:inspector]
   - Make changing a conditional's branch cheaper. A lone `if` that changes on
     every pass costs about 120 ns more per change than an anchor that's
     deactivated and reactivated (see "Conditionals" in
@@ -1393,37 +1399,33 @@ The inspector is described in [inspection.md](inspection.md).
   [inspection.md](inspection.md)). [probe]
 - Consider per-pass memory figures in the pass log (e.g., the high-water mark
   of the scratch pool). [probe]
-- Extend the text dump of the substrate (see "Walking the substrate" in
-  [inspection.md](inspection.md)) to the display list, as the most basic
-  tooling, and use it on the widgets sandbox. Anything it can't explain
-  cleanly is a sign that the model isn't clean yet. [demo:sandbox]
-  - Show it live beside a published demo with control flow, so that it
-    changes as the demo is used (e.g., a collapsed section's blocks staying,
-    inactive, with their bytes retained). The blog sandbox's substrate view
-    (see "Walking the substrate" in [inspection.md](inspection.md)) shows
-    the counter, and an unpublished test bed
-    (`sandboxes/blog/substrate-test`) already shows nested blocks and keyed
-    lists.
+- Render the substrate view's resolved nodes as text, as the most basic
+  tooling, for agents, diffs, tests and bug reports (see "Walking the
+  substrate" in [inspection.md](inspection.md)). The shell's own text dump
+  was removed, since it duplicated the view's resolver and lagged behind it.
+  This needs the resolver to move out of `sandboxes/blog` into a home for
+  tools. Extend it to the display list, and use it on the widgets sandbox.
+  Anything it can't explain cleanly is a sign that the model isn't clean
+  yet. [demo:sandbox]
+  - Show the substrate view live beside a published demo with control flow, so
+    that it changes as the demo is used (e.g., a collapsed section's blocks
+    staying, inactive, with their bytes retained). The blog sandbox's substrate
+    view (see "Walking the substrate" in [inspection.md](inspection.md)) shows
+    the counter, and an unpublished test bed (`sandboxes/blog/substrate-test`)
+    already shows nested blocks and keyed lists.
 - Settle the representation of code sites, shared by the inspector, identity
   validation, precompiled block types and binding debug information (see
   "Sites" in [inspection.md](inspection.md)). Sites are values that are
   recorded in block types, but call paths and function names aren't settled
-  (see the rejected call site hints in "Presenting the substrate"). The
-  substrate dump of the widgets sandbox shows why call paths
-  matter. Most of its fields report the site of a helper in the library
-  (e.g., the instance IDs that `routing.h` hands out and the text caches in
-  `layout.cpp`), not the widget or the application code that called it.
-  [demo:inspector] {discuss}
+  (see the rejected call site hints in "Presenting the substrate"). A substrate
+  dump of the widgets sandbox showed why call paths matter. Most of its fields
+  report the site of a helper in the library (e.g., the instance IDs that
+  `routing.h` hands out and the text caches in `layout.cpp`), not the widget or
+  the application code that called it. [demo:inspector] {discuss}
 - Mark all of the core's components (every library function that uses the
   substrate). Only the components that the blog's counter uses are marked so
   far (button, text, row, column, `alia_snprintf`, `alia_sprintf`, `format`
   and `as_text`). [demo:inspector]
-- Let the walk say which fields hold child blocks (e.g., a field kind or a
-  flag in `alia_substrate_field_info`). A field reports how many children it
-  holds, but one that holds none (e.g., an empty key scope) looks like any
-  other, and a tool outside the core can't compare field type pointers with
-  the core's statics, so the blog's substrate view compares type names (see
-  "Fields and sites" in [substrate.md](substrate.md)). [demo:inspector]
 - Infer components from native call stacks (see "Presenting the substrate"
   in [inspection.md](inspection.md)). [demo:inspector, probe]
   - Add a host hook that captures a native stack when a site is discovered.
@@ -1431,8 +1433,8 @@ The inspector is described in [inspection.md](inspection.md).
     component nodes in the resolver.
   - Symbolize the stacks on each platform (e.g., DbgHelp on Windows and the
     names section of a WebAssembly module on the web).
-- Record execution traces for the code tree, and extend the text dump to show
-  it. [demo:inspector]
+- Record execution traces for the code tree, and extend the text rendering to
+  show it. [demo:inspector]
   - Add a traced refresh pass that records the code tree into scratch memory,
     with no cost when tracing is off.
   - Record layout, element and draw command ranges per node.
@@ -1441,11 +1443,9 @@ The inspector is described in [inspection.md](inspection.md).
   - Show the code tree, with expansion, library code collapsed by default and
     totals on collapsed nodes.
   - Show loops as nodes with iteration counts, with paged iterations.
-  - Show which key space each key scope uses (which matters once scopes
-    share one). The walk doesn't report it yet, so the kernel would need a
-    describe function for scopes, or a walk call. [demo:inspector] {discuss}
-  - Show inactive content, dimmed, with its retained bytes, as the blog's
-    substrate view already does for blocks. [demo:inspector,
+  - Show inactive content, dimmed, with its retained bytes, its store bytes,
+    which key space each key scope uses and which kept blocks are modified,
+    as the blog's substrate view already does for blocks. [demo:inspector,
     demo:retention]
   - Add drilling into a single instance.
   - Show source code next to the selected node.

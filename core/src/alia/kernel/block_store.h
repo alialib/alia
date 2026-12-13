@@ -135,6 +135,11 @@ block_store_free_entry(
 alia_captured_id const*
 block_store_entry_key(alia_substrate_store_entry const* entry);
 
+// Get the size in bytes of the allocation that holds `entry` (including its
+// captured key).
+uint32_t
+block_store_entry_size(alia_substrate_store_entry const* entry);
+
 // Keep `entry` (which is indexed but in no scope's or owner's list) for
 // `owner`. Its block must already be inactive.
 void

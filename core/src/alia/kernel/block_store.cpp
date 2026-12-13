@@ -401,6 +401,15 @@ block_store_entry_key(alia_substrate_store_entry const* entry)
     return entry_key(entry);
 }
 
+uint32_t
+block_store_entry_size(alia_substrate_store_entry const* entry)
+{
+    uint16_t key_offset;
+    return static_cast<uint32_t>(
+        entry_spec(alia_captured_id_spec(entry_key(entry)->view), &key_offset)
+            .size);
+}
+
 void
 block_store_keep(
     alia_substrate_system* system,

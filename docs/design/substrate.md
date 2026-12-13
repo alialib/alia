@@ -166,13 +166,11 @@ Terms are in [glossary.md](glossary.md).
     type, only represented at run time.
   - `alia_substrate_use` replaces `alia_substrate_use_memory` and
     `alia_substrate_use_object`. An object is a field type with a cleanup
-    function. Anchors and key scopes are built-in field types, and they're the
-    fields that hold child blocks. The walk reports how many children a field
-    holds, but a field that holds none (e.g., an empty key scope) looks like
-    any other, and a tool outside the core can't compare its type with the
-    core's field type statics, so the blog's substrate view compares type
-    names. (A field kind or flag in the walk that says a field holds child
-    blocks is tracked in the roadmap.)
+    function. Anchors, key scopes and conditionals are built-in field types,
+    and they're the fields that hold child blocks. The walk reports each
+    field's kind, since a tool outside the core can't compare a field's type
+    with the core's field type statics, and a field that holds no children
+    (e.g., an empty key scope) would otherwise look like any other.
   - **A field type fixes the size of its fields**, and
     `alia_substrate_use` takes no size. A type whose fields' sizes depend on
     the caller (e.g., a text buffer's capacity or a color program's step

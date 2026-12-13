@@ -1055,7 +1055,14 @@ typedef enum alia_substrate_field_kind
     ALIA_SUBSTRATE_FIELD_DATA,
     // a field that only holds its instance ID (which takes up no bytes in the
     // block)
-    ALIA_SUBSTRATE_FIELD_INSTANCE_ID
+    ALIA_SUBSTRATE_FIELD_INSTANCE_ID,
+    // an anchor, which holds at most one child block
+    ALIA_SUBSTRATE_FIELD_ANCHOR,
+    // a key scope, which holds the blocks of its keys
+    ALIA_SUBSTRATE_FIELD_KEY_SCOPE,
+    // a conditional, which holds its current branch and the branches that it
+    // keeps
+    ALIA_SUBSTRATE_FIELD_CONDITIONAL
 } alia_substrate_field_kind;
 
 // a field of a block, as the walk reports it
@@ -1078,6 +1085,20 @@ typedef struct alia_substrate_field_info
     // per branch that a conditional holds (its current branch and the ones
     // that it keeps) and 0 for other fields.
     uint32_t child_count;
+    // number of those children that the field keeps (inactive, in the block
+    // store) - Kept children are listed after the others.
+    uint32_t kept_count;
+    // number of kept children that held modified state when they were
+    // deactivated
+    uint32_t modified_count;
+    // size in bytes of the header that the block store holds for the field's
+    // kept children, or 0 if it keeps none - This, along with the size of
+    // each child's entry, is what the field's children cost outside of their
+    // blocks.
+    uint32_t header_size;
+    // key space of a key scope (which is the scope's own ID if it has a space
+    // of its own), or `ALIA_INSTANCE_ID_NONE` for other fields
+    alia_instance_id space;
 } alia_substrate_field_info;
 
 // kinds of component markers
@@ -1118,6 +1139,12 @@ typedef struct alia_substrate_child_info
     // conditional, this is true for its current branch and false for the
     // ones that it keeps.
     bool visited;
+    // whether the field keeps the child (inactive, in the block store)
+    bool kept;
+    // size in bytes of the block store entry that holds the child (including
+    // its captured key), or 0 if it has none (as for the child of an anchor
+    // or the current branch of a conditional)
+    uint32_t entry_size;
 } alia_substrate_child_info;
 
 // Get the root block of `system`, or null if it has none (e.g., because no

@@ -1976,6 +1976,12 @@ field_kind(alia_substrate_field_type const* type)
 {
     if (type == &alia_substrate_id_field_type)
         return ALIA_SUBSTRATE_FIELD_INSTANCE_ID;
+    if (type == &anchor_field_type)
+        return ALIA_SUBSTRATE_FIELD_ANCHOR;
+    if (type == &key_scope_field_type)
+        return ALIA_SUBSTRATE_FIELD_KEY_SCOPE;
+    if (type == &alia_substrate_conditional_field_type)
+        return ALIA_SUBSTRATE_FIELD_CONDITIONAL;
     return ALIA_SUBSTRATE_FIELD_DATA;
 }
 
@@ -2826,15 +2832,30 @@ alia_substrate_get_field_info(
     alia_substrate_site const* const site
         = type_field_sites(type) ? &type_field_sites(type)[index] : nullptr;
     void const* const value = base + field.offset;
+    alia_substrate_field_kind const kind = field_kind(field.type);
+    // Key scopes and conditionals keep their inactive children in the store,
+    // under a header that their records identify.
+    bool const keeps = kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE
+                    || kind == ALIA_SUBSTRATE_FIELD_CONDITIONAL;
+    alia_substrate_store_owner const* const header
+        = keeps ? alia::block_store_find_owner(system, value) : nullptr;
     *info = alia_substrate_field_info{
-        .kind = field_kind(field.type),
+        .kind = kind,
         .type = field.type,
         .site = site ? *site : alia_substrate_site{},
         .offset = field.offset,
         .size = field.size,
         .value = value,
         .id = alia_instance_id_at(block->id_base, index),
-        .child_count = field_child_count(system, field.type, value)};
+        .child_count = field_child_count(system, field.type, value),
+        .kept_count = header ? header->count : 0,
+        .modified_count = header ? header->modified_count : 0,
+        .header_size
+        = header ? uint32_t(sizeof(alia_substrate_store_owner)) : 0,
+        .space
+        = kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE
+            ? static_cast<alia_substrate_key_scope_record const*>(value)->space
+            : ALIA_INSTANCE_ID_NONE};
 }
 
 void
@@ -2879,16 +2900,18 @@ alia_substrate_list_children(
     if (first >= field.child_count || capacity == 0)
         return 0;
     ALIA_ASSERT(children);
-    if (field.type == &anchor_field_type)
+    if (field.kind == ALIA_SUBSTRATE_FIELD_ANCHOR)
     {
         children[0] = alia_substrate_child_info{
             .block
             = static_cast<alia_substrate_anchor const*>(field.value)->block,
             .key = alia_id_view_null(),
-            .visited = true};
+            .visited = true,
+            .kept = false,
+            .entry_size = 0};
         return 1;
     }
-    if (field.type == &alia_substrate_conditional_field_type)
+    if (field.kind == ALIA_SUBSTRATE_FIELD_CONDITIONAL)
     {
         // The current branch comes first, followed by the ones that the
         // conditional keeps.
@@ -2896,17 +2919,23 @@ alia_substrate_list_children(
             = static_cast<alia_substrate_anchor const*>(field.value)->block;
         uint32_t index = 0;
         uint32_t count = 0;
-        auto add = [&](alia_substrate_block const* child, bool visited) {
+        // A kept branch is listed without its key, since the branch's site
+        // identifies it.
+        auto add = [&](alia_substrate_block const* child,
+                       alia_substrate_store_entry const* entry) {
             if (index++ >= first && count != capacity)
             {
                 children[count++] = alia_substrate_child_info{
                     .block = child,
                     .key = alia_id_view_null(),
-                    .visited = visited};
+                    .visited = !entry,
+                    .kept = entry != nullptr,
+                    .entry_size
+                    = entry ? alia::block_store_entry_size(entry) : 0};
             }
         };
         if (current)
-            add(current, true);
+            add(current, nullptr);
         if (alia_substrate_store_owner const* header
             = alia::block_store_find_owner(system, field.value))
         {
@@ -2914,12 +2943,12 @@ alia_substrate_list_children(
                  entry && count != capacity;
                  entry = entry->next)
             {
-                add(entry->anchor.block, false);
+                add(entry->anchor.block, entry);
             }
         }
         return count;
     }
-    ALIA_ASSERT(field.type == &key_scope_field_type);
+    ALIA_ASSERT(field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE);
     // The scope's active entries come first, followed by the ones that it
     // keeps. An active entry was visited if it was visited by the last pass
     // that traversed the scope.
@@ -2948,7 +2977,9 @@ alia_substrate_list_children(
             .block = entry->anchor.block,
             .key
             = *alia_captured_id_as_view(alia::block_store_entry_key(entry)),
-            .visited = active && entry->last_pass == scope->last_pass};
+            .visited = active && entry->last_pass == scope->last_pass,
+            .kept = !active,
+            .entry_size = alia::block_store_entry_size(entry)};
     }
     return count;
 }

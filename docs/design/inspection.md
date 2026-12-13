@@ -1,9 +1,9 @@
 # Inspection
 
 Status: partially implemented. The pass log (see "The pass log" below) and its
-overlay exist, and so do the walk of the substrate, a text dump of it (see
-"Walking the substrate") and the component markers and typed values that the
-blog's view presents (see "Presenting the substrate"). Of what's under
+overlay exist, and so do the walk of the substrate (see "Walking the
+substrate") and the component markers and typed values that the blog's view
+presents (see "Presenting the substrate"). Of what's under
 "Proposals", only sites as values exist (see "Sites"). The rest is unbuilt.
 
 This covers how Alia plans to let developers see what a running UI consists of,
@@ -104,7 +104,8 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
 - **The substrate's structure can be read without tracing**, by walking
   blocks through their types (see "Block types" in
   [substrate.md](substrate.md)). A block's type lists its fields in the order
-  of the code, so the walk finds child blocks at its anchors and key scopes.
+  of the code, so the walk finds child blocks at its anchors, key scopes and
+  conditionals.
   It also reaches inactive blocks, which a trace of a pass can't.
 - **The walk is a set of read calls that tools pull from**, not a traversal
   that the core drives (see "WALKING" in `alia/abi/kernel/substrate.h`). A
@@ -113,15 +114,28 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   `alia_substrate_get_field_info`) and asks a field for its child blocks
   (`alia_substrate_list_children`). Every call takes the substrate system,
   which tools reach through `alia_ui_kernel` and `alia_kernel_substrate`.
-- **Children are a property of fields, not of particular field types.** A
-  field reports how many child blocks it holds, so a tool doesn't need to know
-  which field types hold blocks to find them. Anchors and key scopes are the
-  only ones now, but inline blocks or external retention could add more
-  without changing the walk. A field that holds no children (e.g., an empty
-  key scope or an anchor with no block) can't be told apart that way, and a
-  tool outside the core can't compare field type pointers with the core's,
-  so the blog's view compares type names (see the roadmap's item on a field
-  kind or flag for this).
+- **The walk says which fields hold child blocks.** A field's kind says
+  whether it's an anchor, a key scope or a conditional, and the field reports
+  how many child blocks it holds. A tool outside the core can't compare field
+  type pointers with the core's, so without the kind, a field that holds no
+  children (e.g., an empty key scope or an anchor with no block) would look
+  like any other. Inline blocks or external retention would add kinds.
+  - A key scope or a conditional also reports how many of its children it
+    keeps (inactive, in the block store), how many of those held modified
+    state when they were deactivated, and the size of the header that the
+    store holds for them. These come from the header, so a tool reads them
+    without listing the children.
+  - Each child says whether it's kept and how big its store entry is
+    (including its captured key), so a tool can total what a block costs
+    outside of its own memory. The store's index (a hash table of pointers)
+    isn't attributed to anything, since every owner shares it.
+  - A key scope reports its key space, which is the scope's own ID unless the
+    scope shares one.
+  - Whether a kept block is modified is in its block's info rather than its
+    child info, since it's a property of the block.
+  - *Rejected:* a flag that says a field holds children - The view treats
+    each kind differently (e.g., an anchor shares a row with its block), so
+    it needs the kind anyway.
 - **In development builds, every field has a site and a field type with a
   name and (optionally) a describe function**, so the walk can label each
   byte range of a block (e.g., an `int` of state named `clicks` in
@@ -170,16 +184,28 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   expanded rows (tracked in the roadmap). If a full walk turns out to be too
   slow, the per-block stamps planned for the activity view (see
   "Instrumentation") could tell a tool which subtrees haven't changed.
+- **What a tool shows must be maintainable incrementally**, even though
+  today's tools retake full snapshots. Anything that's shown either derives
+  from the substrate's structure (block sizes, store overhead, modified
+  counts and key spaces only change through events that the substrate
+  controls) or is reported by its owner on demand for visible rows only (as
+  raw bytes are). A reported figure (e.g., memory that a field's value owns
+  outside the substrate) goes into totals only if its reporter also gives a
+  revision that changes when the figure does, since otherwise only a full
+  walk could keep a total correct.
 - **Tools identify blocks by their paths from the root** (field indices and
   keys) when they need to follow a block across snapshots (e.g., to keep it
   expanded). Block addresses get reused, and not every block owns an instance
   ID.
 - **The walk's calls are always compiled in.** They cost nothing unless
   they're called. Release builds just report less.
-- **The first tool is a text dump of the walk.** In the shell, F9 writes one
-  to standard output at the end of the frame (on by default in development
-  builds). It lives in the shell until tools have a home of their own, and it
-  only uses the walk's ABI.
+- **Text output should come from the view's model, not a walker of its
+  own.** The shell had a text dump of the walk (written with F9), but it
+  duplicated what the blog's view resolves (components, keyed children,
+  labels) and lagged behind it, so it was removed. Agents, diffs, tests and
+  bug reports still want text, so it's planned as a second rendering of the
+  view's resolved nodes, once the resolver has a home outside the blog
+  sandbox (tracked in the roadmap).
 - **The first live view is a blog demo's.** A blog program picks its entry from
   the page on the web and from its first command-line argument natively (see
   `sandboxes/blog/README.md`). An entry in the blog sandbox can show its own
@@ -323,7 +349,10 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   - An inactive block fades: its rows and its line. The value still says
     "inactive", for anyone who wonders why. A keyed block that its scope
     didn't visit says ", not visited" in its value, and it isn't faded,
-    since that's distinct from being inactive. The field that holds the block
+    since that's distinct from being inactive. A block that its scope or
+    conditional keeps says ", kept" instead of either, since being kept
+    implies both, and one that held modified state when it was deactivated
+    says ", modified". The field that holds the block
     is still there, so its offset, size and dot fade with its own block, not
     with the one it holds.
   - Block lines cycle through the primary, secondary and tertiary colors by
@@ -343,10 +372,22 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     and a line of its own. Scopes' lines don't take a color, so the keyed
     blocks take the color that comes after their scope's block, and the
     square has that color too. A scope's value reads "N keys, V not
-    visited, I inactive", where N counts every entry that the scope owns
-    (including ones without blocks), V counts the entries that it didn't
-    visit and I counts its inactive keyed blocks. Counts of zero are left
-    out.
+    visited, K kept, M modified", where N counts every entry that the scope
+    owns (including ones without blocks), V counts the active entries that
+    it didn't visit, K counts the blocks that it keeps and M counts the kept
+    blocks that are modified. Counts of zero are left out. A scope that
+    shares its key space adds ", space #S", with the space's ID.
+  - A conditional is drawn like a key scope, with `branches` as its keyword
+    and no name, since its label is its first branch's, which the branches
+    show (e.g., `if (n > 0)` and `else`). Its value reads "1 taken" or "none
+    taken", followed by its kept and modified counts.
+  - A block's value is its totals: its bytes (including its nested blocks),
+    then what it costs in the block store as "+ S B in store", then its
+    instance IDs. The store's bytes are its entry (if it has one), the
+    entries of the blocks nested in it and the headers of its scopes and
+    conditionals. They're shown apart from the block's bytes, since they're
+    the cost of keeping blocks by key rather than the blocks themselves.
+    Components' totals include them too.
   - A diamond would suit a key scope better than a square, and a curve from
     each keyed block's line to its dot on the scope's line would connect
     them better, but there's no primitive for either. A box can't be
@@ -412,16 +453,17 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     same type, and nothing needs a placeholder.
   - Instance IDs show as `instance_id` with a value like `#5` in the identity
     tint, and no offset, since they take no bytes.
-  - Anchors and key scopes are places where blocks attach, so they're shown as
-    control flow rather than as fields with types. A key scope's keyword is
-    `keys`, and its name, if its code gives it one, takes the place of a
-    condition (e.g., `keys left`). The C++ `key_scope` gives its scope no name,
-    so that shows as `keys` alone, all muted, like `else`. A shared key space
-    is the instance ID of a field that the code declares for it, so it shows
-    like any other instance ID, with its name below it if it has one. Keyed
-    blocks are labeled by their keys as `alia_id_view_format` writes them
-    (e.g., `[i32 2]` or `[ptr 0x19cc]`). A pointer's address says little, but
-    it's what the key is, and the view's readers work at that level.
+  - Anchors, key scopes and conditionals are places where blocks attach, so
+    they're shown as control flow rather than as fields with types. A key
+    scope's keyword is `keys`, and its name, if its code gives it one, takes
+    the place of a condition (e.g., `keys left`). The C++ `key_scope` gives its
+    scope no name, so that shows as `keys` alone, all muted, like `else`. A
+    shared key space is the instance ID of a field that the code declares for
+    it, so it shows like any other instance ID, with its name below it if it
+    has one. Keyed blocks are labeled by their keys as `alia_id_view_format`
+    writes them (e.g., `[i32 2]` or `[ptr 0x19cc]`). A pointer's address says
+    little, but it's what the key is, and the view's readers work at that
+    level.
   - The value column has a fixed width, which fits a line of bytes or a
     string that's cut short (at 28 characters), and the label column takes
     the rest of the view's width (with a minimum), with the indentation
@@ -653,6 +695,19 @@ space). The pools themselves aren't the problem, since each array has to grow
 independently. The likely shape is that a pool registers with a short label
 and an optional parent group (e.g., "display/drawn/scopes"), and
 introspection walks the groups.
+
+The pools answer where the memory is, but not who's holding it. A field's
+describe function could report the memory that its value owns exclusively
+outside the substrate as a detail with a conventional name (e.g.,
+`owned_bytes`), which a view shows next to the field's substrate bytes but
+never adds to them (see "What a tool shows must be maintainable
+incrementally"). Memory that's shared (e.g., glyphs in a shared atlas or
+reference-counted data) isn't reported this way, since it would be counted
+more than once. A text engine is the most valuable case. Text handles
+already ask their engine for its name and segment count, and a
+`describe_block` entry in the engine's interface would let the engine report
+whatever it knows about a block (e.g., its glyphs, lines and exclusive
+bytes) through the same sink.
 
 ### Instrumentation
 

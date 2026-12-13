@@ -1,8 +1,7 @@
 add_library(alia_shell STATIC
     src/shell.cpp
     src/fonts.cpp
-    src/pass_overlay.cpp
-    src/substrate_dump.cpp)
+    src/pass_overlay.cpp)
 target_include_directories(alia_shell PUBLIC
     include
     ${ALIA_SOURCE_DIR}/core/src)

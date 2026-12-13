@@ -22,11 +22,7 @@ collapsible(
 {
     apply_layout(ctx, layout, [&](layout_flag_set flags) {
         bool const do_content = alia_collapsible_begin(
-            ctx,
-            signal_has_value(expanded) && read_signal(expanded),
-            raw_code(flags),
-            1.f,
-            nullptr);
+            ctx, signal_is_true(expanded), raw_code(flags), 1.f, nullptr);
         ALIA_IF (do_content)
         {
             std::forward<Content>(content)();
@@ -58,7 +54,7 @@ collapsible(
     apply_layout(ctx, layout, [&](layout_flag_set flags) {
         bool const do_content = alia_collapsible_begin(
             ctx,
-            signal_has_value(expanded) && read_signal(expanded),
+            signal_is_true(expanded),
             raw_code(flags),
             offset_factor,
             transition);

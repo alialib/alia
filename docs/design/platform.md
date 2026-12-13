@@ -71,11 +71,9 @@ be written once and behave like a web app everywhere. Terms are in
   (`alia_shell_config::root_column`) turns the column off for content that
   wants something else at the top level, which is also why the core leaves
   the top level alone.
-- **The shell reserves keys for development tools.** F9 writes a text dump of
-  the substrate (`alia_shell_config::substrate_dump`, which is on by default
-  in development builds), and F8 toggles the pass log overlay while the shell
-  records passes (`alia_app_config::record_passes`, which is off by default).
-  An app turns them off through those settings.
+- **The shell reserves keys for development tools.** F8 toggles the pass log
+  overlay while the shell records passes (`alia_app_config::record_passes`,
+  which is off by default). An app turns it off through that setting.
 
 ### The window's size
 

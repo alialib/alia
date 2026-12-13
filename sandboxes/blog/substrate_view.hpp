@@ -88,7 +88,7 @@ inline constexpr char const* entry_label = "blog entry";
 enum class node_kind
 {
     // control flow: a block that's entered conditionally or for a key, an
-    // anchor that holds no block, or a key scope
+    // anchor that holds no block, a key scope or a conditional
     control_flow,
     // a component that marks itself in the substrate
     marked_component,
@@ -191,6 +191,11 @@ struct node
     // size of the block that the node begins, in bytes (including its nested
     // blocks)
     uint64_t block_bytes = 0;
+    // bytes that the node costs in the block store - For a block, this is
+    // its entry (if it has one) along with the store bytes of everything
+    // nested in it. For a key scope or a conditional, it's the header that
+    // the store holds for its kept blocks.
+    uint64_t store_bytes = 0;
     // number of instance IDs that the block (and its nested blocks) owns
     uint32_t block_ids = 0;
     // whether the block is inactive
@@ -201,11 +206,19 @@ struct node
     // wasn't a refresh skipped it), and it's never true of a block that a
     // scope keeps.
     bool visited = true;
+    // whether the block is kept (inactive, in the block store) by the key
+    // scope or conditional that owns it
+    bool kept = false;
+    // whether the block held modified state when it was deactivated
+    bool modified = false;
     // whether the node is an anchor (whether or not it holds a block)
     bool anchor = false;
     // whether the node is a key scope - Its children are the keyed blocks
     // that it owns.
     bool key_scope = false;
+    // whether the node is a conditional - Its children are its current
+    // branch and the branches that it keeps.
+    bool conditional = false;
 
     // field type name, as the view shows it
     std::string type;
@@ -530,6 +543,9 @@ resolve_children(
             n.begins_block = true;
             n.inactive = !info.active;
             n.visited = child.visited;
+            n.kept = child.kept;
+            n.modified = !info.active && info.modified;
+            n.store_bytes = child.entry_size;
             resolve_block(system, child.block, n);
             field_node.children.push_back(std::move(n));
         }
@@ -539,12 +555,14 @@ resolve_children(
 }
 
 // Add the totals of the blocks nested under `n` to `totals`. (Each nested
-// block's totals already include its own nested blocks.)
+// block's totals already include its own nested blocks.) The store bytes of
+// the key scopes and conditionals in `n` count too.
 inline void
 add_nested_totals(node& totals, node const& n)
 {
     for (node const& child : n.children)
     {
+        totals.store_bytes += child.store_bytes;
         if (child.begins_block)
         {
             totals.block_bytes += child.block_bytes;
@@ -557,42 +575,50 @@ add_nested_totals(node& totals, node const& n)
     }
 }
 
-// Determine whether `field` is an anchor (for a block that's entered
-// conditionally).
+// Does `n` hold blocks without being one (i.e., is it a key scope or a
+// conditional)?
 inline bool
-is_anchor(alia_substrate_field_info const& field)
+holds_blocks(node const& n)
 {
-    return field.type->name
-        && std::strcmp(field.type->name, "alia_substrate_anchor") == 0;
+    return n.key_scope || n.conditional;
 }
 
-// Determine whether `field` is a key scope (which holds keyed blocks).
-inline bool
-is_key_scope(alia_substrate_field_info const& field)
-{
-    return field.type->name
-        && std::strcmp(field.type->name, "alia_substrate_key_scope") == 0;
-}
-
-// Format the number of keys that a key scope owns (`keys`), how many of them
-// its most recent pass didn't visit (`not_visited`), and how many of its keyed
-// blocks (`blocks`, the scope's children) are inactive.
+// Format how many of the blocks of a key scope or a conditional (`field`)
+// are kept, and how many of those are modified, as a suffix of its value.
 inline std::string
-format_key_count(
-    uint32_t keys, uint32_t not_visited, std::vector<node> const& blocks)
+format_kept_count(alia_substrate_field_info const& field)
 {
-    size_t inactive = 0;
-    for (node const& block : blocks)
-    {
-        if (block.inactive)
-            ++inactive;
-    }
+    std::string result;
+    if (field.kept_count != 0)
+        result += ", " + std::to_string(field.kept_count) + " kept";
+    if (field.modified_count != 0)
+        result += ", " + std::to_string(field.modified_count) + " modified";
+    return result;
+}
+
+// Format the value of a key scope (`field`), given how many of its active
+// keys its most recent pass didn't visit (`not_visited`). A scope that shares
+// its key space with others says so, since keys move between scopes of the
+// same space.
+inline std::string
+format_key_scope(alia_substrate_field_info const& field, uint32_t not_visited)
+{
+    uint32_t const keys = field.child_count;
     std::string result = std::to_string(keys) + (keys == 1 ? " key" : " keys");
     if (not_visited != 0)
         result += ", " + std::to_string(not_visited) + " not visited";
-    if (inactive != 0)
-        result += ", " + std::to_string(inactive) + " inactive";
+    result += format_kept_count(field);
+    if (!alia_instance_id_equal(field.space, field.id))
+        result += ", space #" + std::to_string(field.space.value);
     return result;
+}
+
+// Format the value of a conditional (`field`).
+inline std::string
+format_conditional(alia_substrate_field_info const& field)
+{
+    bool const taken = field.child_count != field.kept_count;
+    return (taken ? "1 taken" : "none taken") + format_kept_count(field);
 }
 
 // Resolve the fields of `block` as children of `block_node`, and total the
@@ -669,20 +695,23 @@ resolve_block(
             n.style = reported.style;
             n.value = std::move(reported.value);
             n.details = std::move(reported.details);
-            // A field that holds blocks expands to show them instead. (A key
-            // scope holds blocks even when it has none.)
+            // A field that holds blocks expands to show them instead (even
+            // when it has none).
             n.has_bytes = field.size != 0 && field.value
-                       && field.child_count == 0 && !is_key_scope(field);
+                       && field.kind == ALIA_SUBSTRATE_FIELD_DATA;
             if (n.has_bytes && wanted_bytes.contains(n.key))
                 add_byte_lines(n.details, field.value, field.size);
         }
         uint32_t not_visited = 0;
         if (field.child_count != 0)
             not_visited = resolve_children(system, block, i, n);
+        // Kept blocks are never visited, so they aren't counted as blocks
+        // that the most recent pass didn't visit.
+        not_visited -= field.kept_count;
 
         // An anchor and the block that it holds are one piece of control
         // flow, so they share a row.
-        if (is_anchor(field))
+        if (field.kind == ALIA_SUBSTRATE_FIELD_ANCHOR)
         {
             n.kind = node_kind::control_flow;
             n.anchor = true;
@@ -698,6 +727,7 @@ resolve_block(
                 n.inactive = block_child.inactive;
                 n.block_bytes = block_child.block_bytes;
                 n.block_ids = block_child.block_ids;
+                n.store_bytes = block_child.store_bytes;
             }
             else
             {
@@ -708,14 +738,26 @@ resolve_block(
         // A key scope is a place where blocks attach, like an anchor, so it's
         // shown as control flow too, with `keys` as its keyword and its name
         // (if it has one) in the place of a condition.
-        else if (is_key_scope(field))
+        else if (field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE)
         {
             n.kind = node_kind::control_flow;
             n.key_scope = true;
             n.name = n.name.empty() ? "keys" : "keys (" + n.name + ")";
             n.style = value_style::plain;
-            n.value
-                = format_key_count(field.child_count, not_visited, n.children);
+            n.value = format_key_scope(field, not_visited);
+            n.store_bytes = field.header_size;
+        }
+        // A conditional is shown like a key scope, with `branches` as its
+        // keyword. Its label is its first branch's, which the branches show
+        // already.
+        else if (field.kind == ALIA_SUBSTRATE_FIELD_CONDITIONAL)
+        {
+            n.kind = node_kind::control_flow;
+            n.conditional = true;
+            n.name = "branches";
+            n.style = value_style::plain;
+            n.value = format_conditional(field);
+            n.store_bytes = field.header_size;
         }
         open.back()->children.push_back(std::move(n));
     }
@@ -727,41 +769,59 @@ resolve_block(
 
 // PRESENTATION OF NODES
 
-// Format a size in bytes and a count of instance IDs as totals.
-inline std::string
-format_totals(uint64_t bytes, uint32_t ids)
+// totals of the bytes and instance IDs under a node
+struct byte_totals
 {
-    std::string result = std::to_string(bytes) + " B";
-    if (ids != 0)
-        result += ", " + std::to_string(ids) + (ids == 1 ? " ID" : " IDs");
+    // bytes in blocks
+    uint64_t bytes = 0;
+    // bytes in the block store
+    uint64_t store_bytes = 0;
+    uint32_t ids = 0;
+};
+
+// Format `t`. Store bytes are shown apart from the bytes in blocks, since
+// they're the cost of keeping blocks by key rather than the blocks
+// themselves.
+inline std::string
+format_totals(byte_totals const& t)
+{
+    std::string result = std::to_string(t.bytes) + " B";
+    if (t.store_bytes != 0)
+        result += " + " + std::to_string(t.store_bytes) + " B in store";
+    if (t.ids != 0)
+        result += ", " + std::to_string(t.ids) + (t.ids == 1 ? " ID" : " IDs");
     return result;
 }
 
-// Add the bytes and instance IDs under `n` to `bytes` and `ids`. Every field
-// has an instance ID. A nested block adds its totals, which already include
-// its own nested blocks.
+// Add the bytes and instance IDs under `n` to `t`. Every field has an
+// instance ID. A nested block adds its totals, which already include its own
+// nested blocks.
 inline void
-add_totals(node const& n, uint64_t& bytes, uint32_t& ids)
+add_totals(node const& n, byte_totals& t)
 {
     for (node const& child : n.children)
     {
+        t.store_bytes += child.store_bytes;
         if (child.begins_block)
         {
             // An anchor that holds a block shares a row with it, but the
             // anchor itself is a field of the block that `n` is in, so its
             // own bytes and ID count too. (A node that's only a block, like a
             // keyed block, has neither.)
-            bytes += child.size;
-            bytes += child.block_bytes;
-            ids += child.block_ids;
+            t.bytes += child.size;
+            t.bytes += child.block_bytes;
+            t.ids += child.block_ids;
             if (child.anchor)
-                ++ids;
+                ++t.ids;
             continue;
         }
-        bytes += child.size;
-        if (child.kind == node_kind::field || child.anchor || child.key_scope)
-            ++ids;
-        add_totals(child, bytes, ids);
+        t.bytes += child.size;
+        if (child.kind == node_kind::field || child.anchor
+            || holds_blocks(child))
+        {
+            ++t.ids;
+        }
+        add_totals(child, t);
     }
 }
 
@@ -826,18 +886,26 @@ present(node& n)
     if (n.begins_block)
     {
         r.style = value_style::symbol;
-        r.value = format_totals(n.block_bytes, n.block_ids);
-        if (!n.visited)
+        r.value = format_totals(
+            {.bytes = n.block_bytes,
+             .store_bytes = n.store_bytes,
+             .ids = n.block_ids});
+        // A kept block is inactive and never visited, so being kept says
+        // both.
+        if (n.kept)
+            r.value += ", kept";
+        else if (!n.visited)
             r.value += ", not visited";
-        if (n.inactive)
+        if (n.inactive && !n.kept)
             r.value += ", inactive";
+        if (n.modified)
+            r.value += ", modified";
     }
     else if (is_component)
     {
-        uint64_t bytes = 0;
-        uint32_t ids = 0;
-        add_totals(n, bytes, ids);
-        r.totals = format_totals(bytes, ids);
+        byte_totals t;
+        add_totals(n, t);
+        r.totals = format_totals(t);
     }
 
     for (node& child : n.children)
@@ -875,6 +943,7 @@ take_snapshot(alia_substrate_system const* system)
         root.begins_block = true;
         root.block_bytes = entry_node.block_bytes;
         root.block_ids = entry_node.block_ids;
+        root.store_bytes = entry_node.store_bytes;
         result.nodes.push_back(std::move(root));
     }
     else
@@ -1567,8 +1636,8 @@ emit_node(
         // its contents do.
         auto expanded = add_default(
             use_state(ctx, empty<bool>()), value(!n.children.empty()));
-        bool const collapsed = !read_signal(expanded);
-        bool const open = expandable && read_signal(expanded);
+        bool const collapsed = signal_is_false(expanded);
+        bool const open = expandable && signal_is_true(expanded);
         // An inactive block fades, along with everything in it.
         bool const faded = inactive || n.inactive;
         styles const& s = faded ? set.inactive : set.active;
@@ -1581,17 +1650,17 @@ emit_node(
         anchor_dot dot;
         if (open)
             inner_lines.guides |= guide_bit(depth);
-        if ((n.anchor || n.begins_block || n.key_scope)
+        if ((n.anchor || n.begins_block || holds_blocks(n))
             && lines.block_count > 0)
         {
             dot.level = std::min(lines.block_count - 1, line_positions - 1);
             dot.color = line_color(lines.block_count, lines.scopes);
             dot.inactive = inactive;
-            dot.shape = n.key_scope                 ? mark_shape::square
+            dot.shape = holds_blocks(n)             ? mark_shape::square
                       : n.anchor && !n.begins_block ? mark_shape::ring
                                                     : mark_shape::dot;
         }
-        if (n.begins_block || n.key_scope)
+        if (n.begins_block || holds_blocks(n))
         {
             if (open)
             {
@@ -1600,7 +1669,7 @@ emit_node(
                     inner_lines.inactive_blocks
                         |= block_bit(lines.block_count);
             }
-            if (n.key_scope)
+            if (holds_blocks(n))
                 inner_lines.scopes |= block_bit(lines.block_count);
             ++inner_lines.block_count;
         }

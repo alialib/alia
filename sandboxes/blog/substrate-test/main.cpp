@@ -1,8 +1,9 @@
 // This is a test bed for the substrate view, not a post's demo. One entry has
 // conditional blocks nested two deep, so that the view's block lines can be
-// checked, and the others have keyed blocks: a list, a list inside a
-// conditional block and two lists that share a key space. It isn't meant to be
-// published.
+// checked, and another has an if/else chain whose branches keep their state.
+// The others have keyed blocks: a list, a list inside a conditional block, two
+// lists that share a key space and a list that keeps the blocks of the items
+// that it stops showing. It isn't meant to be published.
 
 #include <alia/impl/kernel/substrate.hpp>
 #include <alia/kernel/actions/operators.hpp>
@@ -23,7 +24,7 @@ void
 nested_counter(ui_context ctx)
 {
     auto clicks = use_state(ctx, 0);
-    int const n = signal_has_value(clicks) ? read_signal(clicks) : 0;
+    int const n = read_signal_or(clicks, 0);
     row(ctx, [&] {
         button(ctx, "Click me", ++clicks);
         text(ctx, format(ctx, "Clicks: {}", clicks));
@@ -36,6 +37,42 @@ nested_counter(ui_context ctx)
             }
         }
         text(ctx, "(the end)");
+    });
+}
+
+// Show a panel named `name`, with a count of its own.
+void
+counted_panel(ui_context ctx, char const* name)
+{
+    auto clicks = use_state(ctx, 0);
+    row(ctx, [&] {
+        text(ctx, name);
+        button(ctx, "+1", ++clicks);
+        text(ctx, format(ctx, "Clicks: {}", clicks));
+    });
+}
+
+// Show one of three panels, chosen by an if/else chain. The chain keeps the
+// branches that it stops taking, so a panel comes back with its count.
+void
+panel_chain(ui_context ctx)
+{
+    auto mode = use_state(ctx, 0);
+    int const m = read_signal_or(mode, 0);
+    column(ctx, [&] {
+        button(ctx, "Next panel", mode <<= (m + 1) % 3);
+        ALIA_IF (m == 0)
+        {
+            counted_panel(ctx, "First panel");
+        }
+        ALIA_ELSE_IF (m == 1)
+        {
+            counted_panel(ctx, "Second panel");
+        }
+        ALIA_ELSE
+        {
+            counted_panel(ctx, "Third panel");
+        }
     });
 }
 
@@ -61,8 +98,8 @@ keyed_list(ui_context ctx)
 {
     auto first = use_state(ctx, 0);
     auto last = use_state(ctx, 3);
-    int const begin = signal_has_value(first) ? read_signal(first) : 0;
-    int const end = signal_has_value(last) ? read_signal(last) : 0;
+    int const begin = read_signal_or(first, 0);
+    int const end = read_signal_or(last, 0);
     column(ctx, [&] {
         row(ctx, [&] {
             button(ctx, "Add", ++last);
@@ -82,7 +119,7 @@ void
 hideable_list(ui_context ctx)
 {
     auto shown = use_state(ctx, true);
-    bool const is_shown = signal_has_value(shown) && read_signal(shown);
+    bool const is_shown = signal_is_true(shown);
     column(ctx, [&] {
         button(ctx, is_shown ? "Hide" : "Show", shown <<= !is_shown);
         ALIA_IF (is_shown)
@@ -122,7 +159,7 @@ two_lists(ui_context ctx)
 {
     // the items in the right list, as a bit mask with bit `i` for item `i`
     auto sides = use_state(ctx, 0b100);
-    int const n = signal_has_value(sides) ? read_signal(sides) : 0;
+    int const n = read_signal_or(sides, 0);
     alia_instance_id const space = alia_substrate_use_id(
         alia_ctx_kernel(ctx),
         make_site(std::source_location::current(), "items"));
@@ -149,6 +186,35 @@ two_lists(ui_context ctx)
     });
 }
 
+// Show a list whose key scope keeps the blocks of the items that it stops
+// showing, so an item that's hidden and shown again comes back with its
+// count.
+void
+keep_all_list(ui_context ctx)
+{
+    // the hidden items, as a bit mask with bit `i` for item `i`
+    auto hidden = use_state(ctx, 0);
+    int const h = read_signal_or(hidden, 0);
+    static char const* const toggles[] = {"Toggle 0", "Toggle 1", "Toggle 2"};
+    column(ctx, [&] {
+        row(ctx, [&] {
+            for (int i = 0; i != 3; ++i)
+                button(ctx, toggles[i], hidden <<= (h ^ (1 << i)));
+        });
+        key_scope(
+            ctx,
+            ALIA_INSTANCE_ID_NONE,
+            ALIA_SUBSTRATE_KEEP_ALL,
+            [&](alia_substrate_key_scope* scope) {
+                for (int i = 0; i != 3; ++i)
+                {
+                    if (((h >> i) & 1) == 0)
+                        counted_item(ctx, scope, i);
+                }
+            });
+    });
+}
+
 int
 main(int argc, char** argv)
 {
@@ -159,6 +225,10 @@ main(int argc, char** argv)
             {.name = "nested-substrate",
              .component = BLOG_COMPONENT(nested_counter),
              .title = "Nested blocks, with their substrate",
+             .substrate = true},
+            {.name = "chain-substrate",
+             .component = BLOG_COMPONENT(panel_chain),
+             .title = "An if/else chain that keeps its branches",
              .substrate = true},
             {.name = "keyed-substrate",
              .component = BLOG_COMPONENT(keyed_list),
@@ -171,6 +241,10 @@ main(int argc, char** argv)
             {.name = "shared-table-substrate",
              .component = BLOG_COMPONENT(two_lists),
              .title = "Two lists that share a key space",
+             .substrate = true},
+            {.name = "keep-all-substrate",
+             .component = BLOG_COMPONENT(keep_all_list),
+             .title = "A list that keeps its hidden items",
              .substrate = true},
         },
         {.title = "Substrate view test"});

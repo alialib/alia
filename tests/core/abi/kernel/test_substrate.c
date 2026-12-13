@@ -1519,6 +1519,21 @@ test_keyed_scope_keeps_all(void)
             alia_test_substrate_fixture_system(t.fixture)),
         all,
         3);
+    // The walk reports the scope's key space, and that it keeps one block.
+    {
+        alia_substrate_system* system
+            = alia_test_substrate_fixture_system(t.fixture);
+        alia_substrate_block const* root = alia_substrate_root_block(system);
+        alia_substrate_field_info field;
+        alia_substrate_get_field_info(
+            system,
+            root,
+            find_named_field(system, root, "alia_substrate_key_scope"),
+            &field);
+        TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE);
+        TEST_CHECK(alia_instance_id_equal(field.space, keep_all_space(&t)));
+        TEST_CHECK(field.kept_count == 1);
+    }
     run_keep_all_pass(&t, &root_slot, &state, all, 3, 0);
     TEST_CHECK(state.destroy_state.count == 0);
     TEST_CHECK(state.visited[3] == block3);
@@ -2786,10 +2801,12 @@ test_substrate_walk(void)
     uint32_t const anchor_index
         = find_named_field(system, root, "alia_substrate_anchor");
     alia_substrate_get_field_info(system, root, anchor_index, &field);
-    TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_DATA);
+    TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_ANCHOR);
     TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_STRUCTURE);
     TEST_CHECK(field.value == anchor);
     TEST_CHECK(field.child_count == 1);
+    TEST_CHECK(field.kept_count == 0);
+    TEST_CHECK(field.header_size == 0);
     alia_substrate_child_info children[4];
     TEST_CHECK(
         alia_substrate_list_children(
@@ -2797,6 +2814,8 @@ test_substrate_walk(void)
         == 1);
     TEST_CHECK(children[0].block == anchor->block);
     TEST_CHECK(alia_id_view_is_null(children[0].key));
+    TEST_CHECK(!children[0].kept);
+    TEST_CHECK(children[0].entry_size == 0);
     alia_substrate_block_info child;
     alia_substrate_get_block_info(system, children[0].block, &child);
     TEST_CHECK(child.active);
@@ -2808,8 +2827,14 @@ test_substrate_walk(void)
     uint32_t const scope_index
         = find_named_field(system, root, "alia_substrate_key_scope");
     alia_substrate_get_field_info(system, root, scope_index, &field);
+    TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE);
     TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_STRUCTURE);
     TEST_CHECK(field.child_count == 3);
+    TEST_CHECK(field.kept_count == 1);
+    TEST_CHECK(field.modified_count == 0);
+    TEST_CHECK(field.header_size != 0);
+    // A scope that wasn't given a space uses its own ID as its space.
+    TEST_CHECK(alia_instance_id_equal(field.space, field.id));
     TEST_CHECK(
         alia_substrate_list_children(system, root, scope_index, 0, children, 4)
         == 3);
@@ -2818,8 +2843,12 @@ test_substrate_walk(void)
     TEST_CHECK(test_u64_from_id(children[2].key) == 2u);
     TEST_CHECK(children[0].visited && children[1].visited);
     TEST_CHECK(!children[2].visited);
+    // Every keyed block has an entry, which is at least 64 bytes, and only
+    // the last one is kept.
     for (int i = 0; i != 3; ++i)
     {
+        TEST_CHECK(children[i].kept == (i == 2));
+        TEST_CHECK(children[i].entry_size >= 64u);
         TEST_CHECK(children[i].block != NULL);
         alia_substrate_block_info keyed;
         alia_substrate_get_block_info(system, children[i].block, &keyed);
@@ -4537,6 +4566,21 @@ test_conditional_keeps_all_branches(void)
     TEST_CHECK(children[0].visited);
     TEST_CHECK(!children[1].visited);
     TEST_CHECK(branch_is_modified(&s, &children[1]));
+    // The current branch has no entry in the store, but the kept one does,
+    // and the conditional counts it as modified.
+    TEST_CHECK(!children[0].kept && children[0].entry_size == 0);
+    TEST_CHECK(children[1].kept && children[1].entry_size >= 64u);
+    {
+        alia_substrate_system* system
+            = alia_test_substrate_fixture_system(s.t.fixture);
+        alia_substrate_field_info field;
+        alia_substrate_get_field_info(
+            system, alia_substrate_root_block(system), 0, &field);
+        TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_CONDITIONAL);
+        TEST_CHECK(field.kept_count == 1);
+        TEST_CHECK(field.modified_count == 1);
+        TEST_CHECK(field.header_size != 0);
+    }
     run_conditional_pass(&s, 0);
     TEST_CHECK(s.state == state0);
     TEST_CHECK(*s.state == 10);
