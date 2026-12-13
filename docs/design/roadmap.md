@@ -442,26 +442,46 @@ The design is described in [assets.md](assets.md).
   the matching gap in the routing proposal (see "Whose path does a keyed block
   hang off?" in [ids_and_routing.md](ids_and_routing.md)). Today, every keyed
   block in a scope gets the same path. [cleanup] {discuss}
-- Build on conditionals (see "Conditionals" in [substrate.md](substrate.md)).
-  Conditionals exist in the ABI (`alia_substrate_begin_conditional`).
+- Build on conditionals (see "Conditionals" and "Switches" in
+  [substrate.md](substrate.md)). Conditionals and switches exist in the ABI
+  (`alia_substrate_begin_conditional` and `alia_substrate_begin_switch`).
   [probe] {discuss}
-  - Add switches, after the work on key spaces and conditionals is in (see
-    "Switches" in [substrate.md](substrate.md)). That's
-    `alia_substrate_begin_switch`, `alia_substrate_take_case` and
-    `alia_substrate_end_switch`, with the current case's key in the record,
-    a development-build report for fallthrough (a second case in one pass)
-    and C++ `ALIA_SWITCH`, `ALIA_CASE` and `ALIA_DEFAULT` on them. The walk
-    needs a field kind for switches, and the blog's substrate view needs to
-    show their cases by key. [demo:retention]
-  - Report a second branch taken in one pass in development builds, naming
-    its site. It's currently only an assertion. {atomic}
-  - Make changing a conditional's branch cheaper. A lone `if` that changes on
-    every pass costs about 120 ns more per change than an anchor that's
-    deactivated and reactivated (see "Conditionals" in
-    [substrate.md](substrate.md)). Each change allocates and frees an entry
-    and the owner's header, and it captures the key. Candidates are keeping
-    an owner's header for as long as the owner lives, a free list of entries
-    and storing scalar keys inline. [cleanup]
+  - Make changing a conditional's branch (or a switch's case) cheaper. A lone
+    `if` that changes on every pass costs about 120 ns more per change than an
+    anchor that's deactivated and reactivated (see "Conditionals" in
+    [substrate.md](substrate.md)). Each change allocates and frees an entry and
+    the owner's header, and it captures the key. Candidates are keeping an
+    owner's header for as long as the owner lives, a free list of entries and
+    storing scalar keys inline. [cleanup]
+  - Close the gap between a steady switch and a steady conditional (about
+    25 ns against 19 for a three-way chain). Keys are compared inline now
+    (which took it from about 27 ns), and taking a branch is an exported call
+    too, so profile what's left. [cleanup]
+  - Port the function form of conditionals from legacy
+    (`legacy/src/alia/core/flow/conditionals.hpp`) and add one for switches.
+    Both are chains on a guard object (e.g., `if_(ctx, a, [&]
+    {...}).else_if_(b, [&] {...}).else_([&] {...})` and `switch_(ctx,
+    route).case_("settings", [&] {...}).default_([&] {...})`), with each arm at
+    a site of its own. Once a case is entered, later cases skip their
+    comparisons, and `default_` runs only if no case was entered. Development
+    builds could report a case after `default_`. As a temporary, the guard ends
+    the switch at the end of its statement, and kept in a variable, it's the
+    scoped form. Settle how general conditions and keys get (e.g., signals,
+    strings and general IDs). Cases with keys of any kind are why the function
+    form exists, since the macros only take C++ case values. {discuss}
+  - Add `switch_case(ctx, key, policy, fn)`, a switch whose one case is chosen
+    by a key at run time, with every key at the same site (e.g., a router that
+    runs each page through one call). The name says what it does, since it
+    begins a switch, enters a case and ends the switch. (`switch_on` was
+    rejected because it reads almost the same as `switch_(ctx, route)`, which
+    begins a chain of cases.) The C API already supports cases that share a
+    site. Build two forms on it: one that resets its content's state when the
+    key changes (`KEEP_NONE`, like Svelte's `{#key}` block or React's `key`
+    prop) and one that keeps state for each key (`KEEP_ALL`). Those two still
+    need names. (Separate calls that each match one value were rejected. Each
+    would be a conditional of its own, so they'd have no default case and no
+    check that at most one matched, and tools would show them as separate
+    conditionals rather than as one switch.) {discuss}
 - Report memoization directly within a key scope in development builds.
   [demo:memoization] {atomic}
 - Finish discovery's guarantee (see "Discovery" in
@@ -559,33 +579,44 @@ The design is described in [assets.md](assets.md).
   the lambda and `scoped_` forms of containers (see "Decide whether to offer
   `scoped_` RAII forms" under "Layout"). The core's C++ wrappers can use it
   too. [demo:inspector]
-- Rework ID capture to use the normal bump allocator (which should be able to
-  operate independently of an arena), and clean up the size determination
-  logic. [cleanup]
-- Store captured IDs inline in whatever uses them when the call site
-  guarantees their size, so that (e.g.) an ID that is always 24 bytes doesn't
-  require a separate allocation. Genuinely dynamic IDs still need an
-  allocation when they don't fit in a fixed layout. [cleanup]
+- Store captured IDs' out-of-line data inline in whatever uses them when the
+  call site guarantees its size, so that (e.g.) a pair of integers doesn't
+  need an allocation of its own. Genuinely dynamic IDs still allocate, as
+  `alia_captured_id` does (see "Capture" in
+  [ids_and_routing.md](ids_and_routing.md)). This saves an allocation each
+  time a captured ID changes, not work on every pass, so first measure how
+  often captures happen (e.g., value IDs during a slider drag). [cleanup]
   - Add a STATIC flag to `alia_id_view`. This is a guarantee from the producer
-    that the call site will never produce an ID with a different captured size
-    (not a hint and not a property of the type, since a dynamic call site can
-    produce an `i32` on one pass and a string on the next). The captured size
-    is derived from the view in every family except NONE, which stores it in
-    `size_and_flags` when STATIC (since an absent ID still needs a size). A
-    pair is STATIC iff both halves are. Equality and hashing ignore the flag
-    and NONE's stored size, so there is still only one notion of null. (A
-    presence bit was considered instead of NONE, but an absent static pair
-    would still need a structure behind it just to describe its size.)
+    that the call site will never produce an ID with a different storage size
+    (`alia_id_storage_size`), not a hint and not a property of the type,
+    since a dynamic call site can produce an `i32` on one pass and a string
+    on the next. The storage size is derived from the view in every family
+    except NONE, which stores it in `size_and_flags` when STATIC (since an
+    absent ID still needs a size). A pair is STATIC iff both halves are.
+    Equality and hashing ignore the flag and NONE's stored size, so there is
+    still only one notion of null. (A presence bit was considered instead of
+    NONE, but an absent static pair would still need a structure behind it
+    just to describe its size.)
   - Add a captured ID slot whose layout depends only on whether the call site
-    is static and what its size is. A static slot stores the ID inline at
-    exactly that size. A dynamic slot keeps the header inline and spills to an
-    allocation when the ID doesn't fit. In development builds, assert that
-    every capture into a static slot is STATIC with the same size. Replace the
-    hand-rolled versions in `context_ids.cpp` and `style_catalog.cpp`, and
-    lift the inline-only restriction in `text/layout.cpp`.
+    is static and what its size is. A static slot holds the view and exactly
+    that much storage, with the view pointing into it. A dynamic slot is an
+    `alia_captured_id`. Check in every build that each capture into a static
+    slot is STATIC with the same size, since a wrong promise would overflow
+    the slot, and the check is cheap next to a capture.
   - Set the STATIC flag in the C++ API for any ID expression whose type
-    determines its captured size (including absent optional IDs, which produce
+    determines its storage size (including absent optional IDs, which produce
     a STATIC NONE with the size of the present case).
+- Port legacy's `simple_id_by_reference` to the C++ API: a generic
+  `make_id_by_reference` for regular types (with `==` and a hash) that
+  borrows the object through a custom ID type, with copy and release hooks
+  for its captures, registered once per C++ type (see "Capture" in
+  [ids_and_routing.md](ids_and_routing.md)). That could exceed
+  `ALIA_MAX_ID_TYPES` (64) in a template-heavy program, so the registry would
+  need to grow. [cleanup] {discuss}
+- Fix the C++ `make_id_by_reference` fallback for trivially copyable types.
+  It makes byte strings of their representations, so equal values can get
+  different IDs (e.g., because of padding, or `-0.0` and `0.0`), which loses
+  a keyed block's state or recomputes a value needlessly. [cleanup]
 - Incorporate services into the system (see "System composition" in
   [glossary.md](glossary.md)). [cleanup] {discuss}
 - Design a bidirectional string signal API. [demo:forms] {discuss}
@@ -869,8 +900,12 @@ The layout model and its planned work are described in [layout.md](layout.md).
     their style's padding (and allowed to be negative).
   - Build panels on the box container (see "Make panels real containers").
 - Decide whether to offer `scoped_` RAII forms of containers in C++ alongside
-  the lambda forms (see "Scoping" in [cpp_api.md](cpp_api.md)). [cleanup]
-  {discuss}
+  the lambda forms (see "Scoping" in [cpp_api.md](cpp_api.md)). Settle it as
+  one convention for every construct with content (e.g., a scoped row could
+  hand out its box), rather than for each one separately. The function form
+  of conditionals and switches (see "Build on conditionals" under "Kernel")
+  is a guard object that serves as either form, depending on whether it's
+  kept in a variable, so it's a model for the others. [cleanup] {discuss}
 - Merge container options and layout options into one pack type, so that
   `column(ctx, gap(8) | margin(8))` works. The packs already track the slots
   that they fill, so a function can reject the slots that it doesn't use with

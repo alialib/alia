@@ -94,19 +94,80 @@ and how events are routed to elements. Terms are in
 
 - **Unqualified "ID" in a type name means a structured ID** (the `alia_id_*`
   family: `alia_id_view`, `alia_captured_id`, `alia_id_pair`, the
-  `alia_id_view_make_*` constructors and capture support in
+  `alia_id_make_*` constructors and capture support in
   `alia/abi/kernel/ids.h`, plus `alia/kernel/id.hpp`). Qualified names
   (`alia_instance_id`, `alia_element_id`, `alia_draw_id`) are fixed-size
   handles. That's because it's the one general-purpose kind of ID. Adding
   "structured" would make names much longer
-  (`alia_structured_id_view_make_u64`) without making them clearer, an
+  (`alia_structured_id_make_u64`) without making them clearer, an
   abbreviation would be cryptic, and the view/captured distinction matters
   more.
+- **Functions are named after the concept, not the struct that carries it.**
+  Operations on structured IDs are `alia_id_*` (`alia_id_make_u64`,
+  `alia_id_equal`, `alia_id_hash`, `alia_id_copy_into`), even though they
+  take and return `alia_id_view`, since that's how IDs are passed. Only
+  operations that apply to the owned form alone are `alia_captured_id_*`
+  (`alia_captured_id_capture`, `alia_captured_id_release`). The type name
+  carries the ownership warning where it matters (a stored field), and the
+  most common calls stay short, as with C's `FILE*` and `fopen`.
+  - *Rejected:* `alia_id_view_*` for everything that takes a view. It's
+    longer on the most common calls (the constructors) and only lets a
+    reader find the functions by searching for the type's name.
+  - *Rejected:* renaming `alia_id_view` to `alia_id`. The borrowed form is
+    the common one, and C usually marks ownership rather than borrowing, but
+    `alia_id_view key;` in a record reads as a mistake at review time, while
+    `alia_id key;` doesn't. A view whose data is gone isn't caught at run
+    time, and tests with integer keys won't find it.
 - **Parameters and fields holding structured IDs are named by role** (`key`,
   `value_id`, `path`), as `alia_substrate_begin_keyed_block`'s `key` already
-  is. The `ids.h` header comment should use "structured ID" and explain this
-  rule.
+  is. The `ids.h` header comment explains this rule.
 - Revisit this if the unqualified name causes real confusion.
+
+#### Capture
+
+- **A captured ID (`alia_captured_id`) is a view that owns a copy of its
+  out-of-line data.** That data (a long string's bytes, a pair's node or a
+  custom ID's external data) is copied into one block of storage. The root's
+  data comes first, and each pair's halves follow it, each starting at a
+  multiple of `ALIA_ID_STORAGE_ALIGN` (8). So the view points at the start
+  of the block, and the block's size can be computed from the view
+  (`alia_id_storage_size`), which makes the view all that's needed to
+  release it. An ID without out-of-line data needs no storage.
+  - Callers either let `alia_captured_id_capture` allocate the storage with
+    a general allocator (which they pass again to release it), or provide
+    the storage themselves (`alia_id_copy_into`), as the block store
+    does, after each entry.
+  - *Rejected:* a slab with the `alia_captured_id` at its start and the data
+    after it. The view couldn't be a field of its own, so every caller that
+    stored small IDs inline kept a second pointer to a slab for large ones,
+    and five callers wrote that by hand.
+  - *Rejected:* offsets instead of pointers, so that a copy could be moved
+    bytewise. Every read as a view would need a translation, and nothing
+    moves captured IDs.
+- **Custom ID types own their data.** A type's vtable has `equals`, `hash`,
+  `copy` (null to copy bytewise) and `release` (null if there's nothing to
+  release). A copy is one object at the start of its storage, and anything
+  that it points to is its own (as a C++ object's heap memory is). That
+  leaves room for IDs that borrow arbitrary objects (with the view pointing
+  at the live object, and only a capture copying it), for equality that
+  isn't bytewise, and for copies that hold resources.
+  - Views are copied bytewise, so inline custom data is never copied or
+    released by hooks. A type that needs them makes external IDs.
+  - A custom type's data can require an alignment of at most
+    `ALIA_ID_STORAGE_ALIGN`.
+  - *Rejected:* a capture callback that ran twice (once to measure and once
+    to write into a bump-allocated slab), which let a type pack data of any
+    size into the slab. Owning its data is simpler, and it's what C++ types
+    do anyway.
+  - *Rejected:* dropping custom types, building IDs only from the built-in
+    types and pairs. It would rule out IDs that borrow arbitrary C++
+    objects, as legacy's `simple_id_by_reference` did.
+- **Inline IDs can be compared without a call.** The bytes of an inline
+  payload that an ID doesn't use are zero, so `alia_id_equal_inline`
+  compares inline built-in IDs bytewise and calls `alia_id_equal` for
+  the rest. The substrate uses it for keys (a switch's key, a key scope's
+  predicted key and block store lookups), and so do the other comparisons
+  that run on every pass (context IDs, style IDs and text value IDs).
 
 ### Value IDs
 

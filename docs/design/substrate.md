@@ -3,11 +3,11 @@
 Status: partially implemented. Blocks, anchors, block types, fields and sites,
 standalone blocks, identity validation, discovery (with most of its guarantee),
 deactivation, the deactivation log, key scopes on key spaces (swept after
-complete refreshes), modified state, the block store, retention policies, index
-conditionals, the C++ if/else macros on them and the checking of branch
-decisions outside refresh exist. Precompiled block types, inline blocks,
-switches (with `ALIA_SWITCH`), merging deactivation log entries and the work
-tracked in the roadmap don't.
+complete refreshes), modified state, the block store, retention policies,
+conditionals and switches, the C++ macros on them (`ALIA_IF` and
+`ALIA_SWITCH`) and the checking of branch decisions outside refresh exist.
+Precompiled block types, inline blocks, merging deactivation log entries and
+the work tracked in the roadmap don't.
 
 The substrate holds the retained data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -1140,49 +1140,96 @@ the widgets sandbox and the pass log overlay.
 
 ### Switches
 
-Proposed. To be built after the work on key spaces and conditionals.
-
 - **A switch is the keyed form of a conditional, and its branches are
   cases.** A case is identified by a key of any kind (e.g., an integer, an
   enum value, a string or a route), and cases can share a site (e.g., a
-  router that runs each page's code through one call). Otherwise, it's a
-  conditional. It takes at most one case per pass, the current case's block
-  is in its anchor, and the cases that it keeps are in the store under the
-  switch's own key space and their keys.
+  router that runs each page's code through one call), but each key must
+  always use the same site. Otherwise, it's a conditional. It enters at most
+  one case per pass, the current case's block is in its anchor, and the
+  cases that it keeps are in the store under the switch's own key space and
+  their keys.
 - **A switch's record also holds the current case's key**, so it's a field
-  type of its own (an anchor and a captured key, with a small key stored
-  inline). So a switch has calls of its own: `alia_substrate_begin_switch`,
-  `alia_substrate_take_case` (with the key, a slot and a site) and
-  `alia_substrate_end_switch`. As with a branch, a case has no end of its
-  own, since it's the last thing in the switch.
-- **There's no fallthrough.** Falling into another case would take two cases
-  in one pass, which development builds report, naming the second case's
-  site and saying that fallthrough isn't supported. (Taking a second branch
-  of a conditional is currently only an assertion.) Code that wants several
-  keys in one pass uses a key scope.
-  - The legacy `alia_switch` allowed fallthrough because it was a key scope.
-    It was a naming context, and each case was a named block that was only
-    deleted explicitly.
+  type of its own (`alia_substrate_switch_field_type`), with calls of its own:
+  `alia_substrate_begin_switch`, `alia_substrate_enter_case` (with the key, a
+  slot and a site) and `alia_substrate_end_switch`, with inline fast paths for
+  beginning and ending it, as for conditionals. As with a branch, a case has
+  no end of its own, since it's the last thing in the switch.
+  - The record is the anchor and an `alia_captured_id` (24 bytes on 64-bit
+    platforms and 20 on the web). A key with out-of-line data (e.g., a long
+    string) owns an allocation for it (see "Capture" in
+    [ids_and_routing.md](ids_and_routing.md)). The key is released when its
+    case is retired, since the store captures its own copy of the key for a
+    case that's kept.
+- **By convention, the default case's key is the null ID**, since no case
+  value can equal it. The switch gives the null key no meaning of its own, so
+  this is an agreement between `ALIA_DEFAULT` and the tools, which label it
+  `default`. C code can follow it too (e.g., for a router's "not found"
+  page), and tools need no key type of its own for it. (Legacy used a magic
+  string.)
+  - A default case is a different state from no case. A switch that enters no
+    case has an empty anchor, whatever key its record holds.
+  - *Rejected:* the unit ID as the default's key - It's a real value that
+    other code may use as a key.
+  - *Rejected:* null meaning no case, with the default under another key -
+    The empty anchor already says that there's no case, and the default would
+    still need a reserved key.
+- **A switch enters at most one case per pass.** Development builds report a
+  second one, naming its site, and so do conditionals for a second branch.
+  Other builds assert.
 - **It's cheaper than a key scope that visits one key.** The current case's
   anchor and key are in the record, so a pass goes from the record to the
   block, without a hop to a separately allocated store entry, and there's no
-  list, pass stamp or sweep. A case that stops being taken is handled under
+  list, pass stamp or sweep. A case that stops being entered is handled under
   the switch's policy when the switch ends, since a case can't move to
   another owner, so a switch's retention doesn't depend on a complete
   refresh either. Each of these is small for one switch, so it matters for
-  switches that are numerous (e.g., one in each list item).
-- **`ALIA_SWITCH` and `ALIA_CASE` are built on switches**, with the case
-  values as keys (as the legacy macros were). Case values are usually small
-  integers or enum values, so they're stored inline. `ALIA_DEFAULT` takes a
-  key of a type of its own, so that no case value can equal it. The C++
-  `switch` statement can declare the switch's guard in its init statement,
-  as `ALIA_IF` does, so there's no `ALIA_END`.
+  switches that are numerous (e.g., one in each list item). A steady pass
+  compares the key in the record with the one it's given, inline when both
+  are inline IDs (`alia_id_equal_inline`). In the benchmarks (a
+  three-way chain in each of 1024 blocks), a steady switch costs about 25 ns,
+  a key scope that visits one key about 32 ns and a conditional about 19 ns.
+  A switch that changes its case on every pass costs about 184 ns, and a
+  conditional about 180 ns. (Comparing keys inline took the steady switch
+  from about 27 ns.)
+- **`ALIA_SWITCH`, `ALIA_CASE` and `ALIA_DEFAULT` follow the legacy macros**,
+  built on switches, with the case values as keys. As in C++, case values
+  must be integers or enum values, and they're keyed as 64-bit integers
+  (signed or unsigned, as their types are). Each label is written with a
+  colon after it, and `break` works as it does in C++. The switch uses
+  `KEEP_ALL`, as `ALIA_IF` does, and a signal without a value enters no case,
+  not even the default.
+  - `ALIA_SWITCH` declares the switch's guard (`switch_guard`) in the init
+    statement of `if (...; false) {} else`, followed by an `if` that takes no
+    case when the value is missing, so the C++ `switch` is the final `else`,
+    and there's no `ALIA_END`. Each label is a C++ case label, a call that
+    reaches the case and a `goto` to a label that the macro leaves
+    unfinished, so the colon after the macro finishes it.
+  - **A case is the label that control enters at.** A label that's reached
+    by falling through from another doesn't enter its case, so the code after
+    it stays in the entry label's case. Fallthrough and stacked labels (e.g.,
+    `ALIA_CASE(2): ALIA_CASE(3):` before shared code) work as they do in C++,
+    and there's nothing to report. Values that share code through stacked
+    labels are separate cases, with state of their own.
+  - `.clang-format` maps the macros to `switch`, `case` and `default`, so
+    they're laid out as the C++ statements are.
+  - *Rejected:* reporting fallthrough, so that a case never runs another
+    label's code - It would forbid stacked labels, which are the usual way
+    to share a case's code among values.
+  - *Rejected:* making each label move to its own case's block as control
+    falls through (as the legacy macros did, since a legacy switch was a key
+    scope) - It enters several cases in one pass.
   - *Rejected:* a conditional with a branch for each case label. Its cases
     would be identified by their sites, so tools would show source sites
     rather than case values, and "switch" would name two structures.
-- **Tools label cases with their keys** (e.g., `case "settings"` or
-  `case 3`), under the switch's field, with the current case first and then
-  the ones that it keeps.
+  - *Rejected:* macros built as an if/else chain of comparisons, which would
+    take keys of any kind (e.g., strings) - They wouldn't read like a C++
+    `switch`, and they'd compare one case after another. Switches on other
+    keys are for the C API or a function form of the C++ API.
+- **Tools label cases with their keys** (e.g., `case 3`, `case "settings"`
+  or `default`), under the switch's field, with the current case first and
+  then the ones that it keeps. The walk reports a switch as a field of its
+  own kind (`ALIA_SUBSTRATE_FIELD_SWITCH`), and it lists each case with its
+  key, including the current one, whose key is in the record.
 - **"Switch" is also the name of a toggle widget**, which the library has.
   That was weighed and isn't a real ambiguity. Tools show the control
   structure as a field and the widget as a component, and "switch" with

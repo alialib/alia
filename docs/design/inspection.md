@@ -104,8 +104,8 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
 - **The substrate's structure can be read without tracing**, by walking
   blocks through their types (see "Block types" in
   [substrate.md](substrate.md)). A block's type lists its fields in the order
-  of the code, so the walk finds child blocks at its anchors, key scopes and
-  conditionals.
+  of the code, so the walk finds child blocks at its anchors, key scopes,
+  conditionals and switches.
   It also reaches inactive blocks, which a trace of a pass can't.
 - **The walk is a set of read calls that tools pull from**, not a traversal
   that the core drives (see "WALKING" in `alia/abi/kernel/substrate.h`). A
@@ -114,16 +114,16 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   `alia_substrate_get_field_info`) and asks a field for its child blocks
   (`alia_substrate_list_children`). Every call takes the substrate system,
   which tools reach through `alia_ui_kernel` and `alia_kernel_substrate`.
-- **The walk says which fields hold child blocks.** A field's kind says
-  whether it's an anchor, a key scope or a conditional, and the field reports
+- **The walk says which fields hold child blocks.** A field's kind says whether
+  it's an anchor, a key scope, a conditional or a switch, and the field reports
   how many child blocks it holds. A tool outside the core can't compare field
   type pointers with the core's, so without the kind, a field that holds no
   children (e.g., an empty key scope or an anchor with no block) would look
   like any other. Inline blocks or external retention would add kinds.
-  - A key scope or a conditional also reports how many of its children it
-    keeps (inactive, in the block store), how many of those held modified
-    state when they were deactivated, and the size of the header that the
-    store holds for them. These come from the header, so a tool reads them
+  - A key scope, a conditional or a switch also reports how many of its
+    children it keeps (inactive, in the block store), how many of those held
+    modified state when they were deactivated, and the size of the header that
+    the store holds for them. These come from the header, so a tool reads them
     without listing the children.
   - Each child says whether it's kept and how big its store entry is
     (including its captured key), so a tool can total what a block costs
@@ -154,18 +154,27 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   each byte range holds, but not where in the code it's used. Component
   markers are only recorded in development builds, but they aren't fields,
   so every build lists the same fields.
-- **A key scope lists its children in the order of the last refresh**, followed
-  by the entries that it didn't visit. Each child says whether it was visited
-  (`visited`), which means that it isn't stale (see "Keyed blocks" in
-  [substrate.md](substrate.md)), and which is separate from whether its block
-  is active. An unvisited entry stays until a sweep collects it, and in a table
-  that requires explicit deletion, it stays until it's deleted. Keyed blocks
-  are listed under the scope that owns them, so they appear where the scope is
-  in the code, not where the table is. Each child has its key, which tools can
-  show with `alia_id_view_format`. It prefixes numbers and pointers with their
+- **A key scope lists its active entries in the order of the last refresh**,
+  followed by the ones that it keeps. Until the sweep after a refresh, its
+  active entries also include the ones that the refresh didn't visit, after
+  the ones that it did (see "Keyed blocks" in [substrate.md](substrate.md)).
+  Each child says whether its field keeps it (`kept`). Keyed blocks are
+  listed under the scope that owns them, so they appear where the scope is in
+  the code, not where the table is. Each child has its key, which tools can
+  show with `alia_id_format`. It prefixes numbers and pointers with their
   types (e.g., `u64 126` or `ptr 0x19cc`), since the same digits can come from
   different kinds of ID (e.g., a buffer's revision or a string literal's
   address).
+- **The walk describes the substrate's persistent state, not its passes.**
+  It's what the structure view shows. What a pass touched belongs to the
+  activity view (see "Instances").
+  - *Rejected:* saying whether the last pass through a key scope visited each
+    child (`visited`). The stamps that it compared are recorded on every pass,
+    since they're also what catches a key that's visited twice in one pass, so
+    it described the last pass rather than the persistent state. After a swept
+    refresh, every active entry was visited, so it only said something between
+    a refresh and its sweep, after an incomplete refresh, or after a later
+    pass that skipped some keys.
 - **The walk happens between passes**, on the thread that runs them. Every
   pointer that it returns is valid until the next pass or substrate
   operation. Development builds check that no traversal is in progress.
@@ -347,14 +356,12 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     ring instead of a filled dot. The line breaks around a dot, so a ring
     reads as empty.
   - An inactive block fades: its rows and its line. The value still says
-    "inactive", for anyone who wonders why. A keyed block that its scope
-    didn't visit says ", not visited" in its value, and it isn't faded,
-    since that's distinct from being inactive. A block that its scope or
-    conditional keeps says ", kept" instead of either, since being kept
-    implies both, and one that held modified state when it was deactivated
-    says ", modified". The field that holds the block
-    is still there, so its offset, size and dot fade with its own block, not
-    with the one it holds.
+    "inactive", for anyone who wonders why. A block that held modified state
+    when it was deactivated says ", modified". The viewer says "inactive"
+    rather than "kept", since that's what someone reading the tree cares about.
+    "Kept" is the mechanism, and the walk keeps that name. The field that holds
+    the block is still there, so its offset, size and dot fade with its own
+    block, not with the one it holds.
   - Block lines cycle through the primary, secondary and tertiary colors by
     level, since lines that are 10 pixels apart are easier to tell apart by
     hue than by strength. Reusing the role colors (which also tint field
@@ -364,23 +371,30 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     last level's position. Four is what a list in a conditional block
     needs (the entry's block, the conditional block, the key scope and the
     list's items).
-  - A key scope is drawn like a field that holds blocks, since its field
-    holds the keyed blocks that it owns, not the block that it's in. The
-    scope's field has a filled square on its block's line, and the scope
-    starts a line of its own, below its row. The line is neutral and faint,
-    like the tree's guides. Each keyed block has a dot on the scope's line
-    and a line of its own. Scopes' lines don't take a color, so the keyed
-    blocks take the color that comes after their scope's block, and the
-    square has that color too. A scope's value reads "N keys, V not
-    visited, K kept, M modified", where N counts every entry that the scope
-    owns (including ones without blocks), V counts the active entries that
-    it didn't visit, K counts the blocks that it keeps and M counts the kept
-    blocks that are modified. Counts of zero are left out. A scope that
-    shares its key space adds ", space #S", with the space's ID.
-  - A conditional is drawn like a key scope, with `branches` as its keyword
-    and no name, since its label is its first branch's, which the branches
-    show (e.g., `if (n > 0)` and `else`). Its value reads "1 taken" or "none
-    taken", followed by its kept and modified counts.
+  - A key scope is drawn like a field that holds blocks, since its field holds
+    the keyed blocks that it owns, not the block that it's in. The scope's
+    field has a filled square on its block's line, and the scope starts a line
+    of its own, below its row. The line is neutral and faint, like the tree's
+    guides. Each keyed block has a dot on the scope's line and a line of its
+    own. Scopes' lines don't take a color, so the keyed blocks take the color
+    that comes after their scope's block, and the square has that color too. A
+    scope's value reads "N keys, K inactive, M modified", where N counts every
+    entry that the scope owns (including ones without blocks), K counts the
+    blocks that it keeps and M counts the kept blocks that are modified. Counts
+    of zero are left out. A scope that shares its key space adds ", space #S",
+    with the space's ID.
+  - A conditional is drawn like a key scope, with `branches` as its keyword and
+    no name, since its label is its first branch's, which the branches show
+    (e.g., `if (n > 0)` and `else`). Its value reads "1 taken" or "none taken",
+    followed by its inactive and modified counts. (When a conditional is inside
+    an inactive block, its current branch is inactive too, but it isn't in the
+    inactive count, which only counts kept blocks.)
+  - A switch is drawn like a conditional, but under its own label (e.g.,
+    `switch mode`), since its cases are labeled by their keys rather than by
+    their sites: `case 2`, `case "settings"` or `default`, with `case` muted
+    like other keywords. Integers (which include enum values) are shown without
+    their types. Its value says "entered" where a conditional's says "taken",
+    since cases are entered.
   - A block's value is its totals: its bytes (including its nested blocks),
     then what it costs in the block store as "+ S B in store", then its
     instance IDs. The store's bytes are its entry (if it has one), the
@@ -460,7 +474,7 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     scope no name, so that shows as `keys` alone, all muted, like `else`. A
     shared key space is the instance ID of a field that the code declares for
     it, so it shows like any other instance ID, with its name below it if it
-    has one. Keyed blocks are labeled by their keys as `alia_id_view_format`
+    has one. Keyed blocks are labeled by their keys as `alia_id_format`
     writes them (e.g., `[i32 2]` or `[ptr 0x19cc]`). A pointer's address says
     little, but it's what the key is, and the view's readers work at that
     level.
@@ -751,10 +765,6 @@ Notes on how it would work:
 - **Release builds** - They don't record fields' sizes or sites, so the walk
   can't say how much of a block each listed field takes up. Is that worth
   recording (e.g., a size per cleanup field)?
-- **Visited entries** - Key scope stamps are recorded on every pass (see
-  "Known deviations from the rules" in [substrate.md](substrate.md)), so
-  `visited` means the last pass rather than the last refresh until key
-  scopes make their lifecycle decisions only on refresh.
 - **Call paths** - How long should the recorded chain of sites be, and how is
   it represented cheaply?
 - **C++ site naming** - With sites passed as values, the inspector and
