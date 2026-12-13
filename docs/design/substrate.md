@@ -535,9 +535,8 @@ Terms are in [glossary.md](glossary.md).
   blocks and the scope's end (which pops it). The traversal holds the record
   and the entry that it visited last, neither of which outlives the
   traversal. The record (a field of the scope's block, which callers never
-  see) keeps the scope's space, its policy, its list of entries, the last
-  pass that traversed it, its place in the sweep list and whether it's under
-  discovery. Since callers only handle traversals, the ABI's name for a key
+  see) keeps the scope's space, its policy, its list of entries, its place
+  in the sweep list and whether it's under discovery. Since callers only handle traversals, the ABI's name for a key
   scope means the traversal, and the record has an internal name.
   - *Rejected:* returning the traversal by value, for the caller to hold. Its
     members would be part of the ABI, though only the core uses them, and

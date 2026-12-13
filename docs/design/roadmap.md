@@ -450,9 +450,13 @@ The design is described in [assets.md](assets.md).
     `if` that changes on every pass costs about 120 ns more per change than an
     anchor that's deactivated and reactivated (see "Conditionals" in
     [substrate.md](substrate.md)). Each change allocates and frees an entry and
-    the owner's header, and it captures the key. Candidates are keeping an
-    owner's header for as long as the owner lives, a free list of entries and
-    storing scalar keys inline. [cleanup]
+    the owner's header. (Capturing the key no longer allocates for scalar
+    keys, which are inline.) With a free-list allocator in place of the
+    system heap, the benchmark's `if/conditional/flip` drops from about 122 ns
+    to 75, and `chain/conditional/flip` from about 176 ns to 132, so
+    allocation is most of the gap. Candidates are a small-object allocator
+    (see below) and keeping an owner's header for as long as the owner lives.
+    [cleanup]
   - Close the gap between a steady switch and a steady conditional (about
     25 ns against 19 for a three-way chain). Keys are compared inline now
     (which took it from about 27 ns), and taking a branch is an exported call
@@ -527,11 +531,33 @@ The design is described in [assets.md](assets.md).
     entry is created, and a block whose type changes (which release builds
     allow) falls back to an allocation of its own. A conditional's kept
     branches can't do this, since their blocks exist before they're kept,
-    and blocks can't move.
+    and blocks can't move. Parked behind the small-object allocator below.
+    In the benchmark, a key change (`chain/key-scope/churn`, which creates
+    one keyed block and destroys another) costs about 290 ns, with two
+    allocations (an 80-byte entry and a 24-byte block). An allocation and a
+    free cost about 48 ns with the system heap, and a free-list allocator
+    takes the change to about 200 ns. So merging would save about 45 ns of
+    the 290, while a small-object allocator would save about 90 without the
+    inline block machinery, and it would help conditionals too. The hop's
+    cost on a visit isn't measured, since the benchmark's blocks stay in
+    cache.
+  - Profile a key change. Most of its cost (about 200 ns of the 290 in
+    `chain/key-scope/churn`) isn't allocation, and a key scope that
+    reactivates a kept block instead (`chain/key-scope/flip`) costs about
+    100 ns.
   - Sweep and destroy key scopes without collecting entries in
     `std::vector`s (a known deviation in [substrate.md](substrate.md)).
   - Improve discovery for keyed blocks.
   - Make the sweep not take the substrate system type.
+- Give the substrate a small-object allocator (e.g., free lists by size
+  class) for its entries, owner headers and small blocks. In the benchmarks,
+  allocating and freeing through the system heap is about a third of the
+  cost of a key change and most of a conditional's change (see the items
+  above). Decide whether it belongs in the substrate or is the host's choice
+  of `alia_general_allocator`, and how it keeps the sanitizer coverage that
+  the system heap gives (see "Substrate blocks come from the general
+  allocator" in [memory_safety.md](memory_safety.md)), e.g., by poisoning
+  free memory or by being off in sanitizer builds. [cleanup] {discuss}
 - Measure what child block allocations cost (their count and the time in
   `block_allocate`) in the widgets sandbox and the pass log overlay, to decide
   whether the parked inline block proposal is worth building (see "Inline

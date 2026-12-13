@@ -130,6 +130,9 @@ layout_free(void* ptr)
     aligned_free_portable(base);
 }
 
+// number of allocations that the substrate has made through `block_alloc`
+uint64_t substrate_allocations = 0;
+
 // Allocate memory for the substrate (which the system heap provides). Each
 // allocation is moved by up to four slots, which keeps the blocks about as
 // close together as they'd otherwise be.
@@ -137,6 +140,7 @@ void*
 block_alloc(void* user_data, size_t size, size_t alignment)
 {
     (void) user_data;
+    ++substrate_allocations;
     return layout_alloc(
         (std::max) (alignment, size_t(ALIA_MIN_ALIGN)), size, 4);
 }
@@ -686,10 +690,12 @@ enum class branch_style
     // a substrate switch, keyed by the branch's index (as `ALIA_SWITCH` is
     // keyed by its case values)
     switch_case,
-    // a key scope that visits the branch's index as its only key (which is
-    // only measured while the choice stays the same, since a key scope only
-    // lets go of a key when it's swept)
-    key_scope
+    // a key scope that visits the branch's index as its only key, keeping
+    // the blocks of the keys that it stops visiting
+    key_scope,
+    // the same, but destroying the blocks of the keys that it stops visiting,
+    // so that a change creates one keyed block and destroys another
+    key_scope_churn
 };
 
 // `branch_scenario` is a block of conditionals. Each one has
@@ -805,14 +811,14 @@ struct branch_scenario
     }
 
     void
-    with_key_scope(alia_kernel_context* ctx, int i)
+    with_key_scope(
+        alia_kernel_context* ctx,
+        int i,
+        alia_substrate_retention_policy policy)
     {
         int const t = taken(i);
         alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
-            ctx,
-            ALIA_INSTANCE_ID_NONE,
-            ALIA_SUBSTRATE_KEEP_ALL,
-            ALIA_SITE("scope"));
+            ctx, ALIA_INSTANCE_ID_NONE, policy, ALIA_SITE("scope"));
         if (t >= 0)
         {
             alia_substrate_begin_keyed_block(
@@ -850,7 +856,10 @@ struct branch_scenario
                     with_switch(ctx, i);
                     break;
                 case branch_style::key_scope:
-                    with_key_scope(ctx, i);
+                    with_key_scope(ctx, i, ALIA_SUBSTRATE_KEEP_ALL);
+                    break;
+                case branch_style::key_scope_churn:
+                    with_key_scope(ctx, i, ALIA_SUBSTRATE_KEEP_NONE);
                     break;
             }
         }
@@ -874,21 +883,27 @@ count_uses(substrate_harness& harness, Scenario& scenario)
 // the timings (so that they don't break up nanobench's table)
 std::vector<std::string> shape_reports;
 
-// Record the size of a scenario's substrate and how many uses a pass makes.
+// Record the size of a scenario's substrate, how many uses a pass makes and
+// how many allocations a pass makes per use.
 void
 report_shape(
-    char const* name, substrate_harness const& harness, size_t uses_per_pass)
+    char const* name,
+    substrate_harness const& harness,
+    size_t uses_per_pass,
+    double allocations_per_use = 0)
 {
     substrate_size const size = measure_substrate(&harness.system);
     char line[160];
     std::snprintf(
         line,
         sizeof(line),
-        "%-20s %8zu uses/pass %6zu blocks %9zu block bytes",
+        "%-24s %8zu uses/pass %6zu blocks %9zu block bytes "
+        "%6.2f allocs/use",
         name,
         uses_per_pass,
         size.blocks,
-        size.bytes);
+        size.bytes,
+        allocations_per_use);
     shape_reports.push_back(line);
 }
 
@@ -900,11 +915,36 @@ bench_steady_state(
 {
     substrate_harness harness;
     harness.settle(scenario);
+    // A few more passes let a scenario that changes on every pass reach its
+    // steady state (e.g., by creating every branch of a chain) and let
+    // anything that grows on the first of them (e.g., the sweep list) grow
+    // before allocations are counted.
+    for (int i = 0; i != 4; ++i)
+        harness.run_pass(scenario);
+    uint64_t const allocations = substrate_allocations;
     size_t const uses = count_uses(harness, scenario);
-    report_shape(name, harness, uses);
+    report_shape(
+        name,
+        harness,
+        uses,
+        double(substrate_allocations - allocations) / double(uses));
     bench.batch(uses).unit("use").run(name, [&] {
         harness.run_pass(scenario);
         ankerl::nanobench::doNotOptimizeAway(scenario.sink);
+    });
+}
+
+// Benchmark allocating and freeing a block of `size` bytes through the
+// substrate's allocator, which is what each allocation in a scenario costs
+// when the heap can reuse the memory it just freed.
+void
+bench_allocation(
+    ankerl::nanobench::Bench& bench, char const* name, size_t size)
+{
+    bench.batch(1).unit("alloc").run(name, [&] {
+        void* const p = block_alloc(nullptr, size, ALIA_MIN_ALIGN);
+        ankerl::nanobench::doNotOptimizeAway(p);
+        block_free(nullptr, p, size, ALIA_MIN_ALIGN);
     });
 }
 
@@ -1017,6 +1057,8 @@ run_benchmarks(int argc, char** argv)
             {"chain/switch", 3, switch_case, false},
             {"chain/switch/flip", 3, switch_case, true},
             {"chain/key-scope", 3, key_scope, false},
+            {"chain/key-scope/flip", 3, key_scope, true},
+            {"chain/key-scope/churn", 3, key_scope_churn, true},
         };
         for (branch_case const& c : cases)
         {
@@ -1024,6 +1066,11 @@ run_benchmarks(int argc, char** argv)
             bench_steady_state(bench, c.name, scenario);
         }
     }
+    // the sizes of a keyed block's two allocations in
+    // `chain/key-scope/churn` (its entry, with an inline key, and the block
+    // itself)
+    bench_allocation(bench, "alloc/entry", 80);
+    bench_allocation(bench, "alloc/block", 24);
 
     std::printf(
         "\nALIA_DEVELOPMENT=%d ALIA_HARDENED=%d "
