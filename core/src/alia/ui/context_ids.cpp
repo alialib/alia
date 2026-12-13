@@ -19,17 +19,14 @@ struct collapse_scope
     alia_id_view paint;
 };
 
-// persistent record for one collapsed context ID -
-// Inline IDs live in `inline_id`. An ID with a tail lives in `slab`, which
-// this record owns through the substrate allocator.
+// persistent record for one collapsed context ID
 struct collapsed_context_id
 {
     // published revision - 0 before the first recording begin
     uint64_t revision;
-    // captured ID when the whole ID fits in an `alia_captured_id`
-    alia_captured_id inline_id;
-    // substrate-allocator slab for an ID with a tail
-    void* slab;
+    // the ID, which owns its out-of-line data (if any) through the substrate
+    // allocator
+    alia_captured_id id;
 };
 
 struct collapse_state
@@ -38,30 +35,11 @@ struct collapse_state
     collapsed_context_id paint;
 };
 
-bool
-capture_is_inline(alia_struct_spec spec)
-{
-    return spec.size <= sizeof(alia_captured_id)
-        && spec.align <= alignof(alia_captured_id);
-}
-
 void
 release_collapsed(
     alia_general_allocator* alloc, collapsed_context_id* collapsed)
 {
-    if (collapsed->slab)
-    {
-        auto* captured = static_cast<alia_captured_id*>(collapsed->slab);
-        alia_struct_spec const spec = alia_captured_id_spec(captured->view);
-        alia_captured_id_release(collapsed->slab);
-        alloc->free(alloc->user_data, collapsed->slab, spec.size, spec.align);
-        collapsed->slab = nullptr;
-    }
-    else
-    {
-        alia_captured_id_release(&collapsed->inline_id);
-    }
-    collapsed->inline_id = {};
+    alia_captured_id_release(&collapsed->id, alloc);
 }
 
 void
@@ -72,27 +50,13 @@ store_collapsed(
 {
     if (collapsed->revision != 0)
         release_collapsed(alloc, collapsed);
-    alia_struct_spec const spec = alia_captured_id_spec(id);
-    if (capture_is_inline(spec))
-    {
-        alia_captured_id_capture_into(
-            id, &collapsed->inline_id, sizeof(collapsed->inline_id));
-        return;
-    }
-
-    collapsed->slab = alloc->alloc(alloc->user_data, spec.size, spec.align);
-    ALIA_ASSERT(collapsed->slab);
-    alia_captured_id_capture_into(id, collapsed->slab, spec.size);
+    alia_captured_id_capture(&collapsed->id, id, alloc);
 }
 
 bool
 collapsed_matches(collapsed_context_id const* collapsed, alia_id_view incoming)
 {
-    alia_captured_id const* captured
-        = collapsed->slab
-            ? static_cast<alia_captured_id const*>(collapsed->slab)
-            : &collapsed->inline_id;
-    return alia_captured_id_matches_view(captured, incoming);
+    return alia_id_equal_inline(collapsed->id.view, incoming);
 }
 
 void
@@ -186,8 +150,8 @@ alia_context_id_collapse_begin(alia_ui_context* ctx)
         consider(alloc, &state->metrics, ctx->id.metrics);
         consider(alloc, &state->paint, ctx->id.paint);
     }
-    ctx->id.metrics = alia_id_view_make_u64(state->metrics.revision);
-    ctx->id.paint = alia_id_view_make_u64(state->paint.revision);
+    ctx->id.metrics = alia_id_make_u64(state->metrics.revision);
+    ctx->id.paint = alia_id_make_u64(state->paint.revision);
 }
 
 void

@@ -100,7 +100,7 @@ TEST_CASE("DOM text engine lays out text as text nodes")
                 alia_text_input_signal_make(
                     flowed,
                     ALIA_TEXT_LENGTH_NULL_TERMINATED,
-                    alia_id_view_make_u64(1)),
+                    alia_id_make_u64(1)),
                 nullptr);
             alia_layout_flow_end(ctx);
         }
@@ -114,7 +114,7 @@ TEST_CASE("DOM text engine lays out text as text nodes")
                 alia_text_input_signal_make(
                     "a\tb c",
                     ALIA_TEXT_LENGTH_NULL_TERMINATED,
-                    alia_id_view_make_u64(2)),
+                    alia_id_make_u64(2)),
                 nullptr);
         }
         alia_layout_column_end(ctx);

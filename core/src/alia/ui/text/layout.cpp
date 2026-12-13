@@ -304,7 +304,9 @@ struct text_block_handle
 
 static bool
 text_block_handle_cleanup(
-    alia_substrate_system*, void* payload, alia_substrate_cleanup_mode mode)
+    alia_substrate_system* system,
+    void* payload,
+    alia_substrate_cleanup_mode mode)
 {
     auto* handle = reinterpret_cast<text_block_handle*>(payload);
     if (handle->block && handle->engine)
@@ -312,7 +314,8 @@ text_block_handle_cleanup(
         handle->engine->vtable->release_block(handle->engine, handle->block);
         handle->block = nullptr;
     }
-    alia_captured_id_release(&handle->value_id);
+    alia_captured_id_release(
+        &handle->value_id, alia_substrate_system_allocator(system));
     if (mode != ALIA_SUBSTRATE_DESTROY)
     {
         // Reset regenerable fields so a later NORMAL visit rebuilds.
@@ -355,8 +358,7 @@ describe_text_block_handle(
         handle->engine->vtable->segment_count(handle->engine, handle->block));
 
     char id[64];
-    alia_id_view_format(
-        *alia_captured_id_as_view(&handle->value_id), id, sizeof(id));
+    alia_id_format(handle->value_id.view, id, sizeof(id));
     alia_substrate_report_symbol(sink, "value_id", id);
 }
 
@@ -431,22 +433,17 @@ alia_text(
         if (fresh || handle->engine_handle != engine_handle
             || handle->typeface_generation != font->typeface.generation
             || handle->physical_size != physical_size
-            || !alia_captured_id_matches_view(
-                &handle->value_id, text.value_id))
+            || !alia_id_equal_inline(handle->value_id.view, text.value_id))
         {
             if (handle->block && handle->engine)
                 handle->engine->vtable->release_block(
                     handle->engine, handle->block);
-            alia_captured_id_release(&handle->value_id);
-
-            // Capture the ID.
-            // TODO: Support arbitrary IDs.
-            alia_struct_spec const spec = alia_captured_id_spec(text.value_id);
-            ALIA_ASSERT(
-                spec.size <= sizeof(handle->value_id)
-                && spec.align <= alignof(alia_captured_id));
-            alia_captured_id_capture_into(
-                text.value_id, &handle->value_id, sizeof(handle->value_id));
+            alia_general_allocator const* allocator
+                = alia_substrate_system_allocator(
+                    alia_ctx_substrate_system(alia_ctx_kernel(ctx)));
+            alia_captured_id_release(&handle->value_id, allocator);
+            alia_captured_id_capture(
+                &handle->value_id, text.value_id, allocator);
 
             // Resolve the length.
             size_t const length

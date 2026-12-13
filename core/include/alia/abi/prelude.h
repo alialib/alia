@@ -127,21 +127,25 @@
 // code below.
 #define ALIA_CONCAT_BLOCKS(a, b) a b
 
-// Define `==` and `!=` from the `<type>_equal` function.
+// Define `==` and `!=` from the function `equal`.
 #ifdef __cplusplus
-#define ALIA_DEFINE_EQUALITY_OPERATOR(type)                                   \
+#define ALIA_DEFINE_EQUALITY_OPERATOR_FROM(type, equal)                       \
     ALIA_INLINE_CPP(                                                          \
         alia::operators,                                                      \
         ALIA_CONCAT_BLOCKS(                                                   \
             static inline bool operator==(type a, type b) {                   \
-                return type##_equal(a, b);                                    \
+                return equal(a, b);                                           \
             },                                                                \
             static inline bool operator!=(type a, type b) {                   \
-                return !type##_equal(a, b);                                   \
+                return !equal(a, b);                                          \
             }))
 #else
-#define ALIA_DEFINE_EQUALITY_OPERATOR(type)
+#define ALIA_DEFINE_EQUALITY_OPERATOR_FROM(type, equal)
 #endif
+
+// Define `==` and `!=` from the `<type>_equal` function.
+#define ALIA_DEFINE_EQUALITY_OPERATOR(type)                                   \
+    ALIA_DEFINE_EQUALITY_OPERATOR_FROM(type, type##_equal)
 
 // Define `+` and `+=` from `<type>_add` and `<type>_add_inplace`.
 #ifdef __cplusplus

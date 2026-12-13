@@ -267,7 +267,7 @@ TEST_CASE("root style setters")
     REQUIRE(!seen.empty());
     observation const second = seen.back();
     CHECK(second.palette_serial != first.palette_serial);
-    CHECK(!alia_id_view_equal(second.paint, first.paint));
+    CHECK(!alia_id_equal(second.paint, first.paint));
     CHECK(same_srgba(
         second.text,
         alia_palette_color_srgba(
@@ -292,5 +292,5 @@ TEST_CASE("root style setters")
     alia_ui_system_update(rig.ui);
     REQUIRE(!seen.empty());
     CHECK(seen.back().palette_serial == second.palette_serial);
-    CHECK(!alia_id_view_equal(seen.back().paint, second.paint));
+    CHECK(!alia_id_equal(seen.back().paint, second.paint));
 }

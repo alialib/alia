@@ -261,7 +261,7 @@ TEST_CASE("style overrides are cached")
             alia_style_override_use(ctx),
             slot,
             &override_style,
-            alia_id_view_make_u32(override_revision));
+            alia_id_make_u32(override_revision));
         // The override is part of the environment.
         CHECK(alia_style_environment_active_serial(ctx) != outside);
         CHECK(alia_style_active(ctx, slot) == &override_style);

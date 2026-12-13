@@ -25,10 +25,11 @@ struct alia_substrate_store_owner;
 struct alia_substrate_key_scope_record;
 
 // an entry of the store, which holds the block for one key in one key space
-// - The entry and its captured key share one allocation, with the key after
-// the entry. A keyed block's entry is in the store for as long as the block
-// lives, and it's indexed while it's active too. A block that a conditional
-// keeps only has an entry while it's kept.
+// - The entry and its key share one allocation, with the key's view after the
+// entry, followed by the key's out-of-line data (if any). A keyed block's
+// entry is in the store for as long as the block lives, and it's indexed while
+// it's active too. A block that a conditional keeps only has an entry while
+// it's kept.
 struct alia_substrate_store_entry
 {
     // the entry's block - A keyed block is traversed through this anchor, so
@@ -38,8 +39,6 @@ struct alia_substrate_store_entry
     alia_instance_id space;
     // hash of the space and the key
     uint32_t hash;
-    // offset of the captured key from the start of the entry
-    uint16_t key_offset;
     // whether the key was deleted while its block was active - The block is
     // then destroyed when its scope stops visiting it, regardless of the
     // scope's policy.
@@ -132,7 +131,7 @@ block_store_free_entry(
     alia_substrate_system* system, alia_substrate_store_entry* entry);
 
 // Get the key of `entry`.
-alia_captured_id const*
+alia_id_view
 block_store_entry_key(alia_substrate_store_entry const* entry);
 
 // Get the size in bytes of the allocation that holds `entry` (including its

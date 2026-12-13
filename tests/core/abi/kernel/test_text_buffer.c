@@ -196,7 +196,7 @@ test_formats_text(void)
     buffer_fixture_init(&t);
     alia_text_input_signal const text = run_items_pass(&t, true, 3);
     TEST_CHECK(text_is(text, "3 items"));
-    TEST_CHECK(!alia_id_view_is_null(text.value_id));
+    TEST_CHECK(!alia_id_is_null(text.value_id));
     buffer_fixture_destroy(&t);
 }
 
@@ -207,10 +207,10 @@ test_revision_changes_with_text(void)
     buffer_fixture_init(&t);
     alia_text_input_signal const first = run_items_pass(&t, true, 3);
     alia_text_input_signal const same = run_items_pass(&t, true, 3);
-    TEST_CHECK(alia_id_view_equal(first.value_id, same.value_id));
+    TEST_CHECK(alia_id_equal(first.value_id, same.value_id));
     alia_text_input_signal const changed = run_items_pass(&t, true, 4);
     TEST_CHECK(text_is(changed, "4 items"));
-    TEST_CHECK(!alia_id_view_equal(first.value_id, changed.value_id));
+    TEST_CHECK(!alia_id_equal(first.value_id, changed.value_id));
     buffer_fixture_destroy(&t);
 }
 
@@ -224,7 +224,7 @@ test_only_writes_on_refresh_passes(void)
     // arguments differ.
     alia_text_input_signal const input = run_items_pass(&t, false, 4);
     TEST_CHECK(text_is(input, "3 items"));
-    TEST_CHECK(alia_id_view_equal(refreshed.value_id, input.value_id));
+    TEST_CHECK(alia_id_equal(refreshed.value_id, input.value_id));
     alia_text_input_signal const next = run_items_pass(&t, true, 4);
     TEST_CHECK(text_is(next, "4 items"));
     buffer_fixture_destroy(&t);
@@ -253,9 +253,9 @@ test_branches_share_a_buffer(void)
     TEST_CHECK(text_is(none, "--"));
     alia_text_input_signal const some = run_branch_pass(&t, true, 7);
     TEST_CHECK(text_is(some, "7"));
-    TEST_CHECK(!alia_id_view_equal(none.value_id, some.value_id));
+    TEST_CHECK(!alia_id_equal(none.value_id, some.value_id));
     alia_text_input_signal const same = run_branch_pass(&t, true, 7);
-    TEST_CHECK(alia_id_view_equal(some.value_id, same.value_id));
+    TEST_CHECK(alia_id_equal(some.value_id, same.value_id));
     buffer_fixture_destroy(&t);
 }
 
@@ -295,7 +295,7 @@ test_growable_buffers(void)
     alia_text_input_signal const same
         = alia_sprintf(kernel(&t), "%s", long_text);
     end_pass(&t);
-    TEST_CHECK(alia_id_view_equal(first.value_id, same.value_id));
+    TEST_CHECK(alia_id_equal(first.value_id, same.value_id));
 
     long_text[399] = 'y';
     begin_pass(&t, true);
@@ -303,7 +303,7 @@ test_growable_buffers(void)
         = alia_sprintf(kernel(&t), "%s", long_text);
     end_pass(&t);
     TEST_CHECK(text_is(changed, long_text));
-    TEST_CHECK(!alia_id_view_equal(first.value_id, changed.value_id));
+    TEST_CHECK(!alia_id_equal(first.value_id, changed.value_id));
 
     // Going back to short text works too.
     begin_pass(&t, true);
@@ -323,10 +323,10 @@ test_revisions_count_changes(void)
     alia_text_input_signal const first = run_items_pass(&t, true, 3);
     // The low bit says that the buffer has text, and the rest counts its
     // changes.
-    TEST_CHECK(alia_id_view_equal(first.value_id, alia_id_view_make_u32(3)));
+    TEST_CHECK(alia_id_equal(first.value_id, alia_id_make_u32(3)));
     run_items_pass(&t, true, 3);
     alia_text_input_signal const changed = run_items_pass(&t, true, 4);
-    TEST_CHECK(alia_id_view_equal(changed.value_id, alia_id_view_make_u32(5)));
+    TEST_CHECK(alia_id_equal(changed.value_id, alia_id_make_u32(5)));
     buffer_fixture_destroy(&t);
 }
 
@@ -342,7 +342,7 @@ test_revisions_are_local_to_their_buffers(void)
     // Each buffer counts its own changes, so buffers with the same history
     // have the same value ID. Whatever chooses between them must tag the
     // choice.
-    TEST_CHECK(alia_id_view_equal(a.value_id, b.value_id));
+    TEST_CHECK(alia_id_equal(a.value_id, b.value_id));
     buffer_fixture_destroy(&t);
 }
 
@@ -408,7 +408,7 @@ test_growable_buffers_after_cache_clears(void)
     TEST_CHECK(text_is(rewritten, "3 items"));
     // The rewritten text has a different value ID from the original text,
     // even though its bytes are the same.
-    TEST_CHECK(!alia_id_view_equal(text.value_id, rewritten.value_id));
+    TEST_CHECK(!alia_id_equal(text.value_id, rewritten.value_id));
 
     buffer_fixture_destroy(&t);
 }
@@ -426,7 +426,7 @@ test_large_fixed_buffers(void)
     alia_text_input_signal first = run_long_pass(&t, long_text);
     TEST_CHECK(text_is(first, long_text));
     alia_text_input_signal same = run_long_pass(&t, long_text);
-    TEST_CHECK(alia_id_view_equal(first.value_id, same.value_id));
+    TEST_CHECK(alia_id_equal(first.value_id, same.value_id));
 
     buffer_fixture_destroy(&t);
 }
@@ -441,7 +441,7 @@ test_truncation_keeps_revisions(void)
     alia_text_input_signal first = run_assign_pass(&t, "abcdefghij");
     TEST_CHECK(text_is(first, "abcdefg"));
     alia_text_input_signal same = run_assign_pass(&t, "abcdefghij");
-    TEST_CHECK(alia_id_view_equal(first.value_id, same.value_id));
+    TEST_CHECK(alia_id_equal(first.value_id, same.value_id));
     buffer_fixture_destroy(&t);
 }
 #endif

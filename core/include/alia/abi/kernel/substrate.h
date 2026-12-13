@@ -1031,14 +1031,13 @@ alia_substrate_take_branch(
 // above. The cases that it keeps are in the block store, under the switch's
 // own key space and their keys.
 //
-// - The switch gives the null key (`alia_id_view_null()`) no meaning of its
+// - The switch gives the null key (`alia_id_null()`) no meaning of its
 //   own. By convention, it's the default case's key (`ALIA_DEFAULT` uses it,
 //   and tools label it `default`), since no case value can equal it. A switch
 //   that doesn't enter any case has an empty anchor, whatever its key.
-// - The switch's record holds the current case's block and its key. A key
-//   whose capture fits in an `alia_captured_id` is stored in the record, and
-//   a larger one (e.g., a long string) is captured into an allocation of its
-//   own.
+// - The switch's record holds the current case's block and its captured key.
+//   A key with out-of-line data (e.g., a long string) owns an allocation for
+//   it.
 
 // the record of a switch, which is a field of its block - Only the substrate
 // touches it. (It's public for the inline functions below.)
@@ -1046,9 +1045,7 @@ typedef struct alia_substrate_switch_record
 {
     // the current case's block
     alia_substrate_anchor anchor;
-    // the current case's key, if it didn't fit in `key` (and null otherwise)
-    alia_captured_id* external_key;
-    // the current case's key, if it fits here (and null otherwise)
+    // the current case's key
     alia_captured_id key;
 } alia_substrate_switch_record;
 
@@ -1108,7 +1105,6 @@ alia_substrate_begin_switch_inline(
         if (cursor->mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         {
             record->anchor.block = NULL;
-            record->external_key = NULL;
             record->key = alia_captured_id_null();
         }
         sw->record = record;

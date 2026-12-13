@@ -62,8 +62,8 @@ struct id_pass
         alia_stack_bind(
             &stack, stack_mem, sizeof(stack_mem), alia_grow_callback_none());
         ctx.kernel.stack = &stack;
-        ctx.id.metrics = alia_id_view_unit();
-        ctx.id.paint = alia_id_view_unit();
+        ctx.id.metrics = alia_id_unit();
+        ctx.id.paint = alia_id_unit();
     }
 };
 
@@ -72,33 +72,33 @@ struct id_pass
 TEST_CASE("context id push and pop")
 {
     id_pass pass;
-    alia_id_view const metrics = alia_id_view_make_u64(3);
-    alia_id_view const paint = alia_id_view_make_u64(9);
+    alia_id_view const metrics = alia_id_make_u64(3);
+    alia_id_view const paint = alia_id_make_u64(9);
 
     alia_context_metrics_id_push(&pass.ctx, metrics);
     CHECK((alia_context_metrics_id(&pass.ctx) == metrics));
-    CHECK(alia_id_view_is_unit(alia_context_paint_id(&pass.ctx)));
+    CHECK(alia_id_is_unit(alia_context_paint_id(&pass.ctx)));
 
     alia_context_paint_id_push(&pass.ctx, paint);
     CHECK((alia_context_paint_id(&pass.ctx) == paint));
     CHECK((alia_context_metrics_id(&pass.ctx) == metrics));
 
-    alia_context_metrics_id_push(&pass.ctx, alia_id_view_make_u64(4));
-    CHECK((alia_context_metrics_id(&pass.ctx) == alia_id_view_make_u64(4)));
+    alia_context_metrics_id_push(&pass.ctx, alia_id_make_u64(4));
+    CHECK((alia_context_metrics_id(&pass.ctx) == alia_id_make_u64(4)));
     alia_context_metrics_id_pop(&pass.ctx);
     CHECK((alia_context_metrics_id(&pass.ctx) == metrics));
 
     alia_context_paint_id_pop(&pass.ctx);
-    CHECK(alia_id_view_is_unit(alia_context_paint_id(&pass.ctx)));
+    CHECK(alia_id_is_unit(alia_context_paint_id(&pass.ctx)));
     alia_context_metrics_id_pop(&pass.ctx);
-    CHECK(alia_id_view_is_unit(alia_context_metrics_id(&pass.ctx)));
+    CHECK(alia_id_is_unit(alia_context_metrics_id(&pass.ctx)));
 
     alia_resolved_font const font{};
     alia_font_push(&pass.ctx, &font);
     alia_spacing_push(&pass.ctx, 12.f);
     alia_text_color_push(&pass.ctx, alia_srgba8_make(1, 2, 3, 4));
-    CHECK(alia_id_view_is_unit(alia_context_metrics_id(&pass.ctx)));
-    CHECK(alia_id_view_is_unit(alia_context_paint_id(&pass.ctx)));
+    CHECK(alia_id_is_unit(alia_context_metrics_id(&pass.ctx)));
+    CHECK(alia_id_is_unit(alia_context_paint_id(&pass.ctx)));
     alia_text_color_pop(&pass.ctx);
     alia_spacing_pop(&pass.ctx);
     alia_font_pop(&pass.ctx);
@@ -160,8 +160,8 @@ TEST_CASE("context id collapse")
         context_id_collapse(ui_context{&host.pass.ctx}, [] {});
     });
 
-    host.pass.ctx.id.metrics = alia_id_view_make_u64(1);
-    host.pass.ctx.id.paint = alia_id_view_make_u64(4);
+    host.pass.ctx.id.metrics = alia_id_make_u64(1);
+    host.pass.ctx.id.paint = alia_id_make_u64(4);
     alia_id_view const outer_metrics = alia_context_metrics_id(&host.pass.ctx);
     alia_id_view const outer_paint = alia_context_paint_id(&host.pass.ctx);
 
@@ -171,13 +171,12 @@ TEST_CASE("context id collapse")
         context_id_collapse(ui_context{&host.pass.ctx}, [&] {
             published_metrics = alia_context_metrics_id(&host.pass.ctx);
             published_paint = alia_context_paint_id(&host.pass.ctx);
-            CHECK((published_metrics == alia_id_view_make_u64(1)));
-            CHECK((published_paint == alia_id_view_make_u64(1)));
-            alia_context_metrics_id_push(
-                &host.pass.ctx, alia_id_view_make_u64(7));
+            CHECK((published_metrics == alia_id_make_u64(1)));
+            CHECK((published_paint == alia_id_make_u64(1)));
+            alia_context_metrics_id_push(&host.pass.ctx, alia_id_make_u64(7));
             CHECK(
                 (alia_context_metrics_id(&host.pass.ctx)
-                 == alia_id_view_make_u64(7)));
+                 == alia_id_make_u64(7)));
             CHECK((alia_context_paint_id(&host.pass.ctx) == published_paint));
             alia_context_metrics_id_pop(&host.pass.ctx);
             CHECK((
@@ -189,10 +188,9 @@ TEST_CASE("context id collapse")
         context_id_collapse(ui_context{&host.pass.ctx}, [&] {
             CHECK(
                 (alia_context_metrics_id(&host.pass.ctx)
-                 == alia_id_view_make_u64(1)));
-            CHECK(
-                (alia_context_paint_id(&host.pass.ctx)
-                 == alia_id_view_make_u64(1)));
+                 == alia_id_make_u64(1)));
+            CHECK((
+                alia_context_paint_id(&host.pass.ctx) == alia_id_make_u64(1)));
         });
     });
 
@@ -205,7 +203,7 @@ TEST_CASE("context id collapse")
         context_id_collapse(ui_context{&host.pass.ctx}, [] {});
     });
 
-    host.pass.ctx.id.paint = alia_id_view_make_u64(5);
+    host.pass.ctx.id.paint = alia_id_make_u64(5);
     host.visit([&] {
         context_id_collapse(ui_context{&host.pass.ctx}, [&] {
             CHECK((
@@ -221,7 +219,7 @@ TEST_CASE("context id collapse")
     traversal.event = &draw;
     host.pass.ctx.kernel.events = &traversal;
     host.pass.ctx.kernel.refresh = false;
-    host.pass.ctx.id.metrics = alia_id_view_make_u64(9);
+    host.pass.ctx.id.metrics = alia_id_make_u64(9);
     host.visit([&] {
         context_id_collapse(ui_context{&host.pass.ctx}, [&] {
             CHECK((
@@ -244,7 +242,7 @@ TEST_CASE("context id collapse")
     });
 
     char const long_metrics[] = "metrics-id-value";
-    host.pass.ctx.id.metrics = alia_id_view_make_bytes(
+    host.pass.ctx.id.metrics = alia_id_make_bytes(
         long_metrics, static_cast<uint32_t>(sizeof(long_metrics) - 1));
     host.visit([&] {
         context_id_collapse(ui_context{&host.pass.ctx}, [&] {

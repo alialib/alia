@@ -714,11 +714,9 @@ struct alia_style_override_record
     // parent environment serial number that `environment_serial` was taken
     // for
     uint64_t parent_environment_serial;
-    // value ID of the style that `environment_serial` was taken for - An ID
-    // that fits inline lives in `style_id`. A larger one lives in
-    // `style_id_slab`, which is allocated with `allocator`.
+    // value ID of the style that `environment_serial` was taken for - Its
+    // out-of-line data (if any) is allocated with `allocator`.
     alia_captured_id style_id;
-    void* style_id_slab;
     // environment serial number of the override (0 until it's first taken)
     uint64_t environment_serial;
     // environment serial number that `storage` holds a resolution for (0 if
@@ -728,7 +726,7 @@ struct alia_style_override_record
     // the first time the style is resolved.
     void* storage;
     size_t capacity;
-    // allocator for `storage` and `style_id_slab` - Cleanup functions only
+    // allocator for `storage` and `style_id` - Cleanup functions only
     // receive the substrate system, so the record carries this.
     alia_general_allocator allocator;
 };
@@ -752,55 +750,12 @@ release_override_storage(alia_style_override_record& record)
     record.resolved_serial = 0;
 }
 
-// Return the style ID that `record` has captured.
-alia_captured_id const*
-captured_style_id(alia_style_override_record const& record)
-{
-    return record.style_id_slab
-             ? static_cast<alia_captured_id const*>(record.style_id_slab)
-             : &record.style_id;
-}
-
-// Release the style ID that `record` has captured (if any).
-void
-release_style_id(alia_style_override_record& record)
-{
-    if (record.style_id_slab)
-    {
-        alia_struct_spec const spec = alia_captured_id_spec(
-            static_cast<alia_captured_id*>(record.style_id_slab)->view);
-        alia_captured_id_release(record.style_id_slab);
-        record.allocator.free(
-            record.allocator.user_data,
-            record.style_id_slab,
-            spec.size,
-            spec.align);
-        record.style_id_slab = nullptr;
-    }
-    else
-    {
-        alia_captured_id_release(&record.style_id);
-    }
-    record.style_id = alia_captured_id_null();
-}
-
 // Capture `id` as the style ID of `record`, replacing any earlier one.
 void
 capture_style_id(alia_style_override_record& record, alia_id_view id)
 {
-    release_style_id(record);
-    alia_struct_spec const spec = alia_captured_id_spec(id);
-    if (spec.size <= sizeof(alia_captured_id)
-        && spec.align <= alignof(alia_captured_id))
-    {
-        alia_captured_id_capture_into(
-            id, &record.style_id, sizeof(record.style_id));
-        return;
-    }
-    record.style_id_slab = record.allocator.alloc(
-        record.allocator.user_data, spec.size, spec.align);
-    ALIA_ASSERT(record.style_id_slab);
-    alia_captured_id_capture_into(id, record.style_id_slab, spec.size);
+    alia_captured_id_release(&record.style_id, &record.allocator);
+    alia_captured_id_capture(&record.style_id, id, &record.allocator);
 }
 
 bool
@@ -815,7 +770,7 @@ style_override_record_cleanup(
     // stays valid until it's destroyed.
     release_override_storage(record);
     if (mode == ALIA_SUBSTRATE_DESTROY)
-        release_style_id(record);
+        alia_captured_id_release(&record.style_id, &record.allocator);
     return false;
 }
 
@@ -978,8 +933,7 @@ alia_style_override_push(
     // pass.
     if (record->environment_serial == 0 || record->slot != slot
         || record->parent_environment_serial != active->environment_serial
-        || !alia_captured_id_matches_view(
-            captured_style_id(*record), style_id))
+        || !alia_id_equal_inline(record->style_id.view, style_id))
     {
         record->slot = slot;
         record->parent_environment_serial = active->environment_serial;

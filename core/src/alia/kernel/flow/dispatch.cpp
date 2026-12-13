@@ -118,8 +118,8 @@ invoke_controller(ui_system& sys, event_traversal& events)
     ctx.input = &sys.input;
     ctx.layout = &layout;
     ctx.output = output;
-    ctx.id.metrics = alia_id_view_make_u64(sys.metrics_revision);
-    ctx.id.paint = alia_id_view_make_u64(sys.paint_revision);
+    ctx.id.metrics = alia_id_make_u64(sys.metrics_revision);
+    ctx.id.paint = alia_id_make_u64(sys.paint_revision);
 
     // The root block is standalone, since its contents are whatever the
     // controller does.

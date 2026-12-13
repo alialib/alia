@@ -638,7 +638,7 @@ struct signal_ref
     post_write(kernel_context ctx, Value value) const override
     {
         id_view const id = post_write_erased(ctx, std::move(value));
-        if (alia_id_view_is_null(id))
+        if (alia_id_is_null(id))
             return std::nullopt;
         return id;
     }
@@ -646,7 +646,7 @@ struct signal_ref
     post_clear(kernel_context ctx) const override
     {
         id_view const id = post_clear_erased(ctx);
-        if (alia_id_view_is_null(id))
+        if (alia_id_is_null(id))
             return std::nullopt;
         return id;
     }
@@ -654,7 +654,7 @@ struct signal_ref
     post_mutation_commit(kernel_context ctx) const override
     {
         id_view const id = post_mutation_commit_erased(ctx);
-        if (alia_id_view_is_null(id))
+        if (alia_id_is_null(id))
             return std::nullopt;
         return id;
     }

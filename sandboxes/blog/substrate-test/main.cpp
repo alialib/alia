@@ -115,7 +115,7 @@ panel_switch(ui_context ctx)
 void
 counted_item(ui_context ctx, alia_substrate_key_scope* scope, int i)
 {
-    keyed_block(ctx, scope, alia_id_view_make_i32(i), [&] {
+    keyed_block(ctx, scope, alia_id_make_i32(i), [&] {
         auto clicks = use_state(ctx, 0);
         row(ctx, [&] {
             button(ctx, "+1", ++clicks);
@@ -174,7 +174,7 @@ void
 movable_item(
     ui_context ctx, alia_substrate_key_scope* scope, int i, Sides sides, int n)
 {
-    keyed_block(ctx, scope, alia_id_view_make_i32(i), [&] {
+    keyed_block(ctx, scope, alia_id_make_i32(i), [&] {
         auto clicks = use_state(ctx, 0);
         row(ctx, [&] {
             button(ctx, "+1", ++clicks);

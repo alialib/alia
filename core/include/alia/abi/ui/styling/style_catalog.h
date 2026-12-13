@@ -151,7 +151,7 @@ alia_style_override_use(alia_ui_context* ctx);
 // globally unique. And since the active environment is also part of the
 // override's identity, a style that's derived from the active style only
 // needs a new ID when the derivation itself changes. (If `style` is always the
-// same here, `alia_id_view_unit()` will do.) Resolutions of the style are
+// same here, `alia_id_unit()` will do.) Resolutions of the style are
 // cached, so they're only redone when the ID or the environment changes.
 void
 alia_style_override_push(

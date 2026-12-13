@@ -1,11 +1,37 @@
 #ifndef ALIA_KERNEL_ID_H
 #define ALIA_KERNEL_ID_H
 
-#include <alia/abi/base/arena.h>
+#include <alia/abi/base/allocator.h>
 #include <alia/abi/prelude.h>
 
 #include <stdint.h>
 #include <string.h>
+
+// This file defines structured IDs, Alia's general-purpose identity values
+// (see "Structured IDs" in `docs/design/ids_and_routing.md`). A structured ID
+// is built from typed primitives (integers, pointers, byte strings, pairs and
+// custom types) and can be compared for equality and hashed. The same type
+// serves several roles: keys, value IDs, path IDs and context IDs.
+//
+// Since this is the one general-purpose kind of ID, an unqualified "ID" in a
+// type name (`alia_id_*`) means a structured ID. Fixed-size handles have
+// qualified names (e.g., `alia_instance_id` and `alia_element_id`).
+// Parameters and fields that hold structured IDs are named by their roles
+// (e.g., `key`, `value_id` or `path`).
+//
+// An ID comes in two forms, which share a representation but not ownership:
+//
+// - An ID view (`alia_id_view`) borrows its out-of-line data (e.g., a pair's
+//   node or a long string's bytes), which often lives on the stack. It's
+//   cheap to make and pass around, but it's only valid for as long as that
+//   data is.
+// - A captured ID (`alia_captured_id`) owns a copy of its out-of-line data,
+//   so it can be stored across passes. It's released explicitly.
+//
+// Functions are named after the concept rather than the form. Operations on
+// IDs are `alia_id_*` and take views (e.g., `alia_id_make_u64` and
+// `alia_id_equal`). Only operations on the owned form are
+// `alia_captured_id_*`.
 
 ALIA_EXTERN_C_BEGIN
 
@@ -29,82 +55,38 @@ enum
 
 #define ALIA_MAX_ID_TYPES 64
 
-typedef enum alia_id_capture_mode
-{
-    ALIA_ID_CAPTURE_DISCOVERY,
-    ALIA_ID_CAPTURE_WRITE,
-} alia_id_capture_mode;
-
-// Context for custom-type capture callbacks.
-// In discovery mode, reserve helpers only update virtual usage/alignment.
-// In write mode, reserve helpers allocate from bump allocator.
-typedef struct alia_id_capture_context
-{
-    alia_id_capture_mode mode;
-    alia_bump_allocator* bump;
-    size_t discovered_size;
-    size_t max_align;
-} alia_id_capture_context;
-
-static inline bool
-alia_id_capture_is_discovery(alia_id_capture_context const* ctx)
-{
-    return ctx->mode == ALIA_ID_CAPTURE_DISCOVERY;
-}
-
-// Reserve bytes with alignment in either discovery/write mode.
-// In discovery mode, no actual memory is touched and NULL is returned.
-// In write mode, the returned pointer points inside the caller-owned slab.
-static inline void*
-alia_id_capture_reserve(
-    alia_id_capture_context* ctx, size_t size, size_t align)
-{
-    ALIA_ASSERT(align >= 1 && (align & (align - 1)) == 0);
-
-    if (ctx->max_align < align)
-        ctx->max_align = align;
-
-    size_t const rounded = alia_align_up(size, align);
-    // Arena bump allocations are at least ALIA_MIN_ALIGN bytes; keep discovery
-    // accounting in sync with what write mode allocates.
-    size_t const alloc_size = alia_min_aligned_size(rounded);
-    if (alia_id_capture_is_discovery(ctx))
-    {
-        ctx->discovered_size = alia_align_up(ctx->discovered_size, align);
-        ctx->discovered_size += alloc_size;
-        return NULL;
-    }
-
-    ALIA_ASSERT(ctx->bump);
-    ALIA_ASSERT(alloc_size <= (ctx->bump->capacity - ctx->bump->offset));
-    alia_offset off = alia_arena_alloc_aligned(ctx->bump, alloc_size, align);
-    return alia_arena_ptr(ctx->bump, off);
-}
+// alignment of the storage that holds a copy of an ID's out-of-line data -
+// This is also the most that the data of a custom ID type can require.
+#define ALIA_ID_STORAGE_ALIGN 8
 
 // vtable for custom, user-defined ID types
+//
+// A custom ID's data is either inline (in the view) or external (pointed to
+// by the view). Inline data is copied bytewise and never released, so a type
+// whose data needs `copy` or `release` must make external IDs. A copy of
+// external data lives in storage that the copier owns, and the type's data
+// owns anything that it points to (e.g., the heap memory of a C++
+// `std::string`).
 typedef struct alia_id_vtable
 {
-    // Given two IDs of the same type and size, return true iff they are equal.
+    // Given the data of two IDs of the type that have the same size, return
+    // whether they're equal.
     bool (*equals)(void const* a_data, void const* b_data, uint32_t size);
 
-    // Return a 32-bit hash for the given ID.
+    // Return a 32-bit hash of an ID's data.
     // Note that this is only used for internal hash table lookups and is not
     // required to be unique.
     uint32_t (*hash)(void const* data, uint32_t size);
 
-    // Unified capture callback:
-    // - In DISCOVERY mode, callback must reserve all bytes needed via
-    //   alia_id_capture_reserve and avoid side effects (e.g. ownership
-    //   changes).
-    // - In WRITE mode, callback writes captured data and returns the packed
-    //   pointer. In discovery mode, callbacks may return NULL.
-    void const* (*capture)(
-        alia_id_capture_context* ctx, void const* data, uint32_t size);
+    // Copy the data at `src` (`size` bytes) into `dst`, which is uninitialized
+    // storage of the same size, aligned to `ALIA_ID_STORAGE_ALIGN` (e.g., with
+    // a C++ copy constructor). If this is null, the data is copied bytewise.
+    void (*copy)(void* dst, void const* src, uint32_t size);
 
-    // Release non-memory resources for a *captured* payload (refcounts,
-    // handles, etc.). Not used for transient views. Slab memory is always
-    // freed by the caller; this hook must not free the slab itself.
-    void (*release)(void* payload, uint32_t size);
+    // Release what a copy made by `copy` holds (e.g., with a C++ destructor),
+    // without freeing its storage. If this is null, there's nothing to
+    // release.
+    void (*release)(void* data, uint32_t size);
 } alia_id_vtable;
 
 // Register a new ID type and return its ID.
@@ -119,10 +101,14 @@ alia_id_get_vtable(uint32_t type_id);
 // Storage-mode bit for families that use variable/external payloads.
 // Note that this is only used in types where it is relevant (i.e., BYTES and
 // CUSTOM). Extension-level code may need this for custom constructors, but
-// normal callers should construct IDs via the `alia_id_view_make_*` helpers.
+// normal callers should construct IDs via the `alia_id_make_*` helpers.
 #define ALIA_ID_EXTERNAL_FLAG 0x80000000
 
 // borrowed / transient logical ID (may point to data in the stack)
+//
+// The bytes of an inline payload that the ID doesn't use are zero (as the
+// constructors leave them), so inline IDs can be compared bytewise (see
+// `alia_id_equal_inline`).
 typedef struct alia_id_view
 {
     uint32_t type_id;
@@ -146,29 +132,24 @@ typedef struct alia_id_pair
     alia_id_view right;
 } alia_id_pair;
 
-// stable captured identity - This is used to store an ID outside of the scope
-// in which it was initially created. It wraps an ID view whose external
-// payloads (if any) live entirely inside the same caller-owned slab as this
-// struct
+// owned copy of an ID - This is used to store an ID outside of the scope in
+// which it was created. If the ID has out-of-line data (e.g., a long string
+// or a pair), the captured ID owns a copy of it, in one block of storage
+// that begins with the root's data (`view.payload.external_data`). So the
+// view is all that's needed to release it.
 typedef struct alia_captured_id
 {
     alia_id_view view;
 } alia_captured_id;
 
-static inline alia_id_view const*
-alia_captured_id_as_view(alia_captured_id const* id)
-{
-    return &id->view;
-}
-
 static inline alia_id_view
-alia_id_view_null(void)
+alia_id_null(void)
 {
     return ALIA_BRACED_INIT(alia_id_view, 0);
 }
 
 static inline bool
-alia_id_view_is_null(alia_id_view id)
+alia_id_is_null(alia_id_view id)
 {
     return id.type_id == ALIA_ID_TYPE_NONE;
 }
@@ -176,7 +157,7 @@ alia_id_view_is_null(alia_id_view id)
 static inline alia_captured_id
 alia_captured_id_null(void)
 {
-    return ALIA_BRACED_INIT(alia_captured_id, alia_id_view_null());
+    return ALIA_BRACED_INIT(alia_captured_id, alia_id_null());
 }
 
 static inline bool
@@ -188,24 +169,24 @@ alia_captured_id_is_null(alia_captured_id const* id)
 // Construct "the" unit ID. This is distinct from the null ID in that it is a
 // valid ID representing the unique inhabitant of a unit type.
 static inline alia_id_view
-alia_id_view_unit(void)
+alia_id_unit(void)
 {
     alia_id_view id = {ALIA_ID_TYPE_UNIT, 0};
     return id;
 }
 
 static inline bool
-alia_id_view_is_unit(alia_id_view id)
+alia_id_is_unit(alia_id_view id)
 {
     return id.type_id == ALIA_ID_TYPE_UNIT;
 }
 
 bool
-alia_id_view_equal(alia_id_view a, alia_id_view b);
-ALIA_DEFINE_EQUALITY_OPERATOR(alia_id_view);
+alia_id_equal(alia_id_view a, alia_id_view b);
+ALIA_DEFINE_EQUALITY_OPERATOR_FROM(alia_id_view, alia_id_equal);
 
 uint32_t
-alia_id_view_hash(alia_id_view id);
+alia_id_hash(alia_id_view id);
 
 // Write a short, human-readable description of `id` into `buffer` (at most
 // `capacity` bytes, including the terminator). Return the length of the whole
@@ -215,32 +196,69 @@ alia_id_view_hash(alia_id_view id);
 // Custom ID types are described by their type and size, since their vtables
 // have no way to describe them.
 size_t
-alia_id_view_format(alia_id_view id, char* buffer, size_t capacity);
+alia_id_format(alia_id_view id, char* buffer, size_t capacity);
 
-// Total size and alignment for a single slab that can hold `root` once
-// captured (header `alia_captured_id` plus internal tail storage).
-alia_struct_spec
-alia_captured_id_spec(alia_id_view root);
+// Determine whether `a` and `b` are equal, as `alia_id_equal` does,
+// comparing inline built-in IDs here, without a call. (This relies on the
+// unused bytes of inline payloads being zero.)
+static inline bool
+alia_id_equal_inline(alia_id_view a, alia_id_view b)
+{
+    if (a.type_id != b.type_id || a.size_and_flags != b.size_and_flags)
+        return false;
+    if (a.type_id < ALIA_ID_TYPE_BYTES
+        || (a.type_id == ALIA_ID_TYPE_BYTES
+            && (a.size_and_flags & ALIA_ID_EXTERNAL_FLAG) == 0))
+    {
+        return memcmp(
+                   a.payload.inline_data,
+                   b.payload.inline_data,
+                   ALIA_ID_INLINE_CAPACITY)
+            == 0;
+    }
+    return alia_id_equal(a, b);
+}
 
-// Copy transient `root` into `mem`..`mem+mem_size` as an `alia_captured_id`
-// at offset 0. Preconditions: `mem` aligned to `spec.align`, `mem_size >=
-// spec.size`, no overlap between `mem` and transient external payloads.
+// CAPTURE
+
+// Get the size in bytes of the storage that a copy of `id` needs for its
+// out-of-line data (a multiple of `ALIA_ID_STORAGE_ALIGN`), or 0 if it has
+// none (i.e., the whole ID fits in its view).
+size_t
+alia_id_storage_size(alia_id_view id);
+
+// Copy `id` into `storage` and return a view of the copy. `storage` must be
+// aligned to `ALIA_ID_STORAGE_ALIGN`, hold `size` bytes (at least
+// `alia_id_storage_size(id)`) and not overlap `id`'s data. The copy's
+// root data is at the start of `storage`. If `id` has no out-of-line data,
+// `storage` can be null.
+alia_id_view
+alia_id_copy_into(alia_id_view id, void* storage, size_t size);
+
+// Release what a copy that `alia_id_copy_into` made holds (by running
+// the release hooks of its custom IDs), without freeing its storage.
 void
-alia_captured_id_capture_into(alia_id_view root, void* mem, size_t mem_size);
+alia_id_release_copy(alia_id_view copy);
 
-// Run `release` hooks for resources held by a captured ID inside `mem` (same
-// pointer passed to `capture_into`). Does not free `mem`.
+// Capture `id` in `captured`, which must be null. Storage for its out-of-line
+// data (if it has any) is allocated with `allocator`, which can be null if it
+// has none.
 void
-alia_captured_id_release(void* mem);
+alia_captured_id_capture(
+    alia_captured_id* captured,
+    alia_id_view id,
+    alia_general_allocator const* allocator);
 
-bool
-alia_captured_id_matches_view(
-    alia_captured_id const* captured, alia_id_view view);
+// Release `captured` (if it isn't null), freeing its storage with `allocator`
+// (which must be the one that captured it), and leave it null.
+void
+alia_captured_id_release(
+    alia_captured_id* captured, alia_general_allocator const* allocator);
 
 // Constructors for built-in ID types...
 
 static inline alia_id_view
-alia_id_view_make_i32(int32_t val)
+alia_id_make_i32(int32_t val)
 {
     alia_id_view id = {ALIA_ID_TYPE_I32, 0};
     memcpy(id.payload.inline_data, &val, sizeof(int32_t));
@@ -248,7 +266,7 @@ alia_id_view_make_i32(int32_t val)
 }
 
 static inline alia_id_view
-alia_id_view_make_u32(uint32_t val)
+alia_id_make_u32(uint32_t val)
 {
     alia_id_view id = {ALIA_ID_TYPE_U32, 0};
     memcpy(id.payload.inline_data, &val, sizeof(uint32_t));
@@ -256,7 +274,7 @@ alia_id_view_make_u32(uint32_t val)
 }
 
 static inline alia_id_view
-alia_id_view_make_i64(int64_t val)
+alia_id_make_i64(int64_t val)
 {
     alia_id_view id = {ALIA_ID_TYPE_I64, 0};
     memcpy(id.payload.inline_data, &val, sizeof(int64_t));
@@ -264,7 +282,7 @@ alia_id_view_make_i64(int64_t val)
 }
 
 static inline alia_id_view
-alia_id_view_make_u64(uint64_t val)
+alia_id_make_u64(uint64_t val)
 {
     alia_id_view id = {ALIA_ID_TYPE_U64, 0};
     memcpy(id.payload.inline_data, &val, sizeof(uint64_t));
@@ -272,7 +290,7 @@ alia_id_view_make_u64(uint64_t val)
 }
 
 static inline alia_id_view
-alia_id_view_make_pointer(void const* ptr)
+alia_id_make_pointer(void const* ptr)
 {
     alia_id_view id = {ALIA_ID_TYPE_POINTER, 0};
     memcpy(id.payload.inline_data, &ptr, sizeof(void*));
@@ -280,13 +298,13 @@ alia_id_view_make_pointer(void const* ptr)
 }
 
 static inline alia_id_view
-alia_id_view_make_string_literal(char const* static_text)
+alia_id_make_string_literal(char const* static_text)
 {
-    return alia_id_view_make_pointer((void const*) static_text);
+    return alia_id_make_pointer((void const*) static_text);
 }
 
 static inline alia_id_view
-alia_id_view_make_bytes(char const* text, uint32_t length)
+alia_id_make_bytes(char const* text, uint32_t length)
 {
     alia_id_view id = {ALIA_ID_TYPE_BYTES, length};
     if (length <= ALIA_ID_INLINE_CAPACITY)
@@ -302,14 +320,13 @@ alia_id_view_make_bytes(char const* text, uint32_t length)
 }
 
 alia_id_view
-alia_id_view_make_pair(
+alia_id_make_pair(
     alia_id_pair* storage, alia_id_view left, alia_id_view right);
 
 // Construct an external custom ID view.
 // `type_id` must be a registered custom type ID.
 static inline alia_id_view
-alia_id_view_make_custom_external(
-    uint32_t type_id, void const* data, uint32_t size)
+alia_id_make_custom_external(uint32_t type_id, void const* data, uint32_t size)
 {
     alia_id_view id = {type_id, size | ALIA_ID_EXTERNAL_FLAG};
     id.payload.external_data = data;
@@ -319,8 +336,7 @@ alia_id_view_make_custom_external(
 // Construct an inline custom ID view.
 // `type_id` must be a registered custom type ID.
 static inline alia_id_view
-alia_id_view_make_custom_inline(
-    uint32_t type_id, void const* data, uint32_t size)
+alia_id_make_custom_inline(uint32_t type_id, void const* data, uint32_t size)
 {
     ALIA_ASSERT(size <= ALIA_ID_INLINE_CAPACITY);
     alia_id_view id = {type_id, size};
@@ -329,22 +345,22 @@ alia_id_view_make_custom_inline(
 }
 
 static inline alia_id_pair const*
-alia_id_view_pair_payload(alia_id_view id)
+alia_id_pair_payload(alia_id_view id)
 {
     ALIA_ASSERT(id.type_id == ALIA_ID_TYPE_PAIR);
     return (alia_id_pair const*) id.payload.external_data;
 }
 
 static inline alia_id_view
-alia_id_view_pair_left(alia_id_view id)
+alia_id_pair_left(alia_id_view id)
 {
-    return alia_id_view_pair_payload(id)->left;
+    return alia_id_pair_payload(id)->left;
 }
 
 static inline alia_id_view
-alia_id_view_pair_right(alia_id_view id)
+alia_id_pair_right(alia_id_view id)
 {
-    return alia_id_view_pair_payload(id)->right;
+    return alia_id_pair_payload(id)->right;
 }
 
 ALIA_EXTERN_C_END

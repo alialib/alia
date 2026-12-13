@@ -284,7 +284,7 @@ TEST_CASE("DOM driver reorders stable paint nodes with PLACE ops")
             alia_substrate_begin_keyed_block(
                 alia_ctx_kernel(ctx),
                 scope,
-                alia_id_view_make_u64(key),
+                alia_id_make_u64(key),
                 &keyed_slot,
                 ALIA_SITE("box"));
             alia_instance_id const box_id = alia_substrate_use_id(
@@ -415,7 +415,7 @@ TEST_CASE("DOM driver inserts and removes children without moving others")
             alia_substrate_begin_keyed_block(
                 alia_ctx_kernel(ctx),
                 scope,
-                alia_id_view_make_u64(key),
+                alia_id_make_u64(key),
                 &keyed_slot,
                 ALIA_SITE("box"));
             alia_instance_id const box_id = alia_substrate_use_id(

@@ -66,10 +66,10 @@ TEST_CASE("format formats plain arguments")
     auto const first = run(3);
     CHECK(text_of(first) == "3 of 2.5");
     auto const same = run(3);
-    CHECK(alia_id_view_equal(first.value_id, same.value_id));
+    CHECK(alia_id_equal(first.value_id, same.value_id));
     auto const changed = run(4);
     CHECK(text_of(changed) == "4 of 2.5");
-    CHECK(!alia_id_view_equal(first.value_id, changed.value_id));
+    CHECK(!alia_id_equal(first.value_id, changed.value_id));
 
     // Other passes keep the text from the last refresh.
     auto const input = run(5, false);
@@ -174,13 +174,13 @@ TEST_CASE("as_text only rewrites its text when its input changes")
 
     auto const first = run();
     CHECK(text_of(first) == "1");
-    CHECK(alia_id_view_equal(first.value_id, run().value_id));
+    CHECK(alia_id_equal(first.value_id, run().value_id));
     n = 2;
     // Other passes keep the text from the last refresh.
     CHECK(text_of(run(false)) == "1");
     auto const changed = run();
     CHECK(text_of(changed) == "2");
-    CHECK(!alia_id_view_equal(first.value_id, changed.value_id));
+    CHECK(!alia_id_equal(first.value_id, changed.value_id));
 }
 
 TEST_CASE("as_text only reads signals when their value IDs change")

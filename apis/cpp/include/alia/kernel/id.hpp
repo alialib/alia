@@ -19,13 +19,13 @@ using id_view = alia_id_view;
 inline id_view
 null_id()
 {
-    return alia_id_view_null();
+    return alia_id_null();
 }
 
 inline id_view
 unit_id()
 {
-    return alia_id_view_unit();
+    return alia_id_unit();
 }
 
 // value ID type tag for signals with a value that doesn't change over time
@@ -52,7 +52,7 @@ operator!=(constant_value_tag, constant_value_tag)
 inline id_view
 make_id(bool v)
 {
-    return alia_id_view_make_u32(v ? 1u : 0u);
+    return alia_id_make_u32(v ? 1u : 0u);
 }
 
 // This covers all integral types (excluding boolean) and selects the
@@ -65,23 +65,23 @@ make_id(T v)
     if constexpr (sizeof(T) <= sizeof(int32_t))
     {
         if constexpr (std::signed_integral<T>)
-            return alia_id_view_make_i32(static_cast<int32_t>(v));
+            return alia_id_make_i32(static_cast<int32_t>(v));
         else
-            return alia_id_view_make_u32(static_cast<uint32_t>(v));
+            return alia_id_make_u32(static_cast<uint32_t>(v));
     }
     else
     {
         if constexpr (std::signed_integral<T>)
-            return alia_id_view_make_i64(static_cast<int64_t>(v));
+            return alia_id_make_i64(static_cast<int64_t>(v));
         else
-            return alia_id_view_make_u64(static_cast<uint64_t>(v));
+            return alia_id_make_u64(static_cast<uint64_t>(v));
     }
 }
 
 inline id_view
 make_id(float v)
 {
-    return alia_id_view_make_bytes(
+    return alia_id_make_bytes(
         reinterpret_cast<char const*>(&v), sizeof(float));
 }
 
@@ -91,7 +91,7 @@ make_id(double v)
     static_assert(
         sizeof(double) <= ALIA_ID_INLINE_CAPACITY,
         "double must fit in alia_id_view inline payload");
-    return alia_id_view_make_bytes(
+    return alia_id_make_bytes(
         reinterpret_cast<char const*>(&v), sizeof(double));
 }
 
@@ -101,7 +101,7 @@ template<class T>
 id_view
 make_pointer_id(T const* ptr)
 {
-    return alia_id_view_make_pointer(static_cast<void const*>(ptr));
+    return alia_id_make_pointer(static_cast<void const*>(ptr));
 }
 
 // `make_id_by_reference(v)` makes an ID for an existing object. The ID may
@@ -137,7 +137,7 @@ make_id_by_reference(double const& v)
 inline id_view
 make_id_by_reference(std::string const& v)
 {
-    return alia_id_view_make_bytes(v.data(), static_cast<uint32_t>(v.size()));
+    return alia_id_make_bytes(v.data(), static_cast<uint32_t>(v.size()));
 }
 
 template<class T>
@@ -146,7 +146,7 @@ template<class T>
 id_view
 make_id_by_reference(T const& v)
 {
-    return alia_id_view_make_bytes(
+    return alia_id_make_bytes(
         reinterpret_cast<char const*>(&v), static_cast<uint32_t>(sizeof(T)));
 }
 
@@ -161,7 +161,7 @@ concept identifiable = requires(T const& v) {
 inline id_view
 make_id_pair(alia_id_pair& storage, id_view left, id_view right)
 {
-    return alia_id_view_make_pair(&storage, left, right);
+    return alia_id_make_pair(&storage, left, right);
 }
 
 // `erased_id_storage<T>` holds any persistent state needed to erase a typed
@@ -276,9 +276,8 @@ concept typed_value_id
       };
 
 // `captured_id<Id>` retains a typed value ID across frames. Value-like IDs
-// are stored by copy. `id_view` IDs store an `alia_captured_id` plus an
-// optional heap slab (null when the ID fits inline). Deallocation metadata
-// for the slab lives in the slab header.
+// are stored by copy. `id_view` IDs store an `alia_captured_id`, along with
+// the allocator that its out-of-line data (if any) came from.
 
 template<class Id>
 struct captured_id
@@ -324,9 +323,9 @@ struct captured_id<id_view>
     operator=(captured_id const&) = delete;
 
     captured_id(captured_id&& other) noexcept
-        : view_(other.view_), slab_(std::exchange(other.slab_, nullptr))
+        : id_(std::exchange(other.id_, alia_captured_id_null())),
+          alloc_(std::exchange(other.alloc_, nullptr))
     {
-        other.view_ = alia_captured_id_null();
     }
 
     captured_id&
@@ -335,9 +334,8 @@ struct captured_id<id_view>
         if (this != &other)
         {
             clear();
-            view_ = other.view_;
-            other.view_ = alia_captured_id_null();
-            slab_ = std::exchange(other.slab_, nullptr);
+            id_ = std::exchange(other.id_, alia_captured_id_null());
+            alloc_ = std::exchange(other.alloc_, nullptr);
         }
         return *this;
     }
@@ -350,95 +348,42 @@ struct captured_id<id_view>
     bool
     empty() const
     {
-        return alia_captured_id_is_null(&view_);
+        return alia_captured_id_is_null(&id_);
     }
 
     void
     clear(alia_general_allocator* = nullptr)
     {
-        if (slab_)
-        {
-            auto* hdr = static_cast<slab_header*>(slab_);
-            void* captured = static_cast<char*>(slab_) + hdr->captured_offset;
-            alia_captured_id_release(captured);
-            hdr->alloc->free(
-                hdr->alloc->user_data,
-                slab_,
-                hdr->alloc_size,
-                hdr->alloc_align);
-            slab_ = nullptr;
-        }
-        else if (!alia_captured_id_is_null(&view_))
-        {
-            alia_captured_id_release(&view_);
-        }
-        view_ = alia_captured_id_null();
+        alia_captured_id_release(&id_, alloc_);
+        alloc_ = nullptr;
     }
 
+    // Capture `id`. `alloc` can be null if `id` has no out-of-line data. If
+    // it isn't, it must outlive the capture.
     void
     capture(id_view id, alia_general_allocator* alloc)
     {
         clear();
-        if (alia_id_view_is_null(id))
-            return;
-
-        alia_struct_spec const captured_spec = alia_captured_id_spec(id);
-        if (captured_spec.size <= sizeof(alia_captured_id))
-        {
-            // fully inline - Capture into `view_` without a heap slab.
-            alia_captured_id_capture_into(id, &view_, sizeof(view_));
-            return;
-        }
-
-        ALIA_ASSERT(alloc && alloc->alloc && alloc->free);
-        size_t const captured_offset
-            = alia_align_up(sizeof(slab_header), captured_spec.align);
-        size_t const alloc_size = captured_offset + captured_spec.size;
-        size_t const alloc_align
-            = captured_spec.align > alignof(slab_header)
-                ? captured_spec.align
-                : alignof(slab_header);
-        void* mem = alloc->alloc(alloc->user_data, alloc_size, alloc_align);
-        auto* hdr = static_cast<slab_header*>(mem);
-        hdr->alloc = alloc;
-        hdr->alloc_size = alloc_size;
-        hdr->alloc_align = alloc_align;
-        hdr->captured_offset = captured_offset;
-        void* captured = static_cast<char*>(mem) + captured_offset;
-        alia_captured_id_capture_into(id, captured, captured_spec.size);
-        view_ = *static_cast<alia_captured_id*>(captured);
-        slab_ = mem;
+        alia_captured_id_capture(&id_, id, alloc);
+        alloc_ = alloc;
     }
 
     bool
     matches(id_view id) const
     {
-        if (alia_captured_id_is_null(&view_))
-            return alia_id_view_is_null(id);
-        return alia_captured_id_matches_view(&view_, id);
+        return alia_id_equal_inline(id_.view, id);
     }
 
     id_view
     as_view() const
     {
-        return *alia_captured_id_as_view(&view_);
+        return id_.view;
     }
 
  private:
-    // heap allocation header preceding the captured ID payload
-    struct slab_header
-    {
-        alia_general_allocator* alloc;
-        size_t alloc_size;
-        size_t alloc_align;
-        size_t captured_offset;
-    };
-
-    // captured view - For heap captures, external payload pointers address
-    // into `slab_`.
-    alia_captured_id view_ = alia_captured_id_null();
-    // heap block (`slab_header` + captured ID) - nullptr when unused
-    void* slab_ = nullptr;
+    alia_captured_id id_ = alia_captured_id_null();
+    // allocator that `id_`'s out-of-line data came from (if it has any)
+    alia_general_allocator* alloc_ = nullptr;
 };
 
 template<class A, class B>
@@ -485,7 +430,7 @@ struct hash<alia_id_view>
     size_t
     operator()(alia_id_view id) const noexcept
     {
-        return static_cast<size_t>(alia_id_view_hash(id));
+        return static_cast<size_t>(alia_id_hash(id));
     }
 };
 } // namespace std

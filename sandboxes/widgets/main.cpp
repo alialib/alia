@@ -359,7 +359,7 @@ push_gallery_scrollbars(
         alia_style_override_use(ctx),
         ALIA_STYLE_SCROLLBAR,
         &storage,
-        alia_id_view_make_i32(mode));
+        alia_id_make_i32(mode));
 }
 
 template<
@@ -639,7 +639,7 @@ with_patched_button_style(
         alia_style_override_use(ctx),
         ALIA_STYLE_BUTTON,
         &style,
-        alia_id_view_unit());
+        alia_id_unit());
     std::forward<Content>(content)();
     alia_style_override_pop(ctx);
 }

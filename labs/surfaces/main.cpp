@@ -378,7 +378,7 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                                 alia_text_input_signal_make(
                                     label,
                                     size_t(label_length),
-                                    alia_id_view_make_u64(uint64_t(i))),
+                                    alia_id_make_u64(uint64_t(i))),
                                 CENTER_Y);
                             toggle_switch(ctx, row_on, CENTER_Y);
                             slider(

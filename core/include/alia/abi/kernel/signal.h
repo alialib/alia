@@ -113,7 +113,7 @@ alia_text_literal(char const* text)
     return alia_text_input_signal_make(
         text,
         ALIA_TEXT_LENGTH_NULL_TERMINATED,
-        alia_id_view_make_string_literal(text));
+        alia_id_make_string_literal(text));
 }
 
 // Construct a text input signal from bytes tagged with a revision, which
@@ -124,7 +124,7 @@ static inline alia_text_input_signal
 alia_text_with_revision(char const* text, size_t length, uint64_t revision)
 {
     return alia_text_input_signal_make(
-        text, length, alia_id_view_make_u64(revision));
+        text, length, alia_id_make_u64(revision));
 }
 
 ALIA_EXTERN_C_END

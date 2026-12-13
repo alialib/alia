@@ -279,9 +279,9 @@ switch_case_key(T value)
             std::is_integral_v<T>,
             "ALIA_CASE values must be integers or enum values.");
         if constexpr (std::is_signed_v<T>)
-            return alia_id_view_make_i64(static_cast<int64_t>(value));
+            return alia_id_make_i64(static_cast<int64_t>(value));
         else
-            return alia_id_view_make_u64(static_cast<uint64_t>(value));
+            return alia_id_make_u64(static_cast<uint64_t>(value));
     }
 }
 
@@ -397,7 +397,7 @@ class switch_guard
 #define ALIA_DEFAULT_WITH_LABEL_(label)                                       \
     default:                                                                  \
         _alia_switch.reach_case(                                              \
-            alia_id_view_null(),                                              \
+            alia_id_null(),                                                   \
             ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(       \
                 alia_case_block_type_memo_tag_)>(),                           \
             ALIA_SITE("default"));                                            \

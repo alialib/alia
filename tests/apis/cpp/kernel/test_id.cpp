@@ -16,28 +16,28 @@ using namespace alia::operators;
 
 TEST_CASE("null id")
 {
-    CHECK(alia_id_view_is_null(null_id()));
+    CHECK(alia_id_is_null(null_id()));
     CHECK((null_id() == null_id()));
 }
 
 TEST_CASE("unit id")
 {
-    CHECK(alia_id_view_is_unit(unit_id()));
-    CHECK_FALSE(alia_id_view_is_null(unit_id()));
+    CHECK(alia_id_is_unit(unit_id()));
+    CHECK_FALSE(alia_id_is_null(unit_id()));
     CHECK((unit_id() == unit_id()));
-    CHECK((unit_id() == alia_id_view_unit()));
+    CHECK((unit_id() == alia_id_unit()));
     CHECK((unit_id() != null_id()));
 }
 
 TEST_CASE("make_id bool and integrals")
 {
-    CHECK((make_id(false) == alia_id_view_make_u32(0)));
-    CHECK((make_id(true) == alia_id_view_make_u32(1)));
+    CHECK((make_id(false) == alia_id_make_u32(0)));
+    CHECK((make_id(true) == alia_id_make_u32(1)));
 
-    CHECK((make_id(int32_t{-7}) == alia_id_view_make_i32(-7)));
-    CHECK((make_id(uint32_t{42}) == alia_id_view_make_u32(42)));
-    CHECK((make_id(int64_t{-9}) == alia_id_view_make_i64(-9)));
-    CHECK((make_id(uint64_t{99}) == alia_id_view_make_u64(99)));
+    CHECK((make_id(int32_t{-7}) == alia_id_make_i32(-7)));
+    CHECK((make_id(uint32_t{42}) == alia_id_make_u32(42)));
+    CHECK((make_id(int64_t{-9}) == alia_id_make_i64(-9)));
+    CHECK((make_id(uint64_t{99}) == alia_id_make_u64(99)));
 
     CHECK((make_id(1) != make_id(2)));
     CHECK((make_id(true) != make_id(false)));
@@ -61,7 +61,7 @@ TEST_CASE("make_pointer_id")
 {
     static char const lit_a[] = "hello";
     static char const lit_b[] = "hello";
-    CHECK((make_pointer_id(lit_a) == alia_id_view_make_pointer(lit_a)));
+    CHECK((make_pointer_id(lit_a) == alia_id_make_pointer(lit_a)));
     // Distinct static arrays are distinct pointer identities even with the
     // same contents.
     CHECK((make_pointer_id(lit_a) != make_pointer_id(lit_b)));
@@ -73,7 +73,7 @@ TEST_CASE("make_id_by_reference")
     CHECK((make_id_by_reference(x) == make_id(7)));
 
     std::string const s = "abc";
-    CHECK((make_id_by_reference(s) == alia_id_view_make_bytes("abc", 3u)));
+    CHECK((make_id_by_reference(s) == alia_id_make_bytes("abc", 3u)));
 
     struct pod
     {
@@ -83,7 +83,7 @@ TEST_CASE("make_id_by_reference")
     pod const p{1, 2};
     CHECK(
         (make_id_by_reference(p)
-         == alia_id_view_make_bytes(
+         == alia_id_make_bytes(
              reinterpret_cast<char const*>(&p), sizeof(pod))));
 }
 
@@ -110,10 +110,10 @@ TEST_CASE("identifiable")
     CHECK_FALSE((identifiable<std::vector<int>>) );
 }
 
-TEST_CASE("std::hash matches alia_id_view_hash")
+TEST_CASE("std::hash matches alia_id_hash")
 {
     std::hash<id_view> const hash{};
-    CHECK(hash(make_id(7)) == alia_id_view_hash(make_id(7)));
+    CHECK(hash(make_id(7)) == alia_id_hash(make_id(7)));
     CHECK(hash(make_id(7)) == hash(make_id(7)));
     CHECK(hash(make_id(7)) != hash(null_id()));
 }

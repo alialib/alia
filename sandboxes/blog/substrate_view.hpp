@@ -494,10 +494,10 @@ resolve_block(
 inline std::string
 format_case_name(alia_id_view key)
 {
-    if (alia_id_view_is_null(key))
+    if (alia_id_is_null(key))
         return "default";
     char text[64];
-    alia_id_view_format(key, text, sizeof(text));
+    alia_id_format(key, text, sizeof(text));
     std::string_view formatted = text;
     for (std::string_view prefix : {"i32 ", "u32 ", "i64 ", "u64 "})
     {
@@ -544,10 +544,10 @@ resolve_children(
             {
                 n.name = format_case_name(child.key);
             }
-            else if (!alia_id_view_is_null(child.key))
+            else if (!alia_id_is_null(child.key))
             {
                 char key[64];
-                alia_id_view_format(child.key, key, sizeof(key));
+                alia_id_format(child.key, key, sizeof(key));
                 n.name = std::string("[") + key + "]";
             }
             else
@@ -1574,7 +1574,7 @@ expander_spacer(alia::ui_context ctx)
 inline alia_id_view
 make_row_id(row_key const& key)
 {
-    return alia_id_view_make_bytes(
+    return alia_id_make_bytes(
         reinterpret_cast<char const*>(&key), uint32_t(sizeof(key)));
 }
 
@@ -1878,7 +1878,7 @@ view(alia::ui_context ctx)
         scrollbar_override,
         ALIA_STYLE_SCROLLBAR,
         &scrollbars,
-        alia_id_view_unit());
+        alia_id_unit());
     scroll_view(ctx, height(detail::min_view_height) | GROW, [&] {
         clamped(ctx, {detail::max_view_width, 0}, FILL_X | ALIGN_LEFT, [&] {
             grid(ctx, FILL_X, [&](alia_layout_grid_handle grid_handle) {

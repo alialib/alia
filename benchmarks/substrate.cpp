@@ -664,11 +664,7 @@ struct keyed_scenario
         for (uint64_t key : order)
         {
             alia_substrate_begin_keyed_block(
-                ctx,
-                scope,
-                alia_id_view_make_u64(key),
-                &slot,
-                ALIA_SITE("keyed"));
+                ctx, scope, alia_id_make_u64(key), &slot, ALIA_SITE("keyed"));
             sink += use_id(ctx, counter).value;
             sink += *static_cast<int*>(use_bytes(ctx, counter, &int_type));
             sink += use_object(ctx, counter)->value;
@@ -800,7 +796,7 @@ struct branch_scenario
             alia_substrate_enter_case(
                 ctx,
                 &sw,
-                alia_id_view_make_i64(t),
+                alia_id_make_i64(t),
                 &branch_slots[t],
                 ALIA_SITE("case"));
             branch_content(ctx);
@@ -822,7 +818,7 @@ struct branch_scenario
             alia_substrate_begin_keyed_block(
                 ctx,
                 scope,
-                alia_id_view_make_i64(t),
+                alia_id_make_i64(t),
                 &branch_slots[t],
                 ALIA_SITE("keyed"));
             branch_content(ctx);

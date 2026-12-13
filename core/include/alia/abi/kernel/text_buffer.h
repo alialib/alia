@@ -158,7 +158,7 @@ alia_text_buffer_signal(alia_text_buffer const* buffer)
     return alia_text_input_signal_make(
         buffer->chars ? buffer->chars : "",
         buffer->length,
-        alia_id_view_make_u32(buffer->revision));
+        alia_id_make_u32(buffer->revision));
 }
 
 // ONE-CALL FORMS

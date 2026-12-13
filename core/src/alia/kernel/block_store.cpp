@@ -32,14 +32,39 @@ address_hash(void const* address)
 uint32_t
 entry_hash(alia_instance_id space, alia_id_view key)
 {
-    return mix(space.value * 0x9e3779b97f4a7c15ull ^ alia_id_view_hash(key));
+    return mix(space.value * 0x9e3779b97f4a7c15ull ^ alia_id_hash(key));
 }
 
-alia_captured_id const*
+// Round `offset` up to a multiple of `align` (a power of two).
+constexpr size_t
+round_up(size_t offset, size_t align)
+{
+    return (offset + align - 1) & ~(align - 1);
+}
+
+// The key's view follows the entry, and the storage for its out-of-line data
+// (if any) follows that.
+constexpr size_t entry_key_offset
+    = round_up(sizeof(alia_substrate_store_entry), alignof(alia_id_view));
+constexpr size_t entry_storage_offset
+    = round_up(entry_key_offset + sizeof(alia_id_view), ALIA_ID_STORAGE_ALIGN);
+constexpr size_t entry_align
+    = (std::max) (alignof(alia_substrate_store_entry),
+                  size_t(ALIA_ID_STORAGE_ALIGN));
+
+alia_id_view const*
 entry_key(alia_substrate_store_entry const* entry)
 {
-    return reinterpret_cast<alia_captured_id const*>(
-        reinterpret_cast<char const*>(entry) + entry->key_offset);
+    return reinterpret_cast<alia_id_view const*>(
+        reinterpret_cast<char const*>(entry) + entry_key_offset);
+}
+
+// Get the size of the allocation that holds an entry whose key's
+// out-of-line data takes `storage_size` bytes.
+size_t
+entry_size(size_t storage_size)
+{
+    return entry_storage_offset + storage_size;
 }
 
 uint32_t
@@ -179,7 +204,7 @@ find_entry(
     return find<alia_substrate_store_entry>(
         store.entries, hash, [&](alia_substrate_store_entry* entry) {
             return entry->hash == hash && entry->space.value == space.value
-                && alia_id_view_equal(entry_key(entry)->view, key);
+                && alia_id_equal_inline(*entry_key(entry), key);
         });
 }
 
@@ -210,20 +235,6 @@ release(alia_general_allocator const& allocator, T* object)
     allocator.free(allocator.user_data, object, sizeof(T), alignof(T));
 }
 
-// Get the size and alignment of the allocation that holds an entry whose
-// captured key has `key_spec`, and the offset of the key within it.
-alia_struct_spec
-entry_spec(alia_struct_spec key_spec, uint16_t* key_offset)
-{
-    size_t const offset = alia::align_offset(
-        sizeof(alia_substrate_store_entry), key_spec.align);
-    ALIA_ASSERT(offset <= UINT16_MAX);
-    *key_offset = static_cast<uint16_t>(offset);
-    return {
-        offset + key_spec.size,
-        (std::max) (alignof(alia_substrate_store_entry), key_spec.align)};
-}
-
 // Allocate an entry under `space` and `key`, with `hash`, and capture the
 // key into it. Everything else in the entry is empty.
 alia_substrate_store_entry*
@@ -233,19 +244,18 @@ allocate_entry(
     alia_id_view key,
     uint32_t hash)
 {
-    alia_struct_spec const key_spec = alia_captured_id_spec(key);
-    uint16_t key_offset;
-    alia_struct_spec const spec = entry_spec(key_spec, &key_offset);
-    void* mem = allocator.alloc(allocator.user_data, spec.size, spec.align);
+    size_t const storage_size = alia_id_storage_size(key);
+    void* mem = allocator.alloc(
+        allocator.user_data, entry_size(storage_size), entry_align);
     ALIA_ASSERT(mem);
-    alia_captured_id_capture_into(
-        key, static_cast<char*>(mem) + key_offset, key_spec.size);
+    char* const bytes = static_cast<char*>(mem);
+    *reinterpret_cast<alia_id_view*>(bytes + entry_key_offset)
+        = alia_id_copy_into(key, bytes + entry_storage_offset, storage_size);
     auto* entry = static_cast<alia_substrate_store_entry*>(mem);
     *entry = alia_substrate_store_entry{
         .anchor = {.block = nullptr},
         .space = space,
         .hash = hash,
-        .key_offset = key_offset,
         .deleted = false,
         .scope = nullptr,
         .owner = nullptr,
@@ -261,13 +271,13 @@ void
 free_entry(
     alia_general_allocator const& allocator, alia_substrate_store_entry* entry)
 {
-    auto* key = const_cast<alia_captured_id*>(entry_key(entry));
-    uint16_t key_offset;
-    alia_struct_spec const spec
-        = entry_spec(alia_captured_id_spec(key->view), &key_offset);
-    ALIA_ASSERT(key_offset == entry->key_offset);
-    alia_captured_id_release(key);
-    allocator.free(allocator.user_data, entry, spec.size, spec.align);
+    alia_id_view const key = *entry_key(entry);
+    alia_id_release_copy(key);
+    allocator.free(
+        allocator.user_data,
+        entry,
+        entry_size(alia_id_storage_size(key)),
+        entry_align);
 }
 
 bool
@@ -395,19 +405,17 @@ block_store_free_entry(
     free_entry(system->allocator, entry);
 }
 
-alia_captured_id const*
+alia_id_view
 block_store_entry_key(alia_substrate_store_entry const* entry)
 {
-    return entry_key(entry);
+    return *entry_key(entry);
 }
 
 uint32_t
 block_store_entry_size(alia_substrate_store_entry const* entry)
 {
-    uint16_t key_offset;
     return static_cast<uint32_t>(
-        entry_spec(alia_captured_id_spec(entry_key(entry)->view), &key_offset)
-            .size);
+        entry_size(alia_id_storage_size(*entry_key(entry))));
 }
 
 void

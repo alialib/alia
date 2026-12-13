@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 static alia_id_vtable const* alia_type_vtables[ALIA_MAX_ID_TYPES] = {nullptr};
 
@@ -62,118 +63,137 @@ id_view_is_inline(alia_id_view const& id)
 }
 
 static inline void const*
-alia_id_view_data_ptr(alia_id_view const& id)
+alia_id_data_ptr(alia_id_view const& id)
 {
     return id_view_get_data(id);
 }
 
-static inline uint8_t*
-alia_id_view_pool_start(void* mem)
+// Get the vtable of `id`'s type, which must be a custom type.
+static inline alia_id_vtable const*
+custom_vtable(alia_id_view const& id)
 {
-    size_t const off
-        = alia_align_up(sizeof(alia_captured_id), alignof(alia_id_view));
-    return static_cast<uint8_t*>(mem) + off;
+    alia_id_vtable const* vt = alia_id_get_vtable(id.type_id);
+    ALIA_ASSERT(vt);
+    return vt;
 }
 
-static alia_id_view
-capture_view_into(alia_id_view src, alia_id_capture_context* ctx)
+// Determine whether `id` has out-of-line data.
+static inline bool
+id_view_has_storage(alia_id_view const& id)
 {
-    if (src.type_id == ALIA_ID_TYPE_NONE || src.type_id == ALIA_ID_TYPE_UNIT
-        || src.type_id == ALIA_ID_TYPE_I32 || src.type_id == ALIA_ID_TYPE_U32
-        || src.type_id == ALIA_ID_TYPE_I64 || src.type_id == ALIA_ID_TYPE_U64
-        || src.type_id == ALIA_ID_TYPE_POINTER)
+    switch (id.type_id)
     {
-        return src;
+        case ALIA_ID_TYPE_NONE:
+        case ALIA_ID_TYPE_UNIT:
+        case ALIA_ID_TYPE_I32:
+        case ALIA_ID_TYPE_U32:
+        case ALIA_ID_TYPE_I64:
+        case ALIA_ID_TYPE_U64:
+        case ALIA_ID_TYPE_POINTER:
+            return false;
+        case ALIA_ID_TYPE_PAIR:
+            return true;
+        default:
+            return id_view_is_external(id);
     }
+}
 
-    switch (src.type_id)
+// Round `size` up to a multiple of the storage alignment.
+static inline size_t
+storage_round_up(size_t size)
+{
+    return alia_align_up(size, ALIA_ID_STORAGE_ALIGN);
+}
+
+// Get the size of the storage that a copy of `id`'s out-of-line data takes.
+// The root's data comes first, and each pair's halves follow it, each starting
+// at a multiple of the storage alignment.
+static size_t
+storage_size(alia_id_view const& id)
+{
+    if (!id_view_has_storage(id))
+        return 0;
+    if (id.type_id == ALIA_ID_TYPE_PAIR)
+    {
+        auto const* pair
+            = static_cast<alia_id_pair const*>(id.payload.external_data);
+        return storage_round_up(sizeof(alia_id_pair))
+             + storage_size(pair->left) + storage_size(pair->right);
+    }
+    return storage_round_up(id_view_get_size(id));
+}
+
+// Copy `id` to `*cursor`, advancing `*cursor` past the copy's storage, and
+// return a view of the copy.
+static alia_id_view
+copy_view(alia_id_view id, uint8_t** cursor)
+{
+    if (!id_view_has_storage(id))
+    {
+        // Inline custom data is copied bytewise, so its type can't have
+        // copy or release hooks.
+        ALIA_ASSERT(
+            id.type_id < ALIA_RESERVED_ID_TYPE_COUNT
+            || (!custom_vtable(id)->copy && !custom_vtable(id)->release));
+        return id;
+    }
+    uint8_t* const dst = *cursor;
+    switch (id.type_id)
     {
         case ALIA_ID_TYPE_BYTES: {
-            if (!id_view_is_external(src))
-            {
-                return src;
-            }
-            uint32_t const len = id_view_get_size(src);
-            void* dst = alia_id_capture_reserve(ctx, len, 1u);
-            if (!alia_id_capture_is_discovery(ctx))
-                std::memcpy(dst, src.payload.external_data, len);
-            src.payload.external_data = dst;
-            return src;
+            uint32_t const size = id_view_get_size(id);
+            std::memcpy(dst, id.payload.external_data, size);
+            *cursor += storage_round_up(size);
+            break;
         }
-
         case ALIA_ID_TYPE_PAIR: {
-            auto const* src_pair
-                = static_cast<alia_id_pair const*>(src.payload.external_data);
-            void* pair_mem = alia_id_capture_reserve(
-                ctx, sizeof(alia_id_pair), alignof(alia_id_pair));
-            alia_id_view captured_left
-                = capture_view_into(src_pair->left, ctx);
-            alia_id_view captured_right
-                = capture_view_into(src_pair->right, ctx);
-            if (!alia_id_capture_is_discovery(ctx))
-            {
-                auto* dst_pair = static_cast<alia_id_pair*>(pair_mem);
-                dst_pair->left = captured_left;
-                dst_pair->right = captured_right;
-            }
-            src.payload.external_data = pair_mem;
-            return src;
+            auto const* src
+                = static_cast<alia_id_pair const*>(id.payload.external_data);
+            *cursor += storage_round_up(sizeof(alia_id_pair));
+            alia_id_view const left = copy_view(src->left, cursor);
+            alia_id_view const right = copy_view(src->right, cursor);
+            new (dst) alia_id_pair{left, right};
+            break;
         }
-
         default: {
-            if (!id_view_is_external(src))
-            {
-                return src;
-            }
-            alia_id_vtable const* vt = alia_id_get_vtable(src.type_id);
-            ALIA_ASSERT(vt && vt->capture);
-            uint32_t const sz = id_view_get_size(src);
-            void const* const data = src.payload.external_data;
-            src.payload.external_data = vt->capture(ctx, data, sz);
-            return src;
+            uint32_t const size = id_view_get_size(id);
+            alia_id_vtable const* vt = custom_vtable(id);
+            if (vt->copy)
+                vt->copy(dst, id.payload.external_data, size);
+            else
+                std::memcpy(dst, id.payload.external_data, size);
+            *cursor += storage_round_up(size);
+            break;
         }
     }
+    id.payload.external_data = dst;
+    return id;
 }
 
+// Release what the copy `id` holds (but not its storage).
 static void
-release_view_in_slab(alia_id_view* v)
+release_copy(alia_id_view const& id)
 {
-    if (v->type_id == ALIA_ID_TYPE_NONE || v->type_id == ALIA_ID_TYPE_UNIT)
+    if (!id_view_has_storage(id))
         return;
-
-    if (id_view_is_inline(*v))
-    {
-        if (v->type_id >= ALIA_RESERVED_ID_TYPE_COUNT
-            && !id_view_is_external(*v))
-        {
-            alia_id_vtable const* vt = alia_id_get_vtable(v->type_id);
-            if (vt && vt->release)
-                vt->release(v->payload.inline_data, id_view_get_size(*v));
-        }
-        return;
-    }
-
-    switch (v->type_id)
+    switch (id.type_id)
     {
         case ALIA_ID_TYPE_BYTES:
             break;
-
         case ALIA_ID_TYPE_PAIR: {
-            auto* pair = static_cast<alia_id_pair*>(const_cast<void*>(
-                static_cast<void const*>(v->payload.external_data)));
-            release_view_in_slab(&pair->right);
-            release_view_in_slab(&pair->left);
+            auto const* pair
+                = static_cast<alia_id_pair const*>(id.payload.external_data);
+            release_copy(pair->right);
+            release_copy(pair->left);
             break;
         }
-
         default: {
-            if (!id_view_is_external(*v))
-                break;
-            alia_id_vtable const* vt = alia_id_get_vtable(v->type_id);
-            if (vt && vt->release)
+            alia_id_vtable const* vt = custom_vtable(id);
+            if (vt->release)
             {
-                void* p = const_cast<void*>(v->payload.external_data);
-                vt->release(p, id_view_get_size(*v));
+                vt->release(
+                    const_cast<void*>(id.payload.external_data),
+                    id_view_get_size(id));
             }
             break;
         }
@@ -229,7 +249,7 @@ extern "C" uint32_t
 alia_id_register_type(alia_id_vtable const* vtable)
 {
     ALIA_ASSERT(vtable);
-    ALIA_ASSERT(vtable->capture);
+    ALIA_ASSERT(vtable->equals && vtable->hash);
     uint32_t id;
 #ifdef ALIA_THREADSAFE
     id = alia_type_count.fetch_add(1, std::memory_order_relaxed);
@@ -250,7 +270,7 @@ alia_id_get_vtable(uint32_t type_id)
 }
 
 extern "C" bool
-alia_id_view_equal(alia_id_view a, alia_id_view b)
+alia_id_equal(alia_id_view a, alia_id_view b)
 {
     if (a.type_id != b.type_id || a.size_and_flags != b.size_and_flags)
         return false;
@@ -290,8 +310,8 @@ alia_id_view_equal(alia_id_view a, alia_id_view b)
                 = static_cast<alia_id_pair const*>(a.payload.external_data);
             alia_id_pair const* b_pair
                 = static_cast<alia_id_pair const*>(b.payload.external_data);
-            return alia_id_view_equal(a_pair->left, b_pair->left)
-                && alia_id_view_equal(a_pair->right, b_pair->right);
+            return alia_id_equal(a_pair->left, b_pair->left)
+                && alia_id_equal(a_pair->right, b_pair->right);
         }
 
         default: {
@@ -309,7 +329,7 @@ alia_id_view_equal(alia_id_view a, alia_id_view b)
 }
 
 extern "C" uint32_t
-alia_id_view_hash(alia_id_view id)
+alia_id_hash(alia_id_view id)
 {
     uint32_t const size = id_view_get_size(id);
     switch (id.type_id)
@@ -346,15 +366,14 @@ alia_id_view_hash(alia_id_view id)
         }
 
         case ALIA_ID_TYPE_BYTES:
-            return alia_hash_bytes(
-                alia_id_view_data_ptr(id), size, 0x6a09e667U);
+            return alia_hash_bytes(alia_id_data_ptr(id), size, 0x6a09e667U);
 
         case ALIA_ID_TYPE_PAIR: {
             alia_id_pair const* pair
                 = static_cast<alia_id_pair const*>(id.payload.external_data);
             uint32_t h = alia_hash_u32(ALIA_ID_TYPE_PAIR, 0x3c6ef372U);
-            h = alia_hash_combine(h, alia_id_view_hash(pair->left));
-            return alia_hash_combine(h, alia_id_view_hash(pair->right));
+            h = alia_hash_combine(h, alia_id_hash(pair->left));
+            return alia_hash_combine(h, alia_id_hash(pair->right));
         }
 
         default: {
@@ -362,83 +381,78 @@ alia_id_view_hash(alia_id_view id)
             ALIA_ASSERT(vt && vt->hash);
             return alia_hash_combine(
                 alia_hash_u32(id.type_id, 0xa54ff53aU),
-                vt->hash(alia_id_view_data_ptr(id), size));
+                vt->hash(alia_id_data_ptr(id), size));
         }
     }
 }
 
-extern "C" alia_struct_spec
-alia_captured_id_spec(alia_id_view root)
+extern "C" size_t
+alia_id_storage_size(alia_id_view id)
 {
-    if (root.type_id == ALIA_ID_TYPE_NONE)
-        return {sizeof(alia_captured_id), alignof(alia_captured_id)};
-
-    size_t const header = sizeof(alia_captured_id);
-    size_t const pool0 = alia_align_up(header, alignof(alia_id_view));
-    alia_id_capture_context ctx;
-    ctx.mode = ALIA_ID_CAPTURE_DISCOVERY;
-    ctx.bump = nullptr;
-    ctx.discovered_size = pool0;
-    ctx.max_align = alignof(alia_captured_id);
-    if (alignof(alia_id_view) > ctx.max_align)
-        ctx.max_align = alignof(alia_id_view);
-
-    capture_view_into(root, &ctx);
-
-    return {ctx.discovered_size, ctx.max_align};
-}
-
-extern "C" void
-alia_captured_id_capture_into(alia_id_view root, void* mem, size_t mem_size)
-{
-    if (root.type_id == ALIA_ID_TYPE_NONE)
-    {
-        ALIA_ASSERT(mem_size >= sizeof(alia_captured_id));
-        *static_cast<alia_captured_id*>(mem) = alia_captured_id_null();
-        return;
-    }
-
-    alia_struct_spec spec = alia_captured_id_spec(root);
-    ALIA_ASSERT(spec.size > 0 && spec.align > 0);
-    ALIA_ASSERT(mem_size >= spec.size);
-    ALIA_ASSERT((reinterpret_cast<uintptr_t>(mem) & (spec.align - 1)) == 0);
-
-    uint8_t* pool_begin = alia_id_view_pool_start(mem);
-    alia_bump_allocator bump = {};
-    bump.base = static_cast<uint8_t*>(mem);
-    bump.capacity = mem_size;
-    bump.offset = pool_begin - bump.base;
-
-    alia_id_capture_context ctx;
-    ctx.mode = ALIA_ID_CAPTURE_WRITE;
-    ctx.bump = &bump;
-    ctx.discovered_size = bump.offset;
-    ctx.max_align = spec.align;
-
-    alia_id_view out = capture_view_into(root, &ctx);
-
-    auto* cap = static_cast<alia_captured_id*>(mem);
-    cap->view = out;
-}
-
-extern "C" void
-alia_captured_id_release(void* mem)
-{
-    auto* cap = static_cast<alia_captured_id*>(mem);
-    release_view_in_slab(&cap->view);
-}
-
-extern "C" bool
-alia_captured_id_matches_view(
-    alia_captured_id const* captured, alia_id_view view)
-{
-    ALIA_ASSERT(captured);
-    return alia_id_view_equal(captured->view, view);
+    return storage_size(id);
 }
 
 extern "C" alia_id_view
-alia_id_view_make_pair(
-    alia_id_pair* storage, alia_id_view left, alia_id_view right)
+alia_id_copy_into(alia_id_view id, void* storage, size_t size)
+{
+    ALIA_ASSERT(size >= storage_size(id));
+    ALIA_ASSERT(
+        (reinterpret_cast<uintptr_t>(storage) & (ALIA_ID_STORAGE_ALIGN - 1))
+        == 0);
+    (void) size;
+    uint8_t* cursor = static_cast<uint8_t*>(storage);
+    return copy_view(id, &cursor);
+}
+
+extern "C" void
+alia_id_release_copy(alia_id_view copy)
+{
+    release_copy(copy);
+}
+
+extern "C" void
+alia_captured_id_capture(
+    alia_captured_id* captured,
+    alia_id_view id,
+    alia_general_allocator const* allocator)
+{
+    ALIA_ASSERT(captured && alia_captured_id_is_null(captured));
+    size_t const size = storage_size(id);
+    void* storage = nullptr;
+    if (size != 0)
+    {
+        ALIA_ASSERT(allocator);
+        storage = allocator->alloc(
+            allocator->user_data, size, ALIA_ID_STORAGE_ALIGN);
+        ALIA_ASSERT(storage);
+    }
+    uint8_t* cursor = static_cast<uint8_t*>(storage);
+    captured->view = copy_view(id, &cursor);
+}
+
+extern "C" void
+alia_captured_id_release(
+    alia_captured_id* captured, alia_general_allocator const* allocator)
+{
+    ALIA_ASSERT(captured);
+    alia_id_view const& view = captured->view;
+    release_copy(view);
+    // The storage begins with the root's data.
+    size_t const size = storage_size(view);
+    if (size != 0)
+    {
+        ALIA_ASSERT(allocator);
+        allocator->free(
+            allocator->user_data,
+            const_cast<void*>(view.payload.external_data),
+            size,
+            ALIA_ID_STORAGE_ALIGN);
+    }
+    *captured = alia_captured_id_null();
+}
+
+extern "C" alia_id_view
+alia_id_make_pair(alia_id_pair* storage, alia_id_view left, alia_id_view right)
 {
     ALIA_ASSERT(storage);
     storage->left = left;
@@ -464,7 +478,7 @@ append(id_formatter& f, char const* format, ...)
 {
     va_list args;
     va_start(args, format);
-    size_t const offset = (std::min)(f.length, f.capacity);
+    size_t const offset = (std::min) (f.length, f.capacity);
     int const n = std::vsnprintf(
         f.capacity != 0 ? f.buffer + offset : nullptr,
         f.capacity - offset,
@@ -565,7 +579,7 @@ format_id(id_formatter& f, alia_id_view const& id)
 } // namespace
 
 extern "C" size_t
-alia_id_view_format(alia_id_view id, char* buffer, size_t capacity)
+alia_id_format(alia_id_view id, char* buffer, size_t capacity)
 {
     ALIA_ASSERT(buffer || capacity == 0);
     id_formatter f{.buffer = buffer, .capacity = capacity, .length = 0};

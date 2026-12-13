@@ -161,7 +161,7 @@ space_id(uint64_t value)
 alia_id_view
 key(int32_t value)
 {
-    return alia_id_view_make_i32(value);
+    return alia_id_make_i32(value);
 }
 
 } // namespace
@@ -299,7 +299,7 @@ TEST_CASE("block store grows and removes blocks in any order")
     for (int i = 0; i != count; ++i)
         names.push_back("item " + std::to_string(i));
     auto key_of = [&](int i) {
-        return i % 2 ? alia_id_view_make_bytes(
+        return i % 2 ? alia_id_make_bytes(
                            names[i].data(), uint32_t(names[i].size()))
                      : key(i);
     };

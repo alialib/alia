@@ -714,11 +714,11 @@ test_substrate_path_for_object_flat(void)
     alia_id_view path2
         = alia_substrate_path_for_object(alia_ctx_kernel(&t.ctx), use2.ptr);
 
-    TEST_CHECK(!alia_id_view_is_null(path1a));
+    TEST_CHECK(!alia_id_is_null(path1a));
     TEST_CHECK(path1a.type_id == ALIA_ID_TYPE_U64);
-    TEST_CHECK(alia_id_view_equal(path1a, path1b));
-    TEST_CHECK(alia_id_view_hash(path1a) == alia_id_view_hash(path1b));
-    TEST_CHECK(!alia_id_view_equal(path1a, path2));
+    TEST_CHECK(alia_id_equal(path1a, path1b));
+    TEST_CHECK(alia_id_hash(path1a) == alia_id_hash(path1b));
+    TEST_CHECK(!alia_id_equal(path1a, path2));
     TEST_CHECK(test_u64_from_id(path1a) == 16u);
     TEST_CHECK(test_u64_from_id(path2) == 272u);
 
@@ -757,12 +757,12 @@ test_substrate_path_for_object_nested(void)
         = alia_substrate_path_for_object(alia_ctx_kernel(&t.ctx), use.ptr);
     TEST_CHECK(path.type_id == ALIA_ID_TYPE_PAIR);
     TEST_CHECK(
-        test_u64_from_id(alia_id_view_pair_right(path))
+        test_u64_from_id(alia_id_pair_right(path))
         == (uint64_t) ((uint8_t*) use.ptr - (uint8_t*) child->block));
-    TEST_CHECK(alia_id_view_pair_left(path).type_id == ALIA_ID_TYPE_U64);
+    TEST_CHECK(alia_id_pair_left(path).type_id == ALIA_ID_TYPE_U64);
     TEST_CHECK(
-        test_u64_from_id(alia_id_view_pair_left(path))
-        != test_u64_from_id(alia_id_view_pair_right(path)));
+        test_u64_from_id(alia_id_pair_left(path))
+        != test_u64_from_id(alia_id_pair_right(path)));
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -805,7 +805,7 @@ test_substrate_path_for_object_stable_normal_pass(void)
         alia_ctx_kernel(&t.ctx), normal_use.ptr);
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
-    TEST_CHECK(alia_id_view_equal(init_path, normal_path));
+    TEST_CHECK(alia_id_equal(init_path, normal_path));
 
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);
     substrate_fixture_destroy(&t);
@@ -830,7 +830,7 @@ test_substrate_path_for_object_discovery(void)
 
     alia_substrate_use_result use = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use.ptr != NULL);
-    TEST_CHECK(alia_id_view_is_null(
+    TEST_CHECK(alia_id_is_null(
         alia_substrate_path_for_object(alia_ctx_kernel(&t.ctx), use.ptr)));
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -863,15 +863,17 @@ test_substrate_path_capture_smoke(void)
 
     alia_id_view path
         = alia_substrate_path_for_object(alia_ctx_kernel(&t.ctx), use.ptr);
-    alia_struct_spec cap_spec = alia_captured_id_spec(path);
-    TEST_ASSERT(cap_spec.size > 0);
-    void* mem = aligned_alloc_portable(cap_spec.align, cap_spec.size);
-    TEST_ASSERT(mem != NULL);
-    alia_captured_id_capture_into(path, mem, cap_spec.size);
-    alia_captured_id* captured = (alia_captured_id*) mem;
-    TEST_CHECK(alia_captured_id_matches_view(captured, path));
-    alia_captured_id_release(mem);
-    aligned_free_portable(mem);
+    TEST_ASSERT(alia_id_storage_size(path) > 0);
+    alia_general_allocator const allocator = {
+        .alloc = test_block_alloc, .free = test_block_free, .user_data = NULL};
+    int const allocations = live_allocations;
+    alia_captured_id captured = alia_captured_id_null();
+    alia_captured_id_capture(&captured, path, &allocator);
+    TEST_CHECK(live_allocations == allocations + 1);
+    TEST_CHECK(alia_id_equal(captured.view, path));
+    alia_captured_id_release(&captured, &allocator);
+    TEST_CHECK(alia_captured_id_is_null(&captured));
+    TEST_CHECK(live_allocations == allocations);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -1208,7 +1210,7 @@ keyed_visit_object(
     alia_substrate_begin_keyed_block(
         alia_ctx_kernel(&t->ctx),
         scope,
-        alia_id_view_make_u64(key),
+        alia_id_make_u64(key),
         &keyed_block_slot,
         NO_SITE);
     alia_substrate_use_result use = alia_substrate_use(
@@ -1475,8 +1477,7 @@ run_keep_all_pass(
         keyed_visit_end(t);
     }
     if (marked != 0)
-        alia_substrate_delete_key(
-            kernel, space, alia_id_view_make_u64(marked));
+        alia_substrate_delete_key(kernel, space, alia_id_make_u64(marked));
     alia_substrate_end_key_scope(kernel, scope);
     alia_substrate_end_block(kernel);
 
@@ -1548,9 +1549,7 @@ test_keyed_scope_keeps_all(void)
     run_keep_all_pass(&t, &root_slot, &state, some, 2, 0);
     TEST_CHECK(state.destroy_state.count == 0);
     alia_substrate_delete_key(
-        alia_ctx_kernel(&t.ctx),
-        keep_all_space(&t),
-        alia_id_view_make_u64(3u));
+        alia_ctx_kernel(&t.ctx), keep_all_space(&t), alia_id_make_u64(3u));
     TEST_CHECK(state.destroy_state.count == 1);
     TEST_CHECK(state.destroy_state.ids[0] == 3);
     run_keep_all_pass(&t, &root_slot, &state, some, 2, 0);
@@ -1626,7 +1625,7 @@ test_keyed_block_nested_scopes(void)
     alia_substrate_begin_keyed_block(
         alia_ctx_kernel(&t.ctx),
         outer,
-        alia_id_view_make_u64(1u),
+        alia_id_make_u64(1u),
         &outer_keyed_slot,
         NO_SITE);
     alia_instance_id const inner_space
@@ -1851,7 +1850,7 @@ run_nested_scope_pass(
         alia_substrate_begin_keyed_block(
             kernel,
             scope,
-            alia_id_view_make_u64(1u),
+            alia_id_make_u64(1u),
             &outer_scope_block_slot,
             NO_SITE);
         run_keyed_pass(t, space, state, inner_keys, inner_count);
@@ -2117,7 +2116,7 @@ test_key_scope_cache_clear_on_deactivate(void)
     alia_substrate_begin_keyed_block(
         alia_ctx_kernel(&t.ctx),
         scope,
-        alia_id_view_make_u64(1u),
+        alia_id_make_u64(1u),
         &keyed_block_slot,
         NO_SITE);
     alia_substrate_use_result reuse1 = alia_substrate_use(
@@ -2130,7 +2129,7 @@ test_key_scope_cache_clear_on_deactivate(void)
     alia_substrate_begin_keyed_block(
         alia_ctx_kernel(&t.ctx),
         scope,
-        alia_id_view_make_u64(2u),
+        alia_id_make_u64(2u),
         &keyed_block_slot,
         NO_SITE);
     alia_substrate_use_result reuse2 = alia_substrate_use(
@@ -2818,7 +2817,7 @@ test_substrate_walk(void)
             system, root, anchor_index, 0, children, 4)
         == 1);
     TEST_CHECK(children[0].block == anchor->block);
-    TEST_CHECK(alia_id_view_is_null(children[0].key));
+    TEST_CHECK(alia_id_is_null(children[0].key));
     TEST_CHECK(!children[0].kept);
     TEST_CHECK(children[0].entry_size == 0);
     alia_substrate_block_info child;
@@ -4383,11 +4382,7 @@ run_modified_keyed_pass(
     for (uint64_t key = 1; key <= 2; ++key)
     {
         alia_substrate_begin_keyed_block(
-            ctx,
-            scope,
-            alia_id_view_make_u64(key),
-            &modified_keyed_slot,
-            NO_SITE);
+            ctx, scope, alia_id_make_u64(key), &modified_keyed_slot, NO_SITE);
         state = (int*) alia_substrate_use(ctx, &plain_state_type, NO_SITE).ptr;
         alia_substrate_end_keyed_block(ctx);
     }
@@ -4835,11 +4830,11 @@ test_switch_keeps_all_cases(void)
     alia_substrate_child_info children[4];
     destroyed_branches = 0;
 
-    switch_case const ten = {alia_id_view_make_i32(10), 0};
-    switch_case const twenty = {alia_id_view_make_i32(20), 1};
-    switch_case const other = {alia_id_view_null(), 2};
+    switch_case const ten = {alia_id_make_i32(10), 0};
+    switch_case const twenty = {alia_id_make_i32(20), 1};
+    switch_case const other = {alia_id_null(), 2};
     switch_case const long_key
-        = {alia_id_view_make_bytes(
+        = {alia_id_make_bytes(
                long_key_text, (uint32_t) (sizeof(long_key_text) - 1)),
            1};
 
@@ -4850,7 +4845,7 @@ test_switch_keeps_all_cases(void)
     run_switch_pass(&s, &ten);
     TEST_CHECK(s.state == state10);
     TEST_CHECK(list_cases(&s, &field, children) == 1);
-    TEST_CHECK(alia_id_view_equal(children[0].key, ten.key));
+    TEST_CHECK(alia_id_equal(children[0].key, ten.key));
     TEST_CHECK(!children[0].kept);
     TEST_CHECK(children[0].entry_size == 0);
 
@@ -4859,21 +4854,21 @@ test_switch_keeps_all_cases(void)
     TEST_CHECK(*s.state == 0);
     *s.state = 2;
     TEST_CHECK(list_cases(&s, &field, children) == 2);
-    TEST_CHECK(alia_id_view_equal(children[0].key, twenty.key));
-    TEST_CHECK(alia_id_view_equal(children[1].key, ten.key));
+    TEST_CHECK(alia_id_equal(children[0].key, twenty.key));
+    TEST_CHECK(alia_id_equal(children[1].key, ten.key));
     TEST_CHECK(children[1].kept && children[1].entry_size >= 64u);
     TEST_CHECK(field.kept_count == 1 && field.modified_count == 1);
 
     // The default case's key is null.
     run_switch_pass(&s, &other);
     TEST_CHECK(list_cases(&s, &field, children) == 3);
-    TEST_CHECK(alia_id_view_is_null(children[0].key));
+    TEST_CHECK(alia_id_is_null(children[0].key));
 
     // A long key gets an allocation of its own, which comes and goes with
     // the case.
     run_switch_pass(&s, &long_key);
     TEST_CHECK(list_cases(&s, &field, children) == 4);
-    TEST_CHECK(alia_id_view_equal(children[0].key, long_key.key));
+    TEST_CHECK(alia_id_equal(children[0].key, long_key.key));
     *s.state = 3;
     run_switch_pass(&s, &ten);
     TEST_CHECK(s.state == state10);
@@ -4907,8 +4902,8 @@ test_switch_keeps_no_cases(void)
     alia_substrate_child_info children[4];
     destroyed_branches = 0;
 
-    switch_case const one = {alia_id_view_make_i32(1), 0};
-    switch_case const two = {alia_id_view_make_i32(2), 1};
+    switch_case const one = {alia_id_make_i32(1), 0};
+    switch_case const two = {alia_id_make_i32(2), 1};
 
     // A case that the switch stops entering is destroyed, even if it's
     // modified, and it's created again when the switch comes back to it.
@@ -4936,8 +4931,8 @@ test_switch_cases_share_a_site(void)
 
     // Cases with different keys at the same site (as in a router) are still
     // different cases, with state of their own.
-    switch_case const first = {alia_id_view_make_i32(1), 0};
-    switch_case const second = {alia_id_view_make_i32(2), 0};
+    switch_case const first = {alia_id_make_i32(1), 0};
+    switch_case const second = {alia_id_make_i32(2), 0};
     run_switch_pass(&s, &first);
     *s.state = 1;
     run_switch_pass(&s, &second);
@@ -4963,8 +4958,8 @@ test_switch_deactivation(void)
         = alia_test_substrate_fixture_root_anchor(s.t.fixture);
     alia_substrate_block_info info;
 
-    switch_case const one = {alia_id_view_make_i32(1), 0};
-    switch_case const two = {alia_id_view_make_i32(2), 1};
+    switch_case const one = {alia_id_make_i32(1), 0};
+    switch_case const two = {alia_id_make_i32(2), 1};
 
     // A modified case that the switch keeps makes the block modified, and
     // deactivating the block deactivates the current case.
@@ -4998,8 +4993,8 @@ test_switch_discovers_cases(void)
     alia_substrate_field_info field;
     alia_substrate_child_info children[4];
 
-    switch_case const one = {alia_id_view_make_i32(1), 0};
-    switch_case const two = {alia_id_view_make_i32(2), 1};
+    switch_case const one = {alia_id_make_i32(1), 0};
+    switch_case const two = {alia_id_make_i32(2), 1};
 
     // Discovering case 2 retires case 1, and case 2's block is created on the
     // next pass.
@@ -5011,7 +5006,7 @@ test_switch_discovers_cases(void)
     TEST_CHECK(children[0].kept);
     run_switch_pass(&s, &two);
     TEST_CHECK(list_cases(&s, &field, children) == 2);
-    TEST_CHECK(alia_id_view_equal(children[0].key, two.key));
+    TEST_CHECK(alia_id_equal(children[0].key, two.key));
     run_switch_pass(&s, &one);
     TEST_CHECK(*s.state == 10);
 
@@ -5140,9 +5135,9 @@ enter_two_cases(substrate_fixture* t, void const* data)
     alia_substrate_switch sw;
     alia_substrate_begin_switch(ctx, &sw, s->policy, NO_SITE);
     alia_substrate_enter_case(
-        ctx, &sw, alia_id_view_make_i32(1), &s->case_slots[0], NO_SITE);
+        ctx, &sw, alia_id_make_i32(1), &s->case_slots[0], NO_SITE);
     alia_substrate_enter_case(
-        ctx, &sw, alia_id_view_make_i32(2), &s->case_slots[1], NO_SITE);
+        ctx, &sw, alia_id_make_i32(2), &s->case_slots[1], NO_SITE);
 }
 
 static void
@@ -5151,8 +5146,8 @@ test_switch_misuse_panics(void)
     switch_fixture s;
     switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
 
-    switch_case const one = {alia_id_view_make_i32(1), 0};
-    switch_case const two = {alia_id_view_make_i32(2), 1};
+    switch_case const one = {alia_id_make_i32(1), 0};
+    switch_case const two = {alia_id_make_i32(2), 1};
     switch_pass const enter_one = {&s, &one};
     switch_pass const enter_two = {&s, &two};
     switch_pass const enter_none = {&s, NULL};

@@ -575,58 +575,12 @@ conditional_cleanup(
     return modified;
 }
 
-// Get the key of the current case of the switch whose record is `record`.
-alia_captured_id const*
-switch_key(alia_substrate_switch_record const* record)
-{
-    return record->external_key ? record->external_key : &record->key;
-}
-
-// Capture `key` as the key of the current case in `record`, which must have
-// none. A key that doesn't fit in the record gets an allocation of its own.
-void
-capture_switch_key(
-    alia_substrate_system* system,
-    alia_substrate_switch_record* record,
-    alia_id_view key)
-{
-    ALIA_ASSERT(!record->external_key);
-    alia_struct_spec const spec = alia_captured_id_spec(key);
-    if (spec.size <= sizeof(alia_captured_id)
-        && spec.align <= alignof(alia_captured_id))
-    {
-        alia_captured_id_capture_into(
-            key, &record->key, sizeof(alia_captured_id));
-    }
-    else
-    {
-        alia_general_allocator const& allocator = system->allocator;
-        void* mem
-            = allocator.alloc(allocator.user_data, spec.size, spec.align);
-        ALIA_ASSERT(mem);
-        alia_captured_id_capture_into(key, mem, spec.size);
-        record->external_key = static_cast<alia_captured_id*>(mem);
-    }
-}
-
 // Release the key of the current case in `record`, leaving it null.
 void
 release_switch_key(
     alia_substrate_system* system, alia_substrate_switch_record* record)
 {
-    if (alia_captured_id* external = record->external_key)
-    {
-        alia_struct_spec const spec = alia_captured_id_spec(external->view);
-        alia_captured_id_release(external);
-        alia_general_allocator const& allocator = system->allocator;
-        allocator.free(allocator.user_data, external, spec.size, spec.align);
-        record->external_key = nullptr;
-    }
-    else
-    {
-        alia_captured_id_release(&record->key);
-        record->key = alia_captured_id_null();
-    }
+    alia_captured_id_release(&record->key, &system->allocator);
 }
 
 // A switch's record holds the current case and its key, and its address
@@ -1593,7 +1547,7 @@ fold_id_segments(
     alia_id_view acc = segments[count - 1];
     for (size_t i = count - 1; i > 0; --i)
     {
-        acc = alia_id_view_make_pair(
+        acc = alia_id_make_pair(
             scratch_alloc_pair(scratch), acc, segments[i - 1]);
     }
     return acc;
@@ -1627,16 +1581,15 @@ push_path_segments_for_object(
             scratch, count * sizeof(alia_id_view), alignof(alia_id_view))));
 
     size_t index = 0;
-    segments[index++] = alia_id_view_make_u64(
-        static_cast<uint64_t>(
-            static_cast<std::uint8_t*>(object)
-            - static_cast<std::uint8_t*>(
-                static_cast<void*>(block->cursor.block))));
+    segments[index++] = alia_id_make_u64(static_cast<uint64_t>(
+        static_cast<std::uint8_t*>(object)
+        - static_cast<std::uint8_t*>(
+            static_cast<void*>(block->cursor.block))));
 
     alia_substrate_block_traversal_state const* state = block;
     while (state->parent != nullptr && state->parent->cursor.block != nullptr)
     {
-        segments[index++] = alia_id_view_make_u64(
+        segments[index++] = alia_id_make_u64(
             static_cast<uint64_t>(state->parent->cursor.field_index));
         state = state->parent;
     }
@@ -1867,7 +1820,6 @@ add_transient_entry(
         .anchor = {.block = nullptr},
         .space = scope.record->space,
         .hash = 0,
-        .key_offset = 0,
         .deleted = false,
         .scope = nullptr,
         .owner = nullptr,
@@ -1896,9 +1848,9 @@ resolve_key_entry(
     // cursor is the one that's expected next.
     alia_substrate_store_entry* const predicted
         = scope.cursor ? scope.cursor->next : record->first;
-    bool const is_predicted = predicted
-                           && alia_captured_id_matches_view(
-                                  alia::block_store_entry_key(predicted), key);
+    bool const is_predicted
+        = predicted
+       && alia_id_equal_inline(alia::block_store_entry_key(predicted), key);
     alia_substrate_store_entry* entry
         = is_predicted ? predicted
                        : alia::block_store_find_entry(
@@ -2095,7 +2047,7 @@ field_kind(alia_substrate_field_type const* type)
 alia_id_view
 branch_key(uint32_t type_index)
 {
-    return alia_id_view_make_u32(type_index);
+    return alia_id_make_u32(type_index);
 }
 
 // Apply `policy` to `block`, which its owner stopped using (as a branch or a
@@ -2151,8 +2103,7 @@ retire_case(alia_substrate_system* system, alia_substrate_switch& sw)
     record->anchor.block = nullptr;
     if (apply_retention(system, sw.policy, block))
     {
-        alia::block_store_keep(
-            system, record, sw.id, switch_key(record)->view, block);
+        alia::block_store_keep(system, record, sw.id, record->key.view, block);
     }
     else
     {
@@ -2667,7 +2618,7 @@ alia_substrate_path_for_object(alia_kernel_context* ctx, void* object)
     alia_substrate_block_traversal_state const& block
         = alia_ctx_substrate(ctx)->block;
     if (block.cursor.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY)
-        return alia_id_view_null();
+        return alia_id_null();
 
     ALIA_ASSERT(block.cursor.block);
     auto* block_base
@@ -2890,9 +2841,7 @@ alia_substrate_begin_switch(
     if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
         new (record) alia_substrate_switch_record{
-            .anchor = {.block = nullptr},
-            .external_key = nullptr,
-            .key = alia_captured_id_null()};
+            .anchor = {.block = nullptr}, .key = alia_captured_id_null()};
     }
     *sw = alia_substrate_switch{
         .record = record,
@@ -2952,7 +2901,7 @@ alia_substrate_enter_case(
     sw->case_entered = true;
     alia_substrate_switch_record* record = sw->record;
     alia_substrate_block* current = record->anchor.block;
-    if (!current || !alia_captured_id_matches_view(switch_key(record), key))
+    if (!current || !alia_id_equal_inline(record->key.view, key))
     {
 #if ALIA_DEVELOPMENT
         if (!alia_is_refresh_pass(ctx))
@@ -2969,7 +2918,8 @@ alia_substrate_enter_case(
             retire_case(traversal.system, *sw);
         else
             release_switch_key(traversal.system, record);
-        capture_switch_key(traversal.system, record, key);
+        alia_captured_id_capture(
+            &record->key, key, &traversal.system->allocator);
         // A case that the switch kept comes back from the block store. (It's
         // reactivated when its block begins.) Otherwise, the anchor stays
         // empty, and the case's block is created. A case whose site hasn't
@@ -3165,7 +3115,7 @@ alia_substrate_list_children(
         children[0] = alia_substrate_child_info{
             .block
             = static_cast<alia_substrate_anchor const*>(field.value)->block,
-            .key = alia_id_view_null(),
+            .key = alia_id_null(),
             .kept = false,
             .entry_size = 0};
         return 1;
@@ -3190,12 +3140,11 @@ alia_substrate_list_children(
                        alia_substrate_store_entry const* entry) {
             if (index++ >= first && count != capacity)
             {
-                alia_id_view key = alia_id_view_null();
+                alia_id_view key = alia_id_null();
                 if (record)
                 {
-                    key = entry ? *alia_captured_id_as_view(
-                                      alia::block_store_entry_key(entry))
-                                : switch_key(record)->view;
+                    key = entry ? alia::block_store_entry_key(entry)
+                                : record->key.view;
                 }
                 children[count++] = alia_substrate_child_info{
                     .block = child,
@@ -3245,8 +3194,7 @@ alia_substrate_list_children(
     {
         children[count++] = alia_substrate_child_info{
             .block = entry->anchor.block,
-            .key
-            = *alia_captured_id_as_view(alia::block_store_entry_key(entry)),
+            .key = alia::block_store_entry_key(entry),
             .kept = !active,
             .entry_size = alia::block_store_entry_size(entry)};
     }
