@@ -4,6 +4,7 @@
 #include <alia/abi/kernel/ids.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/prelude.h>
+#include <alia/kernel/block_store.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -224,6 +225,8 @@ struct alia_substrate_system
     alia_instance_id_pool* instance_ids;
     alia_substrate_key_table* key_table_registry;
     alia_substrate_deactivation_log deactivation_log;
+    // inactive blocks that scopes and switches keep
+    alia_substrate_block_store block_store;
     // serial number of the most recent traversal - Each traversal takes the
     // next one.
     uint32_t pass_serial;
@@ -392,6 +395,11 @@ substrate_traversal_finish(alia_substrate_traversal& traversal);
 void
 substrate_reset_anchor(
     alia_substrate_system* system, alia_substrate_anchor* anchor);
+
+// Destroy `block`, which no anchor holds.
+void
+substrate_destroy_block(
+    alia_substrate_system* system, alia_substrate_block* block);
 
 // Create a block type that has only its layout (as a precompiled one would),
 // and return its index. Its fields are recorded by the first traversal that

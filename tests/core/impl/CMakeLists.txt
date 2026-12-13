@@ -2,6 +2,7 @@ add_executable(test_core_impl
     runner.cpp
     base/test_bit_packing.cpp
     base/test_operators.cpp
+    kernel/test_block_store.cpp
     kernel/test_timer.cpp
     kernel/animation/test_unit_cubic_bezier.cpp
     ui/display/test_display_list.cpp
@@ -13,7 +14,8 @@ add_executable(test_core_impl
     ui/styling/test_scoped_palettes.cpp
     ui/system/test_timers.cpp
     ui/text/test_text.cpp)
-target_link_libraries(test_core_impl PRIVATE alia_core alia_ui_test_rig)
+target_link_libraries(test_core_impl PRIVATE
+    alia_core alia_ui_test_rig alia_substrate_fixture)
 target_include_directories(test_core_impl PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/support
     ${PROJECT_SOURCE_DIR}/core/src)

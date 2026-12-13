@@ -3,11 +3,12 @@
 Status: partially implemented. Blocks, anchors, block types, fields and sites,
 standalone blocks, identity validation, discovery (with most of its
 guarantee), deactivation, the deactivation log, key tables with sweeping
-and explicit deletion, and modified state (except owners' counts, which need
-the block store) exist. Checking branch decisions outside refresh,
-precompiled block types, inline blocks, the block store, retention policies,
-switches, merging deactivation log entries and the work tracked in the
-roadmap don't.
+and explicit deletion, modified state, and the core of the block store
+(inactive blocks and owner headers, which nothing uses yet) exist. Checking
+branch decisions outside refresh, precompiled block types, inline blocks, the
+rest of the block store (indexing key scopes' active entries, and owners
+that use it), retention policies, switches, merging deactivation log entries
+and the work tracked in the roadmap don't.
 
 The substrate holds the retained data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is

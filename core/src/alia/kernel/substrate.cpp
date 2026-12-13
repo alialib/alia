@@ -1547,10 +1547,11 @@ push_path_segments_for_object(
             scratch, count * sizeof(alia_id_view), alignof(alia_id_view))));
 
     size_t index = 0;
-    segments[index++] = alia_id_view_make_u64(static_cast<uint64_t>(
-        static_cast<std::uint8_t*>(object)
-        - static_cast<std::uint8_t*>(
-            static_cast<void*>(block->cursor.block))));
+    segments[index++] = alia_id_view_make_u64(
+        static_cast<uint64_t>(
+            static_cast<std::uint8_t*>(object)
+            - static_cast<std::uint8_t*>(
+                static_cast<void*>(block->cursor.block))));
 
     alia_substrate_block_traversal_state const* state = block;
     while (state->parent != nullptr && state->parent->cursor.block != nullptr)
@@ -1997,6 +1998,7 @@ void
 substrate_system_destroy(alia_substrate_system& system)
 {
     substrate_system_reset(system);
+    block_store_destroy(&system);
     free_log_storage(system.allocator, system.deactivation_log);
 }
 
@@ -2067,6 +2069,13 @@ substrate_reset_anchor(
     }
 }
 
+void
+substrate_destroy_block(
+    alia_substrate_system* system, alia_substrate_block* block)
+{
+    block_destroy(system, block);
+}
+
 uint32_t
 substrate_create_block_type(size_t size, size_t align, uint32_t max_fields)
 {
@@ -2077,7 +2086,7 @@ substrate_create_block_type(size_t size, size_t align, uint32_t max_fields)
         alignof(alia_substrate_block_type))) alia_substrate_block_type{
         .size = static_cast<uint32_t>(size),
         .align = static_cast<uint32_t>(
-            (std::max)(align, alignof(alia_substrate_block))),
+            (std::max) (align, alignof(alia_substrate_block))),
         .id_count = max_fields,
         .field_count = 0,
         .fields = nullptr,
@@ -2342,10 +2351,7 @@ alia_substrate_end_block(alia_kernel_context* ctx)
             alia_substrate_type_recorder* recorder = block.recorder;
             bool const standalone = recorder->standalone_type != nullptr;
             alia_substrate_block_type* type = create_discovered_type(
-                traversal.system,
-                recorder,
-                block_site(block),
-                standalone);
+                traversal.system, recorder, block_site(block), standalone);
             if (standalone)
                 *recorder->standalone_type = type;
             else

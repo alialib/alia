@@ -6,6 +6,7 @@ add_library(alia_core STATIC
     src/alia/base/color.cpp
     src/alia/base/stack.cpp
     src/alia/kernel/ids.cpp
+    src/alia/kernel/block_store.cpp
     src/alia/kernel/substrate.cpp
     src/alia/kernel/effect.cpp
     src/alia/kernel/text_buffer.cpp

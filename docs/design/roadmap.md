@@ -440,13 +440,16 @@ The design is described in [assets.md](assets.md).
   [substrate.md](substrate.md)). [demo:virtualization] {discuss}
   - Show how many modified inactive blocks each owner keeps, in the substrate
     dump and the inspector. [demo:retention]
-- Move key tables' maps into a block store, which also holds inactive blocks
-  and a header for each owner that keeps them, so that a key table becomes a
+- Move key tables' maps into the block store, so that a key table becomes a
   key space (see "The block store and key spaces" in
-  [substrate.md](substrate.md)). This is the specialized structure that
-  "Improve key tables" calls for. [cleanup] {discuss}
-  - Count each owner's modified inactive blocks in its header, and make the
-    owner's answer on deactivation use the count instead of its entries'
+  [substrate.md](substrate.md)). The store's core (inactive blocks and owner
+  headers, in `alia/kernel/block_store.h`) exists, and switches will be its
+  first users. This is the specialized structure that "Improve key tables"
+  calls for. [cleanup] {discuss}
+  - Index key scopes' active entries in the store, so that a miss can find
+    an entry further down a scope's list.
+  - Move the entries that a sweep keeps into the store, and make a scope's
+    answer on deactivation use its header's count instead of its entries'
     recorded bits (see "Modified state" in [substrate.md](substrate.md)).
 - Add switches (see "Switches" in [substrate.md](substrate.md)). [probe]
   {discuss}
