@@ -2707,7 +2707,6 @@ alia_substrate_begin_key_scope(
             .space = space,
             .first = nullptr,
             .last = nullptr,
-            .last_pass = 0,
             .count = 0,
             .sweep_index = UINT32_MAX,
             .sweep_pass = 0,
@@ -2718,7 +2717,6 @@ alia_substrate_begin_key_scope(
     // spaces. (Its policy can change, though.)
     ALIA_ASSERT(record->space.value == space.value);
     record->policy = policy;
-    record->last_pass = traversal.pass;
     auto& scope = alia::stack_push<alia_substrate_key_scope>(ctx);
     scope = {.record = record, .cursor = nullptr};
     return &scope;
@@ -3168,7 +3166,6 @@ alia_substrate_list_children(
             .block
             = static_cast<alia_substrate_anchor const*>(field.value)->block,
             .key = alia_id_view_null(),
-            .visited = true,
             .kept = false,
             .entry_size = 0};
         return 1;
@@ -3203,7 +3200,6 @@ alia_substrate_list_children(
                 children[count++] = alia_substrate_child_info{
                     .block = child,
                     .key = key,
-                    .visited = !entry,
                     .kept = entry != nullptr,
                     .entry_size
                     = entry ? alia::block_store_entry_size(entry) : 0};
@@ -3225,8 +3221,7 @@ alia_substrate_list_children(
     }
     ALIA_ASSERT(field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE);
     // The scope's active entries come first, followed by the ones that it
-    // keeps. An active entry was visited if it was visited by the last pass
-    // that traversed the scope.
+    // keeps.
     auto const* scope
         = static_cast<alia_substrate_key_scope_record const*>(field.value);
     alia_substrate_store_owner const* header
@@ -3252,7 +3247,6 @@ alia_substrate_list_children(
             .block = entry->anchor.block,
             .key
             = *alia_captured_id_as_view(alia::block_store_entry_key(entry)),
-            .visited = active && entry->last_pass == scope->last_pass,
             .kept = !active,
             .entry_size = alia::block_store_entry_size(entry)};
     }

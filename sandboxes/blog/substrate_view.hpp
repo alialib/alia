@@ -200,15 +200,6 @@ struct node
     uint32_t block_ids = 0;
     // whether the block is inactive
     bool inactive = false;
-    // whether the most recent pass through the key scope that owns the block
-    // visited it - This is always true for a node that isn't a keyed block.
-    // An entry that wasn't visited can still be active (e.g., if a pass that
-    // wasn't a refresh skipped it), and it's never true of a block that a
-    // scope keeps.
-    bool visited = true;
-    // whether the block is kept (inactive, in the block store) by the key
-    // scope, conditional or switch that owns it
-    bool kept = false;
     // whether the block held modified state when it was deactivated
     bool modified = false;
     // whether the node is an anchor (whether or not it holds a block)
@@ -520,10 +511,8 @@ format_case_name(alia_id_view key)
 }
 
 // Resolve the blocks held by the field at `field_index` in `block` (whose
-// kind is `kind`) as children of `field_node`. Return the number of children
-// (with or without blocks) that the most recent pass through the field didn't
-// visit.
-inline uint32_t
+// kind is `kind`) as children of `field_node`.
+inline void
 resolve_children(
     alia_substrate_system const* system,
     alia_substrate_block const* block,
@@ -531,7 +520,6 @@ resolve_children(
     alia_substrate_field_kind kind,
     node& field_node)
 {
-    uint32_t not_visited = 0;
     alia_substrate_child_info children[child_batch_size];
     uint32_t first = 0;
     uint32_t count;
@@ -542,8 +530,6 @@ resolve_children(
         for (uint32_t i = 0; i != count; ++i)
         {
             alia_substrate_child_info const& child = children[i];
-            if (!child.visited)
-                ++not_visited;
             if (!child.block)
                 continue;
             alia_substrate_block_info info;
@@ -570,8 +556,6 @@ resolve_children(
             }
             n.begins_block = true;
             n.inactive = !info.active;
-            n.visited = child.visited;
-            n.kept = child.kept;
             n.modified = !info.active && info.modified;
             n.store_bytes = child.entry_size;
             resolve_block(system, child.block, n);
@@ -579,7 +563,6 @@ resolve_children(
         }
         first += count;
     }
-    return not_visited;
 }
 
 // Add the totals of the blocks nested under `n` to `totals`. (Each nested
@@ -625,17 +608,14 @@ format_inactive_count(alia_substrate_field_info const& field)
     return result;
 }
 
-// Format the value of a key scope (`field`), given how many of its active
-// keys its most recent pass didn't visit (`not_visited`). A scope that shares
-// its key space with others says so, since keys move between scopes of the
-// same space.
+// Format the value of a key scope (`field`). A scope that shares its key
+// space with others says so, since keys move between scopes of the same
+// space.
 inline std::string
-format_key_scope(alia_substrate_field_info const& field, uint32_t not_visited)
+format_key_scope(alia_substrate_field_info const& field)
 {
     uint32_t const keys = field.child_count;
     std::string result = std::to_string(keys) + (keys == 1 ? " key" : " keys");
-    if (not_visited != 0)
-        result += ", " + std::to_string(not_visited) + " not visited";
     result += format_inactive_count(field);
     if (!alia_instance_id_equal(field.space, field.id))
         result += ", space #" + std::to_string(field.space.value);
@@ -733,12 +713,8 @@ resolve_block(
             if (n.has_bytes && wanted_bytes.contains(n.key))
                 add_byte_lines(n.details, field.value, field.size);
         }
-        uint32_t not_visited = 0;
         if (field.child_count != 0)
-            not_visited = resolve_children(system, block, i, field.kind, n);
-        // Kept blocks are never visited, so they aren't counted as blocks
-        // that the most recent pass didn't visit.
-        not_visited -= field.kept_count;
+            resolve_children(system, block, i, field.kind, n);
 
         // An anchor and the block that it holds are one piece of control
         // flow, so they share a row.
@@ -775,7 +751,7 @@ resolve_block(
             n.key_scope = true;
             n.name = n.name.empty() ? "keys" : "keys (" + n.name + ")";
             n.style = value_style::plain;
-            n.value = format_key_scope(field, not_visited);
+            n.value = format_key_scope(field);
             n.store_bytes = field.header_size;
         }
         // A conditional is shown like a key scope, with `branches` as its
@@ -939,10 +915,6 @@ present(node& n)
             {.bytes = n.block_bytes,
              .store_bytes = n.store_bytes,
              .ids = n.block_ids});
-        // A kept block is inactive and never visited, so being inactive says
-        // both for it.
-        if (!n.visited && !n.kept)
-            r.value += ", not visited";
         if (n.inactive)
             r.value += ", inactive";
         if (n.modified)
@@ -1057,7 +1029,7 @@ inline constexpr float label_width = 250.f;
 // width of the value column, in logical pixels - It's fixed, so that the
 // columns don't move as rows expand and collapse. It fits 34 characters of
 // the view's font, which is enough for a line of bytes (in a field of less
-// than 100,000 bytes) or a string that's cut short.
+// than 100,000 bytes) or a string that's cut short. Longer values wrap.
 inline constexpr float value_width = 245.f;
 // maximum width of the view, in logical pixels - The width past the other
 // columns goes to the labels, which need room for the indentation of deep
@@ -1467,12 +1439,15 @@ emit_row(
             });
 
         // A component has no value of its own, so its totals take the value's
-        // place.
-        dynamic_text(
-            ctx,
-            collapsed && r.value.empty() ? r.totals : r.value,
-            value_text_style,
-            cell(spacing, 0) | width(value_width));
+        // place. The value is in a flow, so that a value that's too long for
+        // the column (e.g., a block's totals with ", inactive, modified")
+        // wraps instead of widening it.
+        flow(ctx, cell(spacing, 0) | width(value_width), [&] {
+            dynamic_text(
+                ctx,
+                collapsed && r.value.empty() ? r.totals : r.value,
+                value_text_style);
+        });
     });
 
     if (alia_is_draw_pass(ctx))

@@ -155,8 +155,6 @@ struct alia_substrate_key_scope_record
     // that refresh).
     alia_substrate_store_entry* first;
     alia_substrate_store_entry* last;
-    // serial number of the last pass that traversed the scope
-    uint64_t last_pass;
     // number of entries in the list
     uint32_t count;
     // index of the scope in the system's sweep list, or `UINT32_MAX` if it

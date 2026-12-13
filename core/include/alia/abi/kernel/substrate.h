@@ -1274,11 +1274,6 @@ typedef struct alia_substrate_child_info
     // the child's key (null for the child of an anchor or the branch of a
     // conditional, whose site identifies it, and for a switch's default case)
     alia_id_view key;
-    // whether the most recent pass that went through the key scope visited
-    // the child (always true for the child of an anchor) - For a conditional
-    // or a switch, this is true for its current branch or case and false for
-    // the ones that it keeps.
-    bool visited;
     // whether the field keeps the child (inactive, in the block store)
     bool kept;
     // size in bytes of the block store entry that holds the child (including
