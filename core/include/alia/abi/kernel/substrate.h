@@ -309,7 +309,7 @@ typedef enum alia_substrate_field_role
     // identity (instance IDs, and key tables, which hold the keys that keyed
     // blocks are identified by)
     ALIA_SUBSTRATE_ROLE_IDENTITY,
-    // the substrate's own structure (anchors and key scopes)
+    // the substrate's own structure (anchors, key scopes and switches)
     ALIA_SUBSTRATE_ROLE_STRUCTURE
 } alia_substrate_field_role;
 
@@ -885,12 +885,83 @@ alia_substrate_sweep_system_keys(alia_substrate_system* system);
 void
 alia_substrate_delete_key(alia_substrate_key_table* table, alia_id_view key);
 
+// RETENTION POLICIES
+
+// what an owner of blocks does with a block that it stops visiting (see
+// "Retention policies" in `docs/design/substrate.md`) - A block that's kept
+// is deactivated, and it's kept until its owner visits it again or is
+// destroyed.
+typedef enum alia_substrate_retention_policy
+{
+    // destruction of the block
+    ALIA_SUBSTRATE_KEEP_NONE,
+    // keeping the block if it holds modified state (and destroying it
+    // otherwise)
+    ALIA_SUBSTRATE_KEEP_MODIFIED,
+    // keeping the block
+    ALIA_SUBSTRATE_KEEP_ALL
+} alia_substrate_retention_policy;
+
+// SWITCHES
+//
+// A switch holds content that's one of several cases, such as the branches
+// of an if/else chain or the pages of a tab view (see "Switches" in
+// `docs/design/substrate.md`). It begins at most one case per pass, and its
+// current case is the one that the most recent refresh began. Its record is
+// a field of the current block, which is the size of an anchor.
+//
+// - Each case is identified by its index, and it has a site of its own (and
+//   so a block type of its own).
+// - When a refresh begins a different case or none, the switch's retention
+//   policy decides what happens to the case that it stopped visiting. A case
+//   that's kept comes back when the switch begins it again.
+// - Other passes must follow the most recent refresh, beginning the case
+//   that it began, or none if it began none. Development builds report
+//   passes that don't.
+// - Deactivating the switch's block deactivates its current case, and
+//   destroying it destroys all of its cases.
+
+// `alia_substrate_switch` is one traversal of a switch, from
+// `alia_substrate_begin_switch` to `alia_substrate_end_switch`. It lives on
+// the context's stack.
+typedef struct alia_substrate_switch alia_substrate_switch;
+
+// Begin a switch whose cases are numbered. The switch is a field of the
+// current block, at `site`. `policy` applies to the cases that the switch
+// stops visiting, and it should be the same on every pass.
+alia_substrate_switch*
+alia_substrate_begin_switch(
+    alia_kernel_context* ctx,
+    alia_substrate_retention_policy policy,
+    alia_substrate_site site);
+
+// End a switch. If a refresh didn't begin a case, the switch's policy
+// applies to its current case (if it has one).
+void
+alia_substrate_end_switch(alia_kernel_context* ctx, alia_substrate_switch* sw);
+
+// Begin the block of case `index` of `sw`. `slot` and `site` are as for
+// `alia_substrate_begin_block`, and each index must always use the same
+// site.
+void
+alia_substrate_begin_case(
+    alia_kernel_context* ctx,
+    alia_substrate_switch* sw,
+    uint32_t index,
+    alia_substrate_block_type_slot* slot,
+    alia_substrate_site site);
+
+// End the block of a case.
+void
+alia_substrate_end_case(alia_kernel_context* ctx);
+
 // WALKING
 //
 // Tools can read the structure of a substrate by walking its blocks (see
 // "Walking the substrate" in `docs/design/inspection.md`). The walk starts at
 // the root block, lists the fields of each block and follows the fields that
-// hold child blocks (anchors and key scopes). It reaches inactive blocks too.
+// hold child blocks (anchors, key scopes and switches). It reaches inactive
+// blocks too.
 //
 // The walk must happen between passes, on the thread that runs them. Every
 // pointer that it returns is only valid until the next pass or substrate
@@ -948,8 +1019,9 @@ typedef struct alia_substrate_field_info
     // the field's instance ID
     alia_instance_id id;
     // number of child blocks that the field holds - This is at most one for
-    // an anchor, one per entry that a key scope owns and 0 for other fields
-    // (including key tables).
+    // an anchor, one per entry that a key scope owns, one per case that a
+    // switch holds (its current case and the ones that it keeps) and 0 for
+    // other fields (including key tables).
     uint32_t child_count;
 } alia_substrate_field_info;
 
@@ -983,10 +1055,13 @@ typedef struct alia_substrate_child_info
 {
     // the child block, or null if a key's entry has none
     alia_substrate_block const* block;
-    // the child's key (null for the child of an anchor)
+    // the child's key (null for the child of an anchor or the case of a
+    // switch, whose site identifies it)
     alia_id_view key;
     // whether the most recent pass that went through the key scope visited
-    // the child (always true for the child of an anchor)
+    // the child (always true for the child of an anchor) - For a switch,
+    // this is true for its current case and false for the ones that it
+    // keeps.
     bool visited;
 } alia_substrate_child_info;
 
@@ -1023,7 +1098,9 @@ alia_substrate_get_marker_info(
 // Fill `children` with up to `capacity` of the child blocks held by the field
 // at `field_index` in `block`, starting with child `first`, and return how
 // many were written. A key scope lists its children in the order of the most
-// recent refresh, followed by the entries that it didn't visit.
+// recent refresh, followed by the entries that it didn't visit. A switch
+// lists its current case, followed by the cases that it keeps, in the order
+// that it stopped visiting them.
 uint32_t
 alia_substrate_list_children(
     alia_substrate_system const* system,

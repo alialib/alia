@@ -50,11 +50,11 @@ alia_substrate_field_type const state_type
        .describe = nullptr,
        .role = ALIA_SUBSTRATE_ROLE_STATE};
 
-// field that owns blocks in the store under its own ID, as a switch would,
-// and destroys them with its block
+// field that owns blocks in the store under its own address, as a switch
+// does, and destroys them with its block
 struct nested_owner
 {
-    alia_instance_id id;
+    char unused;
 };
 
 bool
@@ -64,8 +64,7 @@ nested_owner_cleanup(
     alia_substrate_cleanup_mode mode)
 {
     if (mode == ALIA_SUBSTRATE_DESTROY)
-        block_store_destroy_owner(
-            system, static_cast<nested_owner*>(field)->id);
+        block_store_destroy_owner(system, field);
     return false;
 }
 
@@ -82,8 +81,10 @@ struct loose_block
 {
     alia_substrate_block* block;
     int* state;
-    // the instance ID of its nested owner field
-    alia_instance_id owner_id;
+    // its nested owner field, and that field's instance ID (which the tests
+    // use as the owner's key space)
+    void const* owner;
+    alia_instance_id space;
 };
 
 // Run a refresh pass that creates `count` child blocks, each in an anchor of
@@ -117,12 +118,11 @@ make_loose_blocks(substrate_fixture& t, int count, Modified&& modified)
             alia_substrate_use(ctx, &state_type, alia_substrate_site{}).ptr);
         alia_substrate_use_result owner = alia_substrate_use(
             ctx, &nested_owner_type, alia_substrate_site{});
-        static_cast<nested_owner*>(owner.ptr)->id = owner.id;
         alia_substrate_end_block(ctx);
         if (modified(i))
             *state = 1;
         anchors.push_back(anchor);
-        blocks.push_back({anchor->block, state, owner.id});
+        blocks.push_back({anchor->block, state, owner.ptr, owner.id});
     }
     alia_substrate_end_block(ctx);
     alia_test_substrate_fixture_finish_traversal(t.fixture);
@@ -141,10 +141,21 @@ make_loose_blocks(substrate_fixture& t, int count)
     return make_loose_blocks(t, count, [](int) { return false; });
 }
 
-alia_instance_id
-id(uint64_t value)
+// records that stand in for owners
+char records[8];
+
+// Get the address of record `i`, which identifies an owner.
+void const*
+record(int i)
 {
-    return alia_instance_id{value};
+    return &records[i];
+}
+
+// Get a made-up instance ID that identifies a key space.
+alia_instance_id
+space_id(uint64_t value)
+{
+    return alia_instance_id{1000 + value};
 }
 
 alia_id_view
@@ -161,8 +172,8 @@ TEST_CASE("block store keeps and returns blocks")
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
     auto blocks = make_loose_blocks(t, 3);
-    alia_instance_id const owner = id(1001);
-    alia_instance_id const space = id(2001);
+    void const* const owner = record(1);
+    alia_instance_id const space = space_id(1);
 
     CHECK(block_store_find_owner(system, owner) == nullptr);
     for (int i = 0; i != 3; ++i)
@@ -176,7 +187,7 @@ TEST_CASE("block store keeps and returns blocks")
     // A block is found by its space and key, once.
     CHECK(block_store_take(system, space, key(1)) == blocks[1].block);
     CHECK(block_store_take(system, space, key(1)) == nullptr);
-    CHECK(block_store_take(system, id(2002), key(0)) == nullptr);
+    CHECK(block_store_take(system, space_id(2), key(0)) == nullptr);
     CHECK(block_store_find_owner(system, owner)->count == 2);
 
     // Taking an owner's last block removes its header.
@@ -197,14 +208,14 @@ TEST_CASE("block store counts modified blocks")
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
     auto blocks = make_loose_blocks(t, 3, [](int i) { return i == 1; });
-    alia_instance_id const owner = id(1001);
-    alia_instance_id const space = id(2001);
+    void const* const owner = record(1);
+    alia_instance_id const space = space_id(1);
 
     for (int i = 0; i != 3; ++i)
         block_store_keep(system, owner, space, key(i), blocks[i].block);
     CHECK(block_store_find_owner(system, owner)->modified_count == 1);
     CHECK(block_store_owner_is_modified(system, owner));
-    CHECK_FALSE(block_store_owner_is_modified(system, id(1002)));
+    CHECK_FALSE(block_store_owner_is_modified(system, record(2)));
 
     alia_substrate_block* taken = block_store_take(system, space, key(1));
     CHECK(taken == blocks[1].block);
@@ -221,26 +232,26 @@ TEST_CASE("block store destroys an owner's blocks")
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
     auto blocks = make_loose_blocks(t, 4);
-    alia_instance_id const space = id(2001);
+    alia_instance_id const space = space_id(1);
 
     // Two owners share a space.
-    block_store_keep(system, id(1001), space, key(0), blocks[0].block);
-    block_store_keep(system, id(1001), space, key(1), blocks[1].block);
-    block_store_keep(system, id(1002), space, key(2), blocks[2].block);
-    block_store_keep(system, id(1002), space, key(3), blocks[3].block);
+    block_store_keep(system, record(1), space, key(0), blocks[0].block);
+    block_store_keep(system, record(1), space, key(1), blocks[1].block);
+    block_store_keep(system, record(2), space, key(2), blocks[2].block);
+    block_store_keep(system, record(2), space, key(3), blocks[3].block);
 
     destroyed_blocks = 0;
-    block_store_destroy_owner(system, id(1001));
+    block_store_destroy_owner(system, record(1));
     CHECK(destroyed_blocks == 2);
-    CHECK(block_store_find_owner(system, id(1001)) == nullptr);
+    CHECK(block_store_find_owner(system, record(1)) == nullptr);
     CHECK(block_store_take(system, space, key(0)) == nullptr);
     // Destroying an owner that keeps nothing does nothing.
-    block_store_destroy_owner(system, id(1001));
+    block_store_destroy_owner(system, record(1));
     CHECK(destroyed_blocks == 2);
 
     // The other owner's blocks are untouched.
-    CHECK(block_store_find_owner(system, id(1002))->count == 2);
-    block_store_destroy_owner(system, id(1002));
+    CHECK(block_store_find_owner(system, record(2))->count == 2);
+    block_store_destroy_owner(system, record(2));
     CHECK(destroyed_blocks == 4);
     t.cleanup_root_block();
 }
@@ -251,37 +262,25 @@ TEST_CASE("block store handles owners nested in stored blocks")
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
     auto blocks = make_loose_blocks(t, 4);
-    alia_instance_id const space = id(2001);
+    alia_instance_id const space = space_id(1);
 
     // Block 0 is kept by the outer owner. Its nested owner keeps blocks 1 and
     // 2, and block 1's nested owner keeps block 3.
-    block_store_keep(system, id(1001), space, key(0), blocks[0].block);
+    block_store_keep(system, record(1), space, key(0), blocks[0].block);
     block_store_keep(
-        system,
-        blocks[0].owner_id,
-        blocks[0].owner_id,
-        key(0),
-        blocks[1].block);
+        system, blocks[0].owner, blocks[0].space, key(0), blocks[1].block);
     block_store_keep(
-        system,
-        blocks[0].owner_id,
-        blocks[0].owner_id,
-        key(1),
-        blocks[2].block);
+        system, blocks[0].owner, blocks[0].space, key(1), blocks[2].block);
     block_store_keep(
-        system,
-        blocks[1].owner_id,
-        blocks[1].owner_id,
-        key(0),
-        blocks[3].block);
+        system, blocks[1].owner, blocks[1].space, key(0), blocks[3].block);
 
     // Destroying the outer owner destroys the nested owners' blocks as its
     // block is destroyed.
     destroyed_blocks = 0;
-    block_store_destroy_owner(system, id(1001));
+    block_store_destroy_owner(system, record(1));
     CHECK(destroyed_blocks == 4);
-    CHECK(block_store_find_owner(system, blocks[0].owner_id) == nullptr);
-    CHECK(block_store_find_owner(system, blocks[1].owner_id) == nullptr);
+    CHECK(block_store_find_owner(system, blocks[0].owner) == nullptr);
+    CHECK(block_store_find_owner(system, blocks[1].owner) == nullptr);
     t.cleanup_root_block();
 }
 
@@ -307,8 +306,8 @@ TEST_CASE("block store grows and removes blocks in any order")
     {
         block_store_keep(
             system,
-            id(1000 + i % 3),
-            id(2000 + i % 5),
+            record(i % 3),
+            space_id(i % 5),
             key_of(i),
             blocks[i].block);
     }
@@ -320,11 +319,11 @@ TEST_CASE("block store grows and removes blocks in any order")
     for (int i : order)
     {
         CHECK(
-            block_store_take(system, id(2000 + i % 5), key_of(i))
+            block_store_take(system, space_id(i % 5), key_of(i))
             == blocks[i].block);
     }
     for (int i = 0; i != 3; ++i)
-        CHECK(block_store_find_owner(system, id(1000 + i)) == nullptr);
+        CHECK(block_store_find_owner(system, record(i)) == nullptr);
 
     destroyed_blocks = 0;
     for (auto const& b : blocks)

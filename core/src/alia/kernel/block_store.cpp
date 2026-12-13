@@ -24,15 +24,15 @@ mix(uint64_t x)
 }
 
 uint32_t
-entry_hash(alia_instance_id space, alia_id_view key)
+address_hash(void const* address)
 {
-    return mix(space.value * 0x9e3779b97f4a7c15ull ^ alia_id_view_hash(key));
+    return mix(reinterpret_cast<uintptr_t>(address));
 }
 
 uint32_t
-owner_hash(alia_instance_id owner)
+entry_hash(alia_instance_id space, alia_id_view key)
 {
-    return mix(owner.value);
+    return mix(space.value * 0x9e3779b97f4a7c15ull ^ alia_id_view_hash(key));
 }
 
 alia_captured_id const*
@@ -51,7 +51,7 @@ hash_of(alia_substrate_store_entry const* entry)
 uint32_t
 hash_of(alia_substrate_store_owner const* owner)
 {
-    return owner_hash(owner->id);
+    return address_hash(owner->owner);
 }
 
 // HASH TABLES
@@ -184,13 +184,13 @@ find_entry(
 }
 
 alia_substrate_store_owner*
-find_owner(alia_substrate_block_store const& store, alia_instance_id owner)
+find_owner(alia_substrate_block_store const& store, void const* owner)
 {
     return find<alia_substrate_store_owner>(
         store.owners,
-        owner_hash(owner),
+        address_hash(owner),
         [&](alia_substrate_store_owner* header) {
-            return header->id.value == owner.value;
+            return header->owner == owner;
         });
 }
 
@@ -220,7 +220,7 @@ entry_spec(alia_struct_spec key_spec, uint32_t* key_offset)
     *key_offset = static_cast<uint32_t>(offset);
     return {
         offset + key_spec.size,
-        (std::max) (alignof(alia_substrate_store_entry), key_spec.align)};
+        (std::max)(alignof(alia_substrate_store_entry), key_spec.align)};
 }
 
 // Release `entry`, which must already be out of the store and its owner's
@@ -260,7 +260,7 @@ block_store_destroy(alia_substrate_system* system)
 void
 block_store_keep(
     alia_substrate_system* system,
-    alia_instance_id owner,
+    void const* owner,
     alia_instance_id space,
     alia_id_view key,
     alia_substrate_block* block)
@@ -277,7 +277,7 @@ block_store_keep(
     {
         header = allocate<alia_substrate_store_owner>(allocator);
         *header = alia_substrate_store_owner{
-            .id = owner,
+            .owner = owner,
             .first = nullptr,
             .last = nullptr,
             .count = 0,
@@ -350,8 +350,7 @@ block_store_take(
 }
 
 void
-block_store_destroy_owner(
-    alia_substrate_system* system, alia_instance_id owner)
+block_store_destroy_owner(alia_substrate_system* system, void const* owner)
 {
     alia_substrate_block_store& store = system->block_store;
     alia_general_allocator const& allocator = system->allocator;
@@ -380,15 +379,14 @@ block_store_destroy_owner(
 }
 
 alia_substrate_store_owner const*
-block_store_find_owner(
-    alia_substrate_system const* system, alia_instance_id owner)
+block_store_find_owner(alia_substrate_system const* system, void const* owner)
 {
     return find_owner(system->block_store, owner);
 }
 
 bool
 block_store_owner_is_modified(
-    alia_substrate_system const* system, alia_instance_id owner)
+    alia_substrate_system const* system, void const* owner)
 {
     alia_substrate_store_owner const* header
         = find_owner(system->block_store, owner);

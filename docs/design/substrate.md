@@ -3,12 +3,13 @@
 Status: partially implemented. Blocks, anchors, block types, fields and sites,
 standalone blocks, identity validation, discovery (with most of its
 guarantee), deactivation, the deactivation log, key tables with sweeping
-and explicit deletion, modified state, and the core of the block store
-(inactive blocks and owner headers, which nothing uses yet) exist. Checking
-branch decisions outside refresh, precompiled block types, inline blocks, the
-rest of the block store (indexing key scopes' active entries, and owners
-that use it), retention policies, switches, merging deactivation log entries
-and the work tracked in the roadmap don't.
+and explicit deletion, modified state, the core of the block store (inactive
+blocks and owner headers) and index switches in the ABI (with retention
+policies) exist. Checking branch decisions outside refresh, precompiled block
+types, inline blocks, the rest of the block store (indexing key scopes'
+entries), retention policies for key scopes, C++ macros on switches, keyed
+switches, merging deactivation log entries and the work tracked in the
+roadmap don't.
 
 The substrate holds the retained data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -806,11 +807,31 @@ the widgets sandbox and the pass log overlay.
   that another owner in its space visits moves to that owner, as entries move
   between scopes now.
 - **A key space is just an ID.** It's what a key table becomes once its map is
-  in the store. The ID of the field that declares it is enough. Scopes must be
-  in the space's block or nested in it, so the space's entries are gone before
-  its ID can be reused. A scope with a space of its own (the common case)
-  doesn't need a separate field, since its own ID can serve. Every switch has
-  a space of its own.
+  in the store. The instance ID of the field that declares it is enough, and
+  such a field takes no memory. Scopes must be in the space's block or nested
+  in it, so the space's entries are gone before its ID can be reused. A scope
+  with a space of its own (the common case) doesn't need a separate field,
+  since its own ID can serve. Every switch has a space of its own. A space is
+  only needed while its scopes are traversed (or when a key is deleted), and
+  the code that declares the space always has its ID then.
+  - *Rejected:* the address of the declaring field, as owners use. The field
+    would need a byte of memory that holds nothing, since a field without
+    bytes shares its address with the next field (e.g., a scope with a space
+    of its own).
+- **An owner is identified by its address**, which is the address of its
+  record (e.g., a switch's field). An owner's header is needed when the owner
+  is deactivated or destroyed, which happens in its cleanup function, and a
+  cleanup function gets its field's address but not its ID. Blocks never
+  move, and an owner's blocks leave the store before its memory is freed, so
+  the store never refers to an address that was reused. (Deferring cleanup
+  keeps this, since a block can't be freed before its cleanup runs.) The
+  records of a block that's being discovered are in scratch memory, which is
+  reused from pass to pass, so whatever they put in the store has to be gone
+  by the end of the pass. (Destroying the block does that.)
+  - *Rejected:* the owner's instance ID. Cleanup functions don't get their
+    fields' IDs, so the substrate had to finish a switch's cleanup for it.
+    Passing IDs to every cleanup function would also work, but nothing else
+    needs them.
 - **A key scope's active entries are indexed but held inline.** A scope can't
   find an entry further down its list (e.g., when items are reordered) without
   the index, so the store indexes all of a scope's entries. A switch always
@@ -958,11 +979,13 @@ the widgets sandbox and the pass log overlay.
 - **The current case stays in the switch's anchor**, which points at the
   current case's block. While the choice doesn't change, a pass doesn't touch
   the store.
-- **An index switch identifies its current case by the block's type.** Each
-  index has a site of its own, so the block type that the current case's
-  header records stands in for its index, and the record is only the anchor.
-  Development builds record each case's index with its block type and check
-  that the two agree. Storing the index would cost 4 bytes, which alignment
+- **An index switch identifies its cases by their block types.** Each index
+  has a site of its own, so the block type that the current case's header
+  records stands in for its index, and the record is only the anchor. The
+  cases that it keeps are in the store under their block types' indices (as
+  `u32` keys) too, so the index itself is only used by a check: development
+  builds record each case's index with its block type and report two indices
+  that share a site. Storing the index would cost 4 bytes, which alignment
   turns into 8.
 - **A lone `if` is an index switch with one case.** It costs one anchor (8
   bytes), as `ALIA_IF` does now. A pass in which it doesn't change never
@@ -971,10 +994,9 @@ the widgets sandbox and the pass log overlay.
 - **Inactive cases are in the store.** When a refresh takes a different case
   or none, the current one is handled under the switch's policy (see
   "Retention policies"). A case that's kept goes to the store, under the
-  switch's space and its key (an index is an `i32` key), and it's listed in
-  the switch's header. A case that's newly taken comes from the store if it's
-  there, and it's created otherwise. Deactivating the switch deactivates its
-  current case.
+  switch's space and its key, and it's listed in the switch's header. A case
+  that's newly taken comes from the store if it's there, and it's created
+  otherwise. Deactivating the switch deactivates its current case.
 - **A switch differs from a plain anchor in its contract, not its
   representation.** A plain anchor holds one site's block, so a block of
   another type there is misuse, which identity validation reports. A switch's
@@ -985,15 +1007,20 @@ the widgets sandbox and the pass log overlay.
   and development builds report a pass that begins a case other than the
   current one, or that ends the switch without beginning the case that the
   refresh took. That's both halves of the branch check (see "Checking branch
-  decisions outside refresh"), with no extra fields.
+  decisions outside refresh"), with no extra fields. Other builds still take
+  a case that such a pass begins, since the anchor has to hold a block of
+  the case's type, but a pass that ends the switch without its case leaves
+  the case alone.
 - **The calls mirror key scopes.** Beginning a switch
   (`alia_substrate_begin_switch`, with a policy and a site) pushes its
   traversal onto the context's stack and returns a pointer to it
-  (`alia_substrate_switch`). Beginning a case passes its index or its key,
-  along with its slot and site, at most once per pass. Ending the switch
-  (`alia_substrate_end_switch`) applies the policy to the current case if a
-  refresh took none. A switch needs an end, since a chain of conditions only
-  knows that it took nothing when it ends.
+  (`alia_substrate_switch`). Beginning a case (`alia_substrate_begin_case`)
+  passes its index or its key, along with its slot and site, at most once per
+  pass. Ending the switch (`alia_substrate_end_switch`) applies the policy to
+  the current case if a refresh took none. A switch needs an end, since a
+  chain of conditions only knows that it took nothing when it ends. The
+  policy is passed on every pass rather than stored, since it's only applied
+  while the switch is traversed.
 - **C++ if/else chains don't need `ALIA_END`.** `ALIA_IF` declares the
   switch's guard in the init statement of a C++ `if`, which stays in scope
   through the chain's `else if` and `else` and is destroyed when the chain

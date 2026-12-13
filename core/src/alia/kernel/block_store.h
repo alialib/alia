@@ -10,6 +10,12 @@
 // lists its blocks and counts the modified ones. (See "The block store and
 // key spaces" in `docs/design/substrate.md`.) It's only used when something
 // changes, so a pass in which nothing changes never touches it.
+//
+// Owners are identified by the addresses of their records (e.g., a switch's
+// field). Blocks never move, and an owner's blocks are gone from the store
+// before its record's memory is freed, so an address can't be reused while
+// the store still refers to it. Key spaces are identified by the instance IDs
+// of the fields that declare them.
 
 struct alia_substrate_block;
 struct alia_substrate_system;
@@ -36,8 +42,8 @@ struct alia_substrate_store_entry
 // the header of an owner (a scope or a switch) that keeps blocks in the store
 struct alia_substrate_store_owner
 {
-    // the owner's identity (the instance ID of its field)
-    alia_instance_id id;
+    // the owner's identity (the address of its record)
+    void const* owner;
     // the owner's blocks, in the order that they were kept
     alia_substrate_store_entry* first;
     alia_substrate_store_entry* last;
@@ -81,7 +87,7 @@ block_store_destroy(alia_substrate_system* system);
 void
 block_store_keep(
     alia_substrate_system* system,
-    alia_instance_id owner,
+    void const* owner,
     alia_instance_id space,
     alia_id_view key,
     alia_substrate_block* block);
@@ -95,18 +101,16 @@ block_store_take(
 
 // Destroy the blocks that `owner` keeps in the store (and its header).
 void
-block_store_destroy_owner(
-    alia_substrate_system* system, alia_instance_id owner);
+block_store_destroy_owner(alia_substrate_system* system, void const* owner);
 
 // Get the header of `owner`, or null if it keeps nothing in the store.
 alia_substrate_store_owner const*
-block_store_find_owner(
-    alia_substrate_system const* system, alia_instance_id owner);
+block_store_find_owner(alia_substrate_system const* system, void const* owner);
 
 // Does `owner` keep any blocks that held modified state when they were
 // deactivated?
 bool
 block_store_owner_is_modified(
-    alia_substrate_system const* system, alia_instance_id owner);
+    alia_substrate_system const* system, void const* owner);
 
 } // namespace alia

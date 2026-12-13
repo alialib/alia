@@ -443,21 +443,23 @@ The design is described in [assets.md](assets.md).
 - Move key tables' maps into the block store, so that a key table becomes a
   key space (see "The block store and key spaces" in
   [substrate.md](substrate.md)). The store's core (inactive blocks and owner
-  headers, in `alia/kernel/block_store.h`) exists, and switches will be its
-  first users. This is the specialized structure that "Improve key tables"
-  calls for. [cleanup] {discuss}
+  headers, in `alia/kernel/block_store.h`) exists, and switches use it. This
+  is the specialized structure that "Improve key tables" calls for.
+  [cleanup] {discuss}
   - Index key scopes' active entries in the store, so that a miss can find
     an entry further down a scope's list.
   - Move the entries that a sweep keeps into the store, and make a scope's
     answer on deactivation use its header's count instead of its entries'
     recorded bits (see "Modified state" in [substrate.md](substrate.md)).
-- Add switches (see "Switches" in [substrate.md](substrate.md)). [probe]
+- Build on switches (see "Switches" in [substrate.md](substrate.md)). Index
+  switches exist in the ABI (`alia_substrate_begin_switch`). [probe]
   {discuss}
   - Rebuild the C++ if/else macros on index switches, without `ALIA_END`.
     [demo:retention]
   - Add a C++ `ALIA_SWITCH` on switches. [demo:retention]
-  - Show a switch's cases in the substrate dump and the inspector.
-    [demo:inspector]
+  - Show a switch's cases in the substrate dump and the inspector. The walk
+    lists them, but the blog's substrate view only recognizes anchors and key
+    scopes. [demo:inspector]
   - Add keyed switches once something (e.g., a router) needs one.
 - Report memoization directly within a key scope in development builds.
   [demo:memoization] {atomic}

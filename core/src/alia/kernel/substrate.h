@@ -6,6 +6,8 @@
 #include <alia/abi/prelude.h>
 #include <alia/kernel/block_store.h>
 
+#include <atomic>
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -75,6 +77,12 @@ struct alia_substrate_block_type
     alia_substrate_marker* markers;
     // where blocks of this type begin
     alia_substrate_site site;
+    // index of the switch case that blocks of this type are, or `UINT32_MAX`
+    // if no switch has begun one - A switch tells its cases apart by their
+    // types, so this checks that each index has a site of its own. It's set
+    // by the first switch that begins a block of the type, which might be on
+    // any thread.
+    std::atomic<uint32_t> case_index;
 #endif
 };
 
@@ -196,6 +204,21 @@ struct alia_substrate_key_scope
     // whether the scope is under discovery - Such a scope is destroyed when
     // the pass finishes, so it doesn't take entries from other scopes.
     bool under_discovery;
+};
+
+// `alia_substrate_switch` is one traversal of a switch. It's on the
+// context's stack from `alia_substrate_begin_switch` to
+// `alia_substrate_end_switch`.
+struct alia_substrate_switch
+{
+    // the switch's record, which holds its current case - Its address
+    // identifies the switch as an owner in the block store.
+    alia_substrate_anchor* anchor;
+    // the switch's instance ID, which is the key space of its cases
+    alia_instance_id id;
+    alia_substrate_retention_policy policy;
+    // whether the traversal has begun a case
+    bool case_begun;
 };
 
 // `alia_substrate_deactivation_log` records the ID ranges of the blocks that
