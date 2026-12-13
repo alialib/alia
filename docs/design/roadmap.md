@@ -434,9 +434,31 @@ The design is described in [assets.md](assets.md).
   the matching gap in the routing proposal (see "Whose path does a keyed block
   hang off?" in [ids_and_routing.md](ids_and_routing.md)). Today, every keyed
   block in a scope gets the same path. [cleanup] {discuss}
-- Deactivate key table entries that a refresh pass doesn't see, and decide on
-  the set of key table policies (see "Open questions" in
+- Replace `REQUIRES_EXPLICIT_DELETE` with retention policies on key scopes
+  (`KEEP_NONE`, `KEEP_MODIFIED` and `KEEP_ALL`), applied when a refresh
+  doesn't visit an entry (see "Retention policies" in
   [substrate.md](substrate.md)). [demo:virtualization] {discuss}
+  - Have cleanup functions report modified state on deactivation, record the
+    answer in each block, and count each owner's modified inactive blocks
+    (see "Modified state" in [substrate.md](substrate.md)).
+  - Make `state_storage` report modified state, without counting its
+    initialization as a change.
+  - Zero new blocks, and measure what it costs.
+  - Show how many modified inactive blocks each owner keeps, in the substrate
+    dump and the inspector. [demo:retention]
+- Move key tables' maps into a block store, which also holds inactive blocks
+  and a header for each owner that keeps them, so that a key table becomes a
+  key space (see "The block store and key spaces" in
+  [substrate.md](substrate.md)). This is the specialized structure that
+  "Improve key tables" calls for. [cleanup] {discuss}
+- Add switches (see "Switches" in [substrate.md](substrate.md)). [probe]
+  {discuss}
+  - Rebuild the C++ if/else macros on index switches, without `ALIA_END`.
+    [demo:retention]
+  - Add a C++ `ALIA_SWITCH` on switches. [demo:retention]
+  - Show a switch's cases in the substrate dump and the inspector.
+    [demo:inspector]
+  - Add keyed switches once something (e.g., a router) needs one.
 - Report memoization directly within a key scope in development builds.
   [demo:memoization] {atomic}
 - Finish discovery's guarantee (see "Discovery" in
@@ -453,10 +475,11 @@ The design is described in [assets.md](assets.md).
     precompiled block types.
 - Add the remaining substrate features in [substrate.md](substrate.md).
   [probe]
-  - Collect inactive blocks through the deactivation log (see "Collecting
-    inactive blocks").
-  - Merge contiguous deactivation log entries, if collection can live with
-    it (see the same section). {discuss}
+  - Merge contiguous deactivation log entries (see "Merging deactivation log
+    entries"). {discuss}
+  - Consider an LRU bound on modified inactive blocks, if a real UI
+    accumulates them (see "Open questions" in [substrate.md](substrate.md)).
+    {discuss}
   - Add offline cleanup (clearing and deleting blocks outside traversals,
     e.g., when idle or in bulk).
   - Add external retention (keeping an inactive block alive from outside,

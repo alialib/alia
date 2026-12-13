@@ -118,26 +118,28 @@ layout assumptions (see "Layout assumptions" in [layout.md](layout.md)):
   - **scrolling into view** - A command to scroll a key into view sets the
     anchor to that key.
   - **events targeting uninvoked items** - Targets that must survive an item
-    not being invoked (or its block being collected) use path IDs or keys, not
+    not being invoked (or its block being destroyed) use path IDs or keys, not
     instance IDs (see "Routing" in [ids_and_routing.md](ids_and_routing.md)).
 
 ### Retention
 
-- **Items that scroll out of view are deactivated, not destroyed**, so their
-  cached data is released but their state survives as long as their block
-  does.
-- **Virtual containers should use key tables that deactivate unseen items and
-  later collect them under the inactive-block budget** (see "Key table
-  policies" under "Open questions" in [substrate.md](substrate.md)). Keeping
-  every item ever scrolled past doesn't scale (a million-item list would leave
-  a million inactive blocks), and requiring applications to delete removed items
-  explicitly is a burden that's easy to get wrong. Explicit deletion is at
-  most a hint that an item can be collected right away.
-- **State that must survive collection should be persistent** (see
-  [state.md](state.md)). More often, per-item state in very large collections
-  (e.g., selection, expansion) belongs in the application's data model.
-- **The size cache is separate from item blocks**, so it survives collection.
-  It needs its own bound, but it's much smaller.
+- **Items that scroll out of view keep their blocks only if their state was
+  modified.** Virtual containers use key scopes under `KEEP_MODIFIED` (see
+  "Retention policies" and "Modified state" under "Proposals" in
+  [substrate.md](substrate.md)). An item that holds nothing but its initial
+  state is destroyed, since recreating it restores the same thing, and an
+  item that the user changed is deactivated and kept. So what's kept grows
+  with what the user changed, not with what they scrolled past (a
+  million-item list doesn't leave a million inactive blocks).
+- **An item that's removed from the data needs `alia_substrate_delete_key`**
+  if it might have been modified. A missed deletion keeps one modified item,
+  which tools show under its owner.
+- **Per-item state in very large collections** (e.g., selection, expansion)
+  often belongs in the application's data model anyway. State that must
+  survive its item's destruction should be persistent (see
+  [state.md](state.md)).
+- **The size cache is separate from item blocks**, so it survives their
+  destruction. It needs its own bound, but it's much smaller.
 
 ### Platform considerations
 
@@ -173,7 +175,7 @@ Virtualization should be built in stages:
 
 Stage 3 also depends on skipping the placements of content that isn't invoked
 (see "Skipping and placement structure" in [layout.md](layout.md)),
-collecting inactive blocks (see [substrate.md](substrate.md)) and path IDs for
+retention policies (see [substrate.md](substrate.md)) and path IDs for
 durable targets (see [ids_and_routing.md](ids_and_routing.md)).
 
 ## Open questions

@@ -4,8 +4,9 @@ Status: partially implemented. Blocks, anchors, block types, fields and sites,
 standalone blocks, identity validation, discovery (with most of its
 guarantee), deactivation, the deactivation log, and key tables with sweeping
 and explicit deletion exist. Checking branch decisions outside refresh,
-precompiled block types, inline blocks, collecting inactive blocks and the
-work tracked in the roadmap don't.
+precompiled block types, inline blocks, the block store, retention policies,
+modified state, switches, merging deactivation log entries and the work
+tracked in the roadmap don't.
 
 The substrate holds the retained data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -461,8 +462,8 @@ Terms are in [glossary.md](glossary.md).
     log entry.
   - **Destruction** releases the block and everything in it. Objects get
     `ALIA_SUBSTRATE_DESTROY`. It happens when the parent is destroyed, the
-    anchor is reset or the key table entry is swept (and, later, when an
-    inactive block is collected).
+    anchor is reset or the key table entry is swept (and, later, when a
+    retention policy doesn't keep a block).
 - **Cleanup has three levels, each including the ones before it.**
   `ALIA_SUBSTRATE_CLEAR_CACHE` drops regenerable data,
   `ALIA_SUBSTRATE_DEACTIVATE` also resets transient state and
@@ -576,13 +577,11 @@ Terms are in [glossary.md](glossary.md).
   doesn't advance its stamp, so its entries live. With
   `REQUIRES_EXPLICIT_DELETE`, only stale entries that were marked with
   `alia_substrate_delete_key` are destroyed, and unmarked ones are left alone
-  (not even deactivated). That flag may become a hint to a table's collection
-  policy (see "Key table policies" under "Open questions").
+  (not even deactivated). That flag would be replaced by retention policies
+  (see "Retention policies" under "Proposals").
 - **The UI system sweeps every table after each refresh**, between passes,
   through the registry. Sweeping when each scope ends would destroy an entry
   that moved to a scope later in the pass before that scope visited it.
-  Sweeping between passes also lets the registry make global decisions about
-  eviction later (e.g., under the inactive-block budget).
 - **A scope's lifecycle reaches its entries.** Deactivating the scope's block
   (or clearing its caches) does the same to the blocks that the scope owns,
   and destroying the scope destroys them. An entry that moved to another
@@ -770,24 +769,268 @@ the widgets sandbox and the pass log overlay.
   and how much memory an inactive one may waste. Activation counts could
   inform hints later.
 
-### Collecting inactive blocks
+### The block store and key spaces
 
-- **Inactive blocks would be collected through the deactivation log.** Live
-  entries are exactly the inactive blocks, in LRU order, so a collector is
-  just another reader, and the log's cap becomes a memory budget for inactive
-  blocks (collecting the oldest instead of evicting entries). Persistent
-  state is saved on collection.
-- **This needs more in the log**: a reference from each entry to the block's
-  owner (anchor or key entry), a mark for entries of blocks that were
-  destroyed outright (which display list readers still need, but whose owner
-  references would dangle), trimming that follows the collector's cursor too,
-  and (for age-based policies) a timestamp in each entry's padding.
+- **A field holds what a steady pass needs, and the block store holds what
+  only changes need.** A pass in which nothing changes should cost what it
+  costs now, so the hot paths stay in the fields of the blocks that use them.
+  A key scope's record keeps its active entries in visit order (its
+  prediction), and a switch's anchor keeps its current case (see "Switches").
+  Everything else is in one block store for the whole system:
+  - the index from a key space and a key to an entry, which only misses
+    consult;
+  - every inactive block that's kept;
+  - a header for each owner (a scope or a switch) that keeps inactive blocks,
+    which lists them and counts the modified ones (see "Modified state").
+
+  A bit in the owner's field says whether it has a header, so neither a pass
+  in which nothing changes nor the destruction of an owner that never kept
+  anything touches the store.
+- **The store handles every transition.** Keeping a block that its owner
+  stopped visiting, bringing it back when it's visited again, sweeping,
+  deleting a key and destroying an owner's inactive blocks all go through it.
+  Lookups only happen when something changes, once each time, so one map for
+  everything keeps the structures that use it simple, and the lookups don't
+  need to be fast.
+- **Key spaces and owners are different things.** A key space is about
+  identity. It qualifies keys, so that two lists can use the same keys without
+  colliding, and keys can move between the scopes that share it. An owner is
+  about lifetime. It's the scope or switch that holds an entry, and its policy
+  applies when it doesn't visit the entry (see "Retention policies"). An entry
+  that another owner in its space visits moves to that owner, as entries move
+  between scopes now.
+- **A key space is just an ID.** It's what a key table becomes once its map is
+  in the store. The ID of the field that declares it is enough. Scopes must be
+  in the space's block or nested in it, so the space's entries are gone before
+  its ID can be reused. A scope with a space of its own (the common case)
+  doesn't need a separate field, since its own ID can serve. Every switch has
+  a space of its own.
+- **A key scope's active entries are indexed but held inline.** A scope can't
+  find an entry further down its list (e.g., when items are reordered) without
+  the index, so the store indexes all of a scope's entries. A switch always
+  knows where its current case is, so only its inactive cases are in the
+  store.
+- **A key scope's list only holds what it visited.** The sweep moves the
+  entries that a refresh didn't visit out of the scope's list (to the store or
+  to destruction), so the prediction no longer passes over items that left
+  (e.g., the rows of a virtual list that scrolled away). Tools still list an
+  owner's inactive blocks under it, from its header.
+- **A key table's other parts go away.** Its map moves to the store. Its entry
+  in the registry of tables goes away if sweeps go by the owners that a
+  refresh traversed.
+- **A space costs nothing beyond its ID**, which removes the cost behind the
+  rejection of a key table for each nested scope (see "Keyed blocks").
+
+### Retention policies
+
+- **Each scope and switch says what happens to the blocks that it stops
+  visiting**, with one of three policies:
+  - `KEEP_NONE` destroys them. It's for structures whose content is gone when
+    it isn't visited (e.g., a list that isn't virtual).
+  - `KEEP_MODIFIED` keeps the ones that hold modified state (see "Modified
+    state") and destroys the rest. It's for content that may come back but
+    isn't worth keeping just for its initial state (e.g., the rows of a
+    virtual list).
+  - `KEEP_ALL` keeps them all as long as their owner lives. It's for content
+    whose extent the code bounds (e.g., the branches of an if/else chain, or
+    tabs). A plain anchor's block is kept in the same way.
+- **The policies are only about state.** A block that's kept is deactivated,
+  so its cached data is dropped and its transient state is reset either way.
+  Keeping a block that holds no modified state only saves an allocation and
+  its construction when it comes back, and it keeps the block's instance IDs.
+  (Focus and other targets that must survive a block's destruction use path
+  IDs, so they don't need it.) `KEEP_ALL` also keeps state that isn't
+  declared, which matters while code keeps state in fields that don't report
+  it.
+- **A policy is applied when its owner stops visiting a block**: at the sweep
+  for a key scope, and when a switch takes another case or none. `KEEP_NONE`
+  destroys the block. `KEEP_MODIFIED` deactivates it, which gives the answer
+  (see "Modified state"), and destroys it if the answer is no. Nothing is
+  decided later, so nothing has to find an inactive block again to dispose of
+  it.
+- **The policy belongs to the owner**, and an entry that moves to another
+  owner follows its new owner's policy. The ABI has no default. The C++
+  wrappers keep what each structure does now: key scopes use `KEEP_NONE`, and
+  switches use `KEEP_ALL` (as the untaken branches of `ALIA_IF` do).
+- **`alia_substrate_delete_key` depends on the policy.** Under
+  `KEEP_MODIFIED` and `KEEP_ALL`, it's how an entry whose item is gone (e.g.,
+  a row that was deleted from the data) is destroyed before its owner. Under
+  `KEEP_NONE`, it changes nothing. A virtual list that misses a deletion only
+  keeps the item if it was modified, and tools show what each owner keeps.
+- *Rejected:* collecting inactive blocks under a memory budget, oldest first,
+  through the deactivation log. Once deactivation has dropped a block's cached
+  data, a block without modified state holds nothing that recreating it
+  wouldn't restore, so it can be destroyed right away. A block with modified
+  state holds the user's work, which a budget would quietly lose. So what's
+  kept grows with what the user changed, not with what they scrolled past.
+  Collection also needed an owner reference in each log entry.
+- *Rejected:* a policy that keeps cached data in inactive blocks. Caches that
+  should outlive a block (e.g., decoded images) belong at a level that's keyed
+  by their content.
+- *Rejected:* explicit deletion as the way that virtual lists bound their
+  memory (what `REQUIRES_EXPLICIT_DELETE` does now, without even deactivating
+  entries). Keeping every item ever scrolled past doesn't scale, and reporting
+  every deletion is easy to get wrong.
+
+### Modified state
+
+- **A block holds modified state if any of its fields does**, including the
+  fields of blocks nested in it. That's what `KEEP_MODIFIED` keeps, and it's
+  only asked when a block is deactivated.
+- **Cleanup gives the answer.** A field's cleanup function returns whether the
+  field still holds modified state after `ALIA_SUBSTRATE_DEACTIVATE` (and the
+  return is ignored in the other modes). The field decides what deactivation
+  resets, so it knows what's left. It returns true only for changed state
+  that's worth keeping, so a type that doesn't care returns false and doesn't
+  make blocks pile up. Deactivation already calls every cleanup function in
+  the block, so the answer costs nothing extra.
+- **A field without a cleanup function answers by its role.** A `STATE` field
+  is modified if any of its bytes is nonzero. That works for state whose
+  initial value is all zeros (e.g., a flag, a counter or an enum), and setting
+  such a state back to zero makes it unmodified again. A field with any other
+  role is never modified.
+- **New blocks are zeroed**, which that rule needs. It also means that state
+  whose initial value is all zeros needs no initialization. It costs a
+  `memset` for each block that's created (and for each block that's
+  discovered, on each pass that discovers it).
+- **The answer comes up through the structure.** An anchor's cleanup returns
+  its block's answer, and a scope's or switch's cleanup returns its active
+  entries' answers combined with the count in its header. So the walk that
+  deactivation already does is the whole check.
+- **The answer is recorded in the block.** Deactivating a block stores its
+  answer in a bit next to the inactive bit. Deactivating a block that's
+  already inactive returns that bit instead of walking the block again, since
+  an inactive block's state can't change. Reactivating a block clears the
+  bit.
+- **Each owner counts its modified inactive blocks** in its header. A block
+  that's kept with its bit set adds one, and one that's reactivated, deleted
+  or destroyed takes one away. So an owner's answer never walks its inactive
+  blocks, which matters for a `KEEP_ALL` owner that keeps many of them, and
+  the counts are what tools show.
+- **`state_storage` answers from its revision.** Its revision currently counts
+  its initialization along with its changes, so it needs to tell them apart
+  (e.g., with a bit that only a tracked change sets).
+- **This mirrors the refresh mark, in the other direction.** A tracked change
+  marks that a refresh is needed, and that mark will go up the tree through
+  routing nodes (see [ids_and_routing.md](ids_and_routing.md)), so that a
+  refresh can find it from the root. Modified state is summarized up from the
+  leaves when a subtree is deactivated.
+- *Rejected:* recording a modification when state is written. The write
+  doesn't know which block its state is in, and a type couldn't take a
+  modification back (e.g., a flag that was set back to false).
+- *Rejected:* declaring each state's initial value in its field type, for the
+  substrate to compare with. A lot of state is initialized from a signal, so
+  its initial value is only known when it's initialized, and nothing keeps it.
+- *Rejected:* a byte range in each field type that reads zero until the state
+  is modified. Cleanup covers everything that it did, and it lets
+  `state_storage` answer without arranging its bytes for the substrate.
+
+### Switches
+
+- **A switch is an owner that visits at most one key per pass.** Its keyed
+  blocks are its cases, and its key space is its own. It comes in two forms:
+  - An **index switch** has cases that are numbered, and each case has a site
+    of its own. The branches of an if/else chain, the cases of a C++ `switch`
+    statement and the pages of a tab view are index switches.
+  - A **keyed switch** has cases with keys of any kind (e.g., a string or a
+    route), which can share a site (e.g., a router that runs each page's code
+    through one call). It also keeps its current case's key, so its record is
+    a different field type. It's deferred until something needs one. Until
+    then, a key scope that visits one key does the same job, with a record
+    instead of an anchor.
+- **The current case stays in the switch's anchor**, which points at the
+  current case's block. While the choice doesn't change, a pass doesn't touch
+  the store.
+- **An index switch identifies its current case by the block's type.** Each
+  index has a site of its own, so the block type that the current case's
+  header records stands in for its index, and the record is only the anchor.
+  Development builds record each case's index with its block type and check
+  that the two agree. Storing the index would cost 4 bytes, which alignment
+  turns into 8.
+- **A lone `if` is an index switch with one case.** It costs one anchor (8
+  bytes), as `ALIA_IF` does now. A pass in which it doesn't change never
+  touches the store, and one in which it does goes through the store like any
+  other change.
+- **Inactive cases are in the store.** When a refresh takes a different case
+  or none, the current one is handled under the switch's policy (see
+  "Retention policies"). A case that's kept goes to the store, under the
+  switch's space and its key (an index is an `i32` key), and it's listed in
+  the switch's header. A case that's newly taken comes from the store if it's
+  there, and it's created otherwise. A bit in the anchor (a spare low bit of
+  its pointer) says whether the switch has a header. Deactivating the switch
+  deactivates its current case.
+- **A switch differs from a plain anchor in its contract, not its
+  representation.** A plain anchor holds one site's block, so a block of
+  another type there is misuse, which identity validation reports. A switch's
+  block can come from any of its cases, so another type means another case.
+  Plain anchors stay for structures built on top of them, and their
+  strictness catches two sites that share one by mistake.
+- **Only refresh passes take cases.** Other passes follow the last refresh,
+  and development builds report a pass that begins a case other than the
+  current one, or that ends the switch without beginning the case that the
+  refresh took. That's both halves of the branch check (see "Checking branch
+  decisions outside refresh"), with no extra fields.
+- **The calls mirror key scopes.** Beginning a switch
+  (`alia_substrate_begin_switch`, with a policy and a site) pushes its
+  traversal onto the context's stack and returns a pointer to it
+  (`alia_substrate_switch`). Beginning a case passes its index or its key,
+  along with its slot and site, at most once per pass. Ending the switch
+  (`alia_substrate_end_switch`) applies the policy to the current case if a
+  refresh took none. A switch needs an end, since a chain of conditions only
+  knows that it took nothing when it ends.
+- **C++ if/else chains don't need `ALIA_END`.** `ALIA_IF` declares the
+  switch's guard in the init statement of a C++ `if`, which stays in scope
+  through the chain's `else if` and `else` and is destroyed when the chain
+  ends, ending the switch. Each branch counts itself, and the one that's
+  taken begins its case in `if (guard; false) {} else`, so a following
+  `else` binds to the chain's `if`, and `break` and `continue` still reach an
+  enclosing loop (which a `for` would capture). A mock of this works with
+  MSVC and clang. The macros need to suppress warnings about shadowing (in
+  nested chains) and clang's `-Wdangling-else`. A C++ `switch` statement can
+  probably use its own init statement the same way.
+- **Inline cases are the exception.** With inline blocks (see "Inline
+  blocks"), each case of an index switch can have its own room after the
+  parent's fields, and the anchor points at whichever is current. An inactive
+  inline case stays where it is and never goes to the store, since blocks
+  can't move (objects in them can be registered by address). One that isn't
+  kept is destroyed in place and returns to unborn. So a few conditional
+  widgets on a line can live entirely inside the line's block.
+- **Tools show the cases under the switch.** The walk lists the current case
+  and then the inactive ones (from the switch's header) under the switch's
+  field, each labelled as a case with its key, or with its site in an index
+  switch (e.g., `case "settings"` or `case else if (x > 0)`). The branches of
+  a chain used to appear at their own anchors, which were consecutive fields,
+  so they appear in the same place, grouped. A case's path can be the path to
+  the switch's field followed by its key, as proposed for keyed blocks (see
+  "Whose path does a keyed block hang off?" in
+  [ids_and_routing.md](ids_and_routing.md)).
+- **A transition is a general scope with data keys.** It visits the current
+  key along with the keys whose exits haven't finished, and it stops visiting
+  a key when its exit ends, so its policy then applies. The transition keeps
+  the leaving keys and their progress in its own state. It needs a way to run
+  any case's code by key (e.g., `transition(ctx, current, [&](auto key) {
+  ... })`), since a chain of conditions only runs the branch that's taken.
+- *Rejected:* an anchor for each branch of a chain, as `ALIA_IF` has now. The
+  branches after the one that's taken still have to use their anchors, so the
+  chain can't use native `else`, and it needs `ALIA_END`. It also costs an
+  anchor for each branch.
+- *Rejected:* keeping a case that a refresh didn't take in its anchor, so that
+  an `if` that turns false doesn't go through the store. A switch changing its
+  case is a change, so going through the store is within the rule, and a
+  pass in which nothing changes doesn't touch the store either way.
+- *Rejected:* other names. "Branch" means one arm of a conditional to most
+  programmers, "choice" names the decision rather than the structure, and a
+  "selector" is usually a query function (as in CSS). With "switch", tools
+  label each block as a case, which says most plainly which block the pass is
+  in.
+
+### Merging deactivation log entries
+
 - **Merging contiguous entries** (e.g., siblings created and deactivated
   together) would shrink the log and let readers process fewer, larger
   ranges. It complicates per-block retraction, which would need to split
   entries. (Leaving a merged entry unretracted would break the guarantee that
-  non-empty entries refer to genuinely inactive blocks.) It also complicates
-  collection, which needs one owner reference per entry.
+  non-empty entries refer to genuinely inactive blocks.)
 
 ## Planned work
 
@@ -801,32 +1044,29 @@ parent.
 
 | Structure | Paths | Inactive paths |
 | --------- | ----- | -------------- |
-| if/else chain, simple switch | unknown number, at most one active | keep state, lose cached data (anchor deactivation) |
+| if/else chain | one for each branch, at most one active | keep state, lose cached data (an index switch under `KEEP_ALL`; see "Switches") |
 | collapsible | like a single `if` block | keep state, lose cached data |
 | binary transition | two, one properly active, the other briefly active during a transition | keep state, lose cached data |
 | n-ary transition | any number, one properly active, one or more others briefly active during a transition | keep state, lose cached data |
-| general switch | like a keyed list whose items aren't discarded | |
-| non-virtual list | any number active | can be discarded (normal sweep) |
-| virtual list | any number active | lose cached data (e.g., when scrolled offscreen), retained until collected under the inactive-block budget (the third policy under "Open questions"; see [virtualization.md](virtualization.md)) |
+| switch | unknown number, at most one active | keep state, lose cached data (an index or keyed switch under `KEEP_ALL` or `KEEP_MODIFIED`; see "Switches") |
+| non-virtual list | any number active | can be discarded (`KEEP_NONE`) |
+| virtual list | any number active | lose cached data (e.g., when scrolled offscreen), kept only if their state was modified (`KEEP_MODIFIED`; see "Retention policies" and [virtualization.md](virtualization.md)) |
 
 Nothing in the widget library uses keyed blocks yet. The kernel tests and the
 DOM driver tests exercise them.
 
 ## Open questions
 
-- **Key table policies.** A policy is what happens to entries a refresh doesn't
-  see. There are at least three candidates: destroy them (normal tables,
-  non-virtual lists), deactivate and keep them until explicitly deleted (what
-  `REQUIRES_EXPLICIT_DELETE` is meant to become, for virtual lists whose
-  application can say when an item is really gone), or deactivate and collect
-  them under the inactive-block budget. Virtual lists need the third, since
-  keeping a million scrolled-past items doesn't scale and reporting every
-  deletion is error-prone, so explicit deletion becomes at most a hint that an
-  entry can be collected right away. Is the second policy worth keeping for
-  anything else? What should the flags be called (`REQUIRES_EXPLICIT_DELETE`
-  names the mechanism, not the behavior)?
-- **How much retained-but-inactive state should be allowed to accumulate?**
-  (See "Collecting inactive blocks" under "Proposals".)
+- **How does the block store hold up with a large list that isn't
+  virtual?** It indexes every active entry of a key scope, so a list of a
+  million rows that are all visited grows the map that everything else uses.
+  A virtual list only adds its visible rows and its modified ones.
+- **Should modified inactive blocks ever be bounded?** They grow with what the
+  user changed, and a bound would lose the user's work, so nothing bounds
+  them. The realistic way to accumulate them is UI code that writes state on
+  its own (e.g., a row that records that it was shown, or a nested scroller's
+  position), which makes every row modified. The fix for that is transient
+  state or cached data, but an LRU bound may still be wanted as a backstop.
 - **Where should block types be allocated?** They're shared by every system
   in the process, so they can't come from any one system's memory, and the
   core allocates them through a process-wide allocator, which goes against

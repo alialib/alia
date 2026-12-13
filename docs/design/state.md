@@ -70,13 +70,14 @@ outlives its substrate block or the application. Terms are in
   ordinary overloading on the backend and value types, which are both known
   at the call site. The application provides the overloads it uses, carries
   its backend in its context and writes its own wrappers.
-- **Persistence matters most once inactive blocks are collected.** Until then,
-  inactive blocks keep all their state, so instance lifetime and persistence
-  only differ when a block is destroyed outright. Once collection exists,
-  instance-lifetime state in hidden content lives only as long as the
-  inactive-block budget allows, while persistent state survives collection
-  through the store. The store is effectively a compact form of collected
-  blocks, and both could follow the same oldest-first policy.
+- **Persistence matters when a block with modified state is destroyed.**
+  Retention policies only destroy an inactive block without modified state
+  on their own, which loses nothing (see "Retention policies" and "Modified
+  state" under "Proposals" in [substrate.md](substrate.md)). A block with
+  modified state is destroyed when its owner uses `KEEP_NONE`, when its key is
+  deleted or when its owner is destroyed, and only persistent state survives
+  that. The same answer that retention policies use could decide what's
+  persisted.
 
 ### C++ API
 
@@ -112,11 +113,11 @@ ambitious:
 
 ## Open questions
 
-- **Should every destruction save persistent state?** Saving fits collection
-  and parent destruction, but a keyed item deleted because its data is gone
-  just leaves a store entry to age out. Explicit-delete key tables know the
-  difference, and others don't, so a "final" destruction may need to be
-  expressible.
+- **Should every destruction save persistent state?** Saving fits a parent's
+  destruction, but a keyed item deleted because its data is gone just leaves
+  a store entry to age out. `alia_substrate_delete_key` knows the difference,
+  and a scope under `KEEP_NONE` doesn't, so a "final" destruction may need to
+  be expressible.
 - **Which lifetime should `use_state` default to?** The leaning is instance
   lifetime (the cheapest one that behaves as people expect), with transient
   and persistent state opt-in. Earlier drafts proposed persistent.
