@@ -75,7 +75,12 @@ concept transient_state_resettable
     = requires(T& t) { t.reset_transient_state(); };
 
 template<class T>
-void
+concept modification_reporting = requires(T const& t) {
+    { t.is_modified() } -> std::convertible_to<bool>;
+};
+
+template<class T>
+bool
 object_cleanup(
     alia_substrate_system*, void* ptr, alia_substrate_cleanup_mode mode)
 {
@@ -91,11 +96,14 @@ object_cleanup(
                 obj->clear_cache();
             if constexpr (transient_state_resettable<T>)
                 obj->reset_transient_state();
+            if constexpr (modification_reporting<T>)
+                return obj->is_modified();
             break;
         case ALIA_SUBSTRATE_DESTROY:
             obj->~T();
             break;
     }
+    return false;
 }
 
 } // namespace detail
@@ -273,6 +281,10 @@ use_memory(
 // - `reset_transient_state()` resets state that shouldn't survive the block
 //   leaving the UI. It's called on `ALIA_SUBSTRATE_DEACTIVATE`, after
 //   `clear_cache()`.
+// - `is_modified() const` says whether the object holds state that has
+//   changed since it was initialized and that's worth keeping. It's called on
+//   `ALIA_SUBSTRATE_DEACTIVATE`, after the other two, and an object that
+//   doesn't define it never holds modified state.
 //
 // Each member that `T` doesn't define is skipped, and the object stays
 // constructed either way. On `ALIA_SUBSTRATE_DESTROY`, only the destructor

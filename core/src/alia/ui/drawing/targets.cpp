@@ -25,7 +25,7 @@ struct draw_target_slot
     alia_draw_target_id id = ALIA_DRAW_TARGET_PRIMARY;
 };
 
-void
+bool
 draw_target_slot_cleanup(
     alia_substrate_system*, void* ptr, alia_substrate_cleanup_mode)
 {
@@ -35,6 +35,7 @@ draw_target_slot_cleanup(
         alia_draw_target_destroy(slot->ui, slot->id);
     slot->id = ALIA_DRAW_TARGET_PRIMARY;
     slot->ui = nullptr;
+    return false;
 }
 
 } // namespace

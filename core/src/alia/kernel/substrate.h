@@ -52,7 +52,9 @@ struct alia_substrate_block_type
     // the last field fails the same check as a use of the wrong type.
     alia_substrate_field* fields;
     // indices (within `fields`) of the fields that need cleaning up, in
-    // order - Cleanup runs them in reverse.
+    // order - Cleanup runs them in reverse. This also lists the `STATE` and
+    // `TRANSIENT` fields whose types have no cleanup function, since
+    // deactivation checks the first for modified state and resets the second.
     uint32_t* cleanups;
     uint32_t cleanup_count;
     // whether the fields have been recorded - A type that was created with
@@ -85,9 +87,16 @@ static_assert(
 // `type_bits` field of `alia_substrate_block`).
 #define ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT 0x80000000u
 
+// This bit is set in the `type_bits` of an inactive block that held modified
+// state when it was deactivated.
+#define ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT 0x40000000u
+
+// the bits of `type_bits` that hold the block's type index
+#define ALIA_SUBSTRATE_BLOCK_TYPE_INDEX_MASK 0x3fffffffu
+
 // This block type index means that the block is standalone, so a pointer to
 // its type is stored just before the block's header.
-#define ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX 0x7fffffffu
+#define ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX 0x3fffffffu
 
 // An `alia_substrate_block` represents the basic block of the substrate
 // system. During a single traversal of the substrate system:
@@ -107,10 +116,12 @@ struct alia_substrate_block
     // from the traversal's discovery range instead.
     alia_instance_id id_base;
     // the index of the block's type, with `ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT`
-    // set if the block has been deactivated since it was last traversed -
-    // The flag keeps repeated deactivations from clearing the block's caches
-    // (and logging its IDs) again. Blocks that are being discovered have an
-    // index of 0.
+    // set if the block has been deactivated since it was last traversed, and
+    // `ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT` set if it held modified state then -
+    // The inactive bit keeps repeated deactivations from clearing the block's
+    // caches (and logging its IDs) again, and the modified bit lets them
+    // report the block's state without walking it again. Blocks that are
+    // being discovered have an index of 0.
     uint32_t type_bits;
     // sequence number of the block's most recent entry in the deactivation
     // log - This is used to retract the entry if the block is reactivated

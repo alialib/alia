@@ -803,7 +803,7 @@ capture_style_id(alia_style_override_record& record, alia_id_view id)
     alia_captured_id_capture_into(id, record.style_id_slab, spec.size);
 }
 
-void
+bool
 style_override_record_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
@@ -816,6 +816,7 @@ style_override_record_cleanup(
     release_override_storage(record);
     if (mode == ALIA_SUBSTRATE_DESTROY)
         release_style_id(record);
+    return false;
 }
 
 // Return the resolution of the override `o` (of `slot`), which must have been

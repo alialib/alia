@@ -95,7 +95,7 @@ typedef struct test_object
     int cached_value;
 } test_object;
 
-static void
+static bool
 test_object_cleanup(
     alia_substrate_system* system, void* p, alia_substrate_cleanup_mode mode)
 {
@@ -114,6 +114,7 @@ test_object_cleanup(
             obj->state->ids[obj->state->count++] = obj->id;
             break;
     }
+    return false;
 }
 
 // --------- field and block types ---------
@@ -4049,6 +4050,337 @@ test_substrate_walk_during_pass_panics(void)
 
 #endif
 
+// --------- modified state ---------
+
+// field type for plain state, which has no cleanup function, so its bytes say
+// whether it's modified
+static alia_substrate_field_type const plain_state_type
+    = {.alignment = _Alignof(int),
+       .size = sizeof(int),
+       .cleanup = NULL,
+       .name = "plain state",
+       .describe = NULL,
+       .role = ALIA_SUBSTRATE_ROLE_STATE};
+
+// object that reports whether it's modified through its cleanup function
+typedef struct reporting_object
+{
+    bool modified;
+    // number of cleanups short of destruction
+    int cleanups;
+} reporting_object;
+
+static bool
+reporting_object_cleanup(
+    alia_substrate_system* system, void* p, alia_substrate_cleanup_mode mode)
+{
+    (void) system;
+    reporting_object* obj = (reporting_object*) p;
+    if (mode != ALIA_SUBSTRATE_DESTROY)
+        ++obj->cleanups;
+    // The substrate only listens to this on deactivation.
+    return obj->modified;
+}
+
+static alia_substrate_field_type const reporting_object_type
+    = {.alignment = _Alignof(reporting_object),
+       .size = sizeof(reporting_object),
+       .cleanup = reporting_object_cleanup,
+       .name = "reporting object",
+       .describe = NULL};
+
+// a root block with a conditional child block, whose fields hold state
+typedef struct modified_fixture
+{
+    substrate_fixture t;
+    alia_substrate_block_type_slot root_slot;
+    alia_substrate_block_type_slot child_slot;
+    alia_substrate_anchor* child;
+    int* plain;
+    reporting_object* reporting;
+    // bytes of a field whose role is unspecified
+    uint8_t* untyped;
+} modified_fixture;
+
+// Run a refresh pass that visits the child block if `visit_child` is set and
+// deactivates it otherwise (as `ALIA_IF` does). Then finish the traversal, so
+// that the substrate can be walked.
+static void
+run_modified_pass(modified_fixture* m, bool visit_child)
+{
+    alia_kernel_context* ctx = alia_ctx_kernel(&m->t.ctx);
+    alia_test_substrate_fixture_reset_traversal(m->t.fixture, true);
+    alia_stack_reset(&m->t.stack);
+    alia_substrate_begin_block(
+        ctx,
+        alia_test_substrate_fixture_root_anchor(m->t.fixture),
+        &m->root_slot,
+        NO_SITE);
+    m->child = alia_substrate_use_anchor(ctx, NO_SITE);
+    if (visit_child)
+    {
+        alia_substrate_begin_block(ctx, m->child, &m->child_slot, NO_SITE);
+        m->plain
+            = (int*) alia_substrate_use(ctx, &plain_state_type, NO_SITE).ptr;
+        m->reporting = (reporting_object*) alia_substrate_use(
+                           ctx, &reporting_object_type, NO_SITE)
+                           .ptr;
+        m->untyped = (uint8_t*) use_bytes(ctx, 16u).ptr;
+        alia_substrate_end_block(ctx);
+    }
+    else
+    {
+        alia_substrate_deactivate_anchor(
+            alia_test_substrate_fixture_system(m->t.fixture), m->child);
+    }
+    alia_substrate_end_block(ctx);
+    alia_test_substrate_fixture_finish_traversal(m->t.fixture);
+}
+
+// Get the walk's information about the block in `anchor`.
+static alia_substrate_block_info
+anchor_block_info(modified_fixture* m, alia_substrate_anchor const* anchor)
+{
+    alia_substrate_block_info info;
+    alia_substrate_get_block_info(
+        alia_test_substrate_fixture_system(m->t.fixture),
+        anchor->block,
+        &info);
+    return info;
+}
+
+static void
+test_substrate_modified_state(void)
+{
+    modified_fixture m;
+    memset(&m, 0, sizeof(m));
+    substrate_fixture_init(&m.t);
+    m.root_slot = layout_slot(256u, 16u);
+    m.child_slot = layout_slot(256u, 16u);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(m.t.fixture);
+    alia_substrate_anchor* root
+        = alia_test_substrate_fixture_root_anchor(m.t.fixture);
+
+    // A new block holds nothing but zeros, so it isn't modified. Bytes of a
+    // field whose role isn't `STATE` don't count.
+    run_modified_pass(&m, true);
+    m.untyped[0] = 1;
+    run_modified_pass(&m, false);
+    alia_substrate_block_info info = anchor_block_info(&m, m.child);
+    TEST_CHECK(!info.active);
+    TEST_CHECK(!info.modified);
+
+    // A nonzero `STATE` field without a cleanup function is modified.
+    run_modified_pass(&m, true);
+    *m.plain = 3;
+    run_modified_pass(&m, false);
+    TEST_CHECK(anchor_block_info(&m, m.child).modified);
+
+    // Reactivating the block clears its answer, and setting the state back
+    // to zero makes it unmodified again.
+    run_modified_pass(&m, true);
+    info = anchor_block_info(&m, m.child);
+    TEST_CHECK(info.active);
+    TEST_CHECK(!info.modified);
+    *m.plain = 0;
+    run_modified_pass(&m, false);
+    TEST_CHECK(!anchor_block_info(&m, m.child).modified);
+
+    // A cleanup function's answer counts on deactivation.
+    run_modified_pass(&m, true);
+    m.reporting->modified = true;
+    run_modified_pass(&m, false);
+    TEST_CHECK(anchor_block_info(&m, m.child).modified);
+
+    // Deactivating the root reaches the child through its anchor. The child
+    // is already inactive, so it answers from its recorded bit without being
+    // cleaned up again.
+    int const cleanups = m.reporting->cleanups;
+    alia_substrate_deactivate_anchor(system, root);
+    TEST_CHECK(anchor_block_info(&m, root).modified);
+    TEST_CHECK(m.reporting->cleanups == cleanups);
+
+    // An active child is walked, and its answer comes up through the anchor.
+    run_modified_pass(&m, true);
+    TEST_CHECK(anchor_block_info(&m, root).active);
+    alia_substrate_deactivate_anchor(system, root);
+    TEST_CHECK(anchor_block_info(&m, root).modified);
+    TEST_CHECK(anchor_block_info(&m, m.child).modified);
+
+    run_modified_pass(&m, true);
+    m.reporting->modified = false;
+    alia_substrate_deactivate_anchor(system, root);
+    TEST_CHECK(!anchor_block_info(&m, root).modified);
+    TEST_CHECK(!anchor_block_info(&m, m.child).modified);
+
+    // Other levels of cleanup ignore the answer.
+    run_modified_pass(&m, true);
+    m.reporting->modified = true;
+    alia_substrate_clear_caches(system);
+    TEST_CHECK(!anchor_block_info(&m, root).modified);
+
+    alia_test_substrate_fixture_cleanup_root_block(m.t.fixture);
+    substrate_fixture_destroy(&m.t);
+}
+
+// field type for plain transient state, which has no cleanup function, so
+// the substrate zeroes it on deactivation
+static alia_substrate_field_type const plain_transient_type
+    = {.alignment = _Alignof(int),
+       .size = sizeof(int),
+       .cleanup = NULL,
+       .name = "plain transient state",
+       .describe = NULL,
+       .role = ALIA_SUBSTRATE_ROLE_TRANSIENT};
+
+// Run a refresh pass whose root block has a child block with a transient
+// field, and return the field. If `visit_child` isn't set, deactivate the
+// child instead and return null.
+static int*
+run_transient_pass(
+    substrate_fixture* t,
+    alia_substrate_block_type_slot* root_slot,
+    alia_substrate_block_type_slot* child_slot,
+    alia_substrate_anchor** child,
+    bool visit_child)
+{
+    alia_kernel_context* ctx = alia_ctx_kernel(&t->ctx);
+    alia_test_substrate_fixture_reset_traversal(t->fixture, true);
+    alia_stack_reset(&t->stack);
+    alia_substrate_begin_block(
+        ctx,
+        alia_test_substrate_fixture_root_anchor(t->fixture),
+        root_slot,
+        NO_SITE);
+    *child = alia_substrate_use_anchor(ctx, NO_SITE);
+    int* transient = NULL;
+    if (visit_child)
+    {
+        alia_substrate_begin_block(ctx, *child, child_slot, NO_SITE);
+        transient
+            = (int*) alia_substrate_use(ctx, &plain_transient_type, NO_SITE)
+                  .ptr;
+        alia_substrate_end_block(ctx);
+    }
+    else
+    {
+        alia_substrate_deactivate_anchor(
+            alia_test_substrate_fixture_system(t->fixture), *child);
+    }
+    alia_substrate_end_block(ctx);
+    alia_test_substrate_fixture_finish_traversal(t->fixture);
+    return transient;
+}
+
+static void
+test_substrate_transient_state(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    alia_substrate_block_type_slot root_slot = layout_slot(256u, 16u);
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
+    alia_substrate_anchor* child = NULL;
+
+    int* transient
+        = run_transient_pass(&t, &root_slot, &child_slot, &child, true);
+    TEST_ASSERT(transient != NULL);
+    *transient = 7;
+
+    // Deactivation zeroes the field, and it doesn't count as modified state.
+    run_transient_pass(&t, &root_slot, &child_slot, &child, false);
+    TEST_CHECK(*transient == 0);
+    alia_substrate_block_info info;
+    alia_substrate_get_block_info(
+        alia_test_substrate_fixture_system(t.fixture), child->block, &info);
+    TEST_CHECK(!info.active);
+    TEST_CHECK(!info.modified);
+
+    // The block keeps the field, so the next visit sees it zeroed.
+    int* again = run_transient_pass(&t, &root_slot, &child_slot, &child, true);
+    TEST_CHECK(again == transient);
+    TEST_CHECK(*again == 0);
+
+    // Clearing caches leaves transient state alone.
+    *again = 9;
+    alia_substrate_clear_caches(
+        alia_test_substrate_fixture_system(t.fixture));
+    TEST_CHECK(*again == 9);
+
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
+}
+
+// slot for the keyed blocks of `test_substrate_modified_state_in_key_scope`
+static alia_substrate_block_type_slot modified_keyed_slot = {0};
+
+// Run a refresh pass whose root block has a key scope that visits keys 1 and
+// 2, each with a plain state field, and return the state of key 2.
+static int*
+run_modified_keyed_pass(
+    substrate_fixture* t, alia_substrate_block_type_slot* root_slot)
+{
+    alia_kernel_context* ctx = alia_ctx_kernel(&t->ctx);
+    ensure_layout_slot(&modified_keyed_slot, 64u, 16u, LAYOUT_MAX_FIELDS);
+    alia_test_substrate_fixture_advance_refresh(t->fixture);
+    alia_test_substrate_fixture_reset_traversal(t->fixture, true);
+    alia_stack_reset(&t->stack);
+    alia_substrate_begin_block(
+        ctx,
+        alia_test_substrate_fixture_root_anchor(t->fixture),
+        root_slot,
+        NO_SITE);
+    alia_substrate_key_table* table = alia_substrate_use_key_table(
+        ctx, ALIA_SUBSTRATE_KEY_TABLE_NORMAL, NO_SITE);
+    alia_substrate_key_scope* scope
+        = alia_substrate_begin_key_scope(ctx, table, NO_SITE);
+    int* state = NULL;
+    for (uint64_t key = 1; key <= 2; ++key)
+    {
+        alia_substrate_begin_keyed_block(
+            ctx,
+            scope,
+            alia_id_view_make_u64(key),
+            &modified_keyed_slot,
+            NO_SITE);
+        state = (int*) alia_substrate_use(ctx, &plain_state_type, NO_SITE).ptr;
+        alia_substrate_end_keyed_block(ctx);
+    }
+    alia_substrate_end_key_scope(ctx, scope);
+    alia_substrate_end_block(ctx);
+    alia_test_substrate_fixture_finish_traversal(t->fixture);
+    return state;
+}
+
+static void
+test_substrate_modified_state_in_key_scope(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    alia_substrate_block_type_slot root_slot = layout_slot(256u, 16u);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
+    alia_substrate_anchor* root
+        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_block_info info;
+
+    // A scope whose keyed blocks hold no modified state isn't modified.
+    run_modified_keyed_pass(&t, &root_slot);
+    alia_substrate_deactivate_anchor(system, root);
+    alia_substrate_get_block_info(system, root->block, &info);
+    TEST_CHECK(!info.modified);
+
+    // A modified keyed block makes its scope's block modified.
+    int* state = run_modified_keyed_pass(&t, &root_slot);
+    *state = 5;
+    alia_substrate_deactivate_anchor(system, root);
+    alia_substrate_get_block_info(system, root->block, &info);
+    TEST_CHECK(info.modified);
+
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
+}
+
 void
 substrate_tests(void)
 {
@@ -4058,6 +4390,9 @@ substrate_tests(void)
     test_substrate_use_anchor();
     test_substrate_destructors();
     test_substrate_deactivate_anchor();
+    test_substrate_modified_state();
+    test_substrate_modified_state_in_key_scope();
+    test_substrate_transient_state();
     test_substrate_deactivation_log();
     test_substrate_clear_caches();
     test_substrate_deactivation_log_capacity();

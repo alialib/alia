@@ -107,7 +107,7 @@ consider(
     ++collapsed->revision;
 }
 
-void
+bool
 collapse_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
@@ -117,6 +117,7 @@ collapse_cleanup(
     release_collapsed(alloc, &state->paint);
     if (mode != ALIA_SUBSTRATE_DESTROY)
         std::memset(state, 0, sizeof(*state));
+    return false;
 }
 
 } // namespace

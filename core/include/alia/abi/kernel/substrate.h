@@ -145,8 +145,12 @@ typedef enum
     ALIA_SUBSTRATE_DESTROY
 } alia_substrate_cleanup_mode;
 
-// function that cleans up a field at the given level
-typedef void (*alia_substrate_cleanup_fn)(
+// function that cleans up a field at the given level - On
+// `ALIA_SUBSTRATE_DEACTIVATE`, it returns whether the field still holds
+// modified state (state that has changed since the field was initialized and
+// that's worth keeping), and it should return false if it doesn't track that.
+// The return is ignored at the other levels.
+typedef bool (*alia_substrate_cleanup_fn)(
     alia_substrate_system* system,
     void* field,
     alia_substrate_cleanup_mode mode);
@@ -285,11 +289,20 @@ alia_substrate_report_symbol(
 
 // what a field is for - Tools use this to group and color fields, and to
 // state costs (e.g., how much of a block is state and how much is caches).
+// The substrate also uses it for fields whose types have no cleanup function
+// (see `ALIA_SUBSTRATE_ROLE_STATE` and `ALIA_SUBSTRATE_ROLE_TRANSIENT`).
 typedef enum alia_substrate_field_role
 {
     ALIA_SUBSTRATE_ROLE_UNSPECIFIED = 0,
-    // data that can't be regenerated (e.g., application state)
+    // data that can't be regenerated (e.g., application state) - A field of
+    // this role whose type has no cleanup function holds modified state if
+    // any of its bytes is nonzero.
     ALIA_SUBSTRATE_ROLE_STATE,
+    // state that's reset when its block is deactivated (e.g., a form that
+    // starts over when it's hidden) - It never holds modified state. A field
+    // of this role whose type has no cleanup function is zeroed on
+    // deactivation, which returns it to the value that a new field has.
+    ALIA_SUBSTRATE_ROLE_TRANSIENT,
     // data that can be regenerated (and is dropped by
     // `ALIA_SUBSTRATE_CLEAR_CACHE`)
     ALIA_SUBSTRATE_ROLE_CACHE,
@@ -320,7 +333,9 @@ typedef struct alia_substrate_field_type
     uint32_t size;
     // cleanup function, or null if the field doesn't need cleaning up - Note
     // that it's called on every field of the type that was initialized,
-    // including fields in blocks that are being discovered.
+    // including fields in blocks that are being discovered. It also says
+    // whether the field holds modified state (see `alia_substrate_cleanup_fn`
+    // and `ALIA_SUBSTRATE_ROLE_STATE`).
     alia_substrate_cleanup_fn cleanup;
     // name of the type (for inspection), or null - This should be the name of
     // the type in the code that defines it (e.g., `alia_text_buffer`). Tools
@@ -902,6 +917,9 @@ typedef struct alia_substrate_block_info
     uint32_t marker_count;
     // whether the block is active
     bool active;
+    // whether the block held modified state when it was deactivated - This is
+    // only meaningful for an inactive block.
+    bool modified;
 } alia_substrate_block_info;
 
 // kinds of entries in a block's list of fields

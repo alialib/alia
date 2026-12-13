@@ -3,9 +3,10 @@
 Status: partially implemented. Ephemeral and retained data and state with an
 instance lifetime exist. In C++, `use_state` keeps its state in the substrate
 (surviving deactivation), and its revision number is the signal's value ID.
-It marks the tree dirty when it changes. Transient state, persistent state
-(in memory or external) and an API for choosing a lifetime are proposals (see
-the TODO in `alia/kernel/signals/state.hpp`).
+It marks the tree dirty when it changes. The substrate's `TRANSIENT` role
+exists. Transient state in C++, persistent state (in memory or external) and
+an API for choosing a lifetime are proposals (see the TODO in
+`alia/kernel/signals/state.hpp`).
 
 This covers how long component-accessible data lives, including state that
 outlives its substrate block or the application. Terms are in
@@ -37,7 +38,9 @@ outlives its substrate block or the application. Terms are in
 - **A state's value ID is its revision**, which counts its changes (see
   "Value IDs" in [ids_and_routing.md](ids_and_routing.md)). It's 32 bits,
   with the low bit recording whether the state has a value, and clearing the
-  state counts as a change. A state reports its count and that bit as
+  state counts as a change. Initializing it doesn't, so a count of zero means
+  that the state hasn't been modified (see "Modified state" under "Proposals"
+  in [substrate.md](substrate.md)). A state reports its count and that bit as
   details, for the inspector. Rejected: taking revisions from the kernel's
   counter, which would double the size of a `state_storage<int>`.
 
@@ -46,7 +49,11 @@ outlives its substrate block or the application. Terms are in
 ### Transient state
 
 - **Transient state is a substrate object whose cleanup resets it on
-  deactivation**, like cached data.
+  deactivation**, like cached data. Its field type has the `TRANSIENT` role,
+  and a field of that role without a cleanup function is zeroed on
+  deactivation (see "Modified state" under "Proposals" in
+  [substrate.md](substrate.md)). The role is implemented, but the C++ API
+  isn't.
 - **In C++, a `use_object` type resets its transient state in
   `reset_transient_state()`.** It's called on deactivation, after
   `clear_cache()`, and never on a cache clear, so a cache clear can't reset a

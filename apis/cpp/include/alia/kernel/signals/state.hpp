@@ -17,7 +17,9 @@ namespace alia {
 // component tree to represent application state or other data that needs to be
 // tracked similarly. It contains a 'revision' number that counts changes and
 // serves as a signal value ID, and it also takes care of marking the component
-// tree as 'dirty' when it's updated.
+// tree as 'dirty' when it's updated. Initializing the value doesn't count as a
+// change, so the state is modified (for the substrate's retention policies)
+// once the count is nonzero.
 template<class Value>
 struct state_storage
 {
@@ -27,7 +29,7 @@ struct state_storage
     // TODO: Make these private?
     Value value{};
     // revision of the value - Its low bit says whether there's a value, and
-    // the rest counts the changes.
+    // the rest counts the changes since the value was initialized.
     uint32_t revision = 0;
 
     bool
@@ -40,6 +42,13 @@ struct state_storage
     has_value() const
     {
         return (revision & 1u) != 0;
+    }
+
+    // Has the value changed since it was initialized?
+    bool
+    is_modified() const
+    {
+        return (revision >> 1) != 0;
     }
 
     void
@@ -62,6 +71,16 @@ struct state_storage
     {
         set_valid_flag();
         inc_revision();
+        return value;
+    }
+
+    // Get a reference for setting the value's initial value. Unlike other
+    // writes, this doesn't count as a change, so it doesn't make the state
+    // modified.
+    Value&
+    initial_value_ref()
+    {
+        set_valid_flag();
         return value;
     }
 
@@ -230,7 +249,7 @@ use_state(
     auto storage = use_object<state_storage<Value>>(ctx, location, name);
     if (storage.is_fresh() && signal_has_value(initial_signal))
     {
-        initial_signal.read_into(&storage->untracked_nonconst_ref());
+        initial_signal.read_into(&storage->initial_value_ref());
     }
 
     return make_state_binding(*storage, ctx);

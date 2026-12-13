@@ -125,3 +125,66 @@ TEST_CASE("use_state persists across traversals")
 
     t.cleanup_root_block();
 }
+
+TEST_CASE("state is modified by changes, not by initialization")
+{
+    effect_fixture fx;
+    state_storage<int> storage;
+    auto const cleanup = detail::object_cleanup<state_storage<int>>;
+
+    storage.initial_value_ref() = 4;
+    CHECK(storage.has_value());
+    CHECK_FALSE(storage.is_modified());
+    CHECK_FALSE(cleanup(nullptr, &storage, ALIA_SUBSTRATE_DEACTIVATE));
+
+    auto s = make_state_binding(storage, fx.ctx);
+    write_signal(fx.ctx, s, 4);
+    fx.run();
+    // Writing counts as a change, even if it writes the same value.
+    CHECK(storage.is_modified());
+    CHECK(cleanup(nullptr, &storage, ALIA_SUBSTRATE_DEACTIVATE));
+    // Only deactivation reports it.
+    CHECK_FALSE(cleanup(nullptr, &storage, ALIA_SUBSTRATE_CLEAR_CACHE));
+}
+
+TEST_CASE("use_state reports modified state when its block is deactivated")
+{
+    substrate_fixture t;
+    auto const site = std::source_location::current();
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
+
+    // Run a pass whose block holds a state, and return its binding.
+    auto run_pass = [&]() {
+        t.advance_refresh();
+        t.reset_traversal();
+        alia_substrate_begin_block(
+            alia_ctx_kernel(t.ctx),
+            t.root_anchor(),
+            &slot,
+            alia_substrate_site{});
+        auto s = use_state(t.ctx, 42, site);
+        alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+        return s;
+    };
+    auto deactivated_block_is_modified = [&]() {
+        alia_test_substrate_fixture_finish_traversal(t.fixture);
+        alia_substrate_deactivate_anchor(system, t.root_anchor());
+        alia_substrate_block_info info;
+        alia_substrate_get_block_info(system, t.root_anchor()->block, &info);
+        return info.modified;
+    };
+
+    // Initializing the state doesn't modify it.
+    run_pass();
+    CHECK_FALSE(deactivated_block_is_modified());
+
+    // Writing it does.
+    auto s = run_pass();
+    write_signal(t.ctx, s, 100);
+    t.run_effects();
+    CHECK(deactivated_block_is_modified());
+
+    t.cleanup_root_block();
+}

@@ -95,7 +95,7 @@ reset_growable(alia_text_buffer* buffer)
     buffer->capacity_and_flags = ALIA_TEXT_BUFFER_GROWABLE_FLAG;
 }
 
-void
+bool
 growable_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
@@ -109,6 +109,7 @@ growable_cleanup(
         reset_growable(buffer);
         buffer->revision = (revision & ~1u) + 2u;
     }
+    return false;
 }
 
 // Store the `length` bytes at `chars` as the text of `buffer` (if they differ

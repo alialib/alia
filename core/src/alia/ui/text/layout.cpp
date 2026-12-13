@@ -302,7 +302,7 @@ struct text_block_handle
     alia_captured_id value_id;
 };
 
-static void
+static bool
 text_block_handle_cleanup(
     alia_substrate_system*, void* payload, alia_substrate_cleanup_mode mode)
 {
@@ -321,6 +321,7 @@ text_block_handle_cleanup(
         handle->physical_size = 0.f;
         handle->text_length = 0;
     }
+    return false;
 }
 
 // Report the engine that prepared the block that `field` (a

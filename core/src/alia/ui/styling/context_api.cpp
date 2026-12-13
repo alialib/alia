@@ -125,7 +125,7 @@ release_palette_scope_record(palette_scope_record& record)
         record.resolved_styles, record.allocator);
 }
 
-void
+bool
 palette_scope_record_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
@@ -135,6 +135,7 @@ palette_scope_record_cleanup(
     // it's rebuilt when the scope is next traversed.) The rest of the record
     // stays valid.
     release_palette_scope_record(*static_cast<palette_scope_record*>(ptr));
+    return false;
 }
 
 // Make `palette` the active palette, with `record` as the scope's record.
@@ -195,13 +196,14 @@ struct elevated_palette
     palette_scope_record scope;
 };
 
-void
+bool
 elevated_palette_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
     (void) system;
     (void) mode;
     release_palette_scope_record(static_cast<elevated_palette*>(ptr)->scope);
+    return false;
 }
 
 } // namespace

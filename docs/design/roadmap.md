@@ -438,12 +438,6 @@ The design is described in [assets.md](assets.md).
   (`KEEP_NONE`, `KEEP_MODIFIED` and `KEEP_ALL`), applied when a refresh
   doesn't visit an entry (see "Retention policies" in
   [substrate.md](substrate.md)). [demo:virtualization] {discuss}
-  - Have cleanup functions report modified state on deactivation, record the
-    answer in each block, and count each owner's modified inactive blocks
-    (see "Modified state" in [substrate.md](substrate.md)).
-  - Make `state_storage` report modified state, without counting its
-    initialization as a change.
-  - Zero new blocks, and measure what it costs.
   - Show how many modified inactive blocks each owner keeps, in the substrate
     dump and the inspector. [demo:retention]
 - Move key tables' maps into a block store, which also holds inactive blocks
@@ -451,6 +445,9 @@ The design is described in [assets.md](assets.md).
   key space (see "The block store and key spaces" in
   [substrate.md](substrate.md)). This is the specialized structure that
   "Improve key tables" calls for. [cleanup] {discuss}
+  - Count each owner's modified inactive blocks in its header, and make the
+    owner's answer on deactivation use the count instead of its entries'
+    recorded bits (see "Modified state" in [substrate.md](substrate.md)).
 - Add switches (see "Switches" in [substrate.md](substrate.md)). [probe]
   {discuss}
   - Rebuild the C++ if/else macros on index switches, without `ALIA_END`.

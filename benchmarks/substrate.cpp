@@ -372,7 +372,7 @@ struct object
     uint64_t cache;
 };
 
-void
+bool
 object_cleanup(
     alia_substrate_system* system, void* field, alia_substrate_cleanup_mode mode)
 {
@@ -380,6 +380,7 @@ object_cleanup(
     auto* o = static_cast<object*>(field);
     if (mode != ALIA_SUBSTRATE_DESTROY)
         o->cache = 0;
+    return false;
 }
 
 alia_substrate_field_type const int_type = ALIA_FIELD_TYPE(int, "int");

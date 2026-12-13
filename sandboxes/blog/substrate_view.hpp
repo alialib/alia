@@ -969,7 +969,7 @@ inline constexpr float triangle_opacity = 0.65f;
 inline constexpr float row_padding = 2.f;
 
 // the number of field roles
-inline constexpr int role_count = 5;
+inline constexpr int role_count = 6;
 
 // styles that the view uses
 struct styles

@@ -2,11 +2,12 @@
 
 Status: partially implemented. Blocks, anchors, block types, fields and sites,
 standalone blocks, identity validation, discovery (with most of its
-guarantee), deactivation, the deactivation log, and key tables with sweeping
-and explicit deletion exist. Checking branch decisions outside refresh,
+guarantee), deactivation, the deactivation log, key tables with sweeping
+and explicit deletion, and modified state (except owners' counts, which need
+the block store) exist. Checking branch decisions outside refresh,
 precompiled block types, inline blocks, the block store, retention policies,
-modified state, switches, merging deactivation log entries and the work
-tracked in the roadmap don't.
+switches, merging deactivation log entries and the work tracked in the
+roadmap don't.
 
 The substrate holds the retained data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -893,6 +894,17 @@ the widgets sandbox and the pass log overlay.
   initial value is all zeros (e.g., a flag, a counter or an enum), and setting
   such a state back to zero makes it unmodified again. A field with any other
   role is never modified.
+- **Transient state has a role of its own.** A `TRANSIENT` field is reset on
+  deactivation, so it never holds modified state. One whose type has no
+  cleanup function is zeroed on deactivation, which returns it to the value
+  that a new field has. Like the rule for `STATE` fields, that only works for
+  state whose initial value is all zeros, since the block's next traversal
+  reports `NORMAL` rather than `INIT`. A type that needs another initial value
+  has a cleanup function. The role also lets tools show what survives
+  deactivation.
+  - A `CACHE` field without a cleanup function could be zeroed on
+    `ALIA_SUBSTRATE_CLEAR_CACHE` in the same way. That's left out until a
+    caller wants it, since every cache so far has a cleanup function.
 - **New blocks are zeroed**, which that rule needs. It also means that state
   whose initial value is all zeros needs no initialization. It costs a
   `memset` for each block that's created (and for each block that's

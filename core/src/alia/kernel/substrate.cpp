@@ -279,7 +279,7 @@ alia_substrate_block_type*
 block_type_of(alia_substrate_block const* block)
 {
     uint32_t const index
-        = block->type_bits & ~ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT;
+        = block->type_bits & ALIA_SUBSTRATE_BLOCK_TYPE_INDEX_MASK;
     if (index == ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX)
     {
         return *reinterpret_cast<alia_substrate_block_type* const*>(
@@ -293,6 +293,39 @@ bool
 block_is_inactive(alia_substrate_block const* block)
 {
     return (block->type_bits & ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT) != 0;
+}
+
+// Is `block` an inactive block that held modified state when it was
+// deactivated?
+bool
+block_is_modified(alia_substrate_block const* block)
+{
+    return (block->type_bits & ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT) != 0;
+}
+
+// Does a field of `type` need an entry in its block type's list of cleanups?
+// That's every field with a cleanup function, and every `STATE` or
+// `TRANSIENT` field, since deactivation checks the first for modified state
+// and resets the second.
+bool
+field_needs_cleanup_entry(alia_substrate_field_type const* type)
+{
+    return type->cleanup || type->role == ALIA_SUBSTRATE_ROLE_STATE
+        || type->role == ALIA_SUBSTRATE_ROLE_TRANSIENT;
+}
+
+// Does the `STATE` field of `size` bytes at `field` (whose type has no
+// cleanup function) hold modified state? It does if any of its bytes is
+// nonzero, since new fields are zeroed.
+bool
+plain_state_is_modified(std::uint8_t const* field, size_t size)
+{
+    for (size_t i = 0; i != size; ++i)
+    {
+        if (field[i] != 0)
+            return true;
+    }
+    return false;
 }
 
 // alignment of the allocation that holds a block of `type`
@@ -347,8 +380,10 @@ block_release(alia_substrate_system* system, alia_substrate_block* block)
 
 // Run the cleanup functions of the fields of `block` (in reverse order).
 // Only the first `end` fields are cleaned up. (That's all of them, unless the
-// block was only partially initialized.)
-void
+// block was only partially initialized.) On `ALIA_SUBSTRATE_DEACTIVATE`,
+// return whether any field still holds modified state. Otherwise, return
+// false.
+bool
 invoke_cleanups(
     alia_substrate_system* system,
     alia_substrate_block* block,
@@ -357,15 +392,30 @@ invoke_cleanups(
 {
     alia_substrate_block_type const* type = block_type_of(block);
     auto* const base = reinterpret_cast<std::uint8_t*>(block);
+    bool modified = false;
     for (uint32_t i = type->cleanup_count; i-- > 0;)
     {
         uint32_t const index = type->cleanups[i];
         if (index < end)
         {
             alia_substrate_field const& field = type->fields[index];
-            field.type->cleanup(system, base + field.offset, mode);
+            std::uint8_t* const ptr = base + field.offset;
+            if (field.type->cleanup)
+            {
+                modified |= field.type->cleanup(system, ptr, mode);
+            }
+            else if (mode == ALIA_SUBSTRATE_DEACTIVATE)
+            {
+                // A field without a cleanup function is a `STATE` or
+                // `TRANSIENT` one (see `field_needs_cleanup_entry`).
+                if (field.type->role == ALIA_SUBSTRATE_ROLE_STATE)
+                    modified |= plain_state_is_modified(ptr, field.size);
+                else
+                    std::memset(ptr, 0, field.size);
+            }
         }
     }
+    return modified && mode == ALIA_SUBSTRATE_DEACTIVATE;
 }
 
 // default capacity of the deactivation log
@@ -466,14 +516,21 @@ resize_log(
     log.capacity = capacity;
 }
 
-void
+// Deactivate `block`, and return whether it holds modified state. A block
+// that's already inactive keeps the answer that it got when it was
+// deactivated, since its state can't change while it's inactive.
+bool
 block_deactivate(alia_substrate_system* system, alia_substrate_block* block)
 {
     if (block_is_inactive(block))
-        return;
+        return block_is_modified(block);
     block->type_bits |= ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT;
     log_deactivation(system->deactivation_log, block);
-    invoke_cleanups(system, block, ALIA_SUBSTRATE_DEACTIVATE);
+    bool const modified
+        = invoke_cleanups(system, block, ALIA_SUBSTRATE_DEACTIVATE);
+    if (modified)
+        block->type_bits |= ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT;
+    return modified;
 }
 
 void
@@ -498,36 +555,36 @@ block_destroy(
     block_release(system, block);
 }
 
-void
+bool
 anchor_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
     alia_substrate_anchor* anchor = static_cast<alia_substrate_anchor*>(ptr);
     // It's possible that the anchor was never used.
     if (!anchor->block)
-        return;
+        return false;
     switch (mode)
     {
         case ALIA_SUBSTRATE_CLEAR_CACHE:
             block_clear_cache(system, anchor->block);
             break;
         case ALIA_SUBSTRATE_DEACTIVATE:
-            block_deactivate(system, anchor->block);
-            break;
+            return block_deactivate(system, anchor->block);
         case ALIA_SUBSTRATE_DESTROY:
             block_destroy(system, anchor->block);
             anchor->block = nullptr;
             break;
     }
+    return false;
 }
 
-void
+bool
 key_table_cleanup(
     alia_substrate_system* system,
     void* ptr,
     alia_substrate_cleanup_mode mode);
 
-void
+bool
 key_scope_cleanup(
     alia_substrate_system* system,
     void* ptr,
@@ -610,7 +667,7 @@ fill_type_fields(
         fields[field_index] = record->field;
         if (sites)
             sites[field_index] = record->site;
-        if (record->field.type->cleanup)
+        if (field_needs_cleanup_entry(record->field.type))
             cleanups[--cleanup_index] = field_index;
     }
     ALIA_ASSERT(field_index == 0 && cleanup_index == 0);
@@ -779,7 +836,7 @@ record_field(
         .field = field, .site = site, .ptr = ptr, .prev = recorder->last};
     recorder->last = record;
     ++recorder->field_count;
-    if (field.type->cleanup)
+    if (field_needs_cleanup_entry(field.type))
         ++recorder->cleanup_count;
 }
 
@@ -1421,7 +1478,9 @@ begin_block(
                     "A block was reactivated outside of a refresh pass");
             }
 #endif
-            anchor->block->type_bits &= ~ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT;
+            anchor->block->type_bits &= ~(
+                ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT
+                | ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT);
             retract_deactivation(
                 traversal.system->deactivation_log, anchor->block);
         }
@@ -1675,23 +1734,26 @@ register_key_table(
 // The blocks of a table's entries are deactivated and their caches cleared by
 // the scopes that own them, since every scope is in the table's block or in a
 // block nested in it. So a table only has to clean up when it's destroyed.
-void
+bool
 key_table_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
     if (mode != ALIA_SUBSTRATE_DESTROY)
-        return;
+        return false;
     auto* table = static_cast<alia_substrate_key_table*>(ptr);
     destroy_key_map(system, table->map);
     table->map = nullptr;
     unregister_key_table(system, table);
+    return false;
 }
 
-void
+// A scope holds modified state if any of its entries' blocks does.
+bool
 key_scope_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
     auto* scope = static_cast<alia_substrate_key_scope_record*>(ptr);
+    bool modified = false;
     switch (mode)
     {
         case ALIA_SUBSTRATE_CLEAR_CACHE:
@@ -1706,7 +1768,10 @@ key_scope_cleanup(
             for (alia_substrate_key_entry* entry = scope->first; entry;
                  entry = entry->next)
             {
-                alia_substrate_deactivate_anchor(system, &entry->anchor);
+                if (entry->anchor.block)
+                {
+                    modified |= block_deactivate(system, entry->anchor.block);
+                }
             }
             break;
         case ALIA_SUBSTRATE_DESTROY: {
@@ -1722,6 +1787,7 @@ key_scope_cleanup(
             break;
         }
     }
+    return modified;
 }
 
 alia_substrate_key_map*
@@ -2512,7 +2578,8 @@ alia_substrate_get_block_info(
 #else
         .marker_count = 0,
 #endif
-        .active = !block_is_inactive(block)};
+        .active = !block_is_inactive(block),
+        .modified = block_is_modified(block)};
 }
 
 void
