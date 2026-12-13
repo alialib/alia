@@ -811,7 +811,7 @@ alia_substrate_path_for_object(alia_kernel_context* ctx, void* object);
 // destroyed.
 typedef enum alia_substrate_retention_policy
 {
-    // always destroy of the block
+    // always destroy the block
     ALIA_SUBSTRATE_KEEP_NONE,
     // keep the block if and only if it holds modified state
     ALIA_SUBSTRATE_KEEP_MODIFIED,
