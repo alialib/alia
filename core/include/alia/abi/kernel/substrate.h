@@ -3,6 +3,7 @@
 
 #include <alia/abi/base/allocator.h>
 #include <alia/abi/base/arena.h>
+#include <alia/abi/base/introspection.h>
 #include <alia/abi/kernel/context.h>
 #include <alia/abi/kernel/ids.h>
 #include <alia/abi/kernel/instance_ids.h>
@@ -336,9 +337,14 @@ typedef struct alia_substrate_field_type
     // whether the field holds modified state (see `alia_substrate_cleanup_fn`
     // and `ALIA_SUBSTRATE_ROLE_STATE`).
     alia_substrate_cleanup_fn cleanup;
+    // module that defines the type (for inspection), or null for the
+    // application - For a type that holds other types (e.g., a template),
+    // this is the module that defines the outer one.
+    alia_module const* module;
     // name of the type (for inspection), or null - This should be the name of
-    // the type in the code that defines it (e.g., `alia_text_buffer`). Tools
-    // can leave out the `alia_` prefix.
+    // the type in the code that defines it, without its module's prefix
+    // (e.g., `text_buffer` for `alia_text_buffer`), since tools show it as it
+    // is.
     char const* name;
     // description function (for inspection), or null
     alia_substrate_describe_fn describe;
@@ -349,19 +355,26 @@ typedef struct alia_substrate_field_type
     char const* doc;
 } alia_substrate_field_type;
 
-// Make a field type that stores a `T`, with no cleanup function.
+// Make a field type that stores a `T`, defined by `module` and named `name`,
+// with no cleanup function.
 #ifdef __cplusplus
-#define ALIA_FIELD_TYPE(T, name)                                              \
+#define ALIA_FIELD_TYPE(T, module, name)                                      \
     ALIA_BRACED_INIT(                                                         \
         alia_substrate_field_type,                                            \
         (uint32_t) alignof(T),                                                \
         (uint32_t) sizeof(T),                                                 \
         NULL,                                                                 \
+        (module),                                                             \
         (name),                                                               \
         NULL)
 #else
-#define ALIA_FIELD_TYPE(T, name)                                              \
-    {(uint32_t) _Alignof(T), (uint32_t) sizeof(T), NULL, (name), NULL}
+#define ALIA_FIELD_TYPE(T, module, name)                                      \
+    {(uint32_t) _Alignof(T),                                                  \
+     (uint32_t) sizeof(T),                                                    \
+     NULL,                                                                    \
+     (module),                                                                \
+     (name),                                                                  \
+     NULL}
 #endif
 
 // entry in a block type's table of fields - Each use of a field is checked
@@ -769,12 +782,14 @@ alia_substrate_end_block(alia_kernel_context* ctx);
 // Markers are only recorded in development builds. In other builds, these
 // calls do nothing, and blocks have the same fields either way.
 
-// Begin a component. `module` names the library that the component belongs
-// to (e.g., "alia"), or it's null for application code. The site's label is
-// the component's name.
+// Begin a component. `module` is the module that the component belongs to
+// (e.g., `&alia_core_module`), or null for the application's components. The
+// site's label is the component's name.
 void
 alia_substrate_begin_component(
-    alia_kernel_context* ctx, char const* module, alia_substrate_site site);
+    alia_kernel_context* ctx,
+    alia_module const* module,
+    alia_substrate_site site);
 
 // End the current component.
 void
@@ -785,7 +800,7 @@ alia_substrate_end_component(alia_kernel_context* ctx);
 // outside of development builds.)
 #if ALIA_DEVELOPMENT
 #define ALIA_BEGIN_CORE_COMPONENT(ctx, name)                                  \
-    alia_substrate_begin_component((ctx), "alia", ALIA_SITE(name))
+    alia_substrate_begin_component((ctx), &alia_core_module, ALIA_SITE(name))
 #define ALIA_END_CORE_COMPONENT(ctx) alia_substrate_end_component(ctx)
 #else
 #define ALIA_BEGIN_CORE_COMPONENT(ctx, name) ((void) (ctx))
@@ -1257,9 +1272,9 @@ typedef struct alia_substrate_marker_info
     // where the component marked its beginning, with the component's name as
     // its label (empty for the end of a component)
     alia_substrate_site site;
-    // library that the component belongs to (for a component's beginning),
-    // or null
-    char const* module;
+    // module that the component belongs to (for a component's beginning), or
+    // null for the application's components
+    alia_module const* module;
 } alia_substrate_marker_info;
 
 // a child block of a field, as the walk reports it

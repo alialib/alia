@@ -229,6 +229,7 @@ inline constexpr alia_substrate_field_type memory_field_type
     = {.alignment = alignof(T),
        .size = sizeof(T),
        .cleanup = nullptr,
+       .module = type_module<T>(),
        .name = type_name<T>(),
        .describe = nullptr};
 
@@ -251,6 +252,7 @@ inline constexpr alia_substrate_field_type object_field_type
     = {.alignment = alignof(T),
        .size = sizeof(T),
        .cleanup = object_cleanup<T>,
+       .module = type_module<Named>(),
        .name = type_name<Named>(),
        .describe = field_describer<T>(),
        .role = field_role<T>()};
@@ -369,7 +371,8 @@ begin_core_component(
     std::source_location const& location = std::source_location::current())
 {
 #if ALIA_DEVELOPMENT
-    alia_substrate_begin_component(ctx, "alia", make_site(location, name));
+    alia_substrate_begin_component(
+        ctx, &alia_core_module, make_site(location, name));
 #else
     (void) ctx;
     (void) name;

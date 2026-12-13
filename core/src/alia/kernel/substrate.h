@@ -24,8 +24,8 @@ struct alia_substrate_marker
     // where the component marked its beginning, with the component's name as
     // its label (empty for the end of a component)
     alia_substrate_site site;
-    // library that the component belongs to, or null
-    char const* module;
+    // module that the component belongs to (null for the application's)
+    alia_module const* module;
 };
 
 // `alia_substrate_block_type` describes every block at one site. (See

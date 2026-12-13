@@ -898,7 +898,8 @@ alia_style_override_use(alia_ui_context* ctx)
         = {.alignment = alignof(alia_style_override_record),
            .size = sizeof(alia_style_override_record),
            .cleanup = style_override_record_cleanup,
-           .name = "alia_style_override_record",
+           .module = &alia_core_module,
+           .name = "style_override_record",
            .describe = nullptr};
     alia_substrate_use_result const r = alia_substrate_use_inline(
         alia_ctx_kernel(ctx),

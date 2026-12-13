@@ -168,6 +168,7 @@ inline constexpr alia_substrate_field_type cached_text_field_type
        .cleanup = std::is_trivially_destructible_v<Storage>
                     ? nullptr
                     : object_cleanup<Storage>,
+       .module = type_module<text_cache<text_value_t<Args>...>>(),
        .name = type_name<text_cache<text_value_t<Args>...>>(),
        .describe = describe_cached_text<Storage>,
        .role = ALIA_SUBSTRATE_ROLE_CACHE,

@@ -83,6 +83,7 @@ alia_draw_target_use(alia_ui_context* ctx)
         = {.alignment = alignof(draw_target_slot),
            .size = sizeof(draw_target_slot),
            .cleanup = draw_target_slot_cleanup,
+           .module = &alia_core_module,
            .name = "draw_target_slot",
            .describe = nullptr};
     alia_substrate_use_result const result = alia_substrate_use_inline(

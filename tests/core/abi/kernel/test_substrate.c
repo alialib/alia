@@ -138,12 +138,12 @@ static alia_substrate_field_type const test_object_type
 
 // field type for raw memory that holds a test object
 static alia_substrate_field_type const test_object_memory_type
-    = ALIA_FIELD_TYPE(test_object, "test_object memory");
+    = ALIA_FIELD_TYPE(test_object, NULL, "test_object memory");
 
 // a copy of `test_object_memory_type`, as a static in an inline function can
 // be duplicated across DLLs
 static alia_substrate_field_type const test_object_memory_type_copy
-    = ALIA_FIELD_TYPE(test_object, "test_object memory");
+    = ALIA_FIELD_TYPE(test_object, NULL, "test_object memory");
 
 // field type for raw bytes whose size is given by each use
 static alia_substrate_field_type const bytes_type
@@ -1255,7 +1255,7 @@ check_scope_keys(
         = alia_test_substrate_fixture_system(t->fixture);
     TEST_ASSERT(block != NULL);
     uint32_t const index
-        = find_named_field(system, block, "alia_substrate_key_scope");
+        = find_named_field(system, block, "substrate_key_scope");
     alia_substrate_child_info children[8];
     uint32_t const listed
         = alia_substrate_list_children(system, block, index, 0, children, 8);
@@ -1496,7 +1496,7 @@ keep_all_space(substrate_fixture* t)
     alia_substrate_get_field_info(
         system,
         root,
-        find_named_field(system, root, "alia_instance_id"),
+        find_named_field(system, root, "instance_id"),
         &field);
     return field.id;
 }
@@ -1534,7 +1534,7 @@ test_keyed_scope_keeps_all(void)
         alia_substrate_get_field_info(
             system,
             root,
-            find_named_field(system, root, "alia_substrate_key_scope"),
+            find_named_field(system, root, "substrate_key_scope"),
             &field);
         TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE);
         TEST_CHECK(alia_instance_id_equal(field.space, keep_all_space(&t)));
@@ -2793,7 +2793,7 @@ test_substrate_walk(void)
 
     // The field that only holds an instance ID
     uint32_t const id_index
-        = find_named_field(system, root, "alia_instance_id");
+        = find_named_field(system, root, "instance_id");
     alia_substrate_get_field_info(system, root, id_index, &field);
     TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_INSTANCE_ID);
     TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_IDENTITY);
@@ -2803,7 +2803,7 @@ test_substrate_walk(void)
 
     // The anchor and its child
     uint32_t const anchor_index
-        = find_named_field(system, root, "alia_substrate_anchor");
+        = find_named_field(system, root, "substrate_anchor");
     alia_substrate_get_field_info(system, root, anchor_index, &field);
     TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_ANCHOR);
     TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_STRUCTURE);
@@ -2829,7 +2829,7 @@ test_substrate_walk(void)
     // The key scope lists the keys of the last pass in order, and then the
     // key that it keeps.
     uint32_t const scope_index
-        = find_named_field(system, root, "alia_substrate_key_scope");
+        = find_named_field(system, root, "substrate_key_scope");
     alia_substrate_get_field_info(system, root, scope_index, &field);
     TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE);
     TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_STRUCTURE);
@@ -3974,6 +3974,9 @@ typedef enum component_pass
 
 static alia_substrate_block_type_slot component_slot = {0};
 
+// module of the components in these tests
+static alia_module const lib_module = {.name = "lib"};
+
 static void
 run_component_pass(substrate_fixture* t, void const* data)
 {
@@ -3985,9 +3988,11 @@ run_component_pass(substrate_fixture* t, void const* data)
         &component_slot,
         NO_SITE);
     if (pass == COMPONENT_RENAMED)
-        alia_substrate_begin_component(kernel, "lib", ALIA_SITE("gadget"));
+        alia_substrate_begin_component(
+            kernel, &lib_module, ALIA_SITE("gadget"));
     else if (pass != COMPONENT_SKIPPED)
-        alia_substrate_begin_component(kernel, "lib", ALIA_SITE("widget"));
+        alia_substrate_begin_component(
+            kernel, &lib_module, ALIA_SITE("widget"));
     if (pass == COMPONENT_ENDED_EARLY)
         alia_substrate_end_component(kernel);
     (void) alia_substrate_use_id(kernel, NO_SITE);
@@ -4033,7 +4038,7 @@ test_substrate_components(void)
     alia_substrate_get_marker_info(system, root, 0, &marker);
     TEST_CHECK(marker.kind == ALIA_SUBSTRATE_MARKER_COMPONENT_BEGIN);
     TEST_CHECK(marker.field_index == 0u);
-    TEST_CHECK(marker.module && strcmp(marker.module, "lib") == 0);
+    TEST_CHECK(marker.module == &lib_module);
     TEST_CHECK(marker.site.label && strcmp(marker.site.label, "widget") == 0);
     alia_substrate_get_marker_info(system, root, 1, &marker);
     TEST_CHECK(marker.kind == ALIA_SUBSTRATE_MARKER_COMPONENT_END);

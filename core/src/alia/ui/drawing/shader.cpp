@@ -88,7 +88,8 @@ alia_do_shader(
     alia_vec2f min_size)
 {
     static constexpr alia_substrate_field_type shader_component_data_field
-        = ALIA_FIELD_TYPE(shader_component_data, "shader_component_data");
+        = ALIA_FIELD_TYPE(
+            shader_component_data, &alia_core_module, "shader_component_data");
     alia_substrate_use_result result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx),
         &shader_component_data_field,

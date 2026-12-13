@@ -192,7 +192,8 @@ alia_node_expander(
     alia_node_expander_resolved_style const* style)
 {
     static constexpr alia_substrate_field_type node_expander_data_field
-        = ALIA_FIELD_TYPE(node_expander_data, "node_expander_data");
+        = ALIA_FIELD_TYPE(
+            node_expander_data, &alia_core_module, "node_expander_data");
     alia_substrate_use_result result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &node_expander_data_field, ALIA_SITE(nullptr));
     node_expander_data* data = (node_expander_data*) result.ptr;

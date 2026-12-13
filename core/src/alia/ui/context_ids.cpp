@@ -135,6 +135,7 @@ alia_context_id_collapse_begin(alia_ui_context* ctx)
         = {.alignment = alignof(collapse_state),
            .size = sizeof(collapse_state),
            .cleanup = collapse_cleanup,
+           .module = &alia_core_module,
            .name = "collapse_state",
            .describe = nullptr};
     alia_substrate_use_result usage = alia_substrate_use_inline(

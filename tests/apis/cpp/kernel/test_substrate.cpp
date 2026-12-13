@@ -945,6 +945,23 @@ TEST_CASE("C++ field types are named and described")
     CHECK(
         std::string(type_name<named_thing>()).find("struct")
         == std::string::npos);
+    // Alia's own prefixes are left out, including in template arguments.
+    CHECK(
+        std::string(type_name<state_storage<int>>()) == "state_storage<int>");
+    CHECK(
+        std::string(type_name<state_storage<alia_instance_id>>())
+        == "state_storage<instance_id>");
+    // A type belongs to the module of its outermost type, so Alia's templates
+    // are Alia's whatever they hold, and other types are the application's.
+    CHECK(type_module<state_storage<int>>() == &alia_core_module);
+    CHECK(type_module<state_storage<named_thing>>() == &alia_core_module);
+    CHECK(type_module<alia_instance_id>() == &alia_core_module);
+    CHECK(type_module<int>() == nullptr);
+    CHECK(type_module<named_thing>() == nullptr);
+    CHECK(
+        detail::object_field_type<state_storage<int>>.module
+        == &alia_core_module);
+    CHECK(detail::object_field_type<int>.module == nullptr);
 
     // Objects of describable types are described.
     auto const& int_type = detail::object_field_type<int>;

@@ -392,11 +392,14 @@ object_cleanup(
     return false;
 }
 
-alia_substrate_field_type const int_type = ALIA_FIELD_TYPE(int, "int");
-alia_substrate_field_type const float_type = ALIA_FIELD_TYPE(float, "float");
+alia_substrate_field_type const int_type
+    = ALIA_FIELD_TYPE(int, nullptr, "int");
+alia_substrate_field_type const float_type
+    = ALIA_FIELD_TYPE(float, nullptr, "float");
 alia_substrate_field_type const double_type
-    = ALIA_FIELD_TYPE(double, "double");
-alia_substrate_field_type const vec4_type = ALIA_FIELD_TYPE(vec4, "vec4");
+    = ALIA_FIELD_TYPE(double, nullptr, "double");
+alia_substrate_field_type const vec4_type
+    = ALIA_FIELD_TYPE(vec4, nullptr, "vec4");
 alia_substrate_field_type const object_type
     = {.alignment = alignof(object),
        .size = sizeof(object),

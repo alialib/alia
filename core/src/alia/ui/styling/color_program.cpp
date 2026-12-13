@@ -623,7 +623,8 @@ alia_color_program_materialize(
             = {.alignment = alignof(alia_color_program_step),
                .size = ALIA_SUBSTRATE_VARIABLE_SIZE,
                .cleanup = nullptr,
-               .name = "color program",
+               .module = &alia_core_module,
+               .name = "color_program_step",
                .describe = nullptr};
         alia_substrate_use_result const usage
             = alia_substrate_use_sized_inline(

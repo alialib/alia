@@ -1,5 +1,7 @@
 #pragma once
 
+#include <alia/abi/base/introspection.h>
+
 #include <array>
 #include <cstddef>
 #include <string_view>
@@ -45,25 +47,28 @@ is_identifier_char(char c)
 }
 
 // Copy `name` into `out` (if it isn't null), leaving out the keywords that
-// MSVC puts before the names of classes and enums, and return the length of
-// the result.
+// MSVC puts before the names of classes and enums and Alia's own prefixes
+// (`alia::` and `alia_`), and return the length of the result. The prefixes
+// are left out wherever they start a name (e.g., in template arguments),
+// since a name's module says that it's Alia's (see "Modules and names" in
+// `docs/design/inspection.md`).
 constexpr std::size_t
 clean_type_name(std::string_view name, char* out)
 {
-    constexpr std::string_view keywords[]
-        = {"class ", "struct ", "union ", "enum "};
+    constexpr std::string_view omitted[]
+        = {"class ", "struct ", "union ", "enum ", "alia::", "alia_"};
     std::size_t length = 0;
     std::size_t i = 0;
     while (i != name.size())
     {
         bool skipped = false;
-        if (i == 0 || !is_identifier_char(name[i - 1]))
+        if (i == 0 || !(is_identifier_char(name[i - 1]) || name[i - 1] == ':'))
         {
-            for (std::string_view keyword : keywords)
+            for (std::string_view prefix : omitted)
             {
-                if (name.substr(i).starts_with(keyword))
+                if (name.substr(i).starts_with(prefix))
                 {
-                    i += keyword.size();
+                    i += prefix.size();
                     skipped = true;
                     break;
                 }
@@ -77,6 +82,24 @@ clean_type_name(std::string_view name, char* out)
         ++i;
     }
     return length;
+}
+
+// Determine if `name` (as `raw_type_name` gives it) names one of Alia's own
+// types, i.e., if its outermost type has one of Alia's prefixes.
+constexpr bool
+is_alia_type_name(std::string_view name)
+{
+    constexpr std::string_view keywords[]
+        = {"class ", "struct ", "union ", "enum "};
+    for (std::string_view keyword : keywords)
+    {
+        if (name.starts_with(keyword))
+        {
+            name.remove_prefix(keyword.size());
+            break;
+        }
+    }
+    return name.starts_with("alia::") || name.starts_with("alia_");
 }
 
 template<class T>
@@ -93,14 +116,29 @@ struct type_name_storage
 
 } // namespace detail
 
-// Get a readable name for `T` (e.g., "int" or "alia::state_storage<int>"). The
-// name has static storage duration. Its exact spelling depends on the
-// compiler, so it's only meant for people to read.
+// Get a readable name for `T` (e.g., "int" or "state_storage<int>" for
+// `alia::state_storage<int>`), without Alia's own prefixes. The name has
+// static storage duration. Its exact spelling depends on the compiler, so
+// it's only meant for people to read.
 template<class T>
 constexpr char const*
 type_name()
 {
     return detail::type_name_storage<T>::chars.data();
+}
+
+// Get the module that defines `T`, which is the module that defines its
+// outermost type (e.g., Alia's for `alia::state_storage<acme::point>`). For
+// now, that's Alia's module for Alia's own types and null (the
+// application's) for any other type. (See "Modules and names" in
+// `docs/design/inspection.md`.)
+template<class T>
+constexpr alia_module const*
+type_module()
+{
+    return detail::is_alia_type_name(detail::type_name_storage<T>::raw)
+             ? &alia_core_module
+             : nullptr;
 }
 
 } // namespace alia

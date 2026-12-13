@@ -4,6 +4,7 @@ add_library(alia_core STATIC
     src/alia/base/memory.cpp
     src/alia/base/panic.cpp
     src/alia/base/color.cpp
+    src/alia/base/introspection.cpp
     src/alia/base/stack.cpp
     src/alia/kernel/ids.cpp
     src/alia/kernel/block_store.cpp

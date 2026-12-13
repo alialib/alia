@@ -275,35 +275,12 @@ inline constexpr size_t bytes_per_line = 8;
 
 // NAMES
 
-// Remove every occurrence of `prefix` that starts an identifier in `name`.
-inline void
-strip_prefix(std::string& name, std::string_view prefix)
-{
-    size_t at = 0;
-    while ((at = name.find(prefix, at)) != std::string::npos)
-    {
-        bool const starts_identifier
-            = at == 0
-           || !(std::isalnum((unsigned char) name[at - 1])
-                || name[at - 1] == '_' || name[at - 1] == ':');
-        if (starts_identifier)
-            name.erase(at, prefix.size());
-        else
-            at += prefix.size();
-    }
-}
-
-// Get the name of a field type as the view shows it. The library's prefixes
-// are left out, since nearly every type has one.
+// Get the name of a field type as the view shows it. Names are stored as
+// they're shown, without their modules' prefixes.
 inline std::string
 format_type_name(char const* name)
 {
-    if (!name)
-        return "(unnamed)";
-    std::string result = name;
-    strip_prefix(result, "alia::");
-    strip_prefix(result, "alia_");
-    return result;
+    return name ? name : "(unnamed)";
 }
 
 // VALUES
@@ -674,7 +651,7 @@ resolve_block(
                 .field = info.field_count + marker};
             c.kind = node_kind::marked_component;
             c.name = m.site.label ? m.site.label : "(unnamed)";
-            c.module = m.module ? m.module : "";
+            c.module = m.module ? m.module->name : "";
             node& parent = *open.back();
             parent.children.push_back(std::move(c));
             open.push_back(&parent.children.back());

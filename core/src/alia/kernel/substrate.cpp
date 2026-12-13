@@ -19,14 +19,15 @@
 #include <atomic>
 #endif
 
-alia_substrate_field_type const alia_substrate_id_field_type
-    = {.alignment = 1,
-       .size = 0,
-       .cleanup = nullptr,
-       .name = "alia_instance_id",
-       .describe = nullptr,
-       .role = ALIA_SUBSTRATE_ROLE_IDENTITY,
-       .doc = "identifies one part of the UI for as long as its block lives"};
+alia_substrate_field_type const alia_substrate_id_field_type = {
+    .alignment = 1,
+    .size = 0,
+    .cleanup = nullptr,
+    .module = &alia_core_module,
+    .name = "instance_id",
+    .describe = nullptr,
+    .role = ALIA_SUBSTRATE_ROLE_IDENTITY,
+    .doc = "identifies one part of the UI for as long as its block lives"};
 
 namespace {
 
@@ -617,23 +618,25 @@ key_scope_cleanup(
 
 // BUILT-IN FIELD TYPES
 
-alia_substrate_field_type const anchor_field_type
-    = {.alignment = alignof(alia_substrate_anchor),
-       .size = sizeof(alia_substrate_anchor),
-       .cleanup = anchor_cleanup,
-       .name = "alia_substrate_anchor",
-       .describe = nullptr,
-       .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
-       .doc = "holds the block of a conditional or other nested content"};
+alia_substrate_field_type const anchor_field_type = {
+    .alignment = alignof(alia_substrate_anchor),
+    .size = sizeof(alia_substrate_anchor),
+    .cleanup = anchor_cleanup,
+    .module = &alia_core_module,
+    .name = "substrate_anchor",
+    .describe = nullptr,
+    .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
+    .doc = "holds the block of a conditional or other nested content"};
 
-alia_substrate_field_type const key_scope_field_type
-    = {.alignment = alignof(alia_substrate_key_scope_record),
-       .size = sizeof(alia_substrate_key_scope_record),
-       .cleanup = key_scope_cleanup,
-       .name = "alia_substrate_key_scope",
-       .describe = nullptr,
-       .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
-       .doc = "holds the blocks of the keys that it visited most recently"};
+alia_substrate_field_type const key_scope_field_type = {
+    .alignment = alignof(alia_substrate_key_scope_record),
+    .size = sizeof(alia_substrate_key_scope_record),
+    .cleanup = key_scope_cleanup,
+    .module = &alia_core_module,
+    .name = "substrate_key_scope",
+    .describe = nullptr,
+    .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
+    .doc = "holds the blocks of the keys that it visited most recently"};
 
 // the first instance ID handed out to blocks that are being discovered - The
 // instance ID pool counts up from 1, so it never reaches this range.
@@ -995,6 +998,7 @@ same_field_type(
     return a == b
         || (a->alignment == b->alignment && a->size == b->size
             && a->cleanup == b->cleanup && a->describe == b->describe
+            && alia_module_equal(a->module, b->module)
             && same_string(a->name, b->name));
 }
 
@@ -1137,7 +1141,7 @@ bool
 same_marker(alia_substrate_marker const& a, alia_substrate_marker const& b)
 {
     return a.begin == b.begin && a.field_index == b.field_index
-        && same_site(a.site, b.site) && same_string(a.module, b.module);
+        && same_site(a.site, b.site) && alia_module_equal(a.module, b.module);
 }
 
 // Format a description of `marker` into `buffer` (at most `capacity` bytes,
@@ -1161,7 +1165,7 @@ format_marker(
         buffer,
         capacity,
         "the beginning of component %s%s%s at %s before field %u",
-        marker.module ? marker.module : "",
+        marker.module ? marker.module->name : "",
         marker.module ? "/" : "",
         marker.site.label ? marker.site.label : "(unnamed)",
         site,
@@ -1212,7 +1216,7 @@ use_marker(
     alia_substrate_traversal& traversal,
     bool begin,
     alia_substrate_site const& site,
-    char const* module)
+    alia_module const* module)
 {
     alia_substrate_block_traversal_state& block = traversal.block;
     alia_substrate_marker const marker{
@@ -2145,7 +2149,8 @@ alia_substrate_field_type const alia_substrate_conditional_field_type = {
     .alignment = alignof(alia_substrate_anchor),
     .size = sizeof(alia_substrate_anchor),
     .cleanup = conditional_cleanup,
-    .name = "alia_substrate_conditional",
+    .module = &alia_core_module,
+    .name = "substrate_conditional",
     .describe = nullptr,
     .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
     .doc
@@ -2156,7 +2161,8 @@ alia_substrate_field_type const alia_substrate_switch_field_type = {
     .alignment = alignof(alia_substrate_switch_record),
     .size = sizeof(alia_substrate_switch_record),
     .cleanup = switch_cleanup,
-    .name = "alia_substrate_switch",
+    .module = &alia_core_module,
+    .name = "substrate_switch",
     .describe = nullptr,
     .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
     .doc
@@ -2379,7 +2385,9 @@ alia_substrate_use_id(alia_kernel_context* ctx, alia_substrate_site site)
 
 void
 alia_substrate_begin_component(
-    alia_kernel_context* ctx, char const* module, alia_substrate_site site)
+    alia_kernel_context* ctx,
+    alia_module const* module,
+    alia_substrate_site site)
 {
 #if ALIA_DEVELOPMENT
     auto& traversal = *alia_ctx_substrate(ctx);

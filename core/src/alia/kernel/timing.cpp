@@ -88,7 +88,7 @@ alia_timer_use(alia_kernel_context* ctx)
     ALIA_ASSERT(alia_ctx_substrate(ctx));
 
     static constexpr alia_substrate_field_type alia_timer_state_field
-        = ALIA_FIELD_TYPE(alia_timer_state, "alia_timer_state");
+        = ALIA_FIELD_TYPE(alia_timer_state, &alia_core_module, "timer_state");
     alia_substrate_use_result result = alia_substrate_use_inline(
         ctx, &alia_timer_state_field, ALIA_SITE(nullptr));
     ALIA_ASSERT(result.ptr);

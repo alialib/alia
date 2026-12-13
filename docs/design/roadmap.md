@@ -1367,22 +1367,25 @@ The design is described in [animation.md](animation.md).
 
 The inspector is described in [inspection.md](inspection.md).
 
-- Replace the module strings of components, and the hard-coded `alia_`
-  prefix that tools leave out of field type names, with static module
-  descriptors (e.g., `{name, prefix}`). Components and field types would
-  point to one, null would mean the application, and third-party libraries
-  would declare their own. A descriptor would be identified by its address,
-  with a fallback that compares names (as for field types duplicated across
-  DLLs). Blocks and uses would get their module from the component that
-  they're in, so sites wouldn't grow. The two answer different questions,
-  though: a component's module says whose code is running, while a field
-  type's says where the type was defined (e.g., `use_state<int>` in
-  application code uses a field type that Alia defines). A "just my code"
-  filter wants the first. So this waits until a tool needs it. Open
-  questions are what a descriptor holds, whether names drop their prefixes
-  once modules carry them, whether block types carry a module, and how the
-  C++ API declares one. (See "A component has a module and a name" in
-  [inspection.md](inspection.md).) [cleanup] {discuss}
+- Finish modules (see "Modules and names" in
+  [inspection.md](inspection.md)). `alia_module` exists, and component
+  markers and field types have modules. [cleanup]
+  - Move the value sink and its types to `alia/abi/base/introspection.h`,
+    settling their names (see "The introspection header" under "Open
+    questions" there). {discuss}
+  - Give stack entry types, text engines and style descriptors modules, and
+    switch the stack entry types' describe hook to the value sink. Do this
+    along with the first library other than Alia that defines any of them.
+  - Give custom ID types a module, a name and a describe hook, and use them
+    in `alia_id_format` and the substrate view. Do this along with the first
+    custom ID type outside the tests (e.g., the port of
+    `simple_id_by_reference` under "Kernel").
+  - Add `ALIA_DECLARE_MODULE` and `ALIA_DEFINE_MODULE` to the C++ API, with
+    the `component` guard and a way for `type_module` to find a library's
+    types (see "Module lookup in C++" under "Open questions" there). Do this
+    along with the first C++ library other than Alia. {discuss}
+  - Show field types' modules in tools (e.g., on hover or in a detail line),
+    once a view has a place for them.
 - Finish the pass log overlay (see "The pass log" in
   [inspection.md](inspection.md)). [cleanup]
   - Settle the overlay's toggle key on the web, where browsers may claim
@@ -1561,6 +1564,17 @@ The inspector is described in [inspection.md](inspection.md).
   - Test with `ALIA_THREADSAFE` (see the item under "Kernel" about whether to
     keep it).
 - Flesh out the benchmarks and keep them separate from the tests. [cleanup]
+- Add a keyed table benchmark modeled on js-framework-benchmark: a table of
+  1,000 keyed rows built from the widget library, with its operations
+  (create, replace all, append, update every tenth row, select, swap two
+  rows, remove one, clear). Time each operation's refresh and layout but not
+  painting, so that it compares with the part of a web framework's time that
+  is its own work, not the browser's (DOM creation, styling and layout).
+  That part can be estimated as a framework's time minus vanilla JS's in
+  that benchmark's published results. Report allocations per operation too,
+  and run it natively and on the web. The substrate benchmarks' key scope
+  cases have a single int per block, so they can't say what a realistic row
+  costs. The table could also be a blog post or a demo. [probe]
 - Track benchmark results over time in CI. Hosted runners are too noisy for
   wall time, so the options are instruction counts under Cachegrind (which
   are deterministic on any runner), a service with dedicated machines (e.g.,

@@ -387,6 +387,7 @@ alia_text(
         .alignment = alignof(text_block_handle),
         .size = sizeof(text_block_handle),
         .cleanup = text_block_handle_cleanup,
+        .module = &alia_core_module,
         .name = "text_block_handle",
         .describe = describe_text_block_handle,
         .role = ALIA_SUBSTRATE_ROLE_CACHE,

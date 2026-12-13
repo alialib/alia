@@ -339,6 +339,7 @@ alia_palette_push(
         = {.alignment = alignof(palette_scope_record),
            .size = sizeof(palette_scope_record),
            .cleanup = palette_scope_record_cleanup,
+           .module = &alia_core_module,
            .name = "palette_scope_record",
            .describe = nullptr};
     alia_substrate_use_result const r = alia_substrate_use_inline(
@@ -378,6 +379,7 @@ alia_palette_push_elevated(alia_ui_context* ctx, float delta_l)
         = {.alignment = alignof(elevated_palette),
            .size = sizeof(elevated_palette),
            .cleanup = elevated_palette_cleanup,
+           .module = &alia_core_module,
            .name = "elevated_palette",
            .describe = nullptr};
     alia_substrate_use_result const r = alia_substrate_use_inline(

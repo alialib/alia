@@ -475,7 +475,8 @@ alia_scroll_state*
 alia_use_scroll_state(alia_ui_context* ctx)
 {
     static constexpr alia_substrate_field_type alia_scroll_state_field
-        = ALIA_FIELD_TYPE(alia_scroll_state, "alia_scroll_state");
+        = ALIA_FIELD_TYPE(
+            alia_scroll_state, &alia_core_module, "scroll_state");
     alia_substrate_use_result const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &alia_scroll_state_field, ALIA_SITE(nullptr));
     auto* state = static_cast<alia_scroll_state*>(result.ptr);
@@ -516,7 +517,8 @@ alia_scroll_region_begin(
     auto& scope = stack_push<scroll_region_scope>(alia_ctx_kernel(ctx));
 
     static constexpr alia_substrate_field_type scroll_region_data_field
-        = ALIA_FIELD_TYPE(scroll_region_data, "scroll_region_data");
+        = ALIA_FIELD_TYPE(
+            scroll_region_data, &alia_core_module, "scroll_region_data");
     alia_substrate_use_result const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &scroll_region_data_field, ALIA_SITE(nullptr));
     auto* data = static_cast<scroll_region_data*>(result.ptr);
@@ -724,7 +726,7 @@ alia_scrollbar_do(
     ALIA_ASSERT(state && config && out && axis < 2);
 
     static constexpr alia_substrate_field_type scrollbar_data_field
-        = ALIA_FIELD_TYPE(scrollbar_data, "scrollbar_data");
+        = ALIA_FIELD_TYPE(scrollbar_data, &alia_core_module, "scrollbar_data");
     alia_substrate_use_result const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &scrollbar_data_field, ALIA_SITE(nullptr));
     auto* data = static_cast<scrollbar_data*>(result.ptr);

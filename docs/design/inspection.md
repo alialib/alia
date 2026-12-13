@@ -4,7 +4,9 @@ Status: partially implemented. The pass log (see "The pass log" below) and its
 overlay exist, and so do the walk of the substrate (see "Walking the
 substrate") and the component markers and typed values that the blog's view
 presents (see "Presenting the substrate"). Of what's under
-"Proposals", only sites as values exist (see "Sites"). The rest is unbuilt.
+"Proposals", sites as values exist (see "Sites"), and so do module
+descriptors for components and field type names without prefixes (see
+"Modules and names"). The rest is unbuilt.
 
 This covers how Alia plans to let developers see what a running UI consists of,
 what each part of it costs, and what changed in response to an event. Terms are
@@ -268,10 +270,12 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   blocks nest inside it. A component that's called in a loop has to begin
   inside the loop's keyed block, and the marker check already catches one
   that doesn't.
-- **A component has a module and a name.** The core marks its own components
-  with the module "alia" (`ALIA_BEGIN_CORE_COMPONENT`). Application code is
-  unmarked for now. Tools show a component's module and name with a spaced
-  slash (e.g., `alia / button` or `alia / format`).
+- **A component has a module and a name.** The module is a descriptor
+  (`alia_module`, see "Modules and names" under "Proposals"), and the core
+  marks its own components with `alia_core_module`
+  (`ALIA_BEGIN_CORE_COMPONENT`). Application code is unmarked for now, and a
+  null module means the application. Tools show a component's module and
+  name with a spaced slash (e.g., `alia / button` or `alia / format`).
 - **A site's label names what's at the site**: a field's variable (e.g.,
   `ALIA_STATE(ctx, clicks, 0)`), a block's construct (e.g., `if (x)`) or a
   component's name.
@@ -297,11 +301,14 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   identity or structure. Tools tint and group fields by it. A field type
   can also carry a `doc` string that says what its fields are for, for tools
   to show on hover.
-- **Field type names are the names in the code** (e.g., `alia_text_buffer` or
-  `state_storage<int>`), and tools leave out the `alia_` and `alia::`
-  prefixes. A C++ field type can take its name from a tag type when the
-  stored type is an unreadable template (e.g., `text_cache<int>` names the
-  storage behind `format`).
+- **Field type names are the names in the code without their modules'
+  prefixes** (e.g., `text_buffer` for `alia_text_buffer`, or
+  `state_storage<int>`), and tools show them as they are. The C++ API's
+  `type_name` leaves out `alia::` and `alia_` wherever they start a name. A
+  C++ field type can take its name from a tag type when the stored type is
+  an unreadable template (e.g., `text_cache<int>` names the storage behind
+  `format`). A field type also has a module, the module that defines its
+  outermost type (see "Modules and names" under "Proposals").
 - **Describe functions report typed values to a sink**
   (`alia_substrate_value_sink`): the field's own value first (with no name),
   then any named details (e.g., a text buffer's `revision`). A detail's
@@ -667,6 +674,148 @@ passes.
   discovery records it in the block type (see "Fields and sites" in
   [substrate.md](substrate.md)). This part exists.
 
+### Modules and names
+
+This replaces the module strings of components and the `alia_` prefix that
+tools stripped from field type names (see "Presenting the substrate"). Part
+of it exists: `alia_module` and `alia_core_module` (in
+`alia/abi/base/introspection.h`), component markers that take a module, and
+field types with modules and names without prefixes (with the stripping
+moved from the tools into the C++ API's `type_name`). The other named
+things, the describe hook for custom ID types, the move of the value sink
+and the C++ declarations wait until something needs them (see "Tooling" in
+[roadmap.md](roadmap.md)). The blog's view doesn't show field types'
+modules yet, since it has no hover or detail line for a row's type.
+
+- **A module is a static descriptor, identified by its address.** It says
+  whose code something is: Alia's, a library's or the application's.
+
+  ```c
+  typedef struct alia_module
+  {
+      // short name that tools show (e.g., "alia" or "acme")
+      char const* name;
+  } alia_module;
+  ```
+
+  The core exports `alia_core_module`, and a library defines one of its own
+  in a single translation unit. A null module means the application, so code
+  that declares nothing is the application's. An application can still
+  declare a module of its own (e.g., when it's split into several
+  libraries), and tools then treat it like a library's.
+  - A module's name should be short, like its library's prefix or top-level
+    namespace (e.g., `acme`, not `acme_charts`), since tools show it on every
+    component row (`acme / bar_chart`). It doesn't have to be unique, since
+    a module's address keeps it distinct (except across DLLs, where names
+    are the fallback).
+  - It's a struct rather than a string so that two modules with the same
+    name are still distinct (comparing names is only the fallback across
+    DLLs, as for field types), so that it can grow (e.g., a version, a
+    documentation URL or a tint for tools) without changing what points to
+    it, and so that null can mean the application.
+  - "Module" is the usual word for a named piece of code with an owner, and
+    it covers the application. A C++20 module is the same idea at the level
+    of compilation, and a library shipped as one would naturally declare an
+    Alia module of the same name. (A WebAssembly module is a compiled binary,
+    and the whole web build is one, but nothing in Alia's API names them.)
+  - *Rejected:* "library" (the application isn't one), "package" (often
+    several libraries, so coarser than wanted) and "origin" (it only fits
+    one of the two questions below).
+- **Everything that code declares statically and tools name has a module
+  beside its name** (a `module` member next to its `name`, as in
+  `alia_substrate_field_type`). That covers field types, component markers
+  (whose name stays the site's label, so the marker takes only the module),
+  custom ID types, stack entry types, text engines and style descriptors.
+  Libraries can define all of them, so their names can collide. Block types
+  and sites don't get one. Block types are anonymous and shown through
+  their components, and a site is a place in code that belongs to whichever
+  component is running.
+  - *Rejected:* an `alia_qualified_name` struct holding both, embedded in
+    each declaration. Every designated initializer would need nested braces
+    (e.g., `.name = {.name = "int"}` in the blog's C example, which now
+    leaves the module out), and readers would write `type->name.name`.
+- **A type's module is the module of its outermost type.** A template
+  defines the type, whatever it holds, so `state_storage<acme::point>` is
+  Alia's. That also means a type whose template arguments come from several
+  modules has one answer. The C++ API's `type_module` applies this with
+  Alia's prefixes for now (Alia's module if the outermost type has one, and
+  null otherwise), which is right as long as Alia and the application are
+  the only modules.
+- **Names are stored without prefixes, and tools never strip anything.** The
+  field type of `alia_text_buffer` is named `text_buffer`, in
+  `alia_core_module`. A language layer that derives names (e.g., the C++
+  API's names from tag types) removes Alia's prefixes itself, since it knows
+  what they are. The C++ API's `type_name` leaves out `alia::` and also
+  `alia_`, since C++ field types can hold Alia's C types.
+  - *Rejected:* a prefix in the descriptor for tools to strip. C and C++
+    have different prefixes, and a tool would have to guess inside template
+    arguments (e.g., `std::vector<alia::foo>`).
+- **A module answers two questions, depending on what it's attached to.**
+  - **Whose code is running** is the module of the nearest enclosing
+    component. The resolver works it out for every block and field, so
+    nothing stores it. A "just my code" filter and collapsing a library's
+    internals use this.
+  - **Who defined a type** is the type's own module, and
+    tools show it as documentation. `use_state<int>` in application code
+    runs as the application's code, but its field type is Alia's.
+- **Tools show short names and add the module where it informs.** A
+  component's row shows `module / name` when its module isn't null (as it
+  does now). Type names (fields, IDs and stack entries) show just the name,
+  with the module in the detail line or on hover, except where the module is
+  part of a value (e.g., a custom key shows as `acme / series(4)`).
+- **Custom ID types get a name and a describe hook.** The vtable gains a
+  module, a name and an optional `describe` that reports the ID's
+  value to a value sink, as field types' describe functions do. Without the
+  hook, tools show the name and the bytes. `alia_id_format` uses both. They
+  go in together, now that the vtable has just changed, rather than as two
+  later changes to it.
+- **The introspection types move to base.** The module and the value sink
+  (now `alia_substrate_value_sink`) go in a header of their own in
+  `alia/abi/base/`, since IDs (kernel) and stack entry types (base) use them
+  as well as the substrate. The value types lose the
+  `substrate_` part of their names. The stack entry types' describe hook,
+  which writes to an untyped `out` today, reports to the sink too.
+- **C++ code declares a module once per namespace, and its components and
+  types pick it up by name lookup.** A library writes
+
+  ```cpp
+  // acme/module.hpp
+  namespace acme {
+  ALIA_DECLARE_MODULE(acme);
+  }
+
+  // acme/module.cpp
+  namespace acme {
+  ALIA_DEFINE_MODULE(acme, "acme");
+  }
+  ```
+
+  and the declaration adds two things to the namespace:
+  - **a `component` guard bound to the module**, so that the library's code
+    writes `component c(ctx, "bar_chart");`. Unqualified lookup of a type
+    name finds the innermost namespace's `component` first, and type names
+    aren't subject to argument-dependent lookup, so the `alia::` overloads
+    that `ctx` would otherwise bring in don't compete. Application code uses
+    `alia::component`, whose module is null. Alia's own code keeps a
+    separate spelling bound to `alia_core_module` (as
+    `begin_core_component` is now), since `alia::component` has to be the
+    application's.
+  - **a way for `type_module` to find the module of a type in the
+    namespace**, so that a library's types (and tag types) come out as the
+    library's. It has to look only at the outermost type. An
+    `alia_module_of` overload found by argument-dependent lookup would also
+    search the namespaces of template arguments, which is ambiguous when
+    they come from two modules (see "Module lookup in C++" under "Open
+    questions").
+  - *Rejected:* a default argument that names the module (e.g., `alia_module
+    const* module = alia_this_module`). Default arguments are looked up where
+    the function is declared, not where it's called, so it would always be
+    Alia's.
+  - *Rejected:* a macro at every component (e.g., `ALIA_COMPONENT(ctx,
+    "bar_chart")`), which could look the module up where it expands. The C++
+    API gets sites from `std::source_location` and otherwise avoids macros
+    outside control flow.
+
 ### ABI calls
 
 The inspector should show the C ABI calls that component code makes. This
@@ -771,6 +920,17 @@ Notes on how it would work:
   precompiled block types both work from the file, line and column. What
   remains is templates, where one location is many sites (see "Open
   questions" in [substrate.md](substrate.md)).
+- **Module lookup in C++** - A type's module is its outermost type's (see
+  "Modules and names"), but how does `type_module` find it for a library's
+  types? Argument-dependent lookup also searches template arguments'
+  namespaces (e.g., `std::pair<acme::a, other::b>` would find both). One
+  option is for `ALIA_DECLARE_MODULE` to record the namespace's name, so
+  that the module is matched by the prefix of the outermost type's name, as
+  Alia's own types are now.
+- **The introspection header** - The module descriptor is in
+  `alia/abi/base/introspection.h`. What do the value types become there
+  without `substrate_` (e.g., `alia_value` and `alia_value_sink`, which may
+  be too general for the base layer)?
 - **Granularity** - Which constructs other than component calls and control
   flow deserve nodes (e.g., containers, layout wrappers, signal adaptors)?
 - **Inspecting the inspector** - The tooling is built with the core widgets, so
