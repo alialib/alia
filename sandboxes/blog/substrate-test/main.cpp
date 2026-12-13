@@ -34,9 +34,7 @@ nested_counter(ui_context ctx)
             {
                 text(ctx, "That's a lot.");
             }
-            ALIA_END
         }
-        ALIA_END
         text(ctx, "(the end)");
     });
 }
@@ -94,7 +92,6 @@ hideable_list(ui_context ctx)
                     counted_item(ctx, scope, i);
             });
         }
-        ALIA_END
     });
 }
 

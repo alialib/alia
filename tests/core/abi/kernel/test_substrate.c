@@ -4411,7 +4411,7 @@ typedef struct switch_fixture
     alia_substrate_block_type_slot root_slot;
     alia_substrate_block_type_slot case_slots[3];
     alia_substrate_retention_policy policy;
-    // state of the case that the most recent pass began, or null
+    // state of the case that the most recent pass visited, or null
     int* state;
 } switch_fixture;
 
@@ -4426,9 +4426,10 @@ switch_fixture_init(switch_fixture* s, alia_substrate_retention_policy policy)
     s->policy = policy;
 }
 
-// Begin a pass over the root block and its switch. The switch begins case
+// Begin a pass over the root block and its switch. The switch visits case
 // `index` (which uses the slot of case `slot_index`), or none if `index` is
-// negative.
+// negative. (The switch uses the inline functions, which call the exported
+// ones whenever they can't handle a call themselves, so this covers both.)
 static void
 traverse_switch(switch_fixture* s, int index, int slot_index)
 {
@@ -4438,23 +4439,22 @@ traverse_switch(switch_fixture* s, int index, int slot_index)
         alia_test_substrate_fixture_root_anchor(s->t.fixture),
         &s->root_slot,
         NO_SITE);
-    alia_substrate_switch* sw
-        = alia_substrate_begin_switch(ctx, s->policy, NO_SITE);
+    alia_substrate_switch sw;
+    alia_substrate_begin_switch_inline(ctx, &sw, s->policy, NO_SITE);
     s->state = NULL;
     if (index >= 0)
     {
-        alia_substrate_begin_case(
-            ctx, sw, (uint32_t) index, &s->case_slots[slot_index], NO_SITE);
+        alia_substrate_visit_case(
+            ctx, &sw, (uint32_t) index, &s->case_slots[slot_index], NO_SITE);
         s->state = (int*) alia_substrate_use(ctx, &plain_state_type, NO_SITE)
                        .ptr;
         alia_substrate_use(ctx, &case_counter_type, NO_SITE);
-        alia_substrate_end_case(ctx);
     }
-    alia_substrate_end_switch(ctx, sw);
+    alia_substrate_end_switch_inline(ctx, &sw);
     alia_substrate_end_block(ctx);
 }
 
-// Run a refresh pass in which the switch begins case `index` (or none if
+// Run a refresh pass in which the switch visits case `index` (or none if
 // it's negative), and finish its traversal.
 static void
 run_switch_pass(switch_fixture* s, int index)
@@ -4633,7 +4633,7 @@ test_switch_deactivation(void)
     TEST_CHECK(info.modified);
 
     // An inactive current case is kept like an active one when a refresh
-    // takes another case.
+    // visits another case.
     run_switch_pass(&s, 2);
     TEST_CHECK(list_cases(&s, children) == 3);
     run_switch_pass(&s, 1);
@@ -4705,18 +4705,18 @@ test_switch_misuse_panics(void)
     switch_pass const no_case = {&s, -1, -1};
     switch_pass const case2_at_case0 = {&s, 2, 0};
 
-    // A refresh takes case 0, and an input pass that follows it is fine.
+    // A refresh visits case 0, and an input pass that follows it is fine.
     TEST_CHECK(!panics(&s.t, run_switch_pass_for_panics, &case0));
     s.t.ctx.kernel.events = &input_traversal;
     s.t.ctx.kernel.refresh = false;
     TEST_CHECK(!panics(&s.t, run_switch_pass_for_panics, &case0));
 
-    // But an input pass can't take another case or none.
+    // But an input pass can't visit another case or none.
     TEST_CHECK(panics(&s.t, run_switch_pass_for_panics, &case1));
     TEST_CHECK(strstr(panic_message, "different case outside") != NULL);
     TEST_MSG("message: %s", panic_message);
     TEST_CHECK(panics(&s.t, run_switch_pass_for_panics, &no_case));
-    TEST_CHECK(strstr(panic_message, "didn't begin the case") != NULL);
+    TEST_CHECK(strstr(panic_message, "didn't visit the case") != NULL);
     TEST_MSG("message: %s", panic_message);
 
     // Two indices can't share a site.

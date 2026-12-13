@@ -206,21 +206,6 @@ struct alia_substrate_key_scope
     bool under_discovery;
 };
 
-// `alia_substrate_switch` is one traversal of a switch. It's on the
-// context's stack from `alia_substrate_begin_switch` to
-// `alia_substrate_end_switch`.
-struct alia_substrate_switch
-{
-    // the switch's record, which holds its current case - Its address
-    // identifies the switch as an owner in the block store.
-    alia_substrate_anchor* anchor;
-    // the switch's instance ID, which is the key space of its cases
-    alia_instance_id id;
-    alia_substrate_retention_policy policy;
-    // whether the traversal has begun a case
-    bool case_begun;
-};
-
 // `alia_substrate_deactivation_log` records the ID ranges of the blocks that
 // have been deactivated. (See the deactivation log in
 // `alia/abi/kernel/substrate.h`.)

@@ -515,9 +515,7 @@ do_tooltip_overlay(ui_context& ctx)
             panel p(ctx, text("tooltip"), width(30, EM));
             do_flow_text(ctx, in_ptr(&smoothed_state.message));
         }
-        alia_end
     }
-    alia_end
 }
 
 static bool

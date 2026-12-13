@@ -403,7 +403,6 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                                                : tertiary_col,
                                 6.f);
                         }
-                        ALIA_END
                     });
                     alia_substrate_end_block(alia_ctx_kernel(raw_ctx));
                 }

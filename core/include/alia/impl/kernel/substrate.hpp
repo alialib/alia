@@ -72,168 +72,171 @@ condition_is_strictly_false(T&& x)
 
 // MSVC likes to warn about shadowed local variables and function parameters,
 // but there's really no way to implement these macros without potentially
-// shadowing things, so we need to disable those warning within the macros.
-// Similarly for Clang warning about unused variables.
+// shadowing things (e.g., the `if_chain` of a nested `ALIA_IF`), so we need
+// to disable those warnings within the macros. The same goes for the
+// constant condition that `ALIA_IF` uses, and for Clang's warnings about
+// unused variables.
 #if defined(__clang__)
 #define ALIA_DISABLE_MACRO_WARNINGS                                           \
     _Pragma("clang diagnostic push")                                          \
         _Pragma("clang diagnostic ignored \"-Wunknown-warning-option\"")      \
-            _Pragma("clang diagnostic ignored \"-Wunused-but-set-variable\"")
+            _Pragma("clang diagnostic ignored \"-Wunused-but-set-variable\"") \
+                _Pragma("clang diagnostic ignored \"-Wshadow\"")
 #define ALIA_REENABLE_MACRO_WARNINGS _Pragma("clang diagnostic pop")
 #elif defined(_MSC_VER)
 #define ALIA_DISABLE_MACRO_WARNINGS                                           \
     __pragma(warning(push)) __pragma(warning(disable : 4456))                 \
-        __pragma(warning(disable : 4457))
+        __pragma(warning(disable : 4457)) __pragma(warning(disable : 4127))
 #define ALIA_REENABLE_MACRO_WARNINGS __pragma(warning(pop))
 #else
 #define ALIA_DISABLE_MACRO_WARNINGS
 #define ALIA_REENABLE_MACRO_WARNINGS
 #endif
 
-// `if_block` owns/manages the substrate anchor for a single conditional
-// branch.
-struct if_block
+// `if_chain` is the switch of an `ALIA_IF` chain. It numbers the chain's
+// branches as they're reached, decides which one is taken and visits its
+// case. The chain declares it in the init statement of an `if` that encloses
+// all of its branches, so it ends the switch (and with it, the taken branch's
+// case) when the chain ends.
+class if_chain
 {
-    alia_ui_context* ctx = nullptr;
-    // substrate anchor for this branch
-    alia_substrate_anchor* anchor = nullptr;
-
-    if_block(
-        ui_context ctx_arg, bool condition, alia_substrate_site const& site)
-        : ctx(ctx_arg),
-          anchor(alia_substrate_use_anchor(alia_ctx_kernel(ctx_arg), site))
+ public:
+    if_chain(ui_context ctx, alia_substrate_site const& site)
+        : ctx_(alia_ctx_kernel(ctx))
     {
-        // Only refresh passes decide which branches are active. Other passes
-        // follow what the last refresh decided.
-        if (!condition && alia_is_refresh_pass(alia_ctx_kernel(ctx_arg)))
-        {
-            alia_substrate_deactivate_anchor(
-                alia_ctx_substrate_system(alia_ctx_kernel(ctx_arg)), anchor);
-        }
+        alia_substrate_begin_switch_inline(
+            ctx_, &switch_, ALIA_SUBSTRATE_KEEP_ALL, site);
     }
 
-    if_block(if_block const&) = delete;
-    if_block&
-    operator=(if_block const&) = delete;
-};
+    ~if_chain()
+    {
+        alia_substrate_end_switch_inline(ctx_, &switch_);
+    }
 
-struct scoped_conditional_block
-{
-    alia_ui_context* ctx_ = nullptr;
+    if_chain(if_chain const&) = delete;
+    if_chain&
+    operator=(if_chain const&) = delete;
 
-    scoped_conditional_block(
-        ui_context ctx,
-        alia_substrate_anchor* anchor,
+    // Reach the next branch, whose condition is `condition`, and take it if
+    // `condition` is strictly true and every condition before it was
+    // strictly false. (A condition that's neither, such as a signal without
+    // a value, means that no branch is taken.) Return whether it was taken.
+    template<class Condition>
+    bool
+    branch(
+        Condition const& condition,
         alia_substrate_block_type_slot* slot,
         alia_substrate_site const& site)
-        : ctx_(ctx)
     {
-        alia_substrate_begin_block(alia_ctx_kernel(ctx_), anchor, slot, site);
+        uint32_t const index = next_index_++;
+        if (blocked_)
+            return false;
+        // These calls are unqualified so that argument-dependent lookup finds
+        // the overloads for signals, wherever they're declared.
+        if (condition_is_strictly_true(condition))
+        {
+            alia_substrate_visit_case(ctx_, &switch_, index, slot, site);
+            return true;
+        }
+        if (!condition_is_strictly_false(condition))
+            blocked_ = true;
+        return false;
     }
 
-    ~scoped_conditional_block()
+    // Reach the chain's final `else` branch, and take it if every condition
+    // before it was strictly false. Return whether it was taken.
+    bool
+    branch_else(
+        alia_substrate_block_type_slot* slot, alia_substrate_site const& site)
     {
-        alia_substrate_end_block(alia_ctx_kernel(ctx_));
+        uint32_t const index = next_index_++;
+        if (blocked_)
+            return false;
+        alia_substrate_visit_case(ctx_, &switch_, index, slot, site);
+        return true;
     }
 
-    scoped_conditional_block(scoped_conditional_block const&) = delete;
-    scoped_conditional_block&
-    operator=(scoped_conditional_block const&) = delete;
+ private:
+    alia_kernel_context* ctx_;
+    alia_substrate_switch switch_;
+    // index of the next branch that's reached
+    uint32_t next_index_ = 0;
+    // whether a condition was neither true nor false
+    bool blocked_ = false;
 };
 
-// The following are macros used to annotate control flow.
-// They are used like their C equivalents, but require an `alia_end` after the
-// end of their scope.
+// The following macros make if/else chains whose branches are cases of a
+// switch (see "Switches" in `docs/design/substrate.md`). They're used like
+// their C++ equivalents, and they need no macro to end them:
 //
-// Note that all come in two forms. One form ends in an underscore and takes
-// the context as its first argument. The other form has no trailing underscore
-// and assumes that the context is a variable named 'ctx'.
+//     ALIA_IF (x > 0)
+//     {
+//         ...
+//     }
+//     ALIA_ELSE_IF (x < 0)
+//     {
+//         ...
+//     }
+//     ALIA_ELSE
+//     {
+//         ...
+//     }
+//
+// The branches that a refresh doesn't take keep their state, inactive, until
+// the chain is destroyed. A condition is only evaluated if the branches before
+// it weren't taken (as in C++), so conditions after the first can't use the
+// substrate. Since the chain is a C++ `if` statement, `break` and `continue`
+// reach an enclosing loop, branches don't need braces, and the usual rule for
+// a dangling `else` applies (so a chain that's nested in a branch needs
+// braces around it if the outer chain goes on).
+//
+// `ALIA_IF` declares the chain's `if_chain` in the init statement of an `if`
+// whose body is empty, so the rest of the chain is that `if`'s `else`, and
+// the `if_chain` lives until the chain ends. Each branch is an `else if`
+// whose condition asks the `if_chain` whether to take it. Nothing inside the
+// chain's own `if` statements has an `else` of its own, so a following
+// `ALIA_ELSE_IF` or `ALIA_ELSE` binds to the previous branch.
+//
+// `ALIA_IF_` takes the context as its first argument, and `ALIA_IF` assumes
+// that it's a variable named `ctx`. The other macros don't need it.
 
 #define ALIA_IF_(ctx, condition)                                              \
     ALIA_DISABLE_MACRO_WARNINGS                                               \
+    if (::alia::if_chain _alia_if_chain(                                      \
+            (ctx), ALIA_SITE("if (" #condition ")"));                         \
+        false)                                                                \
     {                                                                         \
-        bool _alia_else_condition ALIA_UNUSED;                                \
-        {                                                                     \
-            auto const& _alia_condition = (condition);                        \
-            bool _alia_if_condition                                           \
-                = ::alia::condition_is_strictly_true(_alia_condition);        \
-            _alia_else_condition                                              \
-                = ::alia::condition_is_strictly_false(_alia_condition);       \
-            ::alia::if_block _alia_if_block(                                  \
-                (ctx), _alia_if_condition, ALIA_SITE("if (" #condition ")")); \
-            if (_alia_if_condition)                                           \
-            {                                                                 \
-                ::alia::scoped_conditional_block ALIA_UNUSED _alia_scope(     \
-                    (ctx),                                                    \
-                    _alia_if_block.anchor,                                    \
-                    ::alia::get_memoized_block_type_slot<                     \
-                        struct ALIA_UNIQUE_ID(                                \
-                            alia_if_block_type_memo_tag_)>(),                 \
-                    ALIA_SITE("if (" #condition ")"));                        \
-                ALIA_REENABLE_MACRO_WARNINGS
+    }                                                                         \
+    else if (_alia_if_chain.branch(                                           \
+                 (condition),                                                 \
+                 ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(  \
+                     alia_if_block_type_memo_tag_)>(),                        \
+                 ALIA_SITE("if (" #condition ")")))                           \
+    ALIA_REENABLE_MACRO_WARNINGS
 
 #define ALIA_IF(condition) ALIA_IF_ (ctx, condition)
 
-#define ALIA_ELSE_IF_(ctx, condition)                                         \
+#define ALIA_ELSE_IF(condition)                                               \
     ALIA_DISABLE_MACRO_WARNINGS                                               \
-    }                                                                         \
-    }                                                                         \
-    {                                                                         \
-        auto const& _alia_condition = (condition);                            \
-        bool _alia_else_if_condition                                          \
-            = _alia_else_condition                                            \
-           && ::alia::condition_is_strictly_true(_alia_condition);            \
-        _alia_else_condition                                                  \
-            = _alia_else_condition                                            \
-           && ::alia::condition_is_strictly_false(_alia_condition);           \
-        ::alia::if_block _alia_if_block(                                      \
-            (ctx),                                                            \
-            _alia_else_if_condition,                                          \
-            ALIA_SITE("else if (" #condition ")"));                           \
-        if (_alia_else_if_condition)                                          \
-        {                                                                     \
-            ::alia::scoped_conditional_block ALIA_UNUSED _alia_scope(         \
-                (ctx),                                                        \
-                _alia_if_block.anchor,                                        \
-                ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(   \
-                    alia_if_block_type_memo_tag_)>(),                         \
-                ALIA_SITE("else if (" #condition ")"));                       \
-            ALIA_REENABLE_MACRO_WARNINGS
+    else if (_alia_if_chain.branch(                                           \
+                 (condition),                                                 \
+                 ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(  \
+                     alia_if_block_type_memo_tag_)>(),                        \
+                 ALIA_SITE("else if (" #condition ")")))                      \
+        ALIA_REENABLE_MACRO_WARNINGS
 
-#define ALIA_ELSE_IF(condition) ALIA_ELSE_IF_ (ctx, condition)
-
-#define ALIA_ELSE_(ctx)                                                       \
+#define ALIA_ELSE                                                             \
     ALIA_DISABLE_MACRO_WARNINGS                                               \
-    }                                                                         \
-    }                                                                         \
-    {                                                                         \
-        ::alia::if_block _alia_if_block(                                      \
-            (ctx), _alia_else_condition, ALIA_SITE("else"));                  \
-        if (_alia_else_condition)                                             \
-        {                                                                     \
-            ::alia::scoped_conditional_block ALIA_UNUSED _alia_scope(         \
-                (ctx),                                                        \
-                _alia_if_block.anchor,                                        \
-                ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(   \
-                    alia_if_block_type_memo_tag_)>(),                         \
-                ALIA_SITE("else"));                                           \
-            ALIA_REENABLE_MACRO_WARNINGS
-
-#define ALIA_ELSE ALIA_ELSE_ (ctx)
-
-#define ALIA_END                                                              \
-    }                                                                         \
-    }                                                                         \
-    }
+    else if (_alia_if_chain.branch_else(                                      \
+                 ::alia::get_memoized_block_type_slot<struct ALIA_UNIQUE_ID(  \
+                     alia_if_block_type_memo_tag_)>(),                        \
+                 ALIA_SITE("else"))) ALIA_REENABLE_MACRO_WARNINGS
 
 #ifndef ALIA_STRICT_MACROS
 #define alia_if_(ctx, condition) ALIA_IF_ (ctx, condition)
 #define alia_if(condition) ALIA_IF (condition)
-#define alia_else_if_(ctx, condition) ALIA_ELSE_IF_ (ctx, condition)
 #define alia_else_if(condition) ALIA_ELSE_IF (condition)
-#define alia_else_(ctx) ALIA_ELSE_ (ctx)
 #define alia_else ALIA_ELSE
-#define alia_end ALIA_END
 #endif
 
 // Run `content` inside a key scope that visits keys of `table` (which other

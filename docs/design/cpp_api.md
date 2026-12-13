@@ -240,7 +240,7 @@ collapsible(ctx, expanded, GROW, [&] {
 });
 ```
 
-(Control flow annotations like `ALIA_IF` and `ALIA_END` are still macros.)
+(Control flow annotations like `ALIA_IF` are still macros.)
 
 RAII scope objects were originally ruled out partly because they interacted
 badly with the exception-based pass aborting of previous generations. Passes

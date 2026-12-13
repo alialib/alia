@@ -650,15 +650,6 @@ alia_substrate_field_type const key_scope_field_type
        .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
        .doc = "holds the blocks of the keys that it visited most recently"};
 
-alia_substrate_field_type const switch_field_type
-    = {.alignment = alignof(alia_substrate_anchor),
-       .size = sizeof(alia_substrate_anchor),
-       .cleanup = switch_cleanup,
-       .name = "alia_substrate_switch",
-       .describe = nullptr,
-       .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
-       .doc = "holds a switch's current case and the cases that it keeps"};
-
 // the first instance ID handed out to blocks that are being discovered - The
 // instance ID pool counts up from 1, so it never reaches this range.
 constexpr uint64_t first_discovery_id = uint64_t(1) << 63;
@@ -1997,7 +1988,7 @@ field_child_count(
     alia_substrate_field_type const* type,
     void const* value)
 {
-    if (type == &switch_field_type)
+    if (type == &alia_substrate_switch_field_type)
     {
         alia_substrate_store_owner const* header
             = alia::block_store_find_owner(system, value);
@@ -2045,7 +2036,7 @@ retire_case(alia_substrate_system* system, alia_substrate_switch& sw)
     alia_substrate_block* block = sw.anchor->block;
     sw.anchor->block = nullptr;
     bool keep = false;
-    switch (sw.policy)
+    switch (alia_substrate_retention_policy(sw.policy))
     {
         case ALIA_SUBSTRATE_KEEP_NONE:
             break;
@@ -2097,6 +2088,17 @@ check_case_index(
 #endif
 
 } // namespace
+
+// (This is defined here, after the anonymous namespace, so that it's
+// exported. Its cleanup function is above.)
+alia_substrate_field_type const alia_substrate_switch_field_type
+    = {.alignment = alignof(alia_substrate_anchor),
+       .size = sizeof(alia_substrate_anchor),
+       .cleanup = switch_cleanup,
+       .name = "alia_substrate_switch",
+       .describe = nullptr,
+       .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
+       .doc = "holds a switch's current case and the cases that it keeps"};
 
 namespace alia {
 
@@ -2644,31 +2646,38 @@ alia_substrate_end_keyed_block(alia_kernel_context* ctx)
     alia_substrate_end_block(ctx);
 }
 
-alia_substrate_switch*
+void
 alia_substrate_begin_switch(
     alia_kernel_context* ctx,
+    alia_substrate_switch* sw,
     alia_substrate_retention_policy policy,
     alia_substrate_site site)
 {
-    ALIA_ASSERT(ctx);
+    ALIA_ASSERT(ctx && sw);
     alia_substrate_use_result r = use_field(
         *alia_ctx_substrate(ctx),
-        &switch_field_type,
+        &alia_substrate_switch_field_type,
         sizeof(alia_substrate_anchor),
         site);
     auto* anchor = static_cast<alia_substrate_anchor*>(r.ptr);
     if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         new (anchor) alia_substrate_anchor{.block = nullptr};
-    auto& sw = alia::stack_push<alia_substrate_switch>(ctx);
-    sw = {.anchor = anchor, .id = r.id, .policy = policy, .case_begun = false};
-    return &sw;
+    *sw = alia_substrate_switch{
+        .anchor = anchor,
+        .id = r.id,
+        .policy = uint8_t(policy),
+        .case_visited = false};
 }
 
 void
 alia_substrate_end_switch(alia_kernel_context* ctx, alia_substrate_switch* sw)
 {
     ALIA_ASSERT(ctx && sw);
-    if (!sw->case_begun && sw->anchor->block)
+    if (sw->case_visited)
+    {
+        alia_substrate_end_block(ctx);
+    }
+    else if (sw->anchor->block)
     {
         alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
         if (alia_is_refresh_pass(ctx))
@@ -2680,19 +2689,14 @@ alia_substrate_end_switch(alia_kernel_context* ctx, alia_substrate_switch* sw)
 #if ALIA_DEVELOPMENT
             report_block_misuse(
                 traversal.block,
-                "A switch didn't begin the case that the last refresh began");
+                "A switch didn't visit the case that the last refresh visited");
 #endif
         }
     }
-    // The switch must be the last thing on the stack, or a case or another
-    // scope inside it was left open.
-    [[maybe_unused]] auto& popped
-        = alia::stack_pop<alia_substrate_switch>(ctx);
-    ALIA_ASSERT(&popped == sw);
 }
 
 void
-alia_substrate_begin_case(
+alia_substrate_visit_case(
     alia_kernel_context* ctx,
     alia_substrate_switch* sw,
     uint32_t index,
@@ -2701,9 +2705,9 @@ alia_substrate_begin_case(
 {
     ALIA_ASSERT(ctx && sw && slot);
     alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
-    // A switch begins at most one case per pass.
-    ALIA_ASSERT(!sw->case_begun);
-    sw->case_begun = true;
+    // A switch visits at most one case per pass.
+    ALIA_ASSERT(!sw->case_visited);
+    sw->case_visited = true;
     uint32_t const type_index = load_slot(slot);
 #if ALIA_DEVELOPMENT
     if (type_index != 0)
@@ -2721,7 +2725,7 @@ alia_substrate_begin_case(
         {
             report_block_misuse(
                 traversal.block,
-                "A switch began a different case outside of a refresh pass");
+                "A switch visited a different case outside of a refresh pass");
         }
 #endif
         if (current)
@@ -2736,12 +2740,6 @@ alia_substrate_begin_case(
         }
     }
     begin_block(ctx, sw->anchor, slot, nullptr, site);
-}
-
-void
-alia_substrate_end_case(alia_kernel_context* ctx)
-{
-    alia_substrate_end_block(ctx);
 }
 
 void
@@ -2889,7 +2887,7 @@ alia_substrate_list_children(
             .visited = true};
         return 1;
     }
-    if (field.type == &switch_field_type)
+    if (field.type == &alia_substrate_switch_field_type)
     {
         // The current case comes first, followed by the ones that the
         // switch keeps.

@@ -4,12 +4,12 @@ Status: partially implemented. Blocks, anchors, block types, fields and sites,
 standalone blocks, identity validation, discovery (with most of its
 guarantee), deactivation, the deactivation log, key tables with sweeping
 and explicit deletion, modified state, the core of the block store (inactive
-blocks and owner headers) and index switches in the ABI (with retention
-policies) exist. Checking branch decisions outside refresh, precompiled block
-types, inline blocks, the rest of the block store (indexing key scopes'
-entries), retention policies for key scopes, C++ macros on switches, keyed
-switches, merging deactivation log entries and the work tracked in the
-roadmap don't.
+blocks and owner headers), index switches (with retention policies), the
+C++ if/else macros on them and the checking of branch decisions outside
+refresh exist. Precompiled block types, inline blocks, the rest of the block
+store (indexing key scopes' entries), retention policies for key scopes,
+`ALIA_SWITCH`, keyed switches, merging deactivation log entries and the work
+tracked in the roadmap don't.
 
 The substrate holds the retained data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -499,6 +499,23 @@ Terms are in [glossary.md](glossary.md).
   skipped component don't advance their stamps either. The one exception
   is below.
 
+### Checking branch decisions outside refresh
+
+- **Development builds compare each branch decision on a non-refresh pass
+  with what the last refresh decided.** An `ALIA_IF` chain decides its branch
+  on every pass, and the chain is a switch, so the switch reports a pass that
+  visits a case other than the refresh's, or that ends without visiting the
+  refresh's case (see "Switches"). A decision that changed means that state
+  changed without a refresh in between (e.g., an unreported change under
+  `TRACKED`, or a write made in place during a pass), and it's reported where
+  it happens rather than when placements are consumed.
+- **The recorded decision can't simply be followed instead.** If the refresh
+  took a branch and the condition is now false, the body may depend on what
+  the condition guards. Skipping the body safely needs its placements to be
+  skippable (see "Skipping and placement structure" in
+  [layout.md](layout.md)).
+- Loops that aren't keyed could record their iteration count the same way.
+
 ### Keyed blocks
 
 - **A key table owns keys, and a key scope owns the lifetime of what it
@@ -668,25 +685,6 @@ Terms are in [glossary.md](glossary.md).
   type depends on every widget and helper called within the block.
 
 ## Proposals
-
-### Checking branch decisions outside refresh
-
-- **Development builds should compare each condition on a non-refresh pass
-  with what the last refresh decided.** `ALIA_IF` evaluates its condition on
-  every pass. A condition that became true is already caught, since entering
-  a block that the refresh didn't leave active panics. A condition that
-  became false isn't: the branch is skipped, and nothing compares that with
-  the refresh's decision. The anchor records that decision (whether its block
-  is active), so a mismatch can be reported where it happens. It means that
-  state changed without a refresh in between (e.g., an unreported change
-  under `TRACKED`, or a write made in place during a pass). Today, that fails
-  far from its cause, when placements are consumed.
-- **The recorded decision can't simply be followed instead.** If the refresh
-  took a branch and the condition is now false, the body may depend on what
-  the condition guards. Skipping the body safely needs its placements to be
-  skippable (see "Skipping and placement structure" in
-  [layout.md](layout.md)).
-- Loops that aren't keyed could record their iteration count the same way.
 
 ### Precompiled block types
 
@@ -870,7 +868,7 @@ the widgets sandbox and the pass log overlay.
   declared, which matters while code keeps state in fields that don't report
   it.
 - **A policy is applied when its owner stops visiting a block**: at the sweep
-  for a key scope, and when a switch takes another case or none. `KEEP_NONE`
+  for a key scope, and when a switch visits another case or none. `KEEP_NONE`
   destroys the block. `KEEP_MODIFIED` deactivates it, which gives the answer
   (see "Modified state"), and destroys it if the answer is no. Nothing is
   decided later, so nothing has to find an inactive block again to dispose of
@@ -988,14 +986,14 @@ the widgets sandbox and the pass log overlay.
   that share a site. Storing the index would cost 4 bytes, which alignment
   turns into 8.
 - **A lone `if` is an index switch with one case.** It costs one anchor (8
-  bytes), as `ALIA_IF` does now. A pass in which it doesn't change never
+  bytes), as `ALIA_IF` did with anchors. A pass in which it doesn't change never
   touches the store, and one in which it does goes through the store like any
   other change.
-- **Inactive cases are in the store.** When a refresh takes a different case
-  or none, the current one is handled under the switch's policy (see
+- **Inactive cases are in the store.** When a refresh visits a different
+  case or none, the current one is handled under the switch's policy (see
   "Retention policies"). A case that's kept goes to the store, under the
   switch's space and its key, and it's listed in the switch's header. A case
-  that's newly taken comes from the store if it's there, and it's created
+  that's newly visited comes from the store if it's there, and it's created
   otherwise. Deactivating the switch deactivates its current case.
 - **A switch differs from a plain anchor in its contract, not its
   representation.** A plain anchor holds one site's block, so a block of
@@ -1003,34 +1001,83 @@ the widgets sandbox and the pass log overlay.
   block can come from any of its cases, so another type means another case.
   Plain anchors stay for structures built on top of them, and their
   strictness catches two sites that share one by mistake.
-- **Only refresh passes take cases.** Other passes follow the last refresh,
-  and development builds report a pass that begins a case other than the
-  current one, or that ends the switch without beginning the case that the
-  refresh took. That's both halves of the branch check (see "Checking branch
-  decisions outside refresh"), with no extra fields. Other builds still take
-  a case that such a pass begins, since the anchor has to hold a block of
-  the case's type, but a pass that ends the switch without its case leaves
-  the case alone.
-- **The calls mirror key scopes.** Beginning a switch
-  (`alia_substrate_begin_switch`, with a policy and a site) pushes its
-  traversal onto the context's stack and returns a pointer to it
-  (`alia_substrate_switch`). Beginning a case (`alia_substrate_begin_case`)
-  passes its index or its key, along with its slot and site, at most once per
-  pass. Ending the switch (`alia_substrate_end_switch`) applies the policy to
-  the current case if a refresh took none. A switch needs an end, since a
-  chain of conditions only knows that it took nothing when it ends. The
-  policy is passed on every pass rather than stored, since it's only applied
-  while the switch is traversed.
+- **Only refresh passes change cases.** Other passes follow the last
+  refresh, and development builds report a pass that visits a case other
+  than the current one, or that ends the switch without visiting the case
+  that the refresh visited. That's both halves of the branch check (see
+  "Checking branch decisions outside refresh"), with no extra fields. Other
+  builds still change to a case that such a pass visits, since the anchor
+  has to hold a block of the case's type, but a pass that ends the switch
+  without its case leaves the case alone.
+- **The calls mirror key scopes, except that a case has no end.** Beginning
+  a switch (`alia_substrate_begin_switch`, with a policy and a site) fills in
+  its traversal (`alia_substrate_switch`), which the caller holds. Visiting a
+  case (`alia_substrate_visit_case`) passes its index or its key, along with
+  its slot and site, at most once per pass, and begins the case's block.
+  Ending the switch (`alia_substrate_end_switch`) ends that block, or applies
+  the policy to the current case if a refresh visited none. A switch needs an
+  end, since a chain of conditions only knows that it took nothing when it
+  ends. The policy is passed on every pass rather than stored, since it's
+  only applied while the switch is traversed.
+  - A switch visits at most one case per pass, so the case is always the
+    last thing in it, and the switch's end can end the case too. Everything
+    from the visit to the end of the switch is in the case's block. (In C++,
+    a variable declared in an `if` condition lives through the `if`
+    statement's `else` part, so a chain's case already lasted until the
+    chain's end when each branch held a guard for its case.)
+  - *Rejected:* an end for each case (`alia_substrate_end_case`). It's a
+    call with nothing to decide, and a contract that can be broken (a case
+    left open, or ended twice). A key scope's keyed blocks each need an end,
+    since a scope visits many keys per pass.
+  - *Rejected:* other verbs for a case. "Begin" and "enter" suggest an end of
+    the case's own, "take" is what a chain does to a branch, and "select"
+    suggests a decision, while most passes visit the case that the switch
+    already holds. "Visit" is what owners already do with their keys.
+- **Beginning and ending a switch have inline fast paths.** In the steady
+  state, beginning a switch is an inline use of its field, and ending it does
+  nothing, so `alia_substrate_begin_switch_inline` and
+  `alia_substrate_end_switch_inline` handle those cases and call the exported
+  functions otherwise (as the inline uses do; see "Inline uses"). The
+  traversal's layout is public for them. Visiting a case isn't inline, since
+  it begins a block.
+  - In the Release benchmarks (1,024 conditionals in a block, in ns per
+    conditional), a steady lone `if` costs 10.9 against 10.7 for the old
+    anchors, and a steady three-branch chain costs 19.1 against 23.9. Before
+    the fast paths and the caller-held traversal (and with the stack's push
+    and pop out of line), they cost 29.4 and 38.9, against 12.5 and 29.0.
+  - A case that changes on every pass costs much more than an anchor that's
+    deactivated and reactivated (135 against 18 ns for a lone `if`, and 189
+    against 38 for a chain), since each change goes through the store. That
+    cost is per change, so it only matters for switches that change often.
+  - *Rejected:* keeping the traversal on the context's stack, as key scopes
+    do. Pushing and popping it cost 5 to 6 ns while the stack's push and pop
+    were out of line, and the stack only added an assertion (in builds with
+    assertions) that nothing inside the switch was left open.
 - **C++ if/else chains don't need `ALIA_END`.** `ALIA_IF` declares the
-  switch's guard in the init statement of a C++ `if`, which stays in scope
-  through the chain's `else if` and `else` and is destroyed when the chain
-  ends, ending the switch. Each branch counts itself, and the one that's
-  taken begins its case in `if (guard; false) {} else`, so a following
-  `else` binds to the chain's `if`, and `break` and `continue` still reach an
-  enclosing loop (which a `for` would capture). A mock of this works with
-  MSVC and clang. The macros need to suppress warnings about shadowing (in
-  nested chains) and clang's `-Wdangling-else`. A C++ `switch` statement can
-  probably use its own init statement the same way.
+  chain's guard (`if_chain`) in the init statement of `if (...; false) {}
+  else`, so the rest of the chain is that `else`, and the guard lives until
+  the chain ends, ending the switch (and the taken branch's case). Each
+  branch is an `else if` whose condition asks the guard whether to take it,
+  and the guard visits the branch's case if so. Each branch counts itself as
+  it's reached. None of the chain's own `if` statements has an `else` of its
+  own, so a following branch binds to the previous one, and `break` and
+  `continue` still reach an enclosing loop. The chains use `KEEP_ALL`, as the
+  untaken branches of `ALIA_IF` always did.
+  - The chain follows C++ rules. A condition is only evaluated if the
+    branches before it weren't taken, so conditions after the first can't use
+    the substrate. (The old macros evaluated every condition.) Branches don't
+    need braces, and a chain that's nested in a branch needs braces around it
+    if the outer chain goes on, as with any dangling `else`. Development
+    builds catch a condition that uses the substrate, since its block's
+    fields differ from pass to pass.
+  - The macros suppress warnings about shadowing (for the guard of a nested
+    chain) and MSVC's warning about a constant condition. They don't need to
+    suppress `-Wdangling-else`, which stays useful for mistakes like the one
+    above.
+  - `ALIA_ELSE_IF` and `ALIA_ELSE` don't take the context, so there are no
+    `ALIA_ELSE_IF_` or `ALIA_ELSE_` forms.
+  - A C++ `switch` statement can probably use its own init statement in the
+    same way.
 - **Inline cases are the exception.** With inline blocks (see "Inline
   blocks"), each case of an index switch can have its own room after the
   parent's fields, and the anchor points at whichever is current. An inactive
@@ -1057,7 +1104,7 @@ the widgets sandbox and the pass log overlay.
   branches after the one that's taken still have to use their anchors, so the
   chain can't use native `else`, and it needs `ALIA_END`. It also costs an
   anchor for each branch.
-- *Rejected:* keeping a case that a refresh didn't take in its anchor, so that
+- *Rejected:* keeping a case that a refresh didn't visit in its anchor, so that
   an `if` that turns false doesn't go through the store. A switch changing its
   case is a change, so going through the store is within the rule, and a
   pass in which nothing changes doesn't touch the store either way.

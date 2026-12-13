@@ -27,11 +27,10 @@ collapsible(
             raw_code(flags),
             1.f,
             nullptr);
-        ALIA_IF_ (ctx, do_content)
+        ALIA_IF (do_content)
         {
             std::forward<Content>(content)();
         }
-        ALIA_END
         alia_collapsible_end(ctx);
     });
 }
@@ -63,11 +62,10 @@ collapsible(
             raw_code(flags),
             offset_factor,
             transition);
-        ALIA_IF_ (ctx, do_content)
+        ALIA_IF (do_content)
         {
             std::forward<Content>(content)();
         }
-        ALIA_END
         alia_collapsible_end(ctx);
     });
 }

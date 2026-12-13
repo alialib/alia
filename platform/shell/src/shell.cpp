@@ -245,7 +245,6 @@ shell_do_pass_overlay(alia_shell* shell, alia_ui_context* ctx)
         alia::do_pass_overlay(
             ctx, shell->pass_log, thresholds, shell->pass_overlay, fonts);
     }
-    ALIA_END
 }
 
 void

@@ -1350,7 +1350,6 @@ emit_row(
                         margin({indent + expander_size + spacing, 0, 0, 0})
                             | flush);
                 }
-                ALIA_END
             });
 
         // A component has no value of its own, so its totals take the value's
@@ -1624,7 +1623,6 @@ emit_node(
                 {
                     expander_spacer(ctx);
                 }
-                ALIA_END
                 return id;
             });
 
@@ -1677,7 +1675,6 @@ emit_node(
                 }
             });
         }
-        ALIA_END
         add_toggle_target(ctx, draw_id, head.toggle, group, s);
     });
 }
@@ -1737,7 +1734,6 @@ view(alia::ui_context ctx)
             "The substrate can only be shown in a development build.",
             &styles.active.secondary);
     }
-    ALIA_END
     // Each refresh records the nodes whose bytes it shows.
     if (is_refresh_event(ctx))
         detail::wanted_bytes.clear();

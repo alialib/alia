@@ -107,14 +107,10 @@ FixNamespaceComments: true
 IfMacros:
   - ALIA_IF_
   - ALIA_IF
-  - ALIA_ELSE_IF_
   - ALIA_ELSE_IF
-  - ALIA_ELSE_
   - alia_if_
   - alia_if
-  - alia_else_if_
   - alia_else_if
-  - alia_else_
 IncludeBlocks: Preserve
 IncludeCategories:
   - Regex: '^"(llvm|llvm-c|clang|clang-c)/'
@@ -151,6 +147,9 @@ LambdaBodyIndentation: Signature
 LineEnding: DeriveLF
 MacroBlockBegin: ''
 MacroBlockEnd: ''
+Macros:
+  - ALIA_ELSE=else
+  - alia_else=else
 MaxEmptyLinesToKeep: 1
 NamespaceIndentation: None
 ObjCBinPackProtocolList: Auto
@@ -226,12 +225,8 @@ SpacesInParensOptions:
 SpacesInSquareBrackets: false
 Standard: Latest
 StatementMacros:
-  - ALIA_ELSE
-  - ALIA_END
   - ALIA_CASE
   - ALIA_DEFAULT
-  - alia_else
-  - alia_end
   - alia_case
   - alia_default
 TabWidth: 8

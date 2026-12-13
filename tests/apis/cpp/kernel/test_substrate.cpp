@@ -12,6 +12,7 @@
 #include <source_location>
 
 #include <string>
+#include <vector>
 
 using namespace alia;
 using namespace alia::test;
@@ -452,7 +453,6 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
                 if (obj.is_init() || !obj.is_fresh())
                     else_visits = *visits;
             }
-            alia_end
         });
     };
 
@@ -482,7 +482,12 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
     t.cleanup_root_block();
 }
 
-TEST_CASE("alia_if only deactivates its branch on refresh passes")
+// Development builds report a pass other than a refresh that doesn't take
+// the branch that the last refresh took (which the ABI's tests cover), so
+// this only checks other builds.
+#if !ALIA_DEVELOPMENT
+
+TEST_CASE("alia_if only changes its branch on refresh passes")
 {
     substrate_fixture t;
     alia_substrate_block_type_slot root_slot = layout_slot(256u, 16u);
@@ -498,7 +503,6 @@ TEST_CASE("alia_if only deactivates its branch on refresh passes")
         {
             use_id(ctx);
         }
-        alia_end
     };
 
     traverse_until_complete(t, root_slot, content);
@@ -529,6 +533,49 @@ TEST_CASE("alia_if only deactivates its branch on refresh passes")
     // The next refresh deactivates it.
     traverse_until_complete(t, root_slot, content);
     CHECK(alia_substrate_deactivation_log_end(system) == log_end + 1);
+
+    t.cleanup_root_block();
+}
+
+#endif
+
+TEST_CASE("alia_if chains are C++ if statements")
+{
+    substrate_fixture t;
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
+
+    std::vector<int> taken;
+    auto content = [&](ui_context ctx) {
+        taken.clear();
+        for (int i = 0; i != 6; ++i)
+        {
+            // A branch can leave the loop or go on to its next iteration,
+            // and branches don't need braces (as long as a nested chain
+            // isn't followed by another branch of the outer one).
+            alia_if (i == 3)
+            {
+                auto n = use_memory<int>(ctx);
+                ++*n;
+                taken.push_back(*n);
+                break;
+            }
+            alia_else_if (i % 2 == 0)
+            {
+                alia_if (i == 2)
+                    taken.push_back(-2);
+                alia_else
+                    taken.push_back(-1);
+            }
+            alia_else
+                continue;
+        }
+    };
+
+    // The loop stops at the branch that counts its visits.
+    traverse_until_complete(t, root_slot, content);
+    CHECK(taken == std::vector<int>{-1, -2, 1});
+    traverse_until_complete(t, root_slot, content);
+    CHECK(taken == std::vector<int>{-1, -2, 2});
 
     t.cleanup_root_block();
 }
@@ -582,7 +629,6 @@ TEST_CASE("alia_if/alia_else_if/alia_else share one chain")
                     CHECK(*n == 300);
                 }
             }
-            alia_end
         });
     };
 
@@ -630,7 +676,6 @@ TEST_CASE("alia_if/alia_else_if/alia_else take signal conditions")
             {
                 visited = 2;
             }
-            alia_end
         });
     };
 
@@ -675,7 +720,6 @@ TEST_CASE("a signal condition without a value ends an alia_if chain")
             {
                 visited = 2;
             }
-            alia_end
         });
     };
 
@@ -710,7 +754,6 @@ TEST_CASE("alia_if takes a condition on a state signal")
             {
                 visited = 1;
             }
-            alia_end
         });
     };
 

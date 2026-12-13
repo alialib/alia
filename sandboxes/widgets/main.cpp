@@ -466,7 +466,6 @@ do_controls(
                 });
         });
     }
-    alia_end
 
     do_subheading(ctx, "Style Floats");
     {
@@ -1074,7 +1073,6 @@ do_dropdown_demo(ui_context ctx)
                 });
         });
     }
-    ALIA_END
 }
 
 void

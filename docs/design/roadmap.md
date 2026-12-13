@@ -454,13 +454,18 @@ The design is described in [assets.md](assets.md).
 - Build on switches (see "Switches" in [substrate.md](substrate.md)). Index
   switches exist in the ABI (`alia_substrate_begin_switch`). [probe]
   {discuss}
-  - Rebuild the C++ if/else macros on index switches, without `ALIA_END`.
-    [demo:retention]
   - Add a C++ `ALIA_SWITCH` on switches. [demo:retention]
   - Show a switch's cases in the substrate dump and the inspector. The walk
     lists them, but the blog's substrate view only recognizes anchors and key
     scopes. [demo:inspector]
   - Add keyed switches once something (e.g., a router) needs one.
+  - Make changing a switch's case cheaper. A lone `if` that changes on every
+    pass costs about 120 ns more per change than an anchor that's
+    deactivated and reactivated (see "Switches" in
+    [substrate.md](substrate.md)). Each change allocates and frees an entry
+    and the owner's header, and it captures the key. Candidates are keeping
+    an owner's header for as long as the owner lives, a free list of entries
+    and storing scalar keys inline. [cleanup]
 - Report memoization directly within a key scope in development builds.
   [demo:memoization] {atomic}
 - Finish discovery's guarantee (see "Discovery" in
@@ -606,10 +611,6 @@ The design is described in [assets.md](assets.md).
   results) and state what a pass may write to each (see "What a pass may
   write" in [passes_and_effects.md](passes_and_effects.md)).
   [demo:memoization] {discuss}
-- In development builds, report a condition that became false on a
-  non-refresh pass, where it happens (see "Checking branch decisions outside
-  refresh" in [substrate.md](substrate.md)). A condition that became true is
-  already reported. [cleanup]
 - Design asynchronous results that arrive in a later frame (see
   [async.md](async.md)). This depends on routing and dirty tracking. [probe]
   {discuss}
@@ -1101,7 +1102,7 @@ The design is described in [display_lists.md](display_lists.md).
   drawing code a draw context. (An element with overlapping children can use a
   zstack container instead.) [cleanup]
   - Give pass-specific handlers a restricted context through macros in the
-    style of `ALIA_IF_` (e.g., `ALIA_ON_DRAW (element) { ... } ALIA_END`). The
+    style of `ALIA_IF_` (e.g., `ALIA_ON_DRAW (element) { ... }`). The
     macros shadow `ctx`, so that using the substrate inside a handler is a
     compile-time error, and they silence the shadowing warnings locally.
   - Give the draw context the element's box, its z-index and a draw ID

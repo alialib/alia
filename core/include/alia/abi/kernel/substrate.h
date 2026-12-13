@@ -906,54 +906,117 @@ typedef enum alia_substrate_retention_policy
 //
 // A switch holds content that's one of several cases, such as the branches
 // of an if/else chain or the pages of a tab view (see "Switches" in
-// `docs/design/substrate.md`). It begins at most one case per pass, and its
-// current case is the one that the most recent refresh began. Its record is
+// `docs/design/substrate.md`). It visits at most one case per pass, and its
+// current case is the one that the most recent refresh visited. Its record is
 // a field of the current block, which is the size of an anchor.
 //
 // - Each case is identified by its index, and it has a site of its own (and
 //   so a block type of its own).
-// - When a refresh begins a different case or none, the switch's retention
+// - A case's block holds everything from the call that visits it to the end
+//   of the switch. So a case has no end of its own.
+// - When a refresh visits a different case or none, the switch's retention
 //   policy decides what happens to the case that it stopped visiting. A case
-//   that's kept comes back when the switch begins it again.
-// - Other passes must follow the most recent refresh, beginning the case
-//   that it began, or none if it began none. Development builds report
-//   passes that don't.
+//   that's kept comes back when the switch visits it again.
+// - Other passes must follow the most recent refresh, visiting the case that
+//   it visited, or none if it visited none. Development builds report passes
+//   that don't.
 // - Deactivating the switch's block deactivates its current case, and
 //   destroying it destroys all of its cases.
+// - A pass in which nothing changes never touches the block store, and its
+//   switches have inline fast paths (`alia_substrate_begin_switch_inline`
+//   and `alia_substrate_end_switch_inline`), which follow the rules for
+//   inline uses (see "INLINE USES" above).
 
 // `alia_substrate_switch` is one traversal of a switch, from
-// `alia_substrate_begin_switch` to `alia_substrate_end_switch`. It lives on
-// the context's stack.
-typedef struct alia_substrate_switch alia_substrate_switch;
+// `alia_substrate_begin_switch` to `alia_substrate_end_switch`. The caller
+// holds it (e.g., in a local variable), and only the substrate writes to it.
+typedef struct alia_substrate_switch
+{
+    // the switch's record, which holds its current case - Its address
+    // identifies the switch as an owner in the block store.
+    alia_substrate_anchor* anchor;
+    // the switch's instance ID, which is the key space of its cases
+    alia_instance_id id;
+    // the switch's retention policy (an `alia_substrate_retention_policy`)
+    uint8_t policy;
+    // whether the traversal has visited a case
+    bool case_visited;
+} alia_substrate_switch;
 
-// Begin a switch whose cases are numbered. The switch is a field of the
-// current block, at `site`. `policy` applies to the cases that the switch
-// stops visiting, and it should be the same on every pass.
-alia_substrate_switch*
+// the field type of a switch's record
+extern alia_substrate_field_type const alia_substrate_switch_field_type;
+
+// Begin a switch whose cases are numbered, filling in `sw`. The switch is a
+// field of the current block, at `site`. `policy` applies to the cases that
+// the switch stops visiting, and it should be the same on every pass.
+void
 alia_substrate_begin_switch(
     alia_kernel_context* ctx,
+    alia_substrate_switch* sw,
     alia_substrate_retention_policy policy,
     alia_substrate_site site);
 
-// End a switch. If a refresh didn't begin a case, the switch's policy
-// applies to its current case (if it has one).
+// End a switch, ending the block of the case that it visited (if any). If a
+// refresh didn't visit a case, the switch's policy applies to its current
+// case (if it has one).
 void
 alia_substrate_end_switch(alia_kernel_context* ctx, alia_substrate_switch* sw);
 
-// Begin the block of case `index` of `sw`. `slot` and `site` are as for
-// `alia_substrate_begin_block`, and each index must always use the same
-// site.
+// Begin a switch, as `alia_substrate_begin_switch` does, handling the common
+// case inline.
+static inline void
+alia_substrate_begin_switch_inline(
+    alia_kernel_context* ctx,
+    alia_substrate_switch* sw,
+    alia_substrate_retention_policy policy,
+    alia_substrate_site site)
+{
+    alia_substrate_cursor* cursor = alia_ctx_substrate_cursor(ctx);
+    if (alia_substrate_cursor_accepts(
+            cursor, &alia_substrate_switch_field_type, 0, false))
+    {
+        alia_substrate_anchor* anchor
+            = (alia_substrate_anchor*) ((uint8_t*) cursor->block
+                                        + cursor->fields[cursor->field_index]
+                                              .offset);
+        sw->id = alia_instance_id_at(cursor->id_base, cursor->field_index);
+        ++cursor->field_index;
+        if (cursor->mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+            anchor->block = NULL;
+        sw->anchor = anchor;
+        sw->policy = (uint8_t) policy;
+        sw->case_visited = false;
+    }
+    else
+    {
+        alia_substrate_begin_switch(ctx, sw, policy, site);
+    }
+}
+
+// End a switch, as `alia_substrate_end_switch` does, handling the common
+// case inline. (Beyond ending the block of a case that it visited, ending a
+// switch only does something when a pass visited no case and the switch has
+// one.)
+static inline void
+alia_substrate_end_switch_inline(
+    alia_kernel_context* ctx, alia_substrate_switch* sw)
+{
+    if (sw->case_visited)
+        alia_substrate_end_block(ctx);
+    else if (sw->anchor->block)
+        alia_substrate_end_switch(ctx, sw);
+}
+
+// Visit case `index` of `sw`, beginning its block, which lasts until the
+// switch ends. `slot` and `site` are as for `alia_substrate_begin_block`,
+// and each index must always use the same site.
 void
-alia_substrate_begin_case(
+alia_substrate_visit_case(
     alia_kernel_context* ctx,
     alia_substrate_switch* sw,
     uint32_t index,
     alia_substrate_block_type_slot* slot,
     alia_substrate_site site);
-
-// End the block of a case.
-void
-alia_substrate_end_case(alia_kernel_context* ctx);
 
 // WALKING
 //

@@ -833,10 +833,8 @@ do_listing(
                                 FLUSH | BASELINE_Y);
                         });
                     }
-                    ALIA_END
                 });
             }
-            ALIA_END
         }
     });
 }
@@ -907,7 +905,6 @@ do_pass_overlay(
                 {
                     do_listing(ctx, state.latest, styles);
                 }
-                ALIA_END
             });
             ALIA_IF (figures.has_worst)
             {
@@ -915,7 +912,6 @@ do_pass_overlay(
                 {
                     separator(ctx, FLUSH);
                 }
-                ALIA_END
                 column(ctx, gap(8), FILL_X, [&]() {
                     row(ctx, gap(10), [&]() {
                         do_time(
@@ -929,15 +925,12 @@ do_pass_overlay(
                     {
                         do_listing(ctx, figures.worst, styles);
                     }
-                    ALIA_END
                 });
             }
-            ALIA_END
             ALIA_IF (state.expanded)
             {
                 separator(ctx, FLUSH);
             }
-            ALIA_END
             do_timeline(ctx, state, thresholds);
         });
     };
