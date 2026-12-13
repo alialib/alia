@@ -25,14 +25,13 @@ void
 nested_counter(ui_context ctx)
 {
     auto clicks = use_state(ctx, 0);
-    int const n = read_signal_or(clicks, 0);
     row(ctx, [&] {
         button(ctx, "Click me", ++clicks);
         text(ctx, format(ctx, "Clicks: {}", clicks));
-        ALIA_IF (n > 0)
+        ALIA_IF (clicks > 0)
         {
             button(ctx, "Reset", clicks <<= 0);
-            ALIA_IF (n > 2)
+            ALIA_IF (clicks > 2)
             {
                 text(ctx, "That's a lot.");
             }
@@ -59,14 +58,13 @@ void
 panel_chain(ui_context ctx)
 {
     auto mode = use_state(ctx, 0);
-    int const m = read_signal_or(mode, 0);
     column(ctx, [&] {
-        button(ctx, "Next panel", mode <<= (m + 1) % 3);
-        ALIA_IF (m == 0)
+        button(ctx, "Next panel", mode <<= (mode + 1) % 3);
+        ALIA_IF (mode == 0)
         {
             counted_panel(ctx, "First panel");
         }
-        ALIA_ELSE_IF (m == 1)
+        ALIA_ELSE_IF (mode == 1)
         {
             counted_panel(ctx, "Second panel");
         }
@@ -86,13 +84,12 @@ void
 panel_switch(ui_context ctx)
 {
     auto mode = use_state(ctx, 0);
-    int const m = read_signal_or(mode, 0);
     column(ctx, [&] {
         row(ctx, [&] {
-            button(ctx, "Next", mode <<= (m + 1) % 6);
+            button(ctx, "Next", mode <<= (mode + 1) % 6);
             text(ctx, format(ctx, "Mode: {}", mode));
         });
-        ALIA_SWITCH(m)
+        ALIA_SWITCH(mode)
         {
             ALIA_CASE(0):
                 counted_panel(ctx, "Zero");
@@ -132,14 +129,14 @@ keyed_list(ui_context ctx)
 {
     auto first = use_state(ctx, 0);
     auto last = use_state(ctx, 3);
-    int const begin = read_signal_or(first, 0);
-    int const end = read_signal_or(last, 0);
     column(ctx, [&] {
         row(ctx, [&] {
             button(ctx, "Add", ++last);
             button(ctx, "Drop first", ++first);
         });
         key_scope(ctx, [&](alia_substrate_key_scope* scope) {
+            int const begin = read_signal_or(first, 0);
+            int const end = read_signal_or(last, 0);
             for (int i = begin; i < end; ++i)
                 counted_item(ctx, scope, i);
         });
