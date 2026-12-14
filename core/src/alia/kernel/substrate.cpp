@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <vector>
 
 #ifdef ALIA_THREADSAFE
 #include <atomic>
@@ -1733,15 +1732,40 @@ link_key_entry(
     entry->scope = record;
 }
 
+// `entries_to_destroy` is a list of entries that are detached from everything
+// else and waiting to be destroyed. It's linked through the entries' own
+// `next` pointers, which detached entries don't otherwise use.
+struct entries_to_destroy
+{
+    alia_substrate_store_entry* first = nullptr;
+    alia_substrate_store_entry* last = nullptr;
+};
+
+// Add `entry` (which is detached) to the end of `to_destroy`.
+void
+add_entry_to_destroy(
+    entries_to_destroy& to_destroy, alia_substrate_store_entry* entry)
+{
+    ALIA_ASSERT(!entry->scope && !entry->owner);
+    entry->prev = nullptr;
+    entry->next = nullptr;
+    if (to_destroy.last)
+        to_destroy.last->next = entry;
+    else
+        to_destroy.first = entry;
+    to_destroy.last = entry;
+}
+
 // Take the entries of `scope`'s list from `first` on out of the list (and,
 // unless the scope is transient, out of the store's index), and add them to
-// `doomed`, so that they can be destroyed once nothing else refers to them.
+// `to_destroy`, so that they can be destroyed once nothing else refers to
+// them.
 void
 detach_key_entries(
     alia_substrate_system* system,
     alia_substrate_key_scope_record* scope,
     alia_substrate_store_entry* first,
-    std::vector<alia_substrate_store_entry*>& doomed)
+    entries_to_destroy& to_destroy)
 {
     while (first)
     {
@@ -1749,26 +1773,29 @@ detach_key_entries(
         unlink_key_entry(first);
         if (!scope->transient)
             alia::block_store_remove_entry(system, first);
-        doomed.push_back(first);
+        add_entry_to_destroy(to_destroy, first);
         first = next;
     }
 }
 
-// Destroy the blocks of the entries in `doomed`, and free the entries
+// Destroy the blocks of the entries in `to_destroy`, and free the entries
 // (unless they're `transient`, in which case they're in scratch memory).
 // The entries must already be detached, since destroying a block can destroy
 // scopes that are nested in it, which detach their own entries.
 void
 destroy_key_entries(
     alia_substrate_system* system,
-    std::vector<alia_substrate_store_entry*> const& doomed,
+    entries_to_destroy const& to_destroy,
     bool transient)
 {
-    for (alia_substrate_store_entry* entry : doomed)
+    alia_substrate_store_entry* entry = to_destroy.first;
+    while (entry)
     {
+        alia_substrate_store_entry* next = entry->next;
         alia::substrate_reset_anchor(system, &entry->anchor);
         if (!transient)
             alia::block_store_free_entry(system, entry);
+        entry = next;
     }
 }
 
@@ -1875,15 +1902,11 @@ key_scope_cleanup(
             // A scope's entries (active and kept) die with it.
             remove_from_sweep_list(system, scope);
             bool const transient = scope->transient;
-            std::vector<alia_substrate_store_entry*> doomed;
-            if (scope->first)
-            {
-                doomed.reserve(scope->count);
-                detach_key_entries(system, scope, scope->first, doomed);
-            }
+            entries_to_destroy to_destroy;
+            detach_key_entries(system, scope, scope->first, to_destroy);
             if (!transient)
                 alia::block_store_destroy_owner(system, scope);
-            destroy_key_entries(system, doomed, transient);
+            destroy_key_entries(system, to_destroy, transient);
             break;
         }
     }
@@ -2006,7 +2029,7 @@ sweep_key_scope(
     alia_substrate_key_scope_record* scope,
     alia_substrate_store_entry* first)
 {
-    std::vector<alia_substrate_store_entry*> doomed;
+    entries_to_destroy to_destroy;
     while (first)
     {
         alia_substrate_store_entry* next = first->next;
@@ -2035,11 +2058,11 @@ sweep_key_scope(
         else
         {
             alia::block_store_remove_entry(system, first);
-            doomed.push_back(first);
+            add_entry_to_destroy(to_destroy, first);
         }
         first = next;
     }
-    destroy_key_entries(system, doomed, false);
+    destroy_key_entries(system, to_destroy, false);
 }
 
 // Destroy `entry`, which is kept.
