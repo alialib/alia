@@ -446,6 +446,19 @@ Points so far:
   before any other pass (see [style_environment.md](style_environment.md)).
 - Either way, "layout is frame-local" (see "Animating layout changes") would
   become "frame-local by default, retained at marked boundaries".
+- **Nothing downstream may consume an incomplete refresh, either way.** Today
+  the UI system records whether its last refresh completed, and development
+  builds panic if layout is resolved or a display list is built when it
+  didn't (see "Discovery" in [substrate.md](substrate.md)), since the layout
+  tree can borrow fields that discovery discarded. A layout pass wouldn't
+  emit anything during refresh and never discovers, so the check would move
+  to the start of the layout stage. Retained specifications outlive their
+  pass, so they'd also have to be committed only by a complete refresh. Once
+  layout owns the inputs it measures, a node from an incomplete refresh
+  can't refer to freed fields, so the check would guard correctness (a tree
+  that's missing nodes or has the wrong shape) rather than memory safety.
+  This bears on whether the refresh lifetime survives the separation (see
+  "Open questions" in [memory_safety.md](memory_safety.md)).
 - **A retained specification conflicts with converting units at emission.**
   A magnification change is listed above as layout-only invalidation, but
   nodes hold physical sizes that were converted when they were emitted (see

@@ -393,6 +393,7 @@ refresh_system(ui_system& sys)
     // swept.
     if (complete)
         alia_substrate_sweep_system_keys(&sys.kernel.substrate);
+    sys.refresh_complete = complete;
 
     sys.kernel.dirty = false;
 }

@@ -140,6 +140,7 @@ init_display_system(alia_ui_system& ui)
 alia_display_list const&
 build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
 {
+    check_refresh_complete(ui);
     if ((flags & ALIA_OUTPUT_DRAW) != 0)
         flags |= ALIA_OUTPUT_ELEMENTS;
     bool const drawing = (flags & ALIA_OUTPUT_DRAW) != 0;

@@ -21,6 +21,11 @@ needs_refresh(ui_system& ui);
 void
 refresh_if_needed(ui_system& ui);
 
+// Check (in development builds) that the most recent refresh of `ui`
+// completed, since the caller is about to read its output.
+void
+check_refresh_complete(ui_system& ui);
+
 void
 run_layout_resolve(ui_system& ui);
 

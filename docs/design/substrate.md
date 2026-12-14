@@ -443,6 +443,13 @@ Terms are in [glossary.md](glossary.md).
   fields), so a use's ID is its block's first ID plus its field index either
   way. Shadow discovery (tracked in the roadmap) would mean that nothing
   is given IDs.
+- **Nothing reads the output of an incomplete refresh.** It can refer to a
+  discovering block's fields, which are discarded at the end of the pass
+  (e.g., layout nodes that borrow an `alia_text` block). The UI system
+  repeats refreshes until one completes, and it records whether the last one
+  did. Development builds panic if layout is resolved or a display list is
+  built while it didn't (`check_refresh_complete`), which happens only if
+  something reads between the passes of a refresh or the refresh gives up.
 - **Discovery discards every write to state**, so a refresh must have no side
   effects. The principle of explicit effects already requires that (see
   [passes_and_effects.md](passes_and_effects.md)).

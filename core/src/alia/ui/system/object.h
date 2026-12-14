@@ -65,6 +65,12 @@ struct alia_ui_system
     // incremented when paint inputs such as the palette change
     uint64_t paint_revision = 0;
 
+    // whether the most recent refresh completed - The output of an incomplete
+    // refresh (e.g., the layout tree) can refer to fields that discovery
+    // discarded at the end of its pass, so nothing may read it until a
+    // refresh completes. Development builds check this.
+    bool refresh_complete = true;
+
     // whether the controller is running (i.e., a pass is in progress) - Some
     // (mutating) system APIs are only allowed to be called outside of a pass,
     // so this is used to check that.

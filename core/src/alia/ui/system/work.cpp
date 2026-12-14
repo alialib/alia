@@ -1,4 +1,5 @@
 #include <alia/abi/base/clock.h>
+#include <alia/abi/panic.h>
 #include <alia/abi/ui/display/elements.h>
 #include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/input/constants.h>
@@ -87,8 +88,30 @@ refresh_if_needed(ui_system& ui)
 }
 
 void
+check_refresh_complete(ui_system& ui)
+{
+#if ALIA_DEVELOPMENT
+    if (!ui.refresh_complete)
+    {
+        char const* const message
+            = "The output of an incomplete refresh was read (e.g., by layout "
+              "or a display list build) before a refresh completed";
+        alia_panic_info const info = {
+            .reason = ALIA_PANIC_API_MISUSE,
+            .subsystem = "ui",
+            .msg = message,
+        };
+        alia_panic_now(&info);
+    }
+#else
+    (void) ui;
+#endif
+}
+
+void
 run_layout_resolve(ui_system& ui)
 {
+    check_refresh_complete(ui);
     alia::pass_record_builder pass(ui, ALIA_PASS_KIND_LAYOUT);
     alia_layout_system_resolve(
         &ui.layout, alia_vec2i_to_vec2f(ui.surface_size));

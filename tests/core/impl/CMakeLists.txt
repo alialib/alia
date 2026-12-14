@@ -12,6 +12,7 @@ add_executable(test_core_impl
     ui/styling/test_resolved_styles.cpp
     ui/styling/test_responsive_color.cpp
     ui/styling/test_scoped_palettes.cpp
+    ui/system/test_refresh.cpp
     ui/system/test_timers.cpp
     ui/text/test_text.cpp)
 target_link_libraries(test_core_impl PRIVATE
