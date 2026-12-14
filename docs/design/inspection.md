@@ -887,11 +887,24 @@ outside the substrate as a detail with a conventional name (e.g.,
 never adds to them (see "What a tool shows must be maintainable
 incrementally"). Memory that's shared (e.g., glyphs in a shared atlas or
 reference-counted data) isn't reported this way, since it would be counted
-more than once. A text engine is the most valuable case. Text handles
-already ask their engine for its name and segment count, and a
-`describe_block` entry in the engine's interface would let the engine report
-whatever it knows about a block (e.g., its glyphs, lines and exclusive
-bytes) through the same sink.
+more than once. A text engine is the most valuable case. Text handles ask
+their engine for its name and segment count, and then pass the sink to the
+engine's `describe_block`, which reports whatever the engine knows about the
+block (now its typeface or its missing glyphs, and its exclusive bytes
+once those are reported).
+
+- **An engine's details follow the core's, in the same list.** The sink is
+  flat, so an engine's detail names mustn't be ones that the text handle
+  uses itself (`font_size`, `length`, `segments` and `value_id`). Every
+  detail that the engine reports has a name, since the handle has already
+  reported its own value (the engine's name). (*Rejected:* nesting the engine's details under a name of
+  their own, which the sink has no way to express, for the sake of a few
+  names that are easy to avoid.)
+- **What the engines report:** the DOM engine reports its typeface's
+  `family`, `weight` and `italic`, since the core only knows a typeface's
+  number, and the MSDF engine reports `missing_glyphs` (how many characters
+  its font has no glyphs for, which are left out when it draws), since that's
+  the usual reason that text looks wrong.
 
 ### Instrumentation
 

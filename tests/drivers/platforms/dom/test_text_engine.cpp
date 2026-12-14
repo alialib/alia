@@ -213,6 +213,57 @@ TEST_CASE("DOM text engine lays out text as text nodes")
     }
 }
 
+TEST_CASE("DOM text engine describes a block by its typeface")
+{
+    alia_dom_text_engine* engine = alia_dom_text_engine_create(
+        {.user = nullptr,
+         .font_metrics = fake_font_metrics,
+         .measure = fake_measure});
+    struct engine_guard
+    {
+        alia_dom_text_engine* engine;
+        ~engine_guard()
+        {
+            alia_dom_text_engine_destroy(engine);
+        }
+    } const guard{engine};
+
+    dom_test_rig rig({400, 300}, [&](alia_ui_context*) {});
+    alia_typeface_id const typeface = alia_dom_text_engine_add_typeface(
+        engine,
+        rig.ui,
+        alia_dom_font{.family = "Test", .weight = 700, .italic = true});
+
+    alia_text_engine* const base = alia_dom_text_engine_base(engine);
+    REQUIRE(base->vtable->describe_block);
+    alia_text_block* const block = base->vtable->prepare_block(
+        base,
+        alia_typeface_resolve(rig.ui, typeface).engine_handle,
+        20.f,
+        ALIA_TEXT_DIRECTION_LTR,
+        "hi",
+        2);
+
+    // the details that the engine reports, as `name=value`
+    std::vector<std::string> details;
+    alia_value_sink const sink{
+        .report =
+            [](void* user_data, char const* name, alia_value const* value) {
+                char text[64];
+                alia_value_format(value, 0, text, sizeof(text));
+                static_cast<std::vector<std::string>*>(user_data)->push_back(
+                    std::string(name ? name : "") + "=" + text);
+            },
+        .user_data = &details};
+    base->vtable->describe_block(base, block, &sink);
+    base->vtable->release_block(base, block);
+
+    CHECK(
+        details
+        == std::vector<std::string>{
+            "family=\"Test\"", "weight=700", "italic=true"});
+}
+
 TEST_CASE("DOM text engine draws icons as square text nodes")
 {
     alia_dom_text_engine* engine = alia_dom_text_engine_create(

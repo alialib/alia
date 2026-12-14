@@ -328,7 +328,8 @@ text_block_handle_cleanup(
 }
 
 // Report the engine that prepared the block that `field` (a
-// `text_block_handle`) refers to, and what the block was prepared from.
+// `text_block_handle`) refers to, what the block was prepared from, and
+// whatever the engine reports about the block.
 static void
 describe_text_block_handle(void const* field, alia_value_sink const* sink)
 {
@@ -354,6 +355,12 @@ describe_text_block_handle(void const* field, alia_value_sink const* sink)
         handle->engine->vtable->segment_count(handle->engine, handle->block));
 
     alia_report_id(sink, "value_id", handle->value_id.view);
+
+    if (handle->engine->vtable->describe_block)
+    {
+        handle->engine->vtable->describe_block(
+            handle->engine, handle->block, sink);
+    }
 }
 
 } // namespace alia

@@ -305,6 +305,29 @@ msdf_engine_release_block(alia_text_engine* engine, alia_text_block* block)
     delete reinterpret_cast<msdf_text_block*>(block);
 }
 
+// Report how many characters of `block`'s text its font has no glyphs for
+// (which are left out when it's drawn).
+void
+msdf_engine_describe_block(
+    alia_text_engine const* engine,
+    alia_text_block const* block,
+    alia_value_sink const* sink)
+{
+    (void) engine;
+    auto const& b = *reinterpret_cast<msdf_text_block const*>(block);
+    uint64_t missing = 0;
+    size_t i = 0;
+    while (i < b.text.size())
+    {
+        uint32_t const codepoint
+            = alia_utf8_decode(b.text.data(), b.text.size(), &i);
+        // Control characters (e.g., line breaks) aren't drawn anyway.
+        if (codepoint >= 0x20 && !find_glyph(*b.font, codepoint))
+            ++missing;
+    }
+    alia_report_uint(sink, "missing_glyphs", missing);
+}
+
 int
 msdf_engine_segment_count(alia_text_engine* engine, alia_text_block* block)
 {
@@ -413,14 +436,15 @@ msdf_engine_draw_icon(
 }
 
 alia_text_engine_vtable const msdf_text_engine_vtable = {
-    "msdf",
-    msdf_engine_get_font_metrics,
-    msdf_engine_prepare_block,
-    msdf_engine_release_block,
-    msdf_engine_segment_count,
-    msdf_engine_segment_info,
-    msdf_engine_draw_block_range,
-    msdf_engine_draw_icon,
+    .name = "msdf",
+    .describe_block = msdf_engine_describe_block,
+    .get_font_metrics = msdf_engine_get_font_metrics,
+    .prepare_block = msdf_engine_prepare_block,
+    .release_block = msdf_engine_release_block,
+    .segment_count = msdf_engine_segment_count,
+    .segment_info = msdf_engine_segment_info,
+    .draw_block_range = msdf_engine_draw_block_range,
+    .draw_icon = msdf_engine_draw_icon,
 };
 
 } // namespace

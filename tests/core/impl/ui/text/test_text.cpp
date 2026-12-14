@@ -219,8 +219,22 @@ fake_draw_icon(
     (void) color;
 }
 
+// Report the font size that `block` was prepared at.
+void
+fake_describe_block(
+    alia_text_engine const*,
+    alia_text_block const* block,
+    alia_value_sink const* sink)
+{
+    alia_report_float(
+        sink,
+        "fake_size",
+        reinterpret_cast<fake_text_block const*>(block)->font_size);
+}
+
 alia_text_engine_vtable const fake_text_engine_vtable = {
     .name = "fake",
+    .describe_block = fake_describe_block,
     .get_font_metrics = fake_get_font_metrics,
     .prepare_block = fake_prepare_block,
     .release_block = fake_release_block,
@@ -355,7 +369,7 @@ TEST_CASE("text: a text's block handle describes its engine and block")
     REQUIRE(field.type->describe);
 
     std::vector<reported_value> const values = describe(field);
-    REQUIRE(values.size() == 5u);
+    REQUIRE(values.size() == 6u);
     CHECK(values[0].name == "");
     CHECK(values[0].value.kind == ALIA_VALUE_SYMBOL);
     CHECK(values[0].text == "fake");
@@ -368,6 +382,9 @@ TEST_CASE("text: a text's block handle describes its engine and block")
     CHECK(values[4].name == "value_id");
     CHECK(values[4].value.kind == ALIA_VALUE_ID);
     CHECK(values[4].text == "none");
+    // The engine's details follow the core's.
+    CHECK(values[5].name == "fake_size");
+    CHECK(values[5].value.data.f == values[1].value.data.f);
 }
 
 TEST_CASE("text: changing a typeface invalidates fonts and prepared text")

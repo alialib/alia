@@ -3,6 +3,7 @@
 
 #include <alia/abi/base/color.h>
 #include <alia/abi/base/geometry.h>
+#include <alia/abi/base/introspection.h>
 #include <alia/abi/kernel/signals.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
@@ -116,6 +117,18 @@ struct alia_text_engine_vtable
 {
     // short name of the engine (e.g., "msdf"), which tools show, or null
     char const* name;
+
+    // Report details of `block` that only the engine knows (e.g., the family
+    // of its typeface) to `sink` (for inspection). These are appended to the
+    // details that the core already knows about the text (`font_size`,
+    // `length`, `segments` and `value_id`), so it shouldn't repeat those
+    // details or duplicate those names. Every detail must have a name. (A
+    // value with a null name is the described thing's own value, and the core
+    // has already reported the engine's name as that.) This can be null.
+    void (*describe_block)(
+        alia_text_engine const* engine,
+        alia_text_block const* block,
+        alia_value_sink const* sink);
 
     // Fill `out` with the typeface's metrics at `size`, in logical pixels
     // (geometry scale is not applied). Size is passed so engines that vary

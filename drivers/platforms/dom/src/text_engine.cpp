@@ -202,6 +202,21 @@ dom_release_block(alia_text_engine*, alia_text_block* block)
     delete &block_from(block);
 }
 
+// Report the typeface that `block` is set in.
+void
+dom_describe_block(
+    alia_text_engine const*,
+    alia_text_block const* block,
+    alia_value_sink const* sink)
+{
+    dom_typeface const& typeface
+        = *reinterpret_cast<dom_text_block const*>(block)->typeface;
+    alia_report_string(
+        sink, "family", typeface.family.data(), typeface.family.size());
+    alia_report_int(sink, "weight", typeface.weight);
+    alia_report_bool(sink, "italic", typeface.italic);
+}
+
 int
 dom_segment_count(alia_text_engine*, alia_text_block* block)
 {
@@ -346,6 +361,7 @@ dom_draw_icon(
 
 alia_text_engine_vtable const dom_text_engine_vtable = {
     .name = "dom",
+    .describe_block = dom_describe_block,
     .get_font_metrics = dom_get_font_metrics,
     .prepare_block = dom_prepare_block,
     .release_block = dom_release_block,

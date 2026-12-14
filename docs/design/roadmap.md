@@ -386,11 +386,6 @@ The design is described in [assets.md](assets.md).
   UIs are real. No build defines it, so its code paths (the atomic slots and
   the block type table's atomic count and chunks) are never compiled.
   [cleanup] {discuss}
-- Let text engines describe their blocks: a `describe_block` entry in the
-  engine interface, which `describe_text_block_handle` forwards to, so that
-  the engine reports what it knows (e.g., glyphs, lines and exclusive bytes)
-  through the same sink (see "Memory" in [inspection.md](inspection.md)).
-  [demo:inspector] {discuss}
 - Let field types report the memory that their values own exclusively outside
   the substrate, as a detail with a conventional name (e.g., `owned_bytes`),
   shown next to a field's substrate bytes but never added to them, unless
@@ -1441,11 +1436,12 @@ The inspector is described in [inspection.md](inspection.md).
   - Handle keyboard input in the node expander, which the view's rows would
     pick up, since an expander's element is the row's target. (The expander
     joins the focus order but ignores keys, and focus navigation isn't done.)
-  - Describe details only for rows that show them, once text engines report
-    details of their own. Describe functions run for every field of every
-    snapshot, which is fine while their details are cheap. Describe could
-    take a level (summary or full), and the text block handle could forward
-    its details to the engine. {discuss}
+  - Describe details only for rows that show them. Describe functions run
+    for every field of every snapshot, which is fine while their details are
+    cheap, but text engines now report details of their own, and the MSDF
+    engine's `missing_glyphs` looks up every character of its text. Describe
+    could take a level (summary or full), so that only expanded rows pay for
+    their details. {discuss}
   - Copy only what the view shows into its snapshots (the expanded blocks,
     plus totals for collapsed ones). The view copies the whole tree under
     its entry on every frame, and only the raw bytes are limited to the
