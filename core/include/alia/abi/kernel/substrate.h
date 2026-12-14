@@ -3,9 +3,9 @@
 
 #include <alia/abi/base/allocator.h>
 #include <alia/abi/base/arena.h>
+#include <alia/abi/base/ids.h>
 #include <alia/abi/base/introspection.h>
 #include <alia/abi/kernel/context.h>
-#include <alia/abi/kernel/ids.h>
 #include <alia/abi/kernel/instance_ids.h>
 #include <alia/abi/prelude.h>
 
@@ -159,134 +159,13 @@ typedef bool (*alia_substrate_cleanup_fn)(
 // VALUES
 //
 // Tools read the values of fields through the describe functions of their
-// types. A describe function reports a field's value to a sink, as a typed
-// value rather than as text, so that tools can format it. It can follow that
-// with named details (e.g., a text cache can report its text and then the
-// value that the text was formatted from).
-
-// kinds of values that a describe function can report
-typedef enum alia_substrate_value_kind
-{
-    ALIA_SUBSTRATE_VALUE_BOOL,
-    ALIA_SUBSTRATE_VALUE_INT,
-    ALIA_SUBSTRATE_VALUE_UINT,
-    ALIA_SUBSTRATE_VALUE_FLOAT,
-    // text that the value holds (which tools show as a string)
-    ALIA_SUBSTRATE_VALUE_STRING,
-    // text that names the value or its state (e.g., an enumerator, or
-    // "empty"), which tools show as is
-    ALIA_SUBSTRATE_VALUE_SYMBOL,
-    ALIA_SUBSTRATE_VALUE_INSTANCE_ID
-} alia_substrate_value_kind;
-
-// a value that a describe function reports
-typedef struct alia_substrate_value
-{
-    alia_substrate_value_kind kind;
-    union
-    {
-        bool b;
-        int64_t i;
-        uint64_t u;
-        double f;
-        // the text of a string or symbol (which needn't be null-terminated)
-        struct
-        {
-            char const* chars;
-            size_t length;
-        } text;
-        alia_instance_id id;
-    } data;
-} alia_substrate_value;
-
-// receiver of the values that a describe function reports
-typedef struct alia_substrate_value_sink
-{
-    // Receive a value. `name` is null for the field's own value (which
-    // comes first) and names a detail otherwise, as a single token in the
-    // style of an identifier (e.g., `font_size`). The value's text is only
-    // valid during the call.
-    void (*report)(
-        void* user_data, char const* name, alia_substrate_value const* value);
-    void* user_data;
-} alia_substrate_value_sink;
+// types, which report them to a value sink (see "VALUES" in
+// `alia/abi/base/introspection.h`).
 
 // function that reports a field's value (and optionally its details) to
 // `sink` - It must handle fields whose blocks have been deactivated.
 typedef void (*alia_substrate_describe_fn)(
-    void const* field, alia_substrate_value_sink const* sink);
-
-// Report `value` to `sink`, named `name` (or null for the field's own value).
-static inline void
-alia_substrate_report(
-    alia_substrate_value_sink const* sink,
-    char const* name,
-    alia_substrate_value value)
-{
-    sink->report(sink->user_data, name, &value);
-}
-
-// Report an integer to `sink`.
-static inline void
-alia_substrate_report_int(
-    alia_substrate_value_sink const* sink, char const* name, int64_t value)
-{
-    alia_substrate_value v;
-    v.kind = ALIA_SUBSTRATE_VALUE_INT;
-    v.data.i = value;
-    alia_substrate_report(sink, name, v);
-}
-
-// Report an unsigned integer to `sink`.
-static inline void
-alia_substrate_report_uint(
-    alia_substrate_value_sink const* sink, char const* name, uint64_t value)
-{
-    alia_substrate_value v;
-    v.kind = ALIA_SUBSTRATE_VALUE_UINT;
-    v.data.u = value;
-    alia_substrate_report(sink, name, v);
-}
-
-// Report a Boolean to `sink`.
-static inline void
-alia_substrate_report_bool(
-    alia_substrate_value_sink const* sink, char const* name, bool value)
-{
-    alia_substrate_value v;
-    v.kind = ALIA_SUBSTRATE_VALUE_BOOL;
-    v.data.b = value;
-    alia_substrate_report(sink, name, v);
-}
-
-// Report text that a value holds (`length` bytes at `chars`) to `sink`.
-static inline void
-alia_substrate_report_string(
-    alia_substrate_value_sink const* sink,
-    char const* name,
-    char const* chars,
-    size_t length)
-{
-    alia_substrate_value v;
-    v.kind = ALIA_SUBSTRATE_VALUE_STRING;
-    v.data.text.chars = chars;
-    v.data.text.length = length;
-    alia_substrate_report(sink, name, v);
-}
-
-// Report a symbol (a null-terminated name for a value or a state) to `sink`.
-static inline void
-alia_substrate_report_symbol(
-    alia_substrate_value_sink const* sink,
-    char const* name,
-    char const* symbol)
-{
-    alia_substrate_value v;
-    v.kind = ALIA_SUBSTRATE_VALUE_SYMBOL;
-    v.data.text.chars = symbol;
-    v.data.text.length = strlen(symbol);
-    alia_substrate_report(sink, name, v);
-}
+    void const* field, alia_value_sink const* sink);
 
 // what a field is for - Tools use this to group and color fields, and to
 // state costs (e.g., how much of a block is state and how much is caches).

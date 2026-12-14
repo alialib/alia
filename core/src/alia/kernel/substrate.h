@@ -1,7 +1,7 @@
 #pragma once
 
 #include <alia/abi/base/arena.h>
-#include <alia/abi/kernel/ids.h>
+#include <alia/abi/base/ids.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/prelude.h>
 #include <alia/kernel/block_store.h>

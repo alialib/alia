@@ -1,5 +1,5 @@
-#ifndef ALIA_KERNEL_ID_H
-#define ALIA_KERNEL_ID_H
+#ifndef ALIA_ABI_BASE_IDS_H
+#define ALIA_ABI_BASE_IDS_H
 
 #include <alia/abi/base/allocator.h>
 #include <alia/abi/prelude.h>
@@ -34,6 +34,11 @@
 // `alia_captured_id_*`.
 
 ALIA_EXTERN_C_BEGIN
+
+// These are defined in `alia/abi/base/introspection.h`, which includes this
+// file, since an ID can be a value. (IDs are formatted as text there too.)
+struct alia_module;
+struct alia_value_sink;
 
 // IDs for built-in value types
 enum
@@ -87,6 +92,20 @@ typedef struct alia_id_vtable
     // without freeing its storage. If this is null, there's nothing to
     // release.
     void (*release)(void* data, uint32_t size);
+
+    // module that defines the type (for inspection), or null for the
+    // application
+    struct alia_module const* module;
+
+    // name of the type (for inspection), or null - Like a field type's name,
+    // it leaves out its module's prefix.
+    char const* name;
+
+    // Report the value of an ID's data (`size` bytes at `data`) to `sink`
+    // (for inspection), as its own value (with a null name), optionally
+    // followed by named details. If this is null, tools show the ID's size.
+    void (*describe)(
+        void const* data, uint32_t size, struct alia_value_sink const* sink);
 } alia_id_vtable;
 
 // Register a new ID type and return its ID.
@@ -187,16 +206,6 @@ ALIA_DEFINE_EQUALITY_OPERATOR_FROM(alia_id_view, alia_id_equal);
 
 uint32_t
 alia_id_hash(alia_id_view id);
-
-// Write a short, human-readable description of `id` into `buffer` (at most
-// `capacity` bytes, including the terminator). Return the length of the whole
-// description, which can be longer than what was written (as with
-// `snprintf`). Numbers and pointers are prefixed with their types (e.g.,
-// `u64 126` or `ptr 0x19cc`), strings are quoted, and pairs are parenthesized.
-// Custom ID types are described by their type and size, since their vtables
-// have no way to describe them.
-size_t
-alia_id_format(alia_id_view id, char* buffer, size_t capacity);
 
 // Determine whether `a` and `b` are equal, as `alia_id_equal` does,
 // comparing inline built-in IDs here, without a call. (This relies on the
@@ -365,4 +374,4 @@ alia_id_pair_right(alia_id_view id)
 
 ALIA_EXTERN_C_END
 
-#endif // ALIA_KERNEL_ID_H
+#endif // ALIA_ABI_BASE_IDS_H

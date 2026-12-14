@@ -1,5 +1,5 @@
 #include <alia/abi/base/arena.h>
-#include <alia/abi/kernel/effect.h>
+#include <alia/abi/kernel/effects.h>
 #include <alia/abi/ui/context.h>
 
 #include <stddef.h>
@@ -142,7 +142,7 @@ test_empty_run_is_noop(void)
 }
 
 void
-effect_tests(void)
+effects_tests(void)
 {
     test_write_applies_after_run();
     test_fifo_order();

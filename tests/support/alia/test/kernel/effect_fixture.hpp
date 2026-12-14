@@ -3,7 +3,7 @@
 // C++ effect-log test fixture. Not part of the public alia API.
 
 #include <alia/abi/base/arena.h>
-#include <alia/abi/kernel/effect.h>
+#include <alia/abi/kernel/effects.h>
 #include <alia/impl/context.hpp>
 
 #include <doctest/doctest.h>

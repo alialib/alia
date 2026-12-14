@@ -6,7 +6,7 @@
 #include <alia/abi/base/geometry.h>
 #include <alia/abi/base/memory.h>
 #include <alia/abi/base/object.h>
-#include <alia/abi/kernel/effect.h>
+#include <alia/abi/kernel/effects.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>

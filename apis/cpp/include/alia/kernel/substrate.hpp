@@ -117,38 +117,37 @@ concept reportable = std::is_arithmetic_v<T>
 // Report `value` to `sink`, named `name` (or null for the field's own value).
 template<reportable T>
 void
-report_value(
-    alia_substrate_value_sink const* sink, char const* name, T const& value)
+report_value(alia_value_sink const* sink, char const* name, T const& value)
 {
-    alia_substrate_value v;
+    alia_value v;
     if constexpr (std::is_same_v<T, bool>)
     {
-        v.kind = ALIA_SUBSTRATE_VALUE_BOOL;
+        v.kind = ALIA_VALUE_BOOL;
         v.data.b = value;
     }
     else if constexpr (std::is_floating_point_v<T>)
     {
-        v.kind = ALIA_SUBSTRATE_VALUE_FLOAT;
+        v.kind = ALIA_VALUE_FLOAT;
         v.data.f = double(value);
     }
     else if constexpr (std::is_integral_v<T> && std::is_signed_v<T>)
     {
-        v.kind = ALIA_SUBSTRATE_VALUE_INT;
+        v.kind = ALIA_VALUE_INT;
         v.data.i = int64_t(value);
     }
     else if constexpr (std::is_integral_v<T>)
     {
-        v.kind = ALIA_SUBSTRATE_VALUE_UINT;
+        v.kind = ALIA_VALUE_UINT;
         v.data.u = uint64_t(value);
     }
     else
     {
         std::string_view const text = value;
-        v.kind = ALIA_SUBSTRATE_VALUE_STRING;
+        v.kind = ALIA_VALUE_STRING;
         v.data.text.chars = text.data();
         v.data.text.length = text.size();
     }
-    alia_substrate_report(sink, name, v);
+    alia_report(sink, name, v);
 }
 
 // `self_describing` types can describe their values for development tooling.
@@ -156,8 +155,8 @@ report_value(
 // with a null name), optionally followed by named details. It must handle
 // objects whose blocks have been deactivated.
 template<class T>
-concept self_describing = requires(
-    T const& t, alia_substrate_value_sink const* sink) { t.describe(sink); };
+concept self_describing
+    = requires(T const& t, alia_value_sink const* sink) { t.describe(sink); };
 
 // `describable` types are the ones that substrate fields can describe.
 template<class T>
@@ -167,7 +166,7 @@ concept describable = reportable<T> || self_describing<T>;
 // it reports).
 template<describable T>
 void
-describe_value(alia_substrate_value_sink const* sink, T const& value)
+describe_value(alia_value_sink const* sink, T const& value)
 {
     if constexpr (self_describing<T>)
         value.describe(sink);
@@ -193,19 +192,19 @@ struct cache_storage
     }
 
     void
-    describe(alia_substrate_value_sink const* sink) const
+    describe(alia_value_sink const* sink) const
         requires describable<T>
     {
         if (value)
             describe_value(sink, *value);
         else
-            alia_substrate_report_symbol(sink, nullptr, "cleared");
+            alia_report_symbol(sink, nullptr, "cleared");
     }
 };
 
 template<class T>
 void
-describe_field(void const* field, alia_substrate_value_sink const* sink)
+describe_field(void const* field, alia_value_sink const* sink)
 {
     describe_value(sink, *static_cast<T const*>(field));
 }

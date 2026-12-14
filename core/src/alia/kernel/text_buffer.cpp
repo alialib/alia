@@ -222,14 +222,13 @@ constexpr char const* text_buffer_doc
 
 // Report the text that a text buffer holds, and the parts of its revision.
 void
-describe_text_buffer(void const* field, alia_substrate_value_sink const* sink)
+describe_text_buffer(void const* field, alia_value_sink const* sink)
 {
     auto const* buffer = static_cast<alia_text_buffer const*>(field);
-    alia_substrate_report_string(
+    alia_report_string(
         sink, nullptr, buffer->chars ? buffer->chars : "", buffer->length);
-    alia_substrate_report_uint(sink, "revision", buffer->revision >> 1);
-    alia_substrate_report_bool(
-        sink, "valid", alia_text_buffer_has_text(buffer));
+    alia_report_uint(sink, "revision", buffer->revision >> 1);
+    alia_report_bool(sink, "valid", alia_text_buffer_has_text(buffer));
 }
 
 } // namespace

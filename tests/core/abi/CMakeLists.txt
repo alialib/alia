@@ -6,13 +6,14 @@ add_executable(test_core_abi
     base/test_memory.c
     base/test_color.c
     base/test_utf8.c
+    base/test_ids.c
+    base/test_introspection.c
     base/geometry/test_affine2.c
     base/geometry/test_box.c
     base/geometry/test_edge_offsets.c
     base/geometry/test_vec2.c
-    kernel/test_ids.c
     kernel/test_instance_ids.c
-    kernel/test_effect.c
+    kernel/test_effects.c
     kernel/test_text_buffer.c
     kernel/test_events.c
     kernel/test_substrate.c

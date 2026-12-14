@@ -1,7 +1,7 @@
-#ifndef ALIA_ABI_KERNEL_SIGNAL_H
-#define ALIA_ABI_KERNEL_SIGNAL_H
+#ifndef ALIA_ABI_KERNEL_SIGNALS_H
+#define ALIA_ABI_KERNEL_SIGNALS_H
 
-#include <alia/abi/kernel/ids.h>
+#include <alia/abi/base/ids.h>
 #include <alia/abi/prelude.h>
 
 #include <stdbool.h>
@@ -129,4 +129,4 @@ alia_text_with_revision(char const* text, size_t length, uint64_t revision)
 
 ALIA_EXTERN_C_END
 
-#endif /* ALIA_ABI_KERNEL_SIGNAL_H */
+#endif /* ALIA_ABI_KERNEL_SIGNALS_H */

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <alia/abi/kernel/ids.h>
+#include <alia/abi/base/ids.h>
 #include <alia/abi/kernel/instance_ids.h>
 #include <alia/abi/kernel/substrate.h>
 

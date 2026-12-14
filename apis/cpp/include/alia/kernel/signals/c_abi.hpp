@@ -2,7 +2,7 @@
 
 #include <alia/impl/context.hpp>
 
-#include <alia/abi/kernel/signal.h>
+#include <alia/abi/kernel/signals.h>
 #include <alia/kernel/signals/core.hpp>
 
 #include <concepts>

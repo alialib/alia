@@ -1,9 +1,9 @@
 #include <alia/test/kernel/substrate_fixture.h>
 
 #include <alia/abi/base/arena.h>
+#include <alia/abi/base/ids.h>
 #include <alia/abi/base/stack.h>
 #include <alia/abi/kernel/events.h>
-#include <alia/abi/kernel/ids.h>
 #include <alia/abi/kernel/object.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/kernel/text_buffer.h>

@@ -1,4 +1,4 @@
-#include <alia/abi/kernel/effect.h>
+#include <alia/abi/kernel/effects.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/kernel/timing.h>
 #include <alia/abi/ui/display/elements.h>

@@ -1,7 +1,7 @@
 // This is the counter from main.cpp, written against the C ABI. It shows the
 // machinery that the C++ version's calls come down to.
 
-#include <alia/abi/kernel/effect.h>
+#include <alia/abi/kernel/effects.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/kernel/text_buffer.h>
 #include <alia/abi/ui/layout/api.h>
@@ -10,9 +10,9 @@
 
 // Report a click count's value, for tools that show the substrate.
 static void
-describe_count(void const* value, alia_substrate_value_sink const* sink)
+describe_count(void const* value, alia_value_sink const* sink)
 {
-    alia_substrate_report_int(sink, NULL, *(int const*) value);
+    alia_report_int(sink, NULL, *(int const*) value);
 }
 
 /// [counter]

@@ -1,8 +1,8 @@
 #ifndef ALIA_ABI_UI_CONTEXT_H
 #define ALIA_ABI_UI_CONTEXT_H
 
+#include <alia/abi/base/ids.h>
 #include <alia/abi/kernel/context.h>
-#include <alia/abi/kernel/ids.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/display/output.h>
 #include <alia/abi/ui/geometry/types.h>

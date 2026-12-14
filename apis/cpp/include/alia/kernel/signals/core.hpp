@@ -1,7 +1,7 @@
 #pragma once
 
+#include <alia/base/ids.hpp>
 #include <alia/impl/context.hpp>
-#include <alia/kernel/id.hpp>
 
 #include <cassert>
 #include <concepts>

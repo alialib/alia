@@ -29,7 +29,9 @@ substrate_tests(void);
 void
 ids_tests(void);
 void
-effect_tests(void);
+introspection_tests(void);
+void
+effects_tests(void);
 void
 text_buffer_tests(void);
 void
@@ -67,12 +69,13 @@ TEST_LIST = {
     {"base/geometry/vec2", vec2_tests},
     {"base/arena", arena_tests},
     {"base/memory", memory_tests},
+    {"base/ids", ids_tests},
+    {"base/introspection", introspection_tests},
     {"base/color", color_tests},
     {"base/stack", stack_tests},
     {"base/utf8", utf8_tests},
-    {"kernel/ids", ids_tests},
     {"kernel/instance_ids", instance_ids_tests},
-    {"kernel/effect", effect_tests},
+    {"kernel/effects", effects_tests},
     {"kernel/text_buffer", text_buffer_tests},
     {"kernel/events", events_tests},
     {"kernel/substrate", substrate_tests},

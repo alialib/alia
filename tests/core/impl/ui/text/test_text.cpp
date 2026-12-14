@@ -1,7 +1,7 @@
+#include <alia/abi/base/ids.h>
 #include <alia/abi/base/object.h>
-#include <alia/abi/kernel/ids.h>
 #include <alia/abi/kernel/object.h>
-#include <alia/abi/kernel/signal.h>
+#include <alia/abi/kernel/signals.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/display/list.h>
@@ -287,8 +287,9 @@ find_field(
 struct reported_value
 {
     std::string name;
-    alia_substrate_value value;
-    // the value's text, if it has any
+    alia_value value;
+    // the value's text, if it has any, or its ID, formatted (since the ID's
+    // data is only valid during the report)
     std::string text;
 };
 
@@ -297,17 +298,21 @@ std::vector<reported_value>
 describe(alia_substrate_field_info const& field)
 {
     std::vector<reported_value> values;
-    alia_substrate_value_sink const sink{
+    alia_value_sink const sink{
         .report =
-            [](void* user_data,
-               char const* name,
-               alia_substrate_value const* value) {
+            [](void* user_data, char const* name, alia_value const* value) {
                 reported_value r{name ? name : "", *value, ""};
-                if (value->kind == ALIA_SUBSTRATE_VALUE_STRING
-                    || value->kind == ALIA_SUBSTRATE_VALUE_SYMBOL)
+                if (value->kind == ALIA_VALUE_STRING
+                    || value->kind == ALIA_VALUE_SYMBOL)
                 {
                     r.text.assign(
                         value->data.text.chars, value->data.text.length);
+                }
+                else if (value->kind == ALIA_VALUE_ID)
+                {
+                    char text[64];
+                    alia_value_format(value, 0, text, sizeof(text));
+                    r.text = text;
                 }
                 static_cast<std::vector<reported_value>*>(user_data)
                     ->push_back(r);
@@ -352,7 +357,7 @@ TEST_CASE("text: a text's block handle describes its engine and block")
     std::vector<reported_value> const values = describe(field);
     REQUIRE(values.size() == 5u);
     CHECK(values[0].name == "");
-    CHECK(values[0].value.kind == ALIA_SUBSTRATE_VALUE_SYMBOL);
+    CHECK(values[0].value.kind == ALIA_VALUE_SYMBOL);
     CHECK(values[0].text == "fake");
     CHECK(values[1].name == "font_size");
     CHECK(values[1].value.data.f > 0.0);
@@ -361,7 +366,8 @@ TEST_CASE("text: a text's block handle describes its engine and block")
     CHECK(values[3].name == "segments");
     CHECK(values[3].value.data.i == 1);
     CHECK(values[4].name == "value_id");
-    CHECK(!values[4].text.empty());
+    CHECK(values[4].value.kind == ALIA_VALUE_ID);
+    CHECK(values[4].text == "none");
 }
 
 TEST_CASE("text: changing a typeface invalidates fonts and prepared text")

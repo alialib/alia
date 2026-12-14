@@ -579,7 +579,7 @@ The design is described in [assets.md](assets.md).
   in two. The tree and flat benchmarks are where it would show. [probe]
 - Precompute block types for release builds (see "Precompiled block types" in
   [substrate.md](substrate.md)). [probe] {discuss}
-- Update the header comment in `abi/kernel/ids.h` to describe the `alia_id_*`
+- Update the header comment in `abi/base/ids.h` to describe the `alia_id_*`
   family as structured IDs, and name parameters and fields that hold
   structured IDs by their role (see "Naming in code" in
   [ids_and_routing.md](ids_and_routing.md)). [cleanup] {atomic}
@@ -1368,18 +1368,12 @@ The design is described in [animation.md](animation.md).
 The inspector is described in [inspection.md](inspection.md).
 
 - Finish modules (see "Modules and names" in
-  [inspection.md](inspection.md)). `alia_module` exists, and component
-  markers and field types have modules. [cleanup]
-  - Move the value sink and its types to `alia/abi/base/introspection.h`,
-    settling their names (see "The introspection header" under "Open
-    questions" there). {discuss}
+  [inspection.md](inspection.md)). `alia_module` and the value types exist,
+  and component markers, field types and custom ID types have modules.
+  [cleanup]
   - Give stack entry types, text engines and style descriptors modules, and
     switch the stack entry types' describe hook to the value sink. Do this
     along with the first library other than Alia that defines any of them.
-  - Give custom ID types a module, a name and a describe hook, and use them
-    in `alia_id_format` and the substrate view. Do this along with the first
-    custom ID type outside the tests (e.g., the port of
-    `simple_id_by_reference` under "Kernel").
   - Add `ALIA_DECLARE_MODULE` and `ALIA_DEFINE_MODULE` to the C++ API, with
     the `component` guard and a way for `type_module` to find a library's
     types (see "Module lookup in C++" under "Open questions" there). Do this
@@ -1636,7 +1630,7 @@ The inspector is described in [inspection.md](inspection.md).
     are empty parameter lists (e.g., `alia_affine2_identity()`), stray
     semicolons after `ALIA_DEFINE_EQUALITY_OPERATOR` (which expands to
     nothing in C) and initializers that leave out fields (e.g., in
-    `kernel/ids.h`).
+    `base/ids.h`).
 - Define the core's internal C++ layer (currently `alia/impl/`), which the
   shell and drivers can use instead of the C++ API. It should only contain
   things that are free of cost, that don't bring in C++ idioms like signals,

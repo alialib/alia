@@ -894,32 +894,30 @@ describe_with(alia_substrate_field_type const& type, T const& value)
 {
     REQUIRE(type.describe);
     std::string text = "(nothing reported)";
-    alia_substrate_value_sink const sink{
+    alia_value_sink const sink{
         .report =
-            [](void* user_data,
-               char const* name,
-               alia_substrate_value const* v) {
+            [](void* user_data, char const* name, alia_value const* v) {
                 auto& text = *static_cast<std::string*>(user_data);
                 if (name)
                     return;
                 switch (v->kind)
                 {
-                    case ALIA_SUBSTRATE_VALUE_BOOL:
+                    case ALIA_VALUE_BOOL:
                         text = v->data.b ? "true" : "false";
                         break;
-                    case ALIA_SUBSTRATE_VALUE_INT:
+                    case ALIA_VALUE_INT:
                         text = std::to_string(v->data.i);
                         break;
-                    case ALIA_SUBSTRATE_VALUE_UINT:
+                    case ALIA_VALUE_UINT:
                         text = std::to_string(v->data.u);
                         break;
-                    case ALIA_SUBSTRATE_VALUE_SYMBOL:
+                    case ALIA_VALUE_SYMBOL:
                         text = "("
                              + std::string(
                                    v->data.text.chars, v->data.text.length)
                              + ")";
                         break;
-                    case ALIA_SUBSTRATE_VALUE_STRING:
+                    case ALIA_VALUE_STRING:
                         text = "\""
                              + std::string(
                                    v->data.text.chars, v->data.text.length)

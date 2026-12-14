@@ -1,4 +1,4 @@
-#include <alia/kernel/id.hpp>
+#include <alia/base/ids.hpp>
 
 #include <doctest/doctest.h>
 

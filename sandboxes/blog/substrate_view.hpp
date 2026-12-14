@@ -35,7 +35,7 @@
 // `scripts/build-emscripten.bat`). Otherwise, the view says that they're
 // missing.
 
-#include <alia/abi/kernel/ids.h>
+#include <alia/abi/base/ids.h>
 #include <alia/abi/kernel/instance_ids.h>
 #include <alia/abi/kernel/object.h>
 #include <alia/abi/kernel/substrate.h>
@@ -47,10 +47,10 @@
 #include <alia/abi/ui/styling/style_catalog.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/work.h>
+#include <alia/base/ids.hpp>
 #include <alia/impl/events.hpp>
 #include <alia/impl/kernel/substrate.hpp>
 #include <alia/impl/ui/styling/color_program.hpp>
-#include <alia/kernel/id.hpp>
 #include <alia/kernel/substrate.hpp>
 #include <alia/platform/app.hpp>
 #include <alia/platform/shell.h>
@@ -270,6 +270,10 @@ inline constexpr uint32_t child_batch_size = 16;
 // ellipsis, it fits in the value column.
 inline constexpr size_t max_value_length = 28;
 
+// how values and keys are formatted (e.g., whether integer keys show their
+// types, as in `[i32 0]`) - Case names never show their types.
+inline alia_format_flags format_flags = ALIA_FORMAT_ID_TYPES;
+
 // the number of bytes on each line of a raw byte dump
 inline constexpr size_t bytes_per_line = 8;
 
@@ -295,58 +299,55 @@ struct reported_value
 
 // Get the style for showing `value`.
 inline value_style
-style_of(alia_substrate_value const& value)
+style_of(alia_value const& value)
 {
     switch (value.kind)
     {
-        case ALIA_SUBSTRATE_VALUE_SYMBOL:
+        case ALIA_VALUE_SYMBOL:
             return value_style::symbol;
-        case ALIA_SUBSTRATE_VALUE_INSTANCE_ID:
+        case ALIA_VALUE_INSTANCE_ID:
+        case ALIA_VALUE_ID:
             return value_style::identity;
         default:
             return value_style::plain;
     }
 }
 
-// Format `value` as text.
+// Format `value` as text, with `flags`. A long string is cut short (between
+// characters), with an ellipsis inside its quotes.
 inline std::string
-format_value(alia_substrate_value const& value)
+format_value(alia_value const& value, alia_format_flags flags = format_flags)
 {
-    switch (value.kind)
+    alia_value shown = value;
+    bool const cut = value.kind == ALIA_VALUE_STRING
+                  && value.data.text.length > max_value_length;
+    if (cut)
     {
-        case ALIA_SUBSTRATE_VALUE_BOOL:
-            return value.data.b ? "true" : "false";
-        case ALIA_SUBSTRATE_VALUE_INT:
-            return std::to_string(value.data.i);
-        case ALIA_SUBSTRATE_VALUE_UINT:
-            return std::to_string(value.data.u);
-        case ALIA_SUBSTRATE_VALUE_FLOAT: {
-            char buffer[32];
-            std::snprintf(buffer, sizeof(buffer), "%g", value.data.f);
-            return buffer;
+        size_t length = max_value_length;
+        while (length != 0
+               && (static_cast<unsigned char>(value.data.text.chars[length])
+                   & 0xc0)
+                      == 0x80)
+        {
+            --length;
         }
-        case ALIA_SUBSTRATE_VALUE_STRING: {
-            std::string_view const text(
-                value.data.text.chars, value.data.text.length);
-            std::string result = "\"";
-            if (text.size() > max_value_length)
-            {
-                result += text.substr(0, max_value_length);
-                result += "...";
-            }
-            else
-            {
-                result += text;
-            }
-            result += '"';
-            return result;
-        }
-        case ALIA_SUBSTRATE_VALUE_SYMBOL:
-            return std::string(value.data.text.chars, value.data.text.length);
-        case ALIA_SUBSTRATE_VALUE_INSTANCE_ID:
-            return "#" + std::to_string(value.data.id.value);
+        shown.data.text.length = length;
     }
-    return "?";
+    std::string text(alia_value_format(&shown, flags, nullptr, 0), '\0');
+    alia_value_format(&shown, flags, text.data(), text.size() + 1);
+    if (cut)
+        text.insert(text.size() - 1, "...");
+    return text;
+}
+
+// Format `id` as text, with `flags`.
+inline std::string
+format_id(alia_id_view id, alia_format_flags flags = format_flags)
+{
+    alia_value value;
+    value.kind = ALIA_VALUE_ID;
+    value.data.id = id;
+    return format_value(value, flags);
 }
 
 // Collect what the describe function of `type` reports for `field`.
@@ -356,11 +357,9 @@ describe(alia_substrate_field_type const& type, void const* field)
     reported_value result;
     if (!type.describe || !field)
         return result;
-    alia_substrate_value_sink const sink{
+    alia_value_sink const sink{
         .report =
-            [](void* user_data,
-               char const* name,
-               alia_substrate_value const* value) {
+            [](void* user_data, char const* name, alia_value const* value) {
                 auto& result = *static_cast<reported_value*>(user_data);
                 if (!name)
                 {
@@ -473,18 +472,7 @@ format_case_name(alia_id_view key)
 {
     if (alia_id_is_null(key))
         return "default";
-    char text[64];
-    alia_id_format(key, text, sizeof(text));
-    std::string_view formatted = text;
-    for (std::string_view prefix : {"i32 ", "u32 ", "i64 ", "u64 "})
-    {
-        if (formatted.starts_with(prefix))
-        {
-            formatted.remove_prefix(prefix.size());
-            break;
-        }
-    }
-    return "case " + std::string(formatted);
+    return "case " + format_id(key, 0);
 }
 
 // Resolve the blocks held by the field at `field_index` in `block` (whose
@@ -523,9 +511,7 @@ resolve_children(
             }
             else if (!alia_id_is_null(child.key))
             {
-                char key[64];
-                alia_id_format(child.key, key, sizeof(key));
-                n.name = std::string("[") + key + "]";
+                n.name = "[" + format_id(child.key) + "]";
             }
             else
             {

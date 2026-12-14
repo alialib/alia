@@ -111,9 +111,10 @@ The core and C++ API share the same internal organization:
 
 - `ui/` - the UI layer: layout, input, drawing, widgets, styling, etc.
 - `kernel/` - the core Alia runtime for identity-stable re-execution of a
-  functional spec: IDs, substrate, event delivery, signals, actions, timing
+  functional spec: instance IDs, substrate, event delivery, signals, actions,
+  timing
 - `base/` - foundational code, independent of the Alia model: geometry, color,
-  arenas, stacks, flag sets, etc.
+  arenas, stacks, flag sets, structured IDs, introspection values, etc.
 
 #### The Platform
 

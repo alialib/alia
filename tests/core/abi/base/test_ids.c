@@ -1,6 +1,8 @@
-#include <alia/abi/kernel/ids.h>
+#include <alia/abi/base/ids.h>
+#include <alia/abi/base/introspection.h>
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #if defined(_MSC_VER)
@@ -143,9 +145,31 @@ small_custom_hash(void const* data, uint32_t size)
     return h;
 }
 
-// a custom type whose data is inline, so it has no copy or release hooks
+// Report a small custom ID's value (its first member) and its other members
+// as details.
+static void
+small_custom_describe(
+    void const* data, uint32_t size, alia_value_sink const* sink)
+{
+    small_custom_payload const* payload = (small_custom_payload const*) data;
+    (void) size;
+    alia_report_uint(sink, NULL, payload->a);
+    alia_report_uint(sink, "b", payload->b);
+    alia_report_uint(sink, "c", payload->c);
+}
+
+// module of the small custom type
+static alia_module const test_module = {.name = "test"};
+
+// a custom type whose data is inline, so it has no copy or release hooks -
+// It's named and describes its values, while the other custom type does
+// neither.
 static alia_id_vtable const small_custom_vtable
-    = {.equals = small_custom_equals, .hash = small_custom_hash};
+    = {.equals = small_custom_equals,
+       .hash = small_custom_hash,
+       .module = &test_module,
+       .name = "small",
+       .describe = small_custom_describe};
 
 // Register the custom types (once) and get their type IDs.
 static uint32_t
@@ -579,12 +603,12 @@ test_custom_inline_constructor(void)
     alia_captured_id_release(&cap, NULL);
 }
 
-// Check that `id` is formatted as `expected`.
+// Check that `id` is formatted (with `flags`) as `expected`.
 static void
-check_format(alia_id_view id, char const* expected)
+check_format(alia_id_view id, alia_format_flags flags, char const* expected)
 {
     char buffer[64];
-    size_t const length = alia_id_format(id, buffer, sizeof(buffer));
+    size_t const length = alia_id_format(id, flags, buffer, sizeof(buffer));
     TEST_CHECK(strcmp(buffer, expected) == 0);
     TEST_MSG("formatted: %s, expected: %s", buffer, expected);
     TEST_CHECK(length == strlen(expected));
@@ -593,32 +617,57 @@ check_format(alia_id_view id, char const* expected)
 static void
 test_format(void)
 {
-    check_format(alia_id_null(), "none");
-    check_format(alia_id_unit(), "unit");
-    check_format(alia_id_make_i32(-7), "i32 -7");
-    check_format(alia_id_make_u32(7u), "u32 7");
-    check_format(alia_id_make_i64(-8), "i64 -8");
-    check_format(alia_id_make_u64(12345u), "u64 12345");
-    check_format(alia_id_make_pointer((void*) 0x19cc), "ptr 0x19cc");
-    check_format(alia_id_make_bytes("row", 3), "\"row\"");
+    alia_format_flags const typed = ALIA_FORMAT_ID_TYPES;
+    check_format(alia_id_null(), typed, "none");
+    check_format(alia_id_unit(), typed, "unit");
+    check_format(alia_id_make_i32(-7), typed, "i32 -7");
+    check_format(alia_id_make_u32(7u), typed, "u32 7");
+    check_format(alia_id_make_i64(-8), typed, "i64 -8");
+    check_format(alia_id_make_u64(12345u), typed, "u64 12345");
+    check_format(alia_id_make_pointer((void*) 0x19cc), typed, "ptr 0x19cc");
+    check_format(alia_id_make_bytes("row", 3), typed, "\"row\"");
     // Long strings are stored externally.
     check_format(
         alia_id_make_bytes("a longer \"name\"", 15),
+        typed,
         "\"a longer \\\"name\\\"\"");
-    check_format(alia_id_make_bytes("\n", 1), "\"\\x0a\"");
+    check_format(alia_id_make_bytes("\n", 1), typed, "\"\\x0a\"");
 
     alia_id_pair pair;
-    check_format(
-        alia_id_make_pair(
-            &pair, alia_id_make_i32(1), alia_id_make_bytes("x", 1)),
-        "(i32 1, \"x\")");
+    alia_id_view const pair_id = alia_id_make_pair(
+        &pair, alia_id_make_i32(1), alia_id_make_bytes("x", 1));
+    check_format(pair_id, typed, "(i32 1, \"x\")");
+
+    // Without the flag, numbers and pointers have no types.
+    check_format(alia_id_make_i32(-7), 0, "-7");
+    check_format(alia_id_make_u64(12345u), 0, "12345");
+    check_format(alia_id_make_pointer((void*) 0x19cc), 0, "0x19cc");
+    check_format(pair_id, 0, "(1, \"x\")");
 
     // A small buffer gets as much as fits, and the whole length is returned.
     char small[4];
-    size_t const length = alia_id_format(alia_id_make_u64(123456u), small, 4);
+    size_t const length
+        = alia_id_format(alia_id_make_u64(123456u), typed, small, 4);
     TEST_CHECK(length == 10);
     TEST_CHECK(strcmp(small, "u64") == 0);
-    TEST_CHECK(alia_id_format(alia_id_make_u64(42u), NULL, 0) == 6);
+    TEST_CHECK(alia_id_format(alia_id_make_u64(42u), typed, NULL, 0) == 6);
+
+    // A custom ID is shown with its type's module and name and the value
+    // that the type describes.
+    small_custom_payload const small_value = {7u, 2u, 3u};
+    check_format(
+        alia_id_make_custom_inline(
+            small_custom_type(), &small_value, sizeof(small_value)),
+        typed,
+        "test / small(7)");
+    // A custom type that has neither is shown by its number and its size.
+    custom_payload const value = {1u, 2u, 3u};
+    char expected[32];
+    snprintf(expected, sizeof(expected), "<type %u>(12 bytes)", custom_type());
+    check_format(
+        alia_id_make_custom_external(custom_type(), &value, sizeof(value)),
+        typed,
+        expected);
 }
 
 void

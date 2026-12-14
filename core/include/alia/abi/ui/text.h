@@ -3,7 +3,7 @@
 
 #include <alia/abi/base/color.h>
 #include <alia/abi/base/geometry.h>
-#include <alia/abi/kernel/signal.h>
+#include <alia/abi/kernel/signals.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/display/surface.h>

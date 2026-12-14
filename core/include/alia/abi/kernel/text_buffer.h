@@ -2,7 +2,7 @@
 #define ALIA_ABI_KERNEL_TEXT_BUFFER_H
 
 #include <alia/abi/kernel/context.h>
-#include <alia/abi/kernel/signal.h>
+#include <alia/abi/kernel/signals.h>
 #include <alia/abi/prelude.h>
 
 #include <stdarg.h>

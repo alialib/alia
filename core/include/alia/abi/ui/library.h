@@ -2,7 +2,7 @@
 #define ALIA_ABI_UI_LIBRARY_H
 
 #include <alia/abi/kernel/animation.h>
-#include <alia/abi/kernel/signal.h>
+#include <alia/abi/kernel/signals.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/display/list.h>

@@ -89,13 +89,18 @@ and how events are routed to elements. Terms are in
   [passes_and_effects.md](passes_and_effects.md).), path IDs, and context IDs
   (the metrics and paint IDs in `alia_context_ids`, which change when the inputs
   to measurement or drawing change).
+- **Structured IDs are in base** (`alia/abi/base/ids.h`), not the kernel. They
+  depend on nothing in the kernel, the layers above it use them as values,
+  and introspection (also in base) reports them as values
+  (see "Modules and names" in [inspection.md](inspection.md)). Instance IDs
+  stay in the kernel, which allocates them.
 
 #### Naming in code
 
 - **Unqualified "ID" in a type name means a structured ID** (the `alia_id_*`
   family: `alia_id_view`, `alia_captured_id`, `alia_id_pair`, the
   `alia_id_make_*` constructors and capture support in
-  `alia/abi/kernel/ids.h`, plus `alia/kernel/id.hpp`). Qualified names
+  `alia/abi/base/ids.h`, plus `alia/base/ids.hpp`). Qualified names
   (`alia_instance_id`, `alia_element_id`, `alia_draw_id`) are fixed-size
   handles. That's because it's the one general-purpose kind of ID. Adding
   "structured" would make names much longer

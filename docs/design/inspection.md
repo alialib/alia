@@ -163,10 +163,11 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   Each child says whether its field keeps it (`kept`). Keyed blocks are
   listed under the scope that owns them, so they appear where the scope is in
   the code, not where the table is. Each child has its key, which tools can
-  show with `alia_id_format`. It prefixes numbers and pointers with their
-  types (e.g., `u64 126` or `ptr 0x19cc`), since the same digits can come from
-  different kinds of ID (e.g., a buffer's revision or a string literal's
-  address).
+  show with `alia_id_format`. With `ALIA_FORMAT_ID_TYPES`, it prefixes
+  numbers and pointers with their types (e.g., `u64 126` or `ptr 0x19cc`),
+  since the same digits can come from different kinds of ID (e.g., a
+  buffer's revision or a string literal's address). Whether to show them is
+  the tool's choice.
 - **The walk describes the substrate's persistent state, not its passes.**
   It's what the structure view shows. What a pass touched belongs to the
   activity view (see "Instances").
@@ -310,13 +311,20 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   `format`). A field type also has a module, the module that defines its
   outermost type (see "Modules and names" under "Proposals").
 - **Describe functions report typed values to a sink**
-  (`alia_substrate_value_sink`): the field's own value first (with no name),
+  (`alia_value_sink`): the field's own value first (with no name),
   then any named details (e.g., a text buffer's `revision`). A detail's
   name is a single token in the style of an identifier, so that a column of
   them reads like a form, and anything that qualifies a value (e.g., the kind
   of an ID) belongs in the value. Values are
-  booleans, integers, floats, strings, symbols (e.g., `empty`) and instance
-  IDs. Tools do the formatting.
+  booleans, integers, floats, strings, symbols (e.g., `empty`), instance
+  IDs and structured IDs. Tools do the formatting. `alia_value_format`
+  formats any value as plain text, for tools that don't style values
+  themselves and for places that need text (e.g., panic messages).
+  - *Rejected:* formatting IDs as text in the core and reporting the text
+    (as text layout once reported its value ID). That lost the ID's
+    structure, so tools parsed it back out of the text (e.g., to strip `i32 `
+    from a case name), and a custom ID's describe hook turned its values
+    into text in the core rather than in the tool.
   - *Rejected:* describing into a caller's text buffer (the first version) -
     Tools can't align, tint or truncate text that they didn't format.
   - Raw memory dumps need nothing more from the ABI, since the walk gives
@@ -481,10 +489,12 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     scope no name, so that shows as `keys` alone, all muted, like `else`. A
     shared key space is the instance ID of a field that the code declares for
     it, so it shows like any other instance ID, with its name below it if it
-    has one. Keyed blocks are labeled by their keys as `alia_id_format`
-    writes them (e.g., `[i32 2]` or `[ptr 0x19cc]`). A pointer's address says
-    little, but it's what the key is, and the view's readers work at that
-    level.
+    has one. Keyed blocks are labeled by their keys with their types, as
+    `alia_id_format` writes them with `ALIA_FORMAT_ID_TYPES` (e.g., `[i32 2]`
+    or `[ptr 0x19cc]`), though the view has a setting (`format_flags`) to
+    leave the types off. A switch's cases are labeled without them (e.g.,
+    `case 2`). A pointer's address says little, but it's what the key is, and
+    the view's readers work at that level.
   - The value column has a fixed width, which fits a line of bytes or a
     string that's cut short (at 28 characters), and the label column takes
     the rest of the view's width (with a minimum), with the indentation
@@ -681,11 +691,12 @@ tools stripped from field type names (see "Presenting the substrate"). Part
 of it exists: `alia_module` and `alia_core_module` (in
 `alia/abi/base/introspection.h`), component markers that take a module, and
 field types with modules and names without prefixes (with the stripping
-moved from the tools into the C++ API's `type_name`). The other named
-things, the describe hook for custom ID types, the move of the value sink
-and the C++ declarations wait until something needs them (see "Tooling" in
-[roadmap.md](roadmap.md)). The blog's view doesn't show field types'
-modules yet, since it has no hover or detail line for a row's type.
+moved from the tools into the C++ API's `type_name`), the value types in
+the same header, and custom ID types with modules, names and describe
+hooks. The other named things (stack entry types, text engines and style
+descriptors) and the C++ declarations wait until something needs them (see
+"Tooling" in [roadmap.md](roadmap.md)). The blog's view doesn't show field
+types' modules yet, since it has no hover or detail line for a row's type.
 
 - **A module is a static descriptor, identified by its address.** It says
   whose code something is: Alia's, a library's or the application's.
@@ -763,18 +774,28 @@ modules yet, since it has no hover or detail line for a row's type.
   does now). Type names (fields, IDs and stack entries) show just the name,
   with the module in the detail line or on hover, except where the module is
   part of a value (e.g., a custom key shows as `acme / series(4)`).
-- **Custom ID types get a name and a describe hook.** The vtable gains a
-  module, a name and an optional `describe` that reports the ID's
-  value to a value sink, as field types' describe functions do. Without the
-  hook, tools show the name and the bytes. `alia_id_format` uses both. They
-  go in together, now that the vtable has just changed, rather than as two
-  later changes to it.
-- **The introspection types move to base.** The module and the value sink
-  (now `alia_substrate_value_sink`) go in a header of their own in
-  `alia/abi/base/`, since IDs (kernel) and stack entry types (base) use them
-  as well as the substrate. The value types lose the
-  `substrate_` part of their names. The stack entry types' describe hook,
-  which writes to an untyped `out` today, reports to the sink too.
+- **Custom ID types get a name and a describe hook.** The vtable has a
+  module, a name and an optional `describe` that reports the ID's value to
+  a value sink, as field types' describe functions do. `alia_id_format`
+  shows a custom ID as its module and name followed by its own value in
+  parentheses (e.g., `acme / series(4)`), leaving out any details. Without
+  the hook, it shows the ID's size instead of its value (e.g.,
+  `acme / series(16 bytes)`), and without a name, the type's number (e.g.,
+  `<type 9>(16 bytes)`).
+- **The introspection types are in base.** The module, the value types
+  (`alia_value`, `alia_value_sink` and the `alia_report_*` functions) and the
+  formatting functions are in `alia/abi/base/introspection.h`, since IDs and
+  stack entry types (also in base) use them as well as the substrate. The
+  header includes `alia/abi/base/ids.h`, since a structured ID can be a value
+  (`ALIA_VALUE_ID`), and the ID vtable names the module and the sink by
+  forward declarations. An instance ID's value is a plain `uint64_t`, since
+  instance IDs belong to the kernel. The stack entry types' describe hook,
+  which writes to an untyped `out` today, will report to the sink too.
+  - The value types dropped `substrate_` from their names. `alia_value` is a
+    general name for the base layer, but nothing else there needs it, and
+    the header says what it's for. (*Rejected:* names like
+    `alia_described_value`, which would make every describe function wordier
+    without making it clearer.)
 - **C++ code declares a module once per namespace, and its components and
   types pick it up by name lookup.** A library writes
 
@@ -927,10 +948,6 @@ Notes on how it would work:
   option is for `ALIA_DECLARE_MODULE` to record the namespace's name, so
   that the module is matched by the prefix of the outermost type's name, as
   Alia's own types are now.
-- **The introspection header** - The module descriptor is in
-  `alia/abi/base/introspection.h`. What do the value types become there
-  without `substrate_` (e.g., `alia_value` and `alia_value_sink`, which may
-  be too general for the base layer)?
 - **Granularity** - Which constructs other than component calls and control
   flow deserve nodes (e.g., containers, layout wrappers, signal adaptors)?
 - **Inspecting the inspector** - The tooling is built with the core widgets, so

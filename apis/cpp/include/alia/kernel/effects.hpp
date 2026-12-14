@@ -1,7 +1,7 @@
 #pragma once
 
 #include <alia/abi/base/arena.h>
-#include <alia/abi/kernel/effect.h>
+#include <alia/abi/kernel/effects.h>
 #include <alia/abi/prelude.h>
 #include <alia/impl/context.hpp>
 

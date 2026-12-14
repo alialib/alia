@@ -1,6 +1,6 @@
 #include "pass_overlay.hpp"
 
-#include <alia/abi/kernel/effect.h>
+#include <alia/abi/kernel/effects.h>
 #include <alia/abi/kernel/text_buffer.h>
 #include <alia/abi/ui/display/elements.h>
 #include <alia/abi/ui/drawing/primitives.h>

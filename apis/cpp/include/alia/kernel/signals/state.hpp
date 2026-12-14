@@ -101,15 +101,15 @@ struct state_storage
     // Describe the value for development tooling, along with the parts of
     // its revision. (See `self_describing`.)
     void
-    describe(alia_substrate_value_sink const* sink) const
+    describe(alia_value_sink const* sink) const
         requires describable<Value>
     {
         if (has_value())
             describe_value(sink, value);
         else
-            alia_substrate_report_symbol(sink, nullptr, "empty");
-        alia_substrate_report_uint(sink, "revision", revision >> 1);
-        alia_substrate_report_bool(sink, "valid", has_value());
+            alia_report_symbol(sink, nullptr, "empty");
+        alia_report_uint(sink, "revision", revision >> 1);
+        alia_report_bool(sink, "valid", has_value());
     }
 
  private:

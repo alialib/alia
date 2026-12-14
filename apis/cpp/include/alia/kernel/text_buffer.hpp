@@ -1,9 +1,9 @@
 #pragma once
 
 #include <alia/abi/kernel/text_buffer.h>
+#include <alia/base/ids.hpp>
 #include <alia/impl/context.hpp>
 #include <alia/impl/events.hpp>
-#include <alia/kernel/id.hpp>
 #include <alia/kernel/signals/core.hpp>
 #include <alia/kernel/substrate.hpp>
 
@@ -148,13 +148,13 @@ struct cached_text_storage
 // revision.
 template<class Storage>
 void
-describe_cached_text(void const* field, alia_substrate_value_sink const* sink)
+describe_cached_text(void const* field, alia_value_sink const* sink)
 {
     auto const& storage = *static_cast<Storage const*>(field);
-    alia_substrate_report_string(
+    alia_report_string(
         sink, nullptr, storage.buffer.chars, storage.buffer.length);
-    alia_substrate_report_uint(sink, "revision", storage.buffer.revision >> 1);
-    alia_substrate_report_bool(
+    alia_report_uint(sink, "revision", storage.buffer.revision >> 1);
+    alia_report_bool(
         sink, "valid", alia_text_buffer_has_text(&storage.buffer));
 }
 

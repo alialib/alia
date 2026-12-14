@@ -1,7 +1,7 @@
 #pragma once
 
 #include <alia/abi/base/allocator.h>
-#include <alia/abi/kernel/ids.h>
+#include <alia/abi/base/ids.h>
 
 #include <concepts>
 #include <functional>
@@ -28,7 +28,7 @@ unit_id()
     return alia_id_unit();
 }
 
-// value ID type tag for signals with a value that doesn't change over time
+// value ID type tag for values that don't change over time
 struct constant_value_tag
 {
 };

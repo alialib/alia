@@ -1,8 +1,8 @@
 #include <alia/test/kernel/substrate_fixture.h>
 
+#include <alia/abi/base/ids.h>
 #include <alia/abi/base/stack.h>
 #include <alia/abi/kernel/events.h>
-#include <alia/abi/kernel/ids.h>
 #include <alia/abi/kernel/instance_ids.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/panic.h>

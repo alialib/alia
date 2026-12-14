@@ -1,4 +1,4 @@
-#include <alia/abi/kernel/effect.h>
+#include <alia/abi/kernel/effects.h>
 
 #include <alia/abi/kernel/object.h>
 #include <alia/abi/prelude.h>

@@ -1,5 +1,5 @@
-#ifndef ALIA_ABI_KERNEL_EFFECT_H
-#define ALIA_ABI_KERNEL_EFFECT_H
+#ifndef ALIA_ABI_KERNEL_EFFECTS_H
+#define ALIA_ABI_KERNEL_EFFECTS_H
 
 #include <alia/abi/kernel/context.h>
 #include <alia/abi/prelude.h>
@@ -25,4 +25,4 @@ alia_run_effects(alia_kernel_context* ctx);
 
 ALIA_EXTERN_C_END
 
-#endif /* ALIA_ABI_KERNEL_EFFECT_H */
+#endif /* ALIA_ABI_KERNEL_EFFECTS_H */

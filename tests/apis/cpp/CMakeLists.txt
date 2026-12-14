@@ -1,6 +1,6 @@
 add_executable(test_apis_cpp
     runner.cpp
-    kernel/test_id.cpp
+    base/test_ids.cpp
     kernel/test_substrate.cpp
     kernel/test_text_buffer.cpp
     kernel/signals/test_basic.cpp

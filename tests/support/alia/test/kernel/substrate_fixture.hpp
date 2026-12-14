@@ -4,7 +4,7 @@
 
 #include <alia/abi/base/arena.h>
 #include <alia/abi/base/stack.h>
-#include <alia/abi/kernel/effect.h>
+#include <alia/abi/kernel/effects.h>
 #include <alia/impl/context.hpp>
 
 #include <alia/test/kernel/substrate_fixture.h>

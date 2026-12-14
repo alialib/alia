@@ -330,36 +330,30 @@ text_block_handle_cleanup(
 // Report the engine that prepared the block that `field` (a
 // `text_block_handle`) refers to, and what the block was prepared from.
 static void
-describe_text_block_handle(
-    void const* field, alia_substrate_value_sink const* sink)
+describe_text_block_handle(void const* field, alia_value_sink const* sink)
 {
     auto const* handle = static_cast<text_block_handle const*>(field);
     // A handle whose text block hasn't been prepared yet (or was released
     // when the handle's substrate block was deactivated) has no engine.
     if (!handle->block || !handle->engine)
     {
-        alia_substrate_report_symbol(sink, nullptr, "empty");
+        alia_report_symbol(sink, nullptr, "empty");
         return;
     }
     char const* const engine_name = handle->engine->vtable->name;
-    alia_substrate_report_symbol(
+    alia_report_symbol(
         sink, nullptr, engine_name ? engine_name : "(unnamed engine)");
 
-    alia_substrate_value size;
-    size.kind = ALIA_SUBSTRATE_VALUE_FLOAT;
-    size.data.f = handle->physical_size;
-    alia_substrate_report(sink, "font_size", size);
+    alia_report_float(sink, "font_size", handle->physical_size);
 
-    alia_substrate_report_uint(sink, "length", handle->text_length);
+    alia_report_uint(sink, "length", handle->text_length);
 
-    alia_substrate_report_int(
+    alia_report_int(
         sink,
         "segments",
         handle->engine->vtable->segment_count(handle->engine, handle->block));
 
-    char id[64];
-    alia_id_format(handle->value_id.view, id, sizeof(id));
-    alia_substrate_report_symbol(sink, "value_id", id);
+    alia_report_id(sink, "value_id", handle->value_id.view);
 }
 
 } // namespace alia

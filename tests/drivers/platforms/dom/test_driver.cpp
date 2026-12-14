@@ -1,9 +1,9 @@
 #include <alia/platforms/dom/driver.h>
 #include <alia/platforms/dom/text_engine.h>
 
+#include <alia/abi/base/ids.h>
 #include <alia/abi/base/memory.h>
 #include <alia/abi/base/object.h>
-#include <alia/abi/kernel/ids.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
