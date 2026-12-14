@@ -151,7 +151,7 @@ alia_collapsible_begin(
     alia_substrate_use_result result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &collapsible_state_field, ALIA_SITE(nullptr));
     auto* data = reinterpret_cast<collapsible_state*>(result.ptr);
-    if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
         new (data) collapsible_state{};
         data->bits = {0};

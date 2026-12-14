@@ -235,7 +235,7 @@ alia_radio_button(
     alia_substrate_use_result result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &radio_button_data_field, ALIA_SITE(nullptr));
     radio_button_data* data = (radio_button_data*) result.ptr;
-    if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
         new (data) radio_button_data{
             .bits = {0},

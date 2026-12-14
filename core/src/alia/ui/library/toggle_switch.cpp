@@ -267,7 +267,7 @@ alia_toggle_switch(
     alia_substrate_use_result result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &toggle_switch_data_field, ALIA_SITE(nullptr));
     toggle_switch_data* data = (toggle_switch_data*) result.ptr;
-    if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
         new (data) toggle_switch_data{
             .bits = {0},

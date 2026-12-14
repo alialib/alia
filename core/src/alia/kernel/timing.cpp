@@ -96,8 +96,7 @@ alia_timer_use(alia_kernel_context* ctx)
     auto* state = static_cast<alia_timer_state*>(result.ptr);
 
     // Initialize on first use.
-    if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT
-        || result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY)
+    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
         state->active = false;
         state->expected_fire_time = 0;

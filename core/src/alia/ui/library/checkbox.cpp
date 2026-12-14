@@ -239,7 +239,7 @@ alia_checkbox(
     alia_substrate_use_result result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &checkbox_data_field, ALIA_SITE(nullptr));
     checkbox_data* data = (checkbox_data*) result.ptr;
-    if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
         new (data) checkbox_data{
             .bits = {0},

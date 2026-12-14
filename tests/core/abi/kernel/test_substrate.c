@@ -1279,7 +1279,7 @@ keyed_visit_object(
         alia_ctx_kernel(&t->ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(use.ptr != NULL);
     test_object* obj = (test_object*) use.ptr;
-    if (use.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (use.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
         obj->state = &state->destroy_state;
         obj->id = object_id;
@@ -1709,7 +1709,7 @@ test_keyed_block_nested_scopes(void)
     TEST_ASSERT(outer_use.ptr != NULL);
     void* outer_ptr = outer_use.ptr;
     test_object* outer_obj = (test_object*) outer_use.ptr;
-    if (outer_use.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (outer_use.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
         outer_obj->state = &outer_state.destroy_state;
         outer_obj->id = 1;
@@ -2363,7 +2363,7 @@ traverse_logged_blocks(
     (void) alia_substrate_use_id(kernel, NO_SITE);
     alia_substrate_use_result obj
         = alia_substrate_use(kernel, &test_object_type, NO_SITE);
-    if (obj.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (obj.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
         ((test_object*) obj.ptr)->state = state;
         ((test_object*) obj.ptr)->id = 1;
@@ -2624,52 +2624,115 @@ test_substrate_discovery_cleanup_is_deferred(void)
     substrate_fixture_destroy(&t);
 }
 
+// Use a test object with the given ID in the current block, which must be
+// under discovery.
 static void
-test_substrate_discovery_releases_known_children(void)
+use_discovered_object(alia_kernel_context* ctx, test_state* state, int id)
+{
+    alia_substrate_use_result use
+        = alia_substrate_use(ctx, &test_object_type, NO_SITE);
+    TEST_ASSERT(use.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY);
+    ((test_object*) use.ptr)->state = state;
+    ((test_object*) use.ptr)->id = id;
+}
+
+static void
+test_substrate_discovery_shadows_known_blocks(void)
 {
     substrate_fixture t;
     substrate_fixture_init(&t);
 
     alia_substrate_anchor* root
         = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
     alia_instance_id_pool* pool
         = alia_test_substrate_fixture_instance_ids(t.fixture);
+    alia_kernel_context* ctx = alia_ctx_kernel(&t.ctx);
     test_state state;
     memset(&state, 0, sizeof(state));
 
-    // The child's type is already known, so it's created for real even
-    // though its parent is being discovered.
-    alia_substrate_block_type_slot child_slot
-        = layout_slot_with_fields(256u, 16u, 2);
+    // These blocks' types are already known, but they're all nested in a
+    // block that's being discovered.
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
+    alia_substrate_block_type_slot grandchild_slot = layout_slot(256u, 16u);
+    alia_substrate_block_type_slot branch_slot = layout_slot(256u, 16u);
+    alia_substrate_block_type_slot case_slot = layout_slot(256u, 16u);
+    alia_substrate_block_type_slot keyed_slot = layout_slot(256u, 16u);
+    // a case key that's too long to be inline, so capturing it needs storage
+    char const long_key[] = "a key that doesn't fit inline";
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
+    int const allocations = live_allocations;
+    alia_instance_id const pool_before = pool->next;
+    uint64_t const log_before = alia_substrate_deactivation_log_end(system);
 
     alia_substrate_block_type_slot slot = {0};
     alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
-    alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
-    alia_substrate_anchor* child
-        = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
-    alia_substrate_begin_block(
-        alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
-    alia_instance_id const child_id
-        = alia_substrate_use_id(alia_ctx_kernel(&t.ctx), NO_SITE);
-    alia_substrate_use_result use = alia_substrate_use(
-        alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
-    TEST_ASSERT(use.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
-    ((test_object*) use.ptr)->state = &state;
-    ((test_object*) use.ptr)->id = 3;
-    alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
-    alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
-    TEST_CHECK(
-        alia_instance_id_equal(pool->next, alia_instance_id_at(child_id, 2)));
+    alia_substrate_begin_block(ctx, root, &slot, NO_SITE);
+
+    // a plain child, with a child of its own
+    alia_substrate_anchor* child = alia_substrate_use_anchor(ctx, NO_SITE);
+    alia_substrate_begin_block(ctx, child, &child_slot, NO_SITE);
+    alia_instance_id const child_id = alia_substrate_use_id(ctx, NO_SITE);
+    use_discovered_object(ctx, &state, 1);
+    alia_substrate_anchor* grandchild
+        = alia_substrate_use_anchor(ctx, NO_SITE);
+    alia_substrate_begin_block(ctx, grandchild, &grandchild_slot, NO_SITE);
+    use_discovered_object(ctx, &state, 2);
+    alia_substrate_end_block(ctx);
+    alia_substrate_end_block(ctx);
+
+    // a conditional's branch
+    alia_substrate_conditional cond;
+    alia_substrate_begin_conditional(
+        ctx, &cond, ALIA_SUBSTRATE_KEEP_ALL, NO_SITE);
+    alia_substrate_take_branch(ctx, &cond, 0, &branch_slot, NO_SITE);
+    use_discovered_object(ctx, &state, 3);
+    alia_substrate_end_conditional(ctx, &cond);
+
+    // a switch's case, with a key that needs storage
+    alia_substrate_switch sw;
+    alia_substrate_begin_switch(ctx, &sw, ALIA_SUBSTRATE_KEEP_ALL, NO_SITE);
+    alia_substrate_enter_case(
+        ctx,
+        &sw,
+        alia_id_make_bytes(long_key, (uint32_t) strlen(long_key)),
+        &case_slot,
+        NO_SITE);
+    use_discovered_object(ctx, &state, 4);
+    alia_substrate_end_switch(ctx, &sw);
+
+    // a keyed block
+    alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
+        ctx, ALIA_INSTANCE_ID_NONE, ALIA_SUBSTRATE_KEEP_ALL, NO_SITE);
+    alia_substrate_begin_keyed_block(
+        ctx, scope, alia_id_make_i32(7), &keyed_slot, NO_SITE);
+    use_discovered_object(ctx, &state, 5);
+    alia_substrate_end_keyed_block(ctx);
+    alia_substrate_end_key_scope(ctx, scope);
+
+    alia_substrate_end_block(ctx);
+
+    // The known blocks are shadow blocks, so they're traversed in discovery
+    // mode, and none of them came from the substrate's allocator or took
+    // instance IDs from the pool. Their IDs come from the discovery range
+    // instead. (The switch didn't capture its key, which would have needed
+    // storage.)
+    TEST_CHECK(live_allocations == allocations);
+    TEST_MSG("allocations: %d, before: %d", live_allocations, allocations);
+    TEST_CHECK(alia_instance_id_equal(pool->next, pool_before));
+    TEST_CHECK(child_id.value >= ((uint64_t) 1 << 63));
     TEST_CHECK(state.count == 0);
 
-    // The anchor is a discovered field, so finishing the traversal cleans it
-    // up, which destroys the child block (rather than leaking it).
-    alia_test_substrate_fixture_reset_traversal(t.fixture, true);
-    TEST_CHECK(state.count == 1);
-    TEST_CHECK(state.ids[0] == 3);
+    // Finishing the traversal cleans each of their fields up once, and
+    // nothing is logged as deactivated, since nothing saw their IDs.
+    alia_test_substrate_fixture_finish_traversal(t.fixture);
+    TEST_CHECK(state.count == 5);
+    TEST_MSG("cleanups: %d", state.count);
+    TEST_CHECK(live_allocations == allocations);
+    TEST_CHECK(alia_substrate_deactivation_log_end(system) == log_before);
 
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);
     substrate_fixture_destroy(&t);
@@ -2789,7 +2852,7 @@ run_walk_pass(
         NO_SITE);
     alia_substrate_use_result object
         = alia_substrate_use(kernel, &test_object_type, NO_SITE);
-    if (object.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (object.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
         test_object* obj = (test_object*) object.ptr;
         obj->state = &state->destroy_state;
@@ -3415,7 +3478,7 @@ run_typed_pass(substrate_fixture* t, void const* data)
         else
             use = alia_substrate_use_sized_inline(kernel, type, size, NO_SITE);
         if (pass->fields[i].type == &test_object_type
-            && use.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+            && use.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         {
             ((test_object*) use.ptr)->state = pass->state;
             ((test_object*) use.ptr)->id = (int) i;
@@ -5408,7 +5471,7 @@ substrate_tests(void)
     test_key_scope_cache_clear_on_deactivate();
     test_key_scope_cache_clear_preserves_sibling_block();
     test_substrate_discovery_cleanup_is_deferred();
-    test_substrate_discovery_releases_known_children();
+    test_substrate_discovery_shadows_known_blocks();
     test_substrate_discovery_ids_are_reserved();
     test_substrate_standalone_block();
     test_substrate_walk();

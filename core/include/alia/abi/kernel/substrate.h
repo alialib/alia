@@ -82,9 +82,12 @@ enum alia_substrate_block_traversal_mode
     // initialization mode - This is set for the first pass over a freshly
     // allocated block.
     ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT = 1,
-    // discovery mode - This is used to discover the shape of the graph.
-    // Specifically, when traversing a block, this is used to record the
-    // block's fields and measure its memory layout.
+    // discovery mode - This is set for a block that's being discovered (whose
+    // fields are being recorded to measure its memory layout) and for
+    // everything nested in it. As in initialization mode, the fields are
+    // fresh, but the pass discards them, so a field only has to stay valid
+    // until the pass ends. It should skip anything with effects or costs
+    // outside the pass (e.g., allocating resources or preparing text).
     ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY = 2,
 };
 
@@ -363,10 +366,6 @@ typedef struct alia_substrate_cursor
     uint32_t field_index;
     // the block's traversal mode (an `alia_substrate_block_traversal_mode`)
     uint8_t mode;
-    // whether the block or one of its ancestors is being discovered - What's
-    // created under such a block is destroyed when the pass finishes, so code
-    // can check this before doing anything with effects outside the pass.
-    bool under_discovery;
 } alia_substrate_cursor;
 
 // Get the cursor of the traversal that `ctx` is part of. (It's at the start
@@ -934,7 +933,8 @@ alia_substrate_take_branch(
 //   that doesn't enter any case has an empty anchor, whatever its key.
 // - The switch's record holds the current case's block and its captured key.
 //   A key with out-of-line data (e.g., a long string) owns an allocation for
-//   it.
+//   it. A switch under discovery doesn't capture its key, since it's
+//   discarded at the end of the pass.
 
 // the record of a switch, which is a field of its block - Only the substrate
 // touches it. (It's public for the inline functions below.)

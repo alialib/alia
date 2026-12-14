@@ -95,7 +95,7 @@ alia_do_shader(
         &shader_component_data_field,
         ALIA_SITE(nullptr));
     shader_component_data* data = (shader_component_data*) result.ptr;
-    if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         data->reserved = 0;
 
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));

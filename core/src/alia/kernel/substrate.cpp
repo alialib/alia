@@ -320,22 +320,62 @@ block_prefix_size(alia_substrate_block_type const* type)
     return (sizeof(alia_substrate_block_type*) + align - 1) / align * align;
 }
 
-alia_substrate_block*
-block_allocate(alia_substrate_system* system, alia_substrate_block_type* type)
+// the first instance ID handed out to blocks under discovery (those that are
+// being discovered and the shadow blocks within them) - The instance ID pool
+// counts up from 1, so it never reaches this range.
+constexpr uint64_t first_discovery_id = uint64_t(1) << 63;
+
+// number of instance IDs that each block under discovery takes from the
+// discovery range - A block can't have more fields than this, since field
+// indices are 32 bits.
+constexpr uint64_t discovery_id_stride = uint64_t(1) << 32;
+
+// Determine whether `block` is a shadow block, which is a block of a known
+// type that's nested in a block that's being discovered. Only blocks under
+// discovery take their instance IDs from the discovery range, and a shadow
+// block always takes them (even if its type has no fields).
+bool
+is_shadow_block(alia_substrate_block const* block)
 {
-    size_t const prefix = block_prefix_size(type);
-    auto* const base = static_cast<std::uint8_t*>(system->allocator.alloc(
-        system->allocator.user_data,
-        prefix + type->size,
-        block_allocation_align(type)));
+    return block->id_base.value >= first_discovery_id;
+}
+
+// Allocate `size` bytes with alignment `align` from `scratch`.
+void*
+scratch_alloc(alia_bump_allocator* scratch, size_t size, size_t align)
+{
+    // The arena only hands out whole units of its minimum alignment.
+    size_t const alignment = (std::max) (align, size_t(ALIA_MIN_ALIGN));
+    return alia_arena_ptr(
+        scratch,
+        alia_arena_alloc_aligned(
+            scratch, alia::align_offset(size, alignment), alignment));
+}
+
+// size of the allocation that holds a block of `type`
+size_t
+block_allocation_size(alia_substrate_block_type const* type)
+{
+    return block_prefix_size(type) + type->size;
+}
+
+// Set up a block of type `type` at `base`, which is an allocation of
+// `block_allocation_size(type)` bytes with `block_allocation_align(type)`
+// alignment, and return the block. (Its header is left for the caller.)
+alia_substrate_block*
+block_place(void* base, alia_substrate_block_type* type)
+{
     // Fields start out zeroed (see `alia_substrate_use`).
-    std::memset(base, 0, prefix + type->size);
-    auto* const block = reinterpret_cast<alia_substrate_block*>(base + prefix);
+    std::memset(base, 0, block_allocation_size(type));
+    auto* const block_bytes
+        = static_cast<std::uint8_t*>(base) + block_prefix_size(type);
     if (type->standalone)
     {
         *reinterpret_cast<alia_substrate_block_type**>(
-            base + prefix - sizeof(alia_substrate_block_type*)) = type;
+            block_bytes - sizeof(alia_substrate_block_type*))
+            = type;
     }
+    auto* const block = reinterpret_cast<alia_substrate_block*>(block_bytes);
     return block;
 }
 
@@ -343,11 +383,10 @@ void
 block_release(alia_substrate_system* system, alia_substrate_block* block)
 {
     alia_substrate_block_type const* type = block_type_of(block);
-    size_t const prefix = block_prefix_size(type);
     system->allocator.free(
         system->allocator.user_data,
-        reinterpret_cast<std::uint8_t*>(block) - prefix,
-        prefix + type->size,
+        reinterpret_cast<std::uint8_t*>(block) - block_prefix_size(type),
+        block_allocation_size(type),
         block_allocation_align(type));
 }
 
@@ -521,6 +560,13 @@ block_destroy(
     alia_substrate_block* block,
     uint32_t end = UINT32_MAX)
 {
+    // A shadow block's memory is scratch memory, and its instance IDs never
+    // reached anything that's read, so it only has its fields cleaned up.
+    if (is_shadow_block(block))
+    {
+        invoke_cleanups(system, block, ALIA_SUBSTRATE_DESTROY, end);
+        return;
+    }
     // An inactive block was already logged when it was deactivated.
     if (!block_is_inactive(block))
         log_deactivation(system->deactivation_log, block);
@@ -636,15 +682,6 @@ alia_substrate_field_type const key_scope_field_type = {
     .describe = nullptr,
     .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
     .doc = "holds the blocks of the keys that it visited most recently"};
-
-// the first instance ID handed out to blocks that are being discovered - The
-// instance ID pool counts up from 1, so it never reaches this range.
-constexpr uint64_t first_discovery_id = uint64_t(1) << 63;
-
-// number of instance IDs that each block that's being discovered takes from
-// the discovery range - A block can't have more fields than this, since field
-// indices are 32 bits.
-constexpr uint64_t discovery_id_stride = uint64_t(1) << 32;
 
 // BUILDING BLOCK TYPES
 
@@ -1286,18 +1323,13 @@ use_recording_field(
     void* ptr = nullptr;
     // the field's memory, if it has to be cleaned up separately
     void* discovered = nullptr;
-    if (block.cursor.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY)
+    if (!block.type)
     {
-        // In discovery, each field gets its own scratch memory.
+        // A block that's being discovered has no memory of its own yet, so
+        // each field gets its own scratch memory.
         if (size != 0)
         {
-            size_t arena_alignment
-                = (std::max) (alignment, size_t(ALIA_MIN_ALIGN));
-            size_t arena_size = alia::align_offset(size, arena_alignment);
-            ptr = alia_arena_ptr(
-                &traversal.scratch,
-                alia_arena_alloc_aligned(
-                    &traversal.scratch, arena_size, arena_alignment));
+            ptr = scratch_alloc(&traversal.scratch, size, alignment);
             // Fields start out zeroed, as they do in real blocks.
             std::memset(ptr, 0, size);
         }
@@ -1394,6 +1426,10 @@ begin_block(
 
     auto& traversal = *alia_ctx_substrate(ctx);
     parent_scope = traversal.block;
+    // Everything under a block that's being discovered is traversed in
+    // discovery mode too, since the pass discards all of it.
+    bool const under_discovery
+        = parent_scope.cursor.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY;
     alia_substrate_block_traversal_state& block = traversal.block;
     block.parent = &parent_scope;
     block.cursor.fields = nullptr;
@@ -1458,13 +1494,35 @@ begin_block(
         block.recorder->slot = slot;
         block.recorder->standalone_type = standalone_type;
         block.cursor.mode = ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY;
-        // (A block that isn't being discovered keeps its parent's value.)
-        block.cursor.under_discovery = true;
         return;
     }
 
     block.type = type;
-    if (anchor->block == nullptr)
+    if (under_discovery)
+    {
+        // A block of a known type that's nested in a block that's being
+        // discovered is a shadow block. Its fields are fresh, as a new
+        // block's are, but it's in scratch memory, and its instance IDs come
+        // from the discovery range, so the pass leaves no trace of it. Its
+        // fields are cleaned up at the end of the pass, with the discovered
+        // field that holds it (or the shadow block that does). (Its anchor is
+        // always empty, since the anchor is in memory that's as fresh.)
+        ALIA_ASSERT(anchor->block == nullptr);
+        alia_substrate_block* fresh = block_place(
+            scratch_alloc(
+                &traversal.scratch,
+                block_allocation_size(type),
+                block_allocation_align(type)),
+            type);
+        new (fresh) alia_substrate_block{
+            .id_base = {traversal.next_discovery_id},
+            .type_bits = index,
+            .log_entry = 0};
+        traversal.next_discovery_id += discovery_id_stride;
+        anchor->block = fresh;
+        block.cursor.mode = ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY;
+    }
+    else if (anchor->block == nullptr)
     {
         // Only refresh passes decide what the UI consists of (see "Only
         // refresh passes make lifecycle decisions" in
@@ -1476,7 +1534,13 @@ begin_block(
                 block, "A block was created outside of a refresh pass");
         }
 #endif
-        alia_substrate_block* fresh = block_allocate(traversal.system, type);
+        alia_general_allocator const& allocator = traversal.system->allocator;
+        alia_substrate_block* fresh = block_place(
+            allocator.alloc(
+                allocator.user_data,
+                block_allocation_size(type),
+                block_allocation_align(type)),
+            type);
         new (fresh) alia_substrate_block{
             .id_base = ALIA_INSTANCE_ID_NONE,
             .type_bits = index,
@@ -2677,61 +2741,54 @@ alia_substrate_end_block(alia_kernel_context* ctx)
             "A block's traversal didn't reach all of its component markers");
     }
 #endif
-    switch (block.cursor.mode)
+    // A block that's being discovered has no type yet. (A shadow block is
+    // also traversed in discovery mode, but its type is known.)
+    if (!block.type)
     {
-        case ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY: {
-            alia_substrate_type_recorder* recorder = block.recorder;
-            bool const standalone = recorder->standalone_type != nullptr;
-            alia_substrate_block_type* type = create_discovered_type(
-                traversal.system, recorder, block_site(block), standalone);
-            if (standalone)
-                *recorder->standalone_type = type;
-            else
-                publish_slot(recorder->slot, register_block_type(type));
-            // The fields are cleaned up at the end of the pass.
-            recorder->next_discovered = traversal.discovered;
-            traversal.discovered = recorder;
-            break;
-        }
-        case ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT:
-        case ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL:
-        default: {
-            alia_substrate_block_type* type = block.type;
-            if (block.recorder)
-            {
-                // This block recorded the fields of a type that only had its
-                // layout. (If another block of the type finished first, its
-                // record is the one that's kept.) Nothing can tell whether
-                // the record is complete, so such a type trusts the first
-                // traversal that finishes a block of it.
-                if (!type->fields_recorded)
-                    attach_recorded_fields(type, block.recorder);
-            }
-            else if (block.cursor.field_index < type->field_count)
-            {
-                // Every traversal of a block should use all of its fields.
+        alia_substrate_type_recorder* recorder = block.recorder;
+        bool const standalone = recorder->standalone_type != nullptr;
+        alia_substrate_block_type* type = create_discovered_type(
+            traversal.system, recorder, block_site(block), standalone);
+        if (standalone)
+            *recorder->standalone_type = type;
+        else
+            publish_slot(recorder->slot, register_block_type(type));
+        // The fields are cleaned up at the end of the pass.
+        recorder->next_discovered = traversal.discovered;
+        traversal.discovered = recorder;
+    }
+    else if (block.recorder)
+    {
+        // This block recorded the fields of a type that only had its layout.
+        // (If another block of the type finished first, its record is the one
+        // that's kept.) As with discovery, the record is trusted to be
+        // complete, since nothing else says how many fields the type has. A
+        // traversal that broke the block invariant by skipping its last uses
+        // would leave a short record, and the error would be reported against
+        // a later traversal that makes them.
+        if (!block.type->fields_recorded)
+            attach_recorded_fields(block.type, block.recorder);
+    }
+    else if (block.cursor.field_index < block.type->field_count)
+    {
+        // Every traversal of a block should use all of its fields.
 #if ALIA_DEVELOPMENT
-                report_block_misuse(
-                    block,
-                    "A block's traversal didn't reach all of its fields");
+        report_block_misuse(
+            block, "A block's traversal didn't reach all of its fields");
 #elif ALIA_HARDENED
-                // If the traversal was initializing the block, only the
-                // fields that it reached are initialized. The block is
-                // destroyed (cleaning up only those) rather than kept, so
-                // that a later pass recreates it.
-                if (block.cursor.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
-                {
-                    block_destroy(
-                        traversal.system,
-                        block.cursor.block,
-                        block.cursor.field_index);
-                    block.anchor->block = nullptr;
-                }
-#endif
-                break;
-            }
-            break;
+        // If the traversal was initializing the block (or a shadow block),
+        // only the fields that it reached are initialized. The block is
+        // destroyed (cleaning up only those) rather than kept, so that a
+        // later pass recreates it.
+        if (block.cursor.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+        {
+            block_destroy(
+                traversal.system,
+                block.cursor.block,
+                block.cursor.field_index);
+            block.anchor->block = nullptr;
         }
+#endif
     }
     auto& parent_scope
         = alia::stack_pop<alia_substrate_block_traversal_state>(ctx);
@@ -2747,7 +2804,7 @@ alia_substrate_path_for_object(alia_kernel_context* ctx, void* object)
         = alia_ctx_substrate(ctx)->block;
     // Whatever is under a block that's being discovered is discarded at the
     // end of the pass, so it has no path.
-    if (block.cursor.under_discovery)
+    if (block.cursor.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY)
         return alia_id_null();
 
     ALIA_ASSERT(block.cursor.block);
@@ -2792,7 +2849,7 @@ alia_substrate_begin_key_scope(
             .sweep_index = UINT32_MAX,
             .sweep_pass = 0,
             .policy = policy,
-            .transient = traversal.block.cursor.under_discovery};
+            .transient = r.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY};
     }
     // The scope's entries are under its space, so the scope can't switch
     // spaces. (Its policy can change, though.)
@@ -3049,16 +3106,24 @@ alia_substrate_enter_case(
             retire_case(traversal.system, *sw);
         else
             release_switch_key(traversal.system, record);
-        alia_captured_id_capture(
-            &record->key, key, &traversal.system->allocator);
-        // A case that the switch kept comes back from the block store. (It's
-        // reactivated when its block begins.) Otherwise, the anchor stays
-        // empty, and the case's block is created. A case whose site hasn't
-        // been discovered can't have a block yet.
-        if (load_slot(slot) != 0)
+        // A switch under discovery is discarded at the end of the pass, and
+        // nothing reads its key before then (since it enters at most one
+        // case per pass), so it doesn't capture one. It has no cases in the
+        // block store either.
+        if (traversal.block.cursor.mode
+            != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY)
         {
-            record->anchor.block
-                = alia::block_store_reclaim(traversal.system, sw->id, key);
+            alia_captured_id_capture(
+                &record->key, key, &traversal.system->allocator);
+            // A case that the switch kept comes back from the block store.
+            // (It's reactivated when its block begins.) Otherwise, the anchor
+            // stays empty, and the case's block is created. A case whose site
+            // hasn't been discovered can't have a block yet.
+            if (load_slot(slot) != 0)
+            {
+                record->anchor.block
+                    = alia::block_store_reclaim(traversal.system, sw->id, key);
+            }
         }
     }
     begin_block(ctx, &record->anchor, slot, nullptr, site);

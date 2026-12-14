@@ -289,20 +289,18 @@ Terms are in [glossary.md](glossary.md).
     bindings would never see the plain names.
 - **The cursor is the public part of the traversal state**
   (`alia_substrate_cursor`): the current block, its type's field table, the
-  instance ID of its first field, the index of the next field, the
-  traversal mode and whether the block is under discovery. It's at the start of the traversal's state (which the core
+  instance ID of its first field, the index of the next field and the
+  traversal mode. It's at the start of the traversal's state (which the core
   asserts), so `alia_ctx_substrate_cursor` converts the context's traversal
   pointer. The field table's entry (`alia_substrate_field`) is public too.
   Everything else stays private.
   - The cursor caches the block's `id_base`, which keeps the block header
     private and saves a load when the ID is read. It costs 8 bytes in the
     state that beginning a block copies.
-  - `under_discovery` is in the cursor because it fits in the cursor's
-    padding. Keeping it private made the state 72 bytes rather than 64,
-    which measured as 3 to 5% slower in `keyed/stable` and about 1% slower
-    in the tree scenarios. Inline uses don't read it, but it's a fact about
-    the traversal that code can check before doing anything with effects
-    outside the pass.
+  - Whether a block is under discovery is its mode (see "Discovery").
+    *Rejected:* an `under_discovery` flag in the cursor, which a
+    discovering block's descendants inherited. Once known blocks under
+    discovery became shadow blocks, it always matched the mode.
   - *Rejected:* making "a block starts with its `id_base`" part of the ABI
     instead of caching it.
 - **An inline use builds its result from the cursor after either path**,
@@ -436,15 +434,42 @@ Terms are in [glossary.md](glossary.md).
   (`substrate_traversal_finish`, which the dispatcher calls after running
   effects), since other code may refer to them until then (e.g., layout nodes
   that borrow an `alia_text` block). That includes the anchors in a
-  discovering block, so a child block that was created for real (because its
-  own type was known) is destroyed with them rather than leaked.
+  discovering block, which clean up the blocks nested in it.
+- **Blocks of known types that are nested in a discovering block are shadow
+  blocks.** Their fields are fresh (zeroed), as a new block's are, but
+  they're in the pass's scratch memory and take their instance IDs from the
+  discovery range, so the pass takes nothing from the system's allocator or
+  the instance ID pool. Destroying one only cleans up its fields, and it
+  isn't logged as deactivated, since nothing that's read saw its IDs. Key
+  scopes in them keep their entries in scratch memory.
+  - A block is recognized as a shadow block by its instance IDs being in
+    the discovery range. So a shadow block takes a range of them even if its
+    type has no fields. *Alternative:* a flag in `type_bits`, which would
+    take a bit from the type index.
+- **Everything that a discovery pass discards is traversed in discovery
+  mode**, both discovering blocks and shadow blocks (which the substrate
+  tells apart by whether the block has a type). So the mode on a use's
+  result says whether the pass will discard the field, and `INIT` only
+  means a new block that's kept.
+  - Field code initializes a fresh field on any mode other than `NORMAL`.
+    Testing for `INIT` would leave the fields of shadow blocks as zeros.
+  - Under discovery, a field only has to stay valid until the pass ends.
+    The only results that matter are the block layouts that the pass
+    records (and the nested blocks that it reaches, which would otherwise
+    be discovered by a later refresh). So a field should skip anything with
+    effects or costs outside the pass (e.g., allocating resources or
+    preparing text). Skipping can't change a recorded layout, since a
+    block's sequence of uses can't depend on its control flow, so at most
+    it changes which nested blocks are reached.
+  - A switch under discovery doesn't capture its key. Nothing reads it
+    before the pass ends, since the switch enters at most one case, and the
+    switch has no cases in the block store to reclaim.
 - **Discovery's instance IDs come from a reserved range** (starting at 2^63)
   that the pool never hands out, so anything that a refresh keys by instance
   ID can't be attached to the wrong instance during a pass that discovers a
-  block. Each discovered block takes 2^32 of them (more than it can have
-  fields), so a use's ID is its block's first ID plus its field index either
-  way. Shadow discovery (tracked in the roadmap) would mean that nothing
-  is given IDs.
+  block. Each discovering block and each shadow block takes 2^32 of them
+  (more than it can have fields), so a use's ID is its block's first ID plus
+  its field index either way.
 - **Nothing reads the output of an incomplete refresh.** It can refer to a
   discovering block's fields, which are discarded at the end of the pass
   (e.g., layout nodes that borrow an `alia_text` block). The UI system
@@ -746,7 +771,7 @@ Terms are in [glossary.md](glossary.md).
 
 Parked until it's measured. Inlining saves one pool allocation for each child
 block and gains some locality, and neither has been shown to matter. The
-first step is to count child block allocations and time `block_allocate` in
+first step is to count child block allocations and time their allocation in
 the widgets sandbox and the pass log overlay.
 
 - **A conditional block that the code hints at can be stored inside its

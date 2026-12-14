@@ -478,15 +478,12 @@ The design is described in [assets.md](assets.md).
     conditionals rather than as one switch.) {discuss}
 - Report memoization directly within a key scope in development builds.
   [demo:memoization] {atomic}
-- Finish discovery's guarantee (see "Discovery" in
-  [substrate.md](substrate.md)). [cleanup]
-  - Traverse content nested within a discovering block in a shadow mode,
-    using scratch memory and no instance IDs, whether or not its own type is
-    already known. Blocks whose types are known are currently created for
-    real (from the system allocator, with instance IDs), then destroyed at
-    the end of the pass. (Key scopes under discovery already keep their
-    entries in scratch memory.) This still matters in development builds even
-    with precompiled block types.
+- Audit the field types that do real work (text buffers, text blocks,
+  timers, GPU resources, and anything that allocates for itself) so that each
+  skips that work under discovery, leaving only a valid field (see
+  "Discovery" in [substrate.md](substrate.md)). Text buffers currently
+  format and allocate, and text blocks prepare and shape their text, all of
+  which the pass discards. [cleanup]
 - Add the remaining substrate features in [substrate.md](substrate.md).
   [probe]
   - Merge contiguous deactivation log entries (see "Merging deactivation log
@@ -533,15 +530,29 @@ The design is described in [assets.md](assets.md).
   class) for its entries, owner headers and small blocks. In the benchmarks,
   allocating and freeing through the system heap is about 40% of the cost
   of a key change and most of a conditional's change (see the items
-  above). Decide whether it belongs in the substrate or is the host's choice
-  of `alia_general_allocator`, and how it keeps the sanitizer coverage that
-  the system heap gives (see "Substrate blocks come from the general
-  allocator" in [memory_safety.md](memory_safety.md)), e.g., by poisoning
-  free memory or by being off in sanitizer builds. [cleanup] {discuss}
-- Measure what child block allocations cost (their count and the time in
-  `block_allocate`) in the widgets sandbox and the pass log overlay, to decide
-  whether the parked inline block proposal is worth building (see "Inline
-  blocks" in [substrate.md](substrate.md)). The overlay
+  above), and a free-list allocator would take a key change from about
+  255 ns to about 160. But a steady pass allocates nothing, so this only
+  matters where a UI changes a lot, and that needs real applications to
+  judge. This waits for them, along with the measurement below, which would
+  choose the size classes and slab sizes. The outline so far is a new kind
+  of pool in the memory system, which the kernel would register for the
+  substrate's storage in place of its general pool, so the substrate
+  wouldn't change. Size classes would bound the waste from rounding (fine
+  steps for small sizes, then steps of about 25%), with larger requests
+  going to the heap. Slabs would be kept until the pool is destroyed at
+  first. Sanitizer builds would pass every request to the heap, to keep the
+  coverage that it gives (see "Substrate blocks come from the general
+  allocator" in [memory_safety.md](memory_safety.md)), and development
+  builds would fill freed chunks with a pattern. [cleanup] {discuss}
+- Measure the substrate's allocations in real applications, once there are
+  some: a histogram of sizes (live, and allocated and freed per frame) from
+  the memory system's general pools in development builds, with each
+  allocation tagged by what it is (a keyed entry, a keyed block, a kept
+  branch or a child block). It would decide the small-object allocator above
+  and whether the parked inline block proposal is worth building (see
+  "Inline blocks" in [substrate.md](substrate.md)). The widgets sandbox
+  isn't representative, so it needs applications like the pass log overlay
+  and the shader gallery (once it's complete). The overlay
   (`platform/shell/src/pass_overlay.cpp`) is a good test case. Its small,
   fixed-shape conditionals (each entry's detail line and the `state.expanded`
   sections) would fit inline blocks. Its listing's entry slots also nest one

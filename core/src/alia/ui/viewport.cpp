@@ -56,7 +56,7 @@ alia_do_viewport(
     alia_substrate_use_result result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &viewport_data_field, ALIA_SITE(nullptr));
     viewport_data* data = (viewport_data*) result.ptr;
-    if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         data->reserved = 0;
 
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));

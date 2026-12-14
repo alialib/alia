@@ -480,7 +480,7 @@ alia_use_scroll_state(alia_ui_context* ctx)
     alia_substrate_use_result const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &alia_scroll_state_field, ALIA_SITE(nullptr));
     auto* state = static_cast<alia_scroll_state*>(result.ptr);
-    if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         *state = alia_scroll_state{};
     return state;
 }
@@ -522,7 +522,7 @@ alia_scroll_region_begin(
     alia_substrate_use_result const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &scroll_region_data_field, ALIA_SITE(nullptr));
     auto* data = static_cast<scroll_region_data*>(result.ptr);
-    if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         new (data) scroll_region_data;
     if (!state)
         state = &data->own_state;
@@ -730,7 +730,7 @@ alia_scrollbar_do(
     alia_substrate_use_result const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &scrollbar_data_field, ALIA_SITE(nullptr));
     auto* data = static_cast<scrollbar_data*>(result.ptr);
-    if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
         new (data) scrollbar_data;
     alia_timer_state* repeat_timer = alia_timer_use(alia_ctx_kernel(ctx));
     alia_timer_state* idle_timer = alia_timer_use(alia_ctx_kernel(ctx));

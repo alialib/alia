@@ -72,8 +72,8 @@ and how events are routed to elements. Terms are in
   and it's found by its instance IDs, since each block owns a range of them.
 - **Nothing under a block that's being discovered has a path.** Discovery
   discards it at the end of the pass, including blocks whose types are
-  already known, which are created for real until shadow discovery (see
-  "Discovery" in [substrate.md](substrate.md)).
+  already known, which are shadow blocks (see "Discovery" in
+  [substrate.md](substrate.md)).
 
 ### Part identity
 

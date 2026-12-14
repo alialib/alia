@@ -197,7 +197,7 @@ alia_node_expander(
     alia_substrate_use_result result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &node_expander_data_field, ALIA_SITE(nullptr));
     node_expander_data* data = (node_expander_data*) result.ptr;
-    if (result.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT)
+    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
     {
         new (data) node_expander_data{
             .bits = {0},
