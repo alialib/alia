@@ -31,8 +31,10 @@ Terms are in [glossary.md](glossary.md).
   Discovery uses scratch memory that's discarded at the end of the pass.
 - **Substrate memory should all come from the memory system** (see
   [principles.md](principles.md)). Blocks do. Block types are an exception by
-  design (see "Open questions"), and the sweep's temporary lists are one that
-  remains to be fixed (see "Known deviations from the rules").
+  design (see "Open questions"). Sweeping or destroying a key scope chains
+  the entries that it destroys through their own links rather than
+  collecting them in a container. (In the benchmarks, collecting them in a
+  `std::vector` cost a key change about 70 ns, a quarter of its time.)
 
 ### Block types
 
@@ -686,11 +688,6 @@ Terms are in [glossary.md](glossary.md).
 - Keys are only swept after a complete refresh, before the next traversal
   begins.
 
-## Known deviations from the rules
-
-- Sweeping and destroying a key scope collect the entries that they destroy
-  in `std::vector`s, which use the default allocator.
-
 ## Rejected
 
 - **A warmup pass** that runs discovery the first time a UI is seen was
@@ -700,6 +697,16 @@ Terms are in [glossary.md](glossary.md).
   other language bindings. (Blocks also span calls across the C ABI.)
 - **Hashing a site's own source to detect stale types** isn't enough, since a
   type depends on every widget and helper called within the block.
+- **Keeping each element's hash in the block store's tables** (as a
+  `{hash, pointer}` slot) so that probes and erases don't read the entries
+  that they pass made a key change (`chain/key-scope/churn`) about 10 ns
+  slower, not faster. It doubles the slot size. The benchmark's table has
+  4,096 slots (it stays at most half full, and during a pass it holds the
+  1,024 new keys as well as the 1,024 that the sweep will remove), so it
+  grows from 32 KiB to 64 KiB, which no longer fits in the L1 cache. The cost of the table seems
+  to be touching the table itself rather than the entries. The benchmark's
+  entries stay in cache, so this could still pay off where entries are cold,
+  but nothing measures that yet.
 
 ## Proposals
 

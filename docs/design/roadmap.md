@@ -480,9 +480,6 @@ The design is described in [assets.md](assets.md).
   [demo:memoization] {atomic}
 - Finish discovery's guarantee (see "Discovery" in
   [substrate.md](substrate.md)). [cleanup]
-  - Check in development builds that nothing reads the output of an
-    incomplete refresh (e.g., in `run_layout_resolve`). Discovery relies on
-    it, since a discovering block's fields are discarded.
   - Traverse content nested within a discovering block in a shadow mode,
     using scratch memory and no instance IDs, whether or not its own type is
     already known. Blocks whose types are known are currently created for
@@ -523,26 +520,25 @@ The design is described in [assets.md](assets.md).
     branches can't do this, since their blocks exist before they're kept,
     and blocks can't move. Parked behind the small-object allocator below.
     In the benchmark, a key change (`chain/key-scope/churn`, which creates
-    one keyed block and destroys another) costs about 290 ns, with two
+    one keyed block and destroys another) costs about 225 ns, with two
     allocations (an 80-byte entry and a 24-byte block). An allocation and a
-    free cost about 48 ns with the system heap, and a free-list allocator
-    takes the change to about 200 ns. So merging would save about 45 ns of
-    the 290, while a small-object allocator would save about 90 without the
-    inline block machinery, and it would help conditionals too. The hop's
-    cost on a visit isn't measured, since the benchmark's blocks stay in
-    cache.
-  - Profile a key change. Most of its cost (about 200 ns of the 290 in
-    `chain/key-scope/churn`) isn't allocation, and a key scope that
-    reactivates a kept block instead (`chain/key-scope/flip`) costs about
-    100 ns.
-  - Sweep and destroy key scopes without collecting entries in
-    `std::vector`s (a known deviation in [substrate.md](substrate.md)).
+    free cost about 48 ns with the system heap, so merging would save about
+    45 ns of the 225, while a small-object allocator would save about 90
+    without the inline block machinery, and it would help conditionals too.
+    The hop's cost on a visit isn't measured, since the benchmark's blocks
+    stay in cache.
+  - Make the block store's tables cheaper. In `chain/key-scope/churn`, the
+    lookup that misses, the insert and the erase take about 42 ns of a key
+    change (about 225 ns). Keeping hashes in the table made it slower (see
+    "Rejected" in [substrate.md](substrate.md)), which suggests that the
+    cost is the table's own cache footprint. Measure a smaller table (a
+    higher load factor) before trying anything else.
   - Improve discovery for keyed blocks.
   - Make the sweep not take the substrate system type.
 - Give the substrate a small-object allocator (e.g., free lists by size
   class) for its entries, owner headers and small blocks. In the benchmarks,
-  allocating and freeing through the system heap is about a third of the
-  cost of a key change and most of a conditional's change (see the items
+  allocating and freeing through the system heap is about 40% of the cost
+  of a key change and most of a conditional's change (see the items
   above). Decide whether it belongs in the substrate or is the host's choice
   of `alia_general_allocator`, and how it keeps the sanitizer coverage that
   the system heap gives (see "Substrate blocks come from the general

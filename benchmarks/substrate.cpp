@@ -50,6 +50,7 @@
 #include <alia/kernel/substrate.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -1008,10 +1009,79 @@ bench_discovery(ankerl::nanobench::Bench& bench)
     bench.epochs(epochs).epochIterations(epoch_iterations).warmup(warmup);
 }
 
+// a scenario made of conditionals (see `branch_scenario`)
+struct branch_case
+{
+    char const* name;
+    int branch_count;
+    branch_style style;
+    bool flip;
+};
+
+// lone `if`s and three-branch chains, written in each style, keeping or
+// changing their choices
+constexpr branch_case branch_cases[] = {
+    {"if/anchors", 1, branch_style::anchors, false},
+    {"if/conditional", 1, branch_style::conditional, false},
+    {"if/anchors/flip", 1, branch_style::anchors, true},
+    {"if/conditional/flip", 1, branch_style::conditional, true},
+    {"chain/anchors", 3, branch_style::anchors, false},
+    {"chain/conditional", 3, branch_style::conditional, false},
+    {"chain/anchors/flip", 3, branch_style::anchors, true},
+    {"chain/conditional/flip", 3, branch_style::conditional, true},
+    {"chain/switch", 3, branch_style::switch_case, false},
+    {"chain/switch/flip", 3, branch_style::switch_case, true},
+    {"chain/key-scope", 3, branch_style::key_scope, false},
+    {"chain/key-scope/flip", 3, branch_style::key_scope, true},
+    {"chain/key-scope/churn", 3, branch_style::key_scope_churn, true},
+};
+
+// Run the passes of the branch scenario named `name` for `seconds`, without
+// measuring them, so that a profiler can sample them. Return whether there's
+// such a scenario.
+bool
+run_for_profiling(char const* name, double seconds)
+{
+    for (branch_case const& c : branch_cases)
+    {
+        if (std::strcmp(c.name, name) != 0)
+            continue;
+        branch_scenario scenario(c.branch_count, c.style, c.flip);
+        substrate_harness harness;
+        harness.settle(scenario);
+        auto const start = std::chrono::steady_clock::now();
+        uint64_t passes = 0;
+        while (std::chrono::duration<double>(
+                   std::chrono::steady_clock::now() - start)
+                   .count()
+               < seconds)
+        {
+            for (int i = 0; i != 100; ++i)
+                harness.run_pass(scenario);
+            passes += 100;
+        }
+        std::printf("%s: %llu passes\n", name, (unsigned long long) passes);
+        return true;
+    }
+    std::fprintf(stderr, "no branch scenario named %s\n", name);
+    return false;
+}
+
 // Run all of the benchmarks and report their results.
 ALIA_NEVER_INLINE int
 run_benchmarks(int argc, char** argv)
 {
+    // `ALIA_BENCHMARK_PROFILE` names a scenario to run for profiling instead
+    // (for `ALIA_BENCHMARK_PROFILE_SECONDS`, or 10 seconds).
+    if (char const* const name = std::getenv("ALIA_BENCHMARK_PROFILE"))
+    {
+        char const* const seconds
+            = std::getenv("ALIA_BENCHMARK_PROFILE_SECONDS");
+        return run_for_profiling(name, seconds ? std::atof(seconds) : 10.0)
+                 ? 0
+                 : 1;
+    }
+
     ankerl::nanobench::Bench bench = make_bench();
     bench.title("substrate").relative(false);
 
@@ -1037,37 +1107,10 @@ run_benchmarks(int argc, char** argv)
     }
     bench_init_destroy(bench);
     bench_discovery(bench);
+    for (branch_case const& c : branch_cases)
     {
-        // lone `if`s and three-branch chains, written in each style,
-        // keeping or changing their choices
-        struct branch_case
-        {
-            char const* name;
-            int branch_count;
-            branch_style style;
-            bool flip;
-        };
-        using enum branch_style;
-        branch_case const cases[] = {
-            {"if/anchors", 1, anchors, false},
-            {"if/conditional", 1, conditional, false},
-            {"if/anchors/flip", 1, anchors, true},
-            {"if/conditional/flip", 1, conditional, true},
-            {"chain/anchors", 3, anchors, false},
-            {"chain/conditional", 3, conditional, false},
-            {"chain/anchors/flip", 3, anchors, true},
-            {"chain/conditional/flip", 3, conditional, true},
-            {"chain/switch", 3, switch_case, false},
-            {"chain/switch/flip", 3, switch_case, true},
-            {"chain/key-scope", 3, key_scope, false},
-            {"chain/key-scope/flip", 3, key_scope, true},
-            {"chain/key-scope/churn", 3, key_scope_churn, true},
-        };
-        for (branch_case const& c : cases)
-        {
-            branch_scenario scenario(c.branch_count, c.style, c.flip);
-            bench_steady_state(bench, c.name, scenario);
-        }
+        branch_scenario scenario(c.branch_count, c.style, c.flip);
+        bench_steady_state(bench, c.name, scenario);
     }
     // the sizes of a keyed block's two allocations in
     // `chain/key-scope/churn` (its entry, with an inline key, and the block
