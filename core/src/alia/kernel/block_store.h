@@ -78,7 +78,7 @@ struct alia_substrate_store_owner
 };
 
 // an open-addressed hash table of pointers, which grows to keep its load
-// factor at or below one half - Slots that hold null are empty.
+// factor at or below one quarter - Slots that hold null are empty.
 struct alia_substrate_store_table
 {
     void** slots;

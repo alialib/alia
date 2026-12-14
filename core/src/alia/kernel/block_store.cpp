@@ -84,7 +84,7 @@ hash_of(alia_substrate_store_owner const* owner)
 // Find the slot that holds the element of `table` that has `hash` and
 // satisfies `match`, or the empty slot where such an element would go. The
 // table must have an empty slot, since that's what ends the search when
-// nothing matches. (Keeping it at most half full guarantees one.)
+// nothing matches. (Keeping it at most a quarter full guarantees one.)
 template<class T, class Match>
 uint32_t
 probe(alia_substrate_store_table const& table, uint32_t hash, Match&& match)
@@ -134,7 +134,12 @@ insert(
     alia_substrate_store_table& table,
     T* element)
 {
-    if ((table.count + 1) * 2 > table.capacity)
+    // The table grows once it's a quarter full. Linear probing makes long runs
+    // at higher loads, and in the substrate benchmarks, growing at half full
+    // made key changes and branch changes about 6% slower. A table is at its
+    // fullest at the end of a pass, when it holds the keys that were added
+    // as well as the ones that the sweep will remove.
+    if ((table.count + 1) * 4 > table.capacity)
     {
         uint32_t const capacity
             = table.capacity == 0 ? 16u : table.capacity * 2;

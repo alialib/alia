@@ -1115,8 +1115,12 @@ run_benchmarks(int argc, char** argv)
     // the sizes of a keyed block's two allocations in
     // `chain/key-scope/churn` (its entry, with an inline key, and the block
     // itself)
-    bench_allocation(bench, "alloc/entry", 80);
-    bench_allocation(bench, "alloc/block", 24);
+    // These are measured per allocation, so they have a bench of their own.
+    // (Changing a bench's unit discards the results that it already has.)
+    ankerl::nanobench::Bench alloc_bench = make_bench();
+    alloc_bench.title("substrate").relative(false);
+    bench_allocation(alloc_bench, "alloc/entry", 80);
+    bench_allocation(alloc_bench, "alloc/block", 24);
 
     std::printf(
         "\nALIA_DEVELOPMENT=%d ALIA_HARDENED=%d "
@@ -1129,6 +1133,8 @@ run_benchmarks(int argc, char** argv)
     std::printf("\n");
     ankerl::nanobench::render(
         ankerl::nanobench::templates::csv(), bench, std::cout);
+    ankerl::nanobench::render(
+        ankerl::nanobench::templates::csv(), alloc_bench, std::cout);
     if (!benchmark_smoke_mode())
     {
         char const* const path

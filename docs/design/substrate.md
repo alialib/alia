@@ -698,15 +698,13 @@ Terms are in [glossary.md](glossary.md).
 - **Hashing a site's own source to detect stale types** isn't enough, since a
   type depends on every widget and helper called within the block.
 - **Keeping each element's hash in the block store's tables** (as a
-  `{hash, pointer}` slot) so that probes and erases don't read the entries
-  that they pass made a key change (`chain/key-scope/churn`) about 10 ns
-  slower, not faster. It doubles the slot size. The benchmark's table has
-  4,096 slots (it stays at most half full, and during a pass it holds the
-  1,024 new keys as well as the 1,024 that the sweep will remove), so it
-  grows from 32 KiB to 64 KiB, which no longer fits in the L1 cache. The cost of the table seems
-  to be touching the table itself rather than the entries. The benchmark's
-  entries stay in cache, so this could still pay off where entries are cold,
-  but nothing measures that yet.
+  `{hash, pointer}` slot, so that probes and erases don't read the entries
+  that they pass) made no measurable difference to a key change
+  (`chain/key-scope/churn`), and it made a conditional or a switch that
+  changes its branch 2-3% slower (`chain/conditional/flip` and
+  `chain/switch/flip`, compared across code and data layouts). It doubles
+  the size of a slot. The benchmark's entries stay in cache, so it could
+  still help where entries are cold, but nothing measures that yet.
 
 ## Proposals
 
@@ -824,6 +822,16 @@ the widgets sandbox and the pass log overlay.
   everything keeps the structures that use it simple, and the lookups don't
   need to be fast. The transitions don't assume when they run, so that they
   can be deferred until after the frame is presented.
+- **The store's tables are open-addressed (with linear probing) and grow once
+  they're a quarter full.** A table is at its fullest at the end of a pass,
+  when it holds the keys that the pass added as well as the ones that the
+  sweep will remove. Growing at half full gave long runs then. Compared
+  across code and data layouts, a quarter made a key change, a shuffled key
+  scope and a branch change 4-6% faster (since a kept branch has an entry in
+  the store). It costs 32-64 bytes of table for each entry rather than
+  16-32.
+  - *Alternative:* keeping runs short at a higher load (e.g., with Robin Hood
+    hashing), if the tables' memory ever matters.
 - **Key spaces and owners are different things.** A key space is about
   identity. It qualifies keys, so that two lists can use the same keys without
   colliding, and keys can move between the scopes that share it. An owner is

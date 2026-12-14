@@ -520,19 +520,13 @@ The design is described in [assets.md](assets.md).
     branches can't do this, since their blocks exist before they're kept,
     and blocks can't move. Parked behind the small-object allocator below.
     In the benchmark, a key change (`chain/key-scope/churn`, which creates
-    one keyed block and destroys another) costs about 225 ns, with two
-    allocations (an 80-byte entry and a 24-byte block). An allocation and a
-    free cost about 48 ns with the system heap, so merging would save about
-    45 ns of the 225, while a small-object allocator would save about 90
-    without the inline block machinery, and it would help conditionals too.
-    The hop's cost on a visit isn't measured, since the benchmark's blocks
-    stay in cache.
-  - Make the block store's tables cheaper. In `chain/key-scope/churn`, the
-    lookup that misses, the insert and the erase take about 42 ns of a key
-    change (about 225 ns). Keeping hashes in the table made it slower (see
-    "Rejected" in [substrate.md](substrate.md)), which suggests that the
-    cost is the table's own cache footprint. Measure a smaller table (a
-    higher load factor) before trying anything else.
+    one keyed block and destroys another) costs about 255 ns (the median
+    across code and data layouts), with two allocations (an 80-byte entry and
+    a 24-byte block). An allocation and a free cost about 50 ns with the
+    system heap, so merging would save about 50 ns of the 255, while a
+    small-object allocator would save about 100 without the inline block
+    machinery, and it would help conditionals too. The hop's cost on a visit
+    isn't measured, since the benchmark's blocks stay in cache.
   - Improve discovery for keyed blocks.
   - Make the sweep not take the substrate system type.
 - Give the substrate a small-object allocator (e.g., free lists by size
