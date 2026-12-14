@@ -53,6 +53,27 @@ and how events are routed to elements. Terms are in
   paths are made of block offsets. They're stable within one run but can change
   with the code, so they may only be externalized if the data is never reused
   across versions.
+- **Each block adds one segment to a path, which depends on what holds it**
+  (`alia_substrate_path_for_object`). A block in an anchor field adds the
+  field's index. A conditional's branch adds the field's index paired with
+  the branch's index, and a switch's case adds it paired with the case's
+  key. The pairs keep a path through a branch from ever equaling one
+  through an anchor. A block type records what holds its blocks, and a
+  branch's type records its index (in every build). Branches are identified
+  by their indices rather than their block types, since type indices depend
+  on the order of discovery, so they'd differ between runs of the same code.
+- **A keyed block's path goes through its table, not its scope.** Its stable
+  identity is its table and its key, since entries move between scopes and
+  keep their blocks (e.g., when an item is dragged from one list to
+  another). So it adds the index of its key space's field paired with its
+  key, and the path continues from the block that holds that field, skipping
+  the blocks between the table and the scope. A scope is in its table's
+  block (or a block nested in it), so that block is on the traversal stack,
+  and it's found by its instance IDs, since each block owns a range of them.
+- **Nothing under a block that's being discovered has a path.** Discovery
+  discards it at the end of the pass, including blocks whose types are
+  already known, which are created for real until shadow discovery (see
+  "Discovery" in [substrate.md](substrate.md)).
 
 ### Part identity
 
@@ -348,19 +369,24 @@ Today, the kernel's pool is reachable through the ABI
   [passes_and_effects.md](passes_and_effects.md)). Animation is in the kernel
   too. No client other than the UI layer exercises the split yet (see
   [external_integration.md](external_integration.md)).
-- **Whose path does a keyed block hang off?** A keyed block's stable identity
-  is its table and its key, since entries can move between scopes and keep
-  their blocks. So its path ID should probably be the path to its table's
-  field followed by its key, not a path through the scope that owns it now
-  (which changes when an item is dragged from one list to another). The rule
-  that a scope is in its table's block (or a block nested in it) means that
-  the table's block is always on the traversal stack when a keyed block
-  begins, so the path can be found from there. Today,
-  `alia_substrate_path_for_object` gives every keyed block in a scope the
-  same path. Routing has a related gap: a keyed block's routing entry gets
-  its parent when the block is initialized, so it goes stale when the entry
-  moves to another scope. Moves only happen on refresh passes, so the parent
-  could be updated then, or the table's routing node could be the parent.
+- **Should a path be a sequence rather than nested pairs?** A path is a list
+  of segments, but the only compound ID is a pair, so it's folded into a
+  chain of them (`((root, a), b)`, so that the left side of each pair is the
+  path to the enclosing block). Building one allocates a pair for each level,
+  and comparing, hashing and capturing one recurse through the chain. A
+  built-in sequence ID (an array of segment views, compared element by
+  element) would take one allocation, need no recursion and make prefix
+  tests (e.g., whether a path is inside another) a comparison of leading
+  elements. It would cost a new built-in ID type, with support in capture
+  and formatting. Nothing uses paths yet outside the tests, so this waits for
+  the first consumer (e.g., async results or focus) to show which operations
+  matter. Paths would still be IDs, since their consumers need equality,
+  hashing and capture, including for keys of any type.
+- **Which routing node is a keyed block's parent?** A keyed block's routing
+  entry gets its parent when the block is initialized, so it goes stale when
+  the entry moves to another scope. Moves only happen on refresh passes, so
+  the parent could be updated then, or the table's routing node could be the
+  parent, which would match the block's path (see "Path IDs").
 - **Is tracking the current routing node in the context cheap enough for
   every pass?** Dirty tracking needs it during refresh too, so that state
   objects, async requests and layout assumptions can record their route.

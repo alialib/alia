@@ -1110,9 +1110,8 @@ the widgets sandbox and the pass log overlay.
   conditional's field, each labelled as a branch with its site (e.g., `branch
   else if (x > 0)`). The branches of a chain used to appear at their own
   anchors, which were consecutive fields, so they appear in the same place,
-  grouped. A branch's path can be the path to the conditional's field followed
-  by its key, as proposed for keyed blocks (see "Whose path does a keyed block
-  hang off?" in [ids_and_routing.md](ids_and_routing.md)).
+  grouped. A branch's path is the path to the conditional's field followed
+  by its index (see "Path IDs" in [ids_and_routing.md](ids_and_routing.md)).
 - **A transition is a general scope with data keys.** It visits the current
   key along with the keys whose exits haven't finished, and it stops visiting
   a key when its exit ends, so its policy then applies. The transition keeps

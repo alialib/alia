@@ -687,6 +687,27 @@ test_u64_from_id(alia_id_view id)
     return value;
 }
 
+// Capture the path to `object` (in the current block) in `*path`, releasing
+// whatever it held.
+static void
+capture_path(alia_kernel_context* ctx, void* object, alia_captured_id* path)
+{
+    alia_general_allocator const allocator = {
+        .alloc = test_block_alloc, .free = test_block_free, .user_data = NULL};
+    alia_captured_id_release(path, &allocator);
+    alia_captured_id_capture(
+        path, alia_substrate_path_for_object(ctx, object), &allocator);
+}
+
+// Release a path that `capture_path` captured.
+static void
+release_path(alia_captured_id* path)
+{
+    alia_general_allocator const allocator = {
+        .alloc = test_block_alloc, .free = test_block_free, .user_data = NULL};
+    alia_captured_id_release(path, &allocator);
+}
+
 static void
 test_substrate_path_for_object_flat(void)
 {
@@ -833,6 +854,42 @@ test_substrate_path_for_object_discovery(void)
     TEST_CHECK(alia_id_is_null(
         alia_substrate_path_for_object(alia_ctx_kernel(&t.ctx), use.ptr)));
 
+    alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
+
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
+}
+
+static void
+test_substrate_path_for_object_under_discovery(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+
+    alia_substrate_anchor* root
+        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_block_type_slot child_slot = layout_slot(1024u, 16u);
+
+    alia_test_substrate_fixture_reset_traversal(t.fixture, true);
+    alia_stack_reset(&t.stack);
+
+    // A block whose type is known is created for real inside a block that's
+    // being discovered, but it's discarded with it, so it has no path either.
+    alia_substrate_block_type_slot discovery_slot = {0};
+    alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(&t.ctx), root, &discovery_slot, NO_SITE);
+    alia_substrate_anchor* child
+        = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+    alia_substrate_begin_block(
+        alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
+
+    alia_substrate_use_result use = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    TEST_ASSERT(use.ptr != NULL);
+    TEST_CHECK(alia_id_is_null(
+        alia_substrate_path_for_object(alia_ctx_kernel(&t.ctx), use.ptr)));
+
+    alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);
@@ -1196,6 +1253,11 @@ typedef struct keyed_visit_state
     int ptr_count;
     // the object that the most recent visit to each key (below 16) returned
     void* visited[16];
+    // whether to capture the paths to the visited objects
+    bool track_paths;
+    // the path to the object that the most recent visit to each key (below
+    // 16) returned, if `track_paths` is set
+    alia_captured_id paths[16];
 } keyed_visit_state;
 
 static void*
@@ -1226,7 +1288,14 @@ keyed_visit_object(
             state->ptrs[state->ptr_count++] = use.ptr;
     }
     if (key < 16)
+    {
         state->visited[key] = use.ptr;
+        if (state->track_paths)
+        {
+            capture_path(
+                alia_ctx_kernel(&t->ctx), use.ptr, &state->paths[key]);
+        }
+    }
     return use.ptr;
 }
 
@@ -1494,10 +1563,7 @@ keep_all_space(substrate_fixture* t)
     TEST_ASSERT(root != NULL);
     alia_substrate_field_info field;
     alia_substrate_get_field_info(
-        system,
-        root,
-        find_named_field(system, root, "instance_id"),
-        &field);
+        system, root, find_named_field(system, root, "instance_id"), &field);
     return field.id;
 }
 
@@ -1731,6 +1797,46 @@ test_keyed_block_moves_between_scopes(void)
 
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);
     TEST_CHECK(state.destroy_state.count == 3);
+    substrate_fixture_destroy(&t);
+}
+
+static void
+test_keyed_block_paths(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    alia_substrate_block_type_slot root_slot = layout_slot(4096u, 16u);
+    keyed_visit_state state;
+    memset(&state, 0, sizeof(state));
+    state.track_paths = true;
+
+    uint64_t const a_both[] = {1u, 2u};
+    uint64_t const a_one[] = {1u};
+    uint64_t const b_three[] = {3u};
+    uint64_t const b_both[] = {2u, 3u};
+
+    // Keyed blocks in the same scope, or in another scope of the same space,
+    // have paths of their own.
+    run_two_scope_pass(&t, &root_slot, &state, a_both, 2, b_three, 1);
+    TEST_CHECK(!alia_id_is_null(state.paths[1].view));
+    TEST_CHECK(!alia_id_equal(state.paths[1].view, state.paths[2].view));
+    TEST_CHECK(!alia_id_equal(state.paths[2].view, state.paths[3].view));
+    TEST_CHECK(!alia_id_equal(state.paths[1].view, state.paths[3].view));
+
+    // A path goes through the key space rather than the scope, so a key that
+    // moves to the other scope keeps its path.
+    alia_captured_id before = alia_captured_id_null();
+    alia_general_allocator const allocator = {
+        .alloc = test_block_alloc, .free = test_block_free, .user_data = NULL};
+    alia_captured_id_capture(&before, state.paths[2].view, &allocator);
+    release_path(&state.paths[2]);
+    run_two_scope_pass(&t, &root_slot, &state, a_one, 1, b_both, 2);
+    TEST_CHECK(alia_id_equal(state.paths[2].view, before.view));
+    alia_captured_id_release(&before, &allocator);
+
+    for (int i = 0; i != 16; ++i)
+        release_path(&state.paths[i]);
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
     substrate_fixture_destroy(&t);
 }
 
@@ -2792,8 +2898,7 @@ test_substrate_walk(void)
         field.id, alia_instance_id_at(info.ids.base, object_index)));
 
     // The field that only holds an instance ID
-    uint32_t const id_index
-        = find_named_field(system, root, "instance_id");
+    uint32_t const id_index = find_named_field(system, root, "instance_id");
     alia_substrate_get_field_info(system, root, id_index, &field);
     TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_INSTANCE_ID);
     TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_IDENTITY);
@@ -4458,6 +4563,10 @@ typedef struct conditional_fixture
     alia_substrate_retention_policy policy;
     // state of the branch that the most recent pass took, or null
     int* state;
+    // whether to capture the path to `state`
+    bool track_path;
+    // the path to `state`, if `track_path` is set
+    alia_captured_id path;
 } conditional_fixture;
 
 static void
@@ -4499,6 +4608,8 @@ traverse_conditional(conditional_fixture* s, int index, int slot_index)
             NO_SITE);
         s->state
             = (int*) alia_substrate_use(ctx, &plain_state_type, NO_SITE).ptr;
+        if (s->track_path)
+            capture_path(ctx, s->state, &s->path);
         alia_substrate_use(ctx, &branch_counter_type, NO_SITE);
     }
     alia_substrate_end_conditional_inline(ctx, &cond);
@@ -4597,6 +4708,32 @@ test_conditional_keeps_all_branches(void)
     // Destroying the conditional's block destroys every branch.
     alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
     TEST_CHECK(destroyed_branches == 2);
+    substrate_fixture_destroy(&s.t);
+}
+
+static void
+test_conditional_branch_paths(void)
+{
+    conditional_fixture s;
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    s.track_path = true;
+    alia_general_allocator const allocator = {
+        .alloc = test_block_alloc, .free = test_block_free, .user_data = NULL};
+
+    // Each branch has a path of its own, and a kept branch comes back with
+    // its path.
+    run_conditional_pass(&s, 0);
+    alia_captured_id path0 = alia_captured_id_null();
+    alia_captured_id_capture(&path0, s.path.view, &allocator);
+    run_conditional_pass(&s, 1);
+    TEST_CHECK(!alia_id_is_null(s.path.view));
+    TEST_CHECK(!alia_id_equal(s.path.view, path0.view));
+    run_conditional_pass(&s, 0);
+    TEST_CHECK(alia_id_equal(s.path.view, path0.view));
+    alia_captured_id_release(&path0, &allocator);
+
+    release_path(&s.path);
+    alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
     substrate_fixture_destroy(&s.t);
 }
 
@@ -4744,6 +4881,10 @@ typedef struct switch_fixture
     alia_substrate_retention_policy policy;
     // state of the case that the most recent pass entered, or null
     int* state;
+    // whether to capture the path to `state`
+    bool track_path;
+    // the path to `state`, if `track_path` is set
+    alia_captured_id path;
 } switch_fixture;
 
 static void
@@ -4786,6 +4927,8 @@ traverse_switch(switch_fixture* s, switch_case const* c)
             ctx, &sw, c->key, &s->case_slots[c->slot_index], NO_SITE);
         s->state
             = (int*) alia_substrate_use(ctx, &plain_state_type, NO_SITE).ptr;
+        if (s->track_path)
+            capture_path(ctx, s->state, &s->path);
         alia_substrate_use(ctx, &branch_counter_type, NO_SITE);
     }
     alia_substrate_end_switch_inline(ctx, &sw);
@@ -4896,6 +5039,34 @@ test_switch_keeps_all_cases(void)
     TEST_CHECK(destroyed_branches == 4);
     substrate_fixture_destroy(&s.t);
     TEST_CHECK(live_allocations == allocations);
+}
+
+static void
+test_switch_case_paths(void)
+{
+    switch_fixture s;
+    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    s.track_path = true;
+    alia_general_allocator const allocator = {
+        .alloc = test_block_alloc, .free = test_block_free, .user_data = NULL};
+    switch_case const ten = {alia_id_make_i32(10), 0};
+    switch_case const twenty = {alia_id_make_i32(20), 1};
+
+    // Each case has a path of its own, and a kept case comes back with its
+    // path.
+    run_switch_pass(&s, &ten);
+    alia_captured_id path10 = alia_captured_id_null();
+    alia_captured_id_capture(&path10, s.path.view, &allocator);
+    run_switch_pass(&s, &twenty);
+    TEST_CHECK(!alia_id_is_null(s.path.view));
+    TEST_CHECK(!alia_id_equal(s.path.view, path10.view));
+    run_switch_pass(&s, &ten);
+    TEST_CHECK(alia_id_equal(s.path.view, path10.view));
+    alia_captured_id_release(&path10, &allocator);
+
+    release_path(&s.path);
+    alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
+    substrate_fixture_destroy(&s.t);
 }
 
 static void
@@ -5196,11 +5367,13 @@ substrate_tests(void)
     test_substrate_modified_state_in_key_scope();
     test_substrate_transient_state();
     test_conditional_keeps_all_branches();
+    test_conditional_branch_paths();
     test_conditional_keeps_no_branches();
     test_conditional_keeps_modified_branches();
     test_conditional_deactivation();
     test_conditional_discovers_branches();
     test_switch_keeps_all_cases();
+    test_switch_case_paths();
     test_switch_keeps_no_cases();
     test_switch_cases_share_a_site();
     test_switch_deactivation();
@@ -5212,6 +5385,7 @@ substrate_tests(void)
     test_substrate_path_for_object_nested();
     test_substrate_path_for_object_stable_normal_pass();
     test_substrate_path_for_object_discovery();
+    test_substrate_path_for_object_under_discovery();
     test_substrate_path_capture_smoke();
     test_substrate_generations();
     test_substrate_use_consecutive_ids();
@@ -5226,6 +5400,7 @@ substrate_tests(void)
     test_keyed_block_marked_while_visited_is_collected_once_stale();
     test_keyed_block_nested_scopes();
     test_keyed_block_moves_between_scopes();
+    test_keyed_block_paths();
     test_keyed_scope_lifetime_follows_its_block();
     test_keyed_scope_nested_in_its_own_space();
     test_keyed_block_input_pass();

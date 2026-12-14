@@ -686,12 +686,15 @@ alia_substrate_end_component(alia_kernel_context* ctx);
 #define ALIA_END_CORE_COMPONENT(ctx) ((void) (ctx))
 #endif
 
-// Get the structural path to `object` as an ID view.
+// Get the structural path to `object` as an ID view. (See "Path IDs" in
+// `docs/design/ids_and_routing.md`.)
 //
 // NOTES:
-// - `object` must lie in the current substrate block).
-// - This isn't intended to be used in discovery mode. It returns a null ID if
-//   it detects discovery mode.
+// - `object` must lie in the current substrate block.
+// - A keyed block's path goes through its key space's field rather than its
+//   key scope, so it stays the same when the block moves to another scope.
+// - Nothing under a block that's being discovered has a path, so this returns
+//   a null ID there.
 // - The returned ID view uses the context's scratch arena, so it should be
 //   separately captured if it needs to persist.
 alia_id_view

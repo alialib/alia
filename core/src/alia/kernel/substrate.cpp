@@ -759,13 +759,14 @@ create_discovered_type(
         .cleanup_count = 0,
         .fields_recorded = false,
         .standalone = standalone,
+        .holder = alia_substrate_block_holder::anchor,
         .allocation_size = static_cast<uint32_t>(total),
+        .branch_index = UINT32_MAX,
 #if ALIA_DEVELOPMENT
         .field_sites = nullptr,
         .marker_count = 0,
         .markers = nullptr,
         .site = site,
-        .branch_index = UINT32_MAX,
 #endif
     };
     (void) site;
@@ -1557,19 +1558,105 @@ fold_id_segments(
     return acc;
 }
 
-size_t
-count_path_segments(alia_substrate_block_traversal_state const* block)
+// Determine whether `state` actually contains a block. At the start of the
+// traversal, the block state is all zeroes. The root block's `parent` points
+// to that state, so this is testing that we are still haven't gotten back to
+// the beginning of the traversal yet.
+bool
+is_block(alia_substrate_block_traversal_state const* state)
 {
-    size_t count = 1;
-    alia_substrate_block_traversal_state const* state = block;
-    while (state->parent != nullptr && state->parent->cursor.block != nullptr)
+    return state != nullptr && state->cursor.block != nullptr;
+}
+
+// Determine whether the block of `state` owns the instance ID `id`.
+bool
+owns_id(alia_substrate_block_traversal_state const* state, uint64_t id)
+{
+    uint64_t const base = state->cursor.id_base.value;
+    return id >= base && id - base < state->type->id_count;
+}
+
+// Count the blocks in the traversal from the root to `block`, which is the
+// most segments that a path to an object in `block` can have, apart from
+// the object's offset.
+size_t
+count_path_blocks(alia_substrate_block_traversal_state const* block)
+{
+    size_t count = 0;
+    for (auto const* state = block; is_block(state->parent);
+         state = state->parent)
     {
         ++count;
-        state = state->parent;
     }
     return count;
 }
 
+// Get the segment of a path that says where `state`'s block is within its
+// parent, and advance `state` to the state of the block that the path
+// continues from. That's usually the parent, but a keyed block's path goes
+// through the field that's its key space, so that it doesn't depend on which
+// scope owns the block. (See "Path IDs" in `docs/design/ids_and_routing.md`.)
+alia_id_view
+block_path_segment(
+    alia_bump_allocator* scratch,
+    alia_substrate_block_traversal_state const*& state)
+{
+    alia_substrate_block_traversal_state const* const parent = state->parent;
+    // the index of the parent's field that holds the block (Nothing in the
+    // parent is used between that field and the block.)
+    uint64_t const field = parent->cursor.field_index - 1;
+    switch (state->type->holder.load(std::memory_order_relaxed))
+    {
+        case alia_substrate_block_holder::anchor:
+        default:
+            state = parent;
+            return alia_id_make_u64(field);
+        case alia_substrate_block_holder::branch: {
+            uint32_t const index
+                = state->type->branch_index.load(std::memory_order_relaxed);
+            state = parent;
+            return alia_id_make_pair(
+                scratch_alloc_pair(scratch),
+                alia_id_make_u64(field),
+                alia_id_make_u32(index));
+        }
+        case alia_substrate_block_holder::switch_case: {
+            // The case's anchor is the start of its switch's record.
+            auto const* record
+                = reinterpret_cast<alia_substrate_switch_record const*>(
+                    state->anchor);
+            state = parent;
+            return alia_id_make_pair(
+                scratch_alloc_pair(scratch),
+                alia_id_make_u64(field),
+                record->key.view);
+        }
+        case alia_substrate_block_holder::key_scope: {
+            // The keyed block's anchor is the start of its entry.
+            auto const* entry
+                = reinterpret_cast<alia_substrate_store_entry const*>(
+                    state->anchor);
+            // The space is the ID of a field in a block that encloses the
+            // scope, so it's on the traversal stack.
+            uint64_t const space = entry->space.value;
+            alia_substrate_block_traversal_state const* table = parent;
+            while (!owns_id(table, space))
+            {
+                table = table->parent;
+                ALIA_ASSERT(is_block(table));
+            }
+            state = table;
+            return alia_id_make_pair(
+                scratch_alloc_pair(scratch),
+                alia_id_make_u64(space - table->cursor.id_base.value),
+                alia::block_store_entry_key(entry));
+        }
+    }
+}
+
+// Build the segments of the path to `object`, which is in `block`, from the
+// object's offset in its block to the root. Return them, and set `*out_count`
+// to how many there are.
 alia_id_view*
 push_path_segments_for_object(
     alia_kernel_context* ctx,
@@ -1578,27 +1665,24 @@ push_path_segments_for_object(
     size_t* out_count)
 {
     alia_bump_allocator* scratch = &alia_ctx_substrate(ctx)->scratch;
-    size_t const count = count_path_segments(block);
+    size_t const capacity = 1 + count_path_blocks(block);
     alia_id_view* segments = static_cast<alia_id_view*>(alia_arena_ptr(
         scratch,
         alia_arena_alloc_aligned(
-            scratch, count * sizeof(alia_id_view), alignof(alia_id_view))));
+            scratch, capacity * sizeof(alia_id_view), alignof(alia_id_view))));
 
-    size_t index = 0;
-    segments[index++] = alia_id_make_u64(static_cast<uint64_t>(
-        static_cast<std::uint8_t*>(object)
-        - static_cast<std::uint8_t*>(
-            static_cast<void*>(block->cursor.block))));
+    size_t count = 0;
+    segments[count++] = alia_id_make_u64(
+        static_cast<uint64_t>(
+            static_cast<std::uint8_t*>(object)
+            - static_cast<std::uint8_t*>(
+                static_cast<void*>(block->cursor.block))));
 
     alia_substrate_block_traversal_state const* state = block;
-    while (state->parent != nullptr && state->parent->cursor.block != nullptr)
-    {
-        segments[index++] = alia_id_make_u64(
-            static_cast<uint64_t>(state->parent->cursor.field_index));
-        state = state->parent;
-    }
+    while (is_block(state->parent))
+        segments[count++] = block_path_segment(scratch, state);
 
-    ALIA_ASSERT(index == count);
+    ALIA_ASSERT(count <= capacity);
     *out_count = count;
     return segments;
 }
@@ -2116,13 +2200,12 @@ retire_case(alia_substrate_system* system, alia_substrate_switch& sw)
     release_switch_key(system, record);
 }
 
-#if ALIA_DEVELOPMENT
-
-// Check that blocks of `type` are always branch `index`, since conditionals
-// tell their branches apart by their types. `block` is the block that holds
-// the conditional.
+// Record that blocks of `type` are branch `index` of a conditional. (Paths
+// use the index.) Development builds also check that blocks of a type are
+// always the same branch, since conditionals tell their branches apart by
+// their types. `block` is the block that holds the conditional.
 void
-check_branch_index(
+record_branch_index(
     alia_substrate_block_traversal_state const& block,
     alia_substrate_block_type* type,
     uint32_t index)
@@ -2132,14 +2215,27 @@ check_branch_index(
             recorded, index, std::memory_order_relaxed)
         && recorded != index)
     {
+#if ALIA_DEVELOPMENT
         report_block_misuse(
             block,
             "Two branches of a conditional with different indices share a "
             "site");
+#else
+        (void) block;
+#endif
     }
 }
 
-#endif
+// Record that what holds the current block (if its type is known) is
+// `holder`. (Paths need it.)
+void
+record_holder(
+    alia_substrate_traversal& traversal, alia_substrate_block_holder holder)
+{
+    alia_substrate_block_type* type = traversal.block.type;
+    if (type && type->holder.load(std::memory_order_relaxed) != holder)
+        type->holder.store(holder, std::memory_order_relaxed);
+}
 
 } // namespace
 
@@ -2303,13 +2399,14 @@ substrate_create_block_type(size_t size, size_t align, uint32_t max_fields)
         .cleanup_count = 0,
         .fields_recorded = false,
         .standalone = false,
+        .holder = alia_substrate_block_holder::anchor,
         .allocation_size = sizeof(alia_substrate_block_type),
+        .branch_index = UINT32_MAX,
 #if ALIA_DEVELOPMENT
         .field_sites = nullptr,
         .marker_count = 0,
         .markers = nullptr,
         .site = {},
-        .branch_index = UINT32_MAX,
 #endif
     };
     return register_block_type(type);
@@ -2625,7 +2722,9 @@ alia_substrate_path_for_object(alia_kernel_context* ctx, void* object)
 
     alia_substrate_block_traversal_state const& block
         = alia_ctx_substrate(ctx)->block;
-    if (block.cursor.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY)
+    // Whatever is under a block that's being discovered is discarded at the
+    // end of the pass, so it has no path.
+    if (block.cursor.under_discovery)
         return alia_id_null();
 
     ALIA_ASSERT(block.cursor.block);
@@ -2715,6 +2814,8 @@ alia_substrate_begin_keyed_block(
     ALIA_ASSERT(ctx && scope && scope->record && slot);
     alia_substrate_store_entry* entry = resolve_key_entry(ctx, *scope, key);
     begin_block(ctx, &entry->anchor, slot, nullptr, site);
+    record_holder(
+        *alia_ctx_substrate(ctx), alia_substrate_block_holder::key_scope);
 }
 
 void
@@ -2798,13 +2899,11 @@ alia_substrate_take_branch(
 #endif
     cond->branch_taken = true;
     uint32_t const type_index = load_slot(slot);
-#if ALIA_DEVELOPMENT
     if (type_index != 0)
-        check_branch_index(
+    {
+        record_branch_index(
             traversal.block, lookup_block_type(type_index), index);
-#else
-    (void) index;
-#endif
+    }
     alia_substrate_block* current = cond->anchor->block;
     // (A branch that hasn't been discovered can't be the current one.)
     if (!current || type_index == 0 || block_type_index(current) != type_index)
@@ -2830,6 +2929,7 @@ alia_substrate_take_branch(
         }
     }
     begin_block(ctx, cond->anchor, slot, nullptr, site);
+    record_holder(traversal, alia_substrate_block_holder::branch);
 }
 
 void
@@ -2939,6 +3039,7 @@ alia_substrate_enter_case(
         }
     }
     begin_block(ctx, &record->anchor, slot, nullptr, site);
+    record_holder(traversal, alia_substrate_block_holder::switch_case);
 }
 
 void

@@ -432,11 +432,6 @@ The design is described in [assets.md](assets.md).
 - Consider hardening the rule that a key scope must be in the block of the
   field whose ID is its key space, or a block nested in it (e.g., a check in
   development builds). [cleanup] {discuss}
-- Give keyed blocks distinct, stable paths in `alia_substrate_path_for_object`
-  (probably the path to their scope's field followed by their key), and close
-  the matching gap in the routing proposal (see "Whose path does a keyed block
-  hang off?" in [ids_and_routing.md](ids_and_routing.md)). Today, every keyed
-  block in a scope gets the same path. [cleanup] {discuss}
 - Build on conditionals (see "Conditionals" and "Switches" in
   [substrate.md](substrate.md)). Conditionals and switches exist in the ABI
   (`alia_substrate_begin_conditional` and `alia_substrate_begin_switch`).
