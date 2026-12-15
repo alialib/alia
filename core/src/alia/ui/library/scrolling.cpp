@@ -844,14 +844,13 @@ alia_scrollbar_do(
                 alia_ctx_kernel(ctx), repeat_timer, k_repeat_interval);
         }
     }
-    // The idle timer runs while the scrollbar is awake but not engaged, and
-    // it puts the scrollbar to sleep when it fires.
-    if (alia_timer_handle_event(alia_ctx_kernel(ctx), idle_timer)
-        && !data->engaged)
-    {
-        data->awake = false;
+    // The idle timer runs while the scrollbar is awake but not engaged. It
+    // only makes sure that there's an output pass when it's time for the
+    // scrollbar to go to sleep. That pass checks the time itself, since the
+    // scrollbar can miss the event (e.g., if the content didn't overflow or
+    // the app wasn't showing the scrollbar when it fired).
+    if (alia_timer_handle_event(alia_ctx_kernel(ctx), idle_timer))
         alia_timing_request_animation_refresh(alia_ctx_kernel(ctx));
-    }
 
     if (get_event_category(*ctx) == ALIA_CATEGORY_INPUT)
     {
@@ -946,6 +945,13 @@ alia_scrollbar_do(
         {
             alia_timer_start(
                 alia_ctx_kernel(ctx), idle_timer, config->idle_delay);
+        }
+        else if (
+            data->awake
+            && alia_timing_tick_count(alia_ctx_kernel(ctx))
+                   >= idle_timer->expected_fire_time)
+        {
+            data->awake = false;
         }
     }
     data->engaged = engaged;

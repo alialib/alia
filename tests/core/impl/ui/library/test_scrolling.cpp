@@ -414,6 +414,7 @@ TEST_CASE("scroll view: scrollbars can hide while idle")
            .idle_delay = std::chrono::nanoseconds(idle_delay).count(),
            .transition = {alia_linear_curve, 0}};
     alia_scrollbar latest = {};
+    bool has_scrollbar = true;
     scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
         alia_scroll_region_config const region_config
             = {.flags = ALIA_SCROLL_VIEW_Y,
@@ -426,10 +427,12 @@ TEST_CASE("scroll view: scrollbars can hide while idle")
         alia_scroll_region_begin(ctx, region, ALIA_GROW, &region_config);
         fixed_leaf(ctx, {100.f, 1000.f});
         alia_scroll_region_end(ctx);
+        alia_scrollbar_handle const handle = alia_scrollbar_use(ctx);
         alia_scrollbar scrollbar;
-        if (alia_scrollbar_do(
+        if (has_scrollbar
+            && alia_scrollbar_do(
                 ctx,
-                alia_scrollbar_use(ctx),
+                handle,
                 region,
                 1,
                 alia_scroll_overlay_box(region, 1, 12.f),
@@ -488,6 +491,19 @@ TEST_CASE("scroll view: scrollbars can hide while idle")
     CHECK(latest.status == 0);
     CHECK(latest.visibility == doctest::Approx(0.f));
     CHECK(latest.expansion == doctest::Approx(0.f));
+
+    // It still hides if the app wasn't doing it when its time ran out (so it
+    // missed its timer event).
+    alia_ui_enqueue_scroll(rig.ui, {100.f, 100.f}, {0.f, 10.f});
+    settle();
+    CHECK(latest.visibility == doctest::Approx(1.f));
+    has_scrollbar = false;
+    alia_ui_mark_dirty(rig.ui);
+    wait_until_idle();
+    has_scrollbar = true;
+    alia_ui_mark_dirty(rig.ui);
+    settle();
+    CHECK(latest.visibility == doctest::Approx(0.f));
 }
 
 // The views in the next test are 300x200 with a single leaf that's 100x20,
