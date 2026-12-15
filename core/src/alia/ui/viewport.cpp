@@ -52,12 +52,14 @@ alia_do_viewport(
     alia_viewport_style const* style)
 {
     static constexpr alia_substrate_field_type viewport_data_field
-        = ALIA_FIELD_TYPE(viewport_data, &alia_core_module, "viewport_data");
-    alia_substrate_field_use result = alia_substrate_use_inline(
+        = ALIA_FIELD_TYPE(
+            viewport_data,
+            &alia_core_module,
+            "viewport_data",
+            ALIA_SUBSTRATE_ROLE_NONE);
+    // The field is a placeholder, which is valid as zeros.
+    alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &viewport_data_field, ALIA_SITE(nullptr));
-    viewport_data* data = (viewport_data*) result.ptr;
-    if (alia_substrate_field_is_new(result))
-        data->reserved = 0;
 
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
 

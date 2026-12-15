@@ -235,7 +235,11 @@ alia_checkbox(
     alia_checkbox_resolved_style const* style)
 {
     static constexpr alia_substrate_field_type checkbox_data_field
-        = ALIA_FIELD_TYPE(checkbox_data, &alia_core_module, "checkbox_data");
+        = ALIA_FIELD_TYPE(
+            checkbox_data,
+            &alia_core_module,
+            "checkbox_data",
+            ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE);
     alia_substrate_field_use result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &checkbox_data_field, ALIA_SITE(nullptr));
     checkbox_data* data = (checkbox_data*) result.ptr;
