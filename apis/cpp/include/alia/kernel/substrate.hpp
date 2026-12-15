@@ -34,6 +34,9 @@ struct field_use
     // flags (see "LIFETIMES, LIFECYCLE BITS AND ROLES" in
     // `alia/abi/kernel/substrate.h`)
     alia_substrate_field_flags_t flags = 0;
+    // the field's instance ID - A component that uses a field can take its ID
+    // from here, rather than using another field for one.
+    alia_instance_id id = ALIA_INSTANCE_ID_NONE;
 
     // Is the field new? For objects, this means that `*ptr` was just
     // constructed. It's true when the field's block is created and whenever
@@ -290,7 +293,7 @@ use_object_as(
         &detail::object_field_type<T, Lifetime, Role>,
         make_site(location, name));
 
-    field_use<T> result{static_cast<T*>(use.ptr), use.flags};
+    field_use<T> result{static_cast<T*>(use.ptr), use.flags, use.id};
     if (result.is_new())
         new (result.ptr) T();
     return result;
@@ -310,7 +313,7 @@ use_memory(
     static_assert(std::is_trivially_copyable_v<T>);
     alia_substrate_field_use use = alia_substrate_use_inline(
         ctx, &detail::memory_field_type<T>, make_site(location));
-    return {static_cast<T*>(use.ptr), use.flags};
+    return {static_cast<T*>(use.ptr), use.flags, use.id};
 }
 
 // Use a C++ object of type `T` from the current substrate block, named `name`

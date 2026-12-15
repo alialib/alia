@@ -400,10 +400,6 @@ The design is described in [assets.md](assets.md).
 - Finish adopting the presentation role and the bit that says that a field's ID
   is used (see "Lifetimes, lifecycle bits and roles" in
   [substrate.md](substrate.md)). [cleanup, demo:inspector]
-  - Return instance IDs from the C++ API's typed uses, so that a component
-    that has an object doesn't have to use another field for its ID.
-  - In development builds, return invalid IDs for types without the bit, so
-    that it can be trusted.
   - Show IDs quietly in the substrate view, and only where they're used, and
     tint fields by the new roles.
 - Warn in development builds when the table of block types grows past a

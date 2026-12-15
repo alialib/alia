@@ -435,6 +435,26 @@ struct reactivation_watcher
     int n = 0;
 };
 
+TEST_CASE("typed uses return the IDs of their fields")
+{
+    substrate_fixture t;
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
+
+    t.reset_traversal();
+    alia_substrate_begin_block(
+        alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
+    alia_instance_id const first = use_id(t.ctx);
+    CHECK(alia_instance_id_equal(
+        use_object<int>(t.ctx).id, alia_instance_id_at(first, 1)));
+    CHECK(alia_instance_id_equal(
+        use_memory<int>(t.ctx).id, alia_instance_id_at(first, 2)));
+    CHECK(alia_instance_id_equal(
+        use_cache<int>(t.ctx).id, alia_instance_id_at(first, 3)));
+    alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+
+    t.cleanup_root_block();
+}
+
 TEST_CASE("use_object reports the lifecycle bits that its type opts into")
 {
     substrate_fixture t;

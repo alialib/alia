@@ -659,9 +659,13 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
 - **A bit in a field type's flags says that its fields' IDs are used**
   (`ALIA_SUBSTRATE_USES_ID`). It goes with any role (e.g., a text block's
   handle is a cache, but its ID is the text's presence on screen, and a key
-  scope is structure, but its ID is its key space). It's for tools and for
-  checking. It doesn't save anything, since a block's IDs are allocated as one
-  range.
+  scope is structure, but its ID is its key space). It's only a hint for tools,
+  so a use returns its field's ID either way. It doesn't save anything, since a
+  block's IDs are allocated as one range.
+  - *Rejected:* returning invalid IDs from uses of types without the bit (in
+    development builds), so that it can be trusted. If the bit is missing, all
+    that's lost is that a tool doesn't show an ID, while an invalid ID makes
+    the component misbehave.
 - **An ID on its own has no role, and an element's ID is presentation.**
   `alia_substrate_use_id` doesn't know what its ID is for (e.g., a key space),
   so its field type only has the bit. Elements (which include things that

@@ -190,8 +190,9 @@ enum
 
     // The instance IDs of the type's fields are used. Every field has an ID,
     // so this says which ones matter. It goes with any role (e.g., the ID of a
-    // text block's cache also identifies the text on screen). It's only for
-    // tools and checks. (Leaving it out saves nothing, since a block's IDs are
+    // text block's cache also identifies the text on screen). It's only a hint
+    // for tools, so a use returns its field's ID whether or not the type has
+    // this. (Leaving it out saves nothing either, since a block's IDs are
     // allocated as one range.) A type whose fields hold nothing but their IDs
     // has this, no size and no lifetime.
     ALIA_SUBSTRATE_USES_ID = 1u << 16,
