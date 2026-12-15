@@ -124,7 +124,7 @@ class if_chain
         : ctx_(alia_ctx_kernel(ctx))
     {
         alia_substrate_begin_conditional_inline(
-            ctx_, &conditional_, ALIA_SUBSTRATE_KEEP_ALL, site);
+            ctx_, &conditional_, ALIA_SUBSTRATE_RETAIN_ALL, site);
     }
 
     ~if_chain()
@@ -202,7 +202,7 @@ class if_chain
 //         ...
 //     }
 //
-// The branches that a refresh doesn't take keep their state, inactive, until
+// The branches that a refresh doesn't take are retained, inactive, until
 // the chain is destroyed. A condition is only evaluated if the branches before
 // it weren't taken (as in C++), so conditions after the first can't use the
 // substrate. Since the chain is a C++ `if` statement, `break` and `continue`
@@ -295,7 +295,7 @@ class switch_guard
         : ctx_(alia_ctx_kernel(ctx))
     {
         alia_substrate_begin_switch_inline(
-            ctx_, &switch_, ALIA_SUBSTRATE_KEEP_ALL, site);
+            ctx_, &switch_, ALIA_SUBSTRATE_RETAIN_ALL, site);
     }
 
     ~switch_guard()
@@ -348,7 +348,7 @@ class switch_guard
 // A case is the label that control enters at. A label that's reached by
 // falling through from another doesn't enter its case, so the code after it
 // stays in the entry label's case (and stacked labels work as they do in
-// C++). The cases that a refresh doesn't enter keep their state, inactive,
+// C++). The cases that a refresh doesn't enter are retained, inactive,
 // until the switch is destroyed. A signal without a value enters no case, not
 // even the default.
 //
@@ -447,7 +447,7 @@ key_scope(
     key_scope(
         ctx,
         ALIA_INSTANCE_ID_NONE,
-        ALIA_SUBSTRATE_KEEP_NONE,
+        ALIA_SUBSTRATE_RETAIN_NONE,
         std::forward<Content>(content),
         location);
 }

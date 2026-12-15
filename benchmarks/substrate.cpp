@@ -447,9 +447,9 @@ use_bytes(
     alia_substrate_field_type const* type)
 {
     ++counter.uses;
-    alia_substrate_use_result const r
+    alia_substrate_field_use const r
         = alia_substrate_use_inline(ctx, type, ALIA_SITE("plain"));
-    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(r))
         std::memset(r.ptr, 0, type->size);
     return r.ptr;
 }
@@ -458,10 +458,10 @@ inline object*
 use_object(alia_kernel_context* ctx, use_counter& counter)
 {
     ++counter.uses;
-    alia_substrate_use_result const r
+    alia_substrate_field_use const r
         = alia_substrate_use_inline(ctx, &object_type, ALIA_SITE("object"));
     auto* o = static_cast<object*>(r.ptr);
-    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(r))
         *o = object{0, 0};
     return o;
 }
@@ -667,7 +667,7 @@ struct keyed_scenario
         alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
             ctx,
             ALIA_INSTANCE_ID_NONE,
-            ALIA_SUBSTRATE_KEEP_NONE,
+            ALIA_SUBSTRATE_RETAIN_NONE,
             ALIA_SITE("scope"));
         for (uint64_t key : order)
         {
@@ -688,13 +688,13 @@ enum class branch_style
     // an anchor for each branch, deactivating the branches that aren't taken
     // (as `ALIA_IF` used to)
     anchors,
-    // a substrate conditional, keeping the branches that aren't taken (as
+    // a substrate conditional, retaining the branches that aren't taken (as
     // `ALIA_IF` does now)
     conditional,
     // a substrate switch, keyed by the branch's index (as `ALIA_SWITCH` is
     // keyed by its case values)
     switch_case,
-    // a key scope that visits the branch's index as its only key, keeping
+    // a key scope that visits the branch's index as its only key, retaining
     // the blocks of the keys that it stops visiting
     key_scope,
     // the same, but destroying the blocks of the keys that it stops visiting,
@@ -744,9 +744,9 @@ struct branch_scenario
     void
     branch_content(alia_kernel_context* ctx)
     {
-        alia_substrate_use_result const r
+        alia_substrate_field_use const r
             = alia_substrate_use_inline(ctx, &int_type, ALIA_SITE("value"));
-        if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+        if (alia_substrate_field_is_new(r))
             *static_cast<int*>(r.ptr) = 0;
         sink += *static_cast<int*>(r.ptr);
     }
@@ -780,7 +780,7 @@ struct branch_scenario
         int const t = taken(i);
         alia_substrate_conditional cond;
         alia_substrate_begin_conditional_inline(
-            ctx, &cond, ALIA_SUBSTRATE_KEEP_ALL, ALIA_SITE("conditional"));
+            ctx, &cond, ALIA_SUBSTRATE_RETAIN_ALL, ALIA_SITE("conditional"));
         if (t >= 0)
         {
             alia_substrate_take_branch(
@@ -800,7 +800,7 @@ struct branch_scenario
         int const t = taken(i);
         alia_substrate_switch sw;
         alia_substrate_begin_switch_inline(
-            ctx, &sw, ALIA_SUBSTRATE_KEEP_ALL, ALIA_SITE("switch"));
+            ctx, &sw, ALIA_SUBSTRATE_RETAIN_ALL, ALIA_SITE("switch"));
         if (t >= 0)
         {
             alia_substrate_enter_case(
@@ -860,10 +860,10 @@ struct branch_scenario
                     with_switch(ctx, i);
                     break;
                 case branch_style::key_scope:
-                    with_key_scope(ctx, i, ALIA_SUBSTRATE_KEEP_ALL);
+                    with_key_scope(ctx, i, ALIA_SUBSTRATE_RETAIN_ALL);
                     break;
                 case branch_style::key_scope_churn:
-                    with_key_scope(ctx, i, ALIA_SUBSTRATE_KEEP_NONE);
+                    with_key_scope(ctx, i, ALIA_SUBSTRATE_RETAIN_NONE);
                     break;
             }
         }

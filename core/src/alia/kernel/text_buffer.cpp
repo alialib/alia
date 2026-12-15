@@ -260,14 +260,14 @@ alia_use_text_buffer(alia_kernel_context* ctx, uint32_t capacity)
         .describe = describe_text_buffer,
         .role = ALIA_SUBSTRATE_ROLE_CACHE,
         .doc = text_buffer_doc};
-    alia_substrate_use_result const usage = alia_substrate_use_sized_inline(
+    alia_substrate_field_use const use = alia_substrate_use_sized_inline(
         ctx,
         &field_type,
         sizeof(alia_text_buffer) + capacity,
         ALIA_SITE(nullptr));
-    auto* const buffer = static_cast<alia_text_buffer*>(usage.ptr);
+    auto* const buffer = static_cast<alia_text_buffer*>(use.ptr);
     char* const chars = reinterpret_cast<char*>(buffer + 1);
-    if (usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(use))
         alia_text_buffer_init(buffer, chars, capacity);
     // The capacity must be the same on every pass through the call site.
     ALIA_ASSERT(
@@ -288,10 +288,10 @@ alia_use_growable_text_buffer(alia_kernel_context* ctx)
         .describe = describe_text_buffer,
         .role = ALIA_SUBSTRATE_ROLE_CACHE,
         .doc = text_buffer_doc};
-    alia_substrate_use_result const usage = alia_substrate_use_inline(
+    alia_substrate_field_use const use = alia_substrate_use_inline(
         ctx, &alia_text_buffer_field, ALIA_SITE(nullptr));
-    auto* const buffer = static_cast<alia_text_buffer*>(usage.ptr);
-    if (usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    auto* const buffer = static_cast<alia_text_buffer*>(use.ptr);
+    if (alia_substrate_field_is_new(use))
         reset_growable(buffer);
     return buffer;
 }

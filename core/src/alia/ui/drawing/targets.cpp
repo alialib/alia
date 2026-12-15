@@ -86,10 +86,10 @@ alia_draw_target_use(alia_ui_context* ctx)
            .module = &alia_core_module,
            .name = "draw_target_slot",
            .describe = nullptr};
-    alia_substrate_use_result const result = alia_substrate_use_inline(
+    alia_substrate_field_use const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &draw_target_slot_field, ALIA_SITE(nullptr));
     auto* slot = reinterpret_cast<draw_target_slot*>(result.ptr);
-    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(result))
         *slot = draw_target_slot{};
 
     // Recreate after a fresh allocation or after a cleanup emptied the slot.

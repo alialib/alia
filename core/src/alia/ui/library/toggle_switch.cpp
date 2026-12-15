@@ -264,10 +264,10 @@ alia_toggle_switch(
     static constexpr alia_substrate_field_type toggle_switch_data_field
         = ALIA_FIELD_TYPE(
             toggle_switch_data, &alia_core_module, "toggle_switch_data");
-    alia_substrate_use_result result = alia_substrate_use_inline(
+    alia_substrate_field_use result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &toggle_switch_data_field, ALIA_SITE(nullptr));
     toggle_switch_data* data = (toggle_switch_data*) result.ptr;
-    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(result))
     {
         new (data) toggle_switch_data{
             .bits = {0},

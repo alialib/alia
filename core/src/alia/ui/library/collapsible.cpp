@@ -148,10 +148,10 @@ alia_collapsible_begin(
     static constexpr alia_substrate_field_type collapsible_state_field
         = ALIA_FIELD_TYPE(
             collapsible_state, &alia_core_module, "collapsible_state");
-    alia_substrate_use_result result = alia_substrate_use_inline(
+    alia_substrate_field_use result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &collapsible_state_field, ALIA_SITE(nullptr));
     auto* data = reinterpret_cast<collapsible_state*>(result.ptr);
-    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(result))
     {
         new (data) collapsible_state{};
         data->bits = {0};

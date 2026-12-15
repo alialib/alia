@@ -7,9 +7,9 @@
 #include <stdint.h>
 
 // The block store holds the entries of keyed blocks and the inactive blocks
-// that scopes and conditionals keep, indexed by a key space and a key, along
-// with a header for each owner that lists the blocks that it keeps and counts
-// the modified ones. (See "The block store and key spaces" in
+// that scopes and conditionals retain, indexed by a key space and a key,
+// along with a header for each owner that lists the blocks that it retains
+// and counts the modified ones. (See "The block store and key spaces" in
 // `docs/design/substrate.md`.) Conditionals only use it when something
 // changes, so a pass in which nothing changes never touches it.
 //
@@ -28,8 +28,8 @@ struct alia_substrate_key_scope_record;
 // - The entry and its key share one allocation, with the key's view after the
 // entry, followed by the key's out-of-line data (if any). A keyed block's
 // entry is in the store for as long as the block lives, and it's indexed while
-// it's active too. A block that a conditional keeps only has an entry while
-// it's kept.
+// it's active too. A block that a conditional retains only has an entry
+// while it's retained.
 struct alia_substrate_store_entry
 {
     // the entry's block - A keyed block is traversed through this anchor, so
@@ -45,7 +45,7 @@ struct alia_substrate_store_entry
     bool deleted;
     // key scope that owns the entry while it's active, or null
     alia_substrate_key_scope_record* scope;
-    // owner that keeps the entry while it's inactive, or null
+    // owner that retains the entry while it's inactive, or null
     alia_substrate_store_owner* owner;
     // links within the scope's list or the owner's list
     alia_substrate_store_entry* prev;
@@ -61,16 +61,16 @@ static_assert(
     sizeof(void*) != 8 || sizeof(alia_substrate_store_entry) == 64,
     "substrate store entry size changed");
 
-// the header of an owner (a scope or a conditional) that keeps blocks in the
-// store
+// the header of an owner (a scope or a conditional) that retains blocks in
+// the store
 struct alia_substrate_store_owner
 {
     // the owner's identity (the address of its record)
     void const* owner;
-    // the owner's blocks, in the order that they were kept
+    // the owner's blocks, in the order that they were retained
     alia_substrate_store_entry* first;
     alia_substrate_store_entry* last;
-    // number of blocks that the owner keeps
+    // number of blocks that the owner retains
     uint32_t count;
     // number of those blocks that held modified state when they were
     // deactivated
@@ -139,23 +139,24 @@ block_store_entry_key(alia_substrate_store_entry const* entry);
 uint32_t
 block_store_entry_size(alia_substrate_store_entry const* entry);
 
-// Keep `entry` (which is indexed but in no scope's or owner's list) for
+// Retain `entry` (which is indexed but in no scope's or owner's list) for
 // `owner`. Its block must already be inactive.
 void
-block_store_keep_entry(
+block_store_retain_entry(
     alia_substrate_system* system,
     void const* owner,
     alia_substrate_store_entry* entry);
 
-// Take `entry` (which is kept) out of its owner's list, leaving it indexed.
+// Take `entry` (which is retained) out of its owner's list, leaving it
+// indexed.
 void
-block_store_unkeep_entry(
+block_store_detach_entry(
     alia_substrate_system* system, alia_substrate_store_entry* entry);
 
-// Keep `block` (which must be inactive) in the store for `owner`, under
+// Retain `block` (which must be inactive) in the store for `owner`, under
 // `space` and `key`. Nothing else may be stored under them.
 void
-block_store_keep(
+block_store_retain(
     alia_substrate_system* system,
     void const* owner,
     alia_instance_id space,
@@ -164,20 +165,20 @@ block_store_keep(
 
 // Take the block stored under `space` and `key` out of the store, and return
 // it, or return null if there isn't one. The block stays inactive. Whoever
-// reclaims it owns it, whichever owner kept it.
+// reclaims it owns it, whichever owner retained it.
 alia_substrate_block*
 block_store_reclaim(
     alia_substrate_system* system, alia_instance_id space, alia_id_view key);
 
-// Destroy the blocks that `owner` keeps in the store (and its header).
+// Destroy the blocks that `owner` retains in the store (and its header).
 void
 block_store_destroy_owner(alia_substrate_system* system, void const* owner);
 
-// Get the header of `owner`, or null if it keeps nothing in the store.
+// Get the header of `owner`, or null if it retains nothing in the store.
 alia_substrate_store_owner const*
 block_store_find_owner(alia_substrate_system const* system, void const* owner);
 
-// Does `owner` keep any blocks that held modified state when they were
+// Does `owner` retain any blocks that held modified state when they were
 // deactivated?
 bool
 block_store_owner_is_modified(

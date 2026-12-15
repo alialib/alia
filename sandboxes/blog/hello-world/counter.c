@@ -34,11 +34,11 @@ counter_in_c(void* user_data, alia_ui_context* ctx)
         .describe = describe_count,
         .role = ALIA_SUBSTRATE_ROLE_STATE,
     };
-    alia_substrate_use_result const usage
+    alia_substrate_field_use const use
         = alia_substrate_use(kernel, &count_type, ALIA_SITE("clicks"));
-    int* clicks = (int*) usage.ptr;
+    int* clicks = (int*) use.ptr;
     // If this is the first time we've used this memory, initialize it.
-    if (usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(use))
         *clicks = 0;
 
     alia_layout_row_begin(ctx, ALIA_DEFAULT_LAYOUT, 0.f);

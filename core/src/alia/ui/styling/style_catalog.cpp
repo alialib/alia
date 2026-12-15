@@ -901,12 +901,12 @@ alia_style_override_use(alia_ui_context* ctx)
            .module = &alia_core_module,
            .name = "style_override_record",
            .describe = nullptr};
-    alia_substrate_use_result const r = alia_substrate_use_inline(
+    alia_substrate_field_use const r = alia_substrate_use_inline(
         alia_ctx_kernel(ctx),
         &alia_style_override_record_field,
         ALIA_SITE(nullptr));
     auto* record = static_cast<alia_style_override_record*>(r.ptr);
-    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(r))
     {
         std::memset(record, 0, sizeof(*record));
         record->style_id = alia_captured_id_null();

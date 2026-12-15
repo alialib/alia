@@ -158,7 +158,7 @@ static alia_substrate_field_type const sizeless_type
     = {.alignment = 4, .cleanup = NULL, .name = "sizeless", .describe = NULL};
 
 // Use `size` raw bytes from the current block.
-static alia_substrate_use_result
+static alia_substrate_field_use
 use_bytes(alia_kernel_context* ctx, size_t size)
 {
     return alia_substrate_use_sized(ctx, &bytes_type, size, NO_SITE);
@@ -292,19 +292,19 @@ test_basic_block(void)
 
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
 
-    alia_substrate_use_result use1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use1.ptr != NULL);
-    TEST_CHECK(use1.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(use1.kind == ALIA_SUBSTRATE_INITIAL_USE);
 
-    alia_substrate_use_result use2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use2.ptr != NULL);
     TEST_CHECK(((uint8_t*) use2.ptr - (uint8_t*) use1.ptr) == 256);
-    TEST_CHECK(use2.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(use2.kind == ALIA_SUBSTRATE_INITIAL_USE);
 
-    alia_substrate_use_result use3 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use3 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use3.ptr != NULL);
     TEST_CHECK(((uint8_t*) use3.ptr - (uint8_t*) use2.ptr) == 256);
-    TEST_CHECK(use3.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(use3.kind == ALIA_SUBSTRATE_INITIAL_USE);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
@@ -366,9 +366,9 @@ test_new_fields_are_zeroed(void)
         alia_substrate_block_type_slot discovery_slot = {0};
         alia_substrate_begin_block(
             alia_ctx_kernel(&t.ctx), root, &discovery_slot, NO_SITE);
-        alia_substrate_use_result a = use_bytes(alia_ctx_kernel(&t.ctx), 48u);
-        alia_substrate_use_result b = use_bytes(alia_ctx_kernel(&t.ctx), 16u);
-        TEST_ASSERT(a.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY);
+        alia_substrate_field_use a = use_bytes(alia_ctx_kernel(&t.ctx), 48u);
+        alia_substrate_field_use b = use_bytes(alia_ctx_kernel(&t.ctx), 16u);
+        TEST_ASSERT(a.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
         TEST_CHECK(is_zeroed(a.ptr, 48u));
         TEST_CHECK(is_zeroed(b.ptr, 16u));
         memset(a.ptr, 0xff, 48u);
@@ -382,9 +382,9 @@ test_new_fields_are_zeroed(void)
     alia_stack_reset(&t.stack);
     alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
-    alia_substrate_use_result a = use_bytes(alia_ctx_kernel(&t.ctx), 48u);
-    alia_substrate_use_result b = use_bytes(alia_ctx_kernel(&t.ctx), 16u);
-    TEST_ASSERT(a.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    alia_substrate_field_use a = use_bytes(alia_ctx_kernel(&t.ctx), 48u);
+    alia_substrate_field_use b = use_bytes(alia_ctx_kernel(&t.ctx), 16u);
+    TEST_ASSERT(a.kind == ALIA_SUBSTRATE_INITIAL_USE);
     TEST_CHECK(is_zeroed(a.ptr, 48u));
     TEST_CHECK(is_zeroed(b.ptr, 16u));
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -411,21 +411,21 @@ test_basic_block_discovery(void)
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), root, &discovery_slot, NO_SITE);
 
-    alia_substrate_use_result use1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use1.ptr != NULL);
-    TEST_CHECK(use1.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY);
+    TEST_CHECK(use1.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
 
-    alia_substrate_use_result use2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use2.ptr != NULL);
     // In discovery, each field gets its own scratch memory, so fields aren't
     // laid out as they are in a block.
     TEST_CHECK(use2.ptr != use1.ptr);
-    TEST_CHECK(use2.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY);
+    TEST_CHECK(use2.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
 
-    alia_substrate_use_result use3 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use3 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use3.ptr != NULL);
     TEST_CHECK(use3.ptr != use2.ptr);
-    TEST_CHECK(use3.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY);
+    TEST_CHECK(use3.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     // Discovery recorded the block's type in its slot. The block header is
@@ -444,19 +444,19 @@ test_basic_block_discovery(void)
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), root, &discovery_slot, NO_SITE);
 
-    alia_substrate_use_result init1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use init1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(init1.ptr != NULL);
-    TEST_CHECK(init1.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(init1.kind == ALIA_SUBSTRATE_INITIAL_USE);
 
-    alia_substrate_use_result init2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use init2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(init2.ptr != NULL);
     TEST_CHECK(((uint8_t*) init2.ptr - (uint8_t*) init1.ptr) == 256);
-    TEST_CHECK(init2.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(init2.kind == ALIA_SUBSTRATE_INITIAL_USE);
 
-    alia_substrate_use_result init3 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use init3 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(init3.ptr != NULL);
     TEST_CHECK(((uint8_t*) init3.ptr - (uint8_t*) init2.ptr) == 256);
-    TEST_CHECK(init3.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(init3.kind == ALIA_SUBSTRATE_INITIAL_USE);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
@@ -487,14 +487,14 @@ test_substrate_use_anchor(void)
     // Allocate inside the child.
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
-    alia_substrate_use_result use1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use1.ptr != NULL);
-    TEST_CHECK(use1.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(use1.kind == ALIA_SUBSTRATE_INITIAL_USE);
 
-    alia_substrate_use_result use2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use2.ptr != NULL);
     TEST_CHECK(((uint8_t*) use2.ptr - (uint8_t*) use1.ptr) == 256);
-    TEST_CHECK(use2.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(use2.kind == ALIA_SUBSTRATE_INITIAL_USE);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -524,17 +524,17 @@ test_substrate_destructors(void)
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
 
     // Root objects 1 and 2.
-    alia_substrate_use_result r1 = alia_substrate_use(
+    alia_substrate_field_use r1 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(r1.ptr != NULL);
-    TEST_CHECK(r1.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(r1.kind == ALIA_SUBSTRATE_INITIAL_USE);
     ((test_object*) r1.ptr)->state = &state;
     ((test_object*) r1.ptr)->id = 1;
 
-    alia_substrate_use_result r2 = alia_substrate_use(
+    alia_substrate_field_use r2 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(r2.ptr != NULL);
-    TEST_CHECK(r2.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(r2.kind == ALIA_SUBSTRATE_INITIAL_USE);
     ((test_object*) r2.ptr)->state = &state;
     ((test_object*) r2.ptr)->id = 2;
 
@@ -546,34 +546,34 @@ test_substrate_destructors(void)
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
 
-    alia_substrate_use_result c1 = alia_substrate_use(
+    alia_substrate_field_use c1 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(c1.ptr != NULL);
-    TEST_CHECK(c1.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(c1.kind == ALIA_SUBSTRATE_INITIAL_USE);
     ((test_object*) c1.ptr)->state = &state;
     ((test_object*) c1.ptr)->id = 3;
 
-    alia_substrate_use_result c2 = alia_substrate_use(
+    alia_substrate_field_use c2 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(c2.ptr != NULL);
-    TEST_CHECK(c2.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(c2.kind == ALIA_SUBSTRATE_INITIAL_USE);
     ((test_object*) c2.ptr)->state = &state;
     ((test_object*) c2.ptr)->id = 4;
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
     // Back to root: objects 5 and 6.
-    alia_substrate_use_result r3 = alia_substrate_use(
+    alia_substrate_field_use r3 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(r3.ptr != NULL);
-    TEST_CHECK(r3.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(r3.kind == ALIA_SUBSTRATE_INITIAL_USE);
     ((test_object*) r3.ptr)->state = &state;
     ((test_object*) r3.ptr)->id = 5;
 
-    alia_substrate_use_result r4 = alia_substrate_use(
+    alia_substrate_field_use r4 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(r4.ptr != NULL);
-    TEST_CHECK(r4.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(r4.kind == ALIA_SUBSTRATE_INITIAL_USE);
     ((test_object*) r4.ptr)->state = &state;
     ((test_object*) r4.ptr)->id = 6;
 
@@ -624,10 +624,10 @@ test_substrate_deactivate_anchor(void)
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
 
-    alia_substrate_use_result c1 = alia_substrate_use(
+    alia_substrate_field_use c1 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(c1.ptr != NULL);
-    TEST_CHECK(c1.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(c1.kind == ALIA_SUBSTRATE_INITIAL_USE);
     child_obj_ptr = c1.ptr;
     ((test_object*) c1.ptr)->state = &state;
     ((test_object*) c1.ptr)->id = 1;
@@ -648,7 +648,8 @@ test_substrate_deactivate_anchor(void)
     TEST_CHECK(state.count == 0);
     TEST_CHECK(((test_object*) child_obj_ptr)->cached_value == 0);
 
-    // Second traversal: the block should be reused in normal mode.
+    // Second traversal: the block is reused, so its fields get subsequent
+    // uses.
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
 
@@ -661,11 +662,11 @@ test_substrate_deactivate_anchor(void)
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
 
-    alia_substrate_use_result c2 = alia_substrate_use(
+    alia_substrate_field_use c2 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(c2.ptr != NULL);
     TEST_CHECK(c2.ptr == child_obj_ptr);
-    TEST_CHECK(c2.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL);
+    TEST_CHECK(c2.kind == ALIA_SUBSTRATE_SUBSEQUENT_USE);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -723,8 +724,8 @@ test_substrate_path_for_object_flat(void)
 
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
 
-    alia_substrate_use_result use1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
-    alia_substrate_use_result use2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use1.ptr != NULL);
     TEST_ASSERT(use2.ptr != NULL);
 
@@ -771,7 +772,7 @@ test_substrate_path_for_object_nested(void)
 
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
-    alia_substrate_use_result use = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use.ptr != NULL);
 
     alia_id_view path
@@ -806,10 +807,10 @@ test_substrate_path_for_object_stable_normal_pass(void)
     alia_stack_reset(&t.stack);
 
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
-    alia_substrate_use_result init_use
+    alia_substrate_field_use init_use
         = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(init_use.ptr != NULL);
-    TEST_CHECK(init_use.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+    TEST_CHECK(init_use.kind == ALIA_SUBSTRATE_INITIAL_USE);
     alia_id_view init_path = alia_substrate_path_for_object(
         alia_ctx_kernel(&t.ctx), init_use.ptr);
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -818,10 +819,10 @@ test_substrate_path_for_object_stable_normal_pass(void)
     alia_stack_reset(&t.stack);
 
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
-    alia_substrate_use_result normal_use
+    alia_substrate_field_use normal_use
         = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(normal_use.ptr != NULL);
-    TEST_CHECK(normal_use.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL);
+    TEST_CHECK(normal_use.kind == ALIA_SUBSTRATE_SUBSEQUENT_USE);
     alia_id_view normal_path = alia_substrate_path_for_object(
         alia_ctx_kernel(&t.ctx), normal_use.ptr);
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -849,7 +850,7 @@ test_substrate_path_for_object_discovery(void)
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), root, &discovery_slot, NO_SITE);
 
-    alia_substrate_use_result use = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use.ptr != NULL);
     TEST_CHECK(alia_id_is_null(
         alia_substrate_path_for_object(alia_ctx_kernel(&t.ctx), use.ptr)));
@@ -884,7 +885,7 @@ test_substrate_path_for_object_under_discovery(void)
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
 
-    alia_substrate_use_result use = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use.ptr != NULL);
     TEST_CHECK(alia_id_is_null(
         alia_substrate_path_for_object(alia_ctx_kernel(&t.ctx), use.ptr)));
@@ -915,7 +916,7 @@ test_substrate_path_capture_smoke(void)
         = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
-    alia_substrate_use_result use = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
+    alia_substrate_field_use use = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use.ptr != NULL);
 
     alia_id_view path
@@ -958,13 +959,13 @@ test_substrate_generations(void)
 
         alia_substrate_begin_block(
             alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
-        alia_substrate_use_result use
+        alia_substrate_field_use use
             = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
         alia_instance_id const id
             = alia_substrate_use_id(alia_ctx_kernel(&t.ctx), NO_SITE);
 
         TEST_ASSERT(use.ptr != NULL);
-        TEST_CHECK(use.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+        TEST_CHECK(use.kind == ALIA_SUBSTRATE_INITIAL_USE);
         TEST_CHECK(alia_instance_id_is_valid(id));
         TEST_CHECK(!alia_instance_id_equal(id, previous_id));
         previous_id = id;
@@ -1071,7 +1072,8 @@ test_substrate_id_ranges_unique_across_blocks(void)
         = layout_slot_with_fields(512u, 16u, 1);
 
     // First pass: create the root block (whose two anchors take the first two
-    // IDs) so the next pass can INIT sibling children under a NORMAL root.
+    // IDs) so the next pass can create sibling children under an existing
+    // root.
     // (Every pass through the root uses the same anchors.)
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
@@ -1184,8 +1186,8 @@ test_substrate_ids_discovery_does_not_carve_pool(void)
     alia_substrate_block_type_slot seed_slot
         = layout_slot_with_fields(256u, 16u, 1);
 
-    // Advance the real pool so that INIT IDs are visibly distinct from the
-    // start of the pool.
+    // Advance the real pool so that the new blocks' IDs are visibly distinct
+    // from the start of the pool.
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
     alia_substrate_begin_block(
@@ -1275,11 +1277,11 @@ keyed_visit_object(
         alia_id_make_u64(key),
         &keyed_block_slot,
         NO_SITE);
-    alia_substrate_use_result use = alia_substrate_use(
+    alia_substrate_field_use use = alia_substrate_use(
         alia_ctx_kernel(&t->ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(use.ptr != NULL);
     test_object* obj = (test_object*) use.ptr;
-    if (use.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(use))
     {
         obj->state = &state->destroy_state;
         obj->id = object_id;
@@ -1371,7 +1373,7 @@ run_keyed_pass_with(
     alia_substrate_end_key_scope(alia_ctx_kernel(&t->ctx), scope);
 }
 
-// Visit `keys` in a key scope of `space` that keeps none of its blocks.
+// Visit `keys` in a key scope of `space` that retains none of its blocks.
 static void
 run_keyed_pass(
     substrate_fixture* t,
@@ -1381,7 +1383,7 @@ run_keyed_pass(
     size_t key_count)
 {
     run_keyed_pass_with(
-        t, space, ALIA_SUBSTRATE_KEEP_NONE, state, keys, key_count);
+        t, space, ALIA_SUBSTRATE_RETAIN_NONE, state, keys, key_count);
 }
 
 static void
@@ -1416,7 +1418,7 @@ test_keyed_block_basic(void)
     TEST_CHECK(alia_instance_id_equal(
         alia_substrate_use_id(alia_ctx_kernel(&t.ctx), NO_SITE), space));
     alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
-        alia_ctx_kernel(&t.ctx), space, ALIA_SUBSTRATE_KEEP_NONE, NO_SITE);
+        alia_ctx_kernel(&t.ctx), space, ALIA_SUBSTRATE_RETAIN_NONE, NO_SITE);
     void* p1 = keyed_visit_object(&t, scope, 1u, &state, 1);
     keyed_visit_end(&t);
     void* p2 = keyed_visit_object(&t, scope, 2u, &state, 2);
@@ -1516,11 +1518,11 @@ test_keyed_block_sweep_stale(void)
 }
 
 // Run a refresh pass in which the root block holds a key space and a scope
-// of it that keeps all of its blocks and visits `keys`. If `marked` isn't
+// of it that retains all of its blocks and visits `keys`. If `marked` isn't
 // zero, delete that key while the scope is open. Then finish the traversal
 // and sweep, as the UI system does.
 static void
-run_keep_all_pass(
+run_retain_all_pass(
     substrate_fixture* t,
     alia_substrate_block_type_slot* root_slot,
     keyed_visit_state* state,
@@ -1539,7 +1541,7 @@ run_keep_all_pass(
         NO_SITE);
     alia_instance_id const space = alia_substrate_use_id(kernel, NO_SITE);
     alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
-        kernel, space, ALIA_SUBSTRATE_KEEP_ALL, NO_SITE);
+        kernel, space, ALIA_SUBSTRATE_RETAIN_ALL, NO_SITE);
     for (size_t i = 0; i < key_count; ++i)
     {
         keyed_visit_object(t, scope, keys[i], state, (int) keys[i]);
@@ -1553,9 +1555,9 @@ run_keep_all_pass(
     finish_refresh(t);
 }
 
-// Get the key space of the scope that `run_keep_all_pass` uses.
+// Get the key space of the scope that `run_retain_all_pass` uses.
 static alia_instance_id
-keep_all_space(substrate_fixture* t)
+retain_all_space(substrate_fixture* t)
 {
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t->fixture);
@@ -1568,7 +1570,7 @@ keep_all_space(substrate_fixture* t)
 }
 
 static void
-test_keyed_scope_keeps_all(void)
+test_keyed_scope_retains_all(void)
 {
     substrate_fixture t;
     substrate_fixture_init(&t);
@@ -1579,11 +1581,11 @@ test_keyed_scope_keeps_all(void)
     uint64_t const all[] = {1u, 2u, 3u};
     uint64_t const some[] = {1u, 2u};
 
-    // A key that the scope stops visiting is kept, and it comes back with
+    // A key that the scope stops visiting is retained, and it comes back with
     // its block. The scope lists it after the keys that it visited.
-    run_keep_all_pass(&t, &root_slot, &state, all, 3, 0);
+    run_retain_all_pass(&t, &root_slot, &state, all, 3, 0);
     void* const block3 = state.visited[3];
-    run_keep_all_pass(&t, &root_slot, &state, some, 2, 0);
+    run_retain_all_pass(&t, &root_slot, &state, some, 2, 0);
     TEST_CHECK(state.destroy_state.count == 0);
     check_scope_keys(
         &t,
@@ -1591,7 +1593,7 @@ test_keyed_scope_keeps_all(void)
             alia_test_substrate_fixture_system(t.fixture)),
         all,
         3);
-    // The walk reports the scope's key space, and that it keeps one block.
+    // The walk reports the scope's key space, and that it retains one block.
     {
         alia_substrate_system* system
             = alia_test_substrate_fixture_system(t.fixture);
@@ -1603,22 +1605,22 @@ test_keyed_scope_keeps_all(void)
             find_named_field(system, root, "substrate_key_scope"),
             &field);
         TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE);
-        TEST_CHECK(alia_instance_id_equal(field.space, keep_all_space(&t)));
-        TEST_CHECK(field.kept_count == 1);
+        TEST_CHECK(alia_instance_id_equal(field.space, retain_all_space(&t)));
+        TEST_CHECK(field.retained_count == 1);
     }
-    run_keep_all_pass(&t, &root_slot, &state, all, 3, 0);
+    run_retain_all_pass(&t, &root_slot, &state, all, 3, 0);
     TEST_CHECK(state.destroy_state.count == 0);
     TEST_CHECK(state.visited[3] == block3);
     TEST_CHECK(state.ptr_count == 3);
 
-    // Deleting a key that the scope keeps destroys its block right away.
-    run_keep_all_pass(&t, &root_slot, &state, some, 2, 0);
+    // Deleting a key that the scope retains destroys its block right away.
+    run_retain_all_pass(&t, &root_slot, &state, some, 2, 0);
     TEST_CHECK(state.destroy_state.count == 0);
     alia_substrate_delete_key(
-        alia_ctx_kernel(&t.ctx), keep_all_space(&t), alia_id_make_u64(3u));
+        alia_ctx_kernel(&t.ctx), retain_all_space(&t), alia_id_make_u64(3u));
     TEST_CHECK(state.destroy_state.count == 1);
     TEST_CHECK(state.destroy_state.ids[0] == 3);
-    run_keep_all_pass(&t, &root_slot, &state, some, 2, 0);
+    run_retain_all_pass(&t, &root_slot, &state, some, 2, 0);
     TEST_CHECK(state.destroy_state.count == 1);
 
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);
@@ -1639,20 +1641,20 @@ test_keyed_block_marked_while_visited_is_collected_once_stale(void)
 
     // Key 5 is marked in a pass that visits it. Marking it doesn't make it
     // collectible while it's still visited, in that pass or the next.
-    run_keep_all_pass(&t, &root_slot, &state, both, 2, 5u);
+    run_retain_all_pass(&t, &root_slot, &state, both, 2, 5u);
     TEST_CHECK(state.destroy_state.count == 0);
     void* const block5 = state.visited[5];
-    run_keep_all_pass(&t, &root_slot, &state, both, 2, 0);
+    run_retain_all_pass(&t, &root_slot, &state, both, 2, 0);
     TEST_CHECK(state.destroy_state.count == 0);
     TEST_CHECK(state.visited[5] == block5);
     TEST_CHECK(state.ptr_count == 2);
 
     // Once neither key is visited, the first sweep collects key 5, but not
     // key 6, which isn't marked.
-    run_keep_all_pass(&t, &root_slot, &state, NULL, 0, 0);
+    run_retain_all_pass(&t, &root_slot, &state, NULL, 0, 0);
     TEST_CHECK(state.destroy_state.count == 1);
     TEST_CHECK(state.destroy_state.ids[0] == 5);
-    run_keep_all_pass(&t, &root_slot, &state, NULL, 0, 0);
+    run_retain_all_pass(&t, &root_slot, &state, NULL, 0, 0);
     TEST_CHECK(state.destroy_state.count == 1);
 
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);
@@ -1686,7 +1688,7 @@ test_keyed_block_nested_scopes(void)
     alia_substrate_key_scope* outer = alia_substrate_begin_key_scope(
         alia_ctx_kernel(&t.ctx),
         outer_space,
-        ALIA_SUBSTRATE_KEEP_NONE,
+        ALIA_SUBSTRATE_RETAIN_NONE,
         NO_SITE);
     alia_substrate_begin_keyed_block(
         alia_ctx_kernel(&t.ctx),
@@ -1699,17 +1701,17 @@ test_keyed_block_nested_scopes(void)
     alia_substrate_key_scope* inner = alia_substrate_begin_key_scope(
         alia_ctx_kernel(&t.ctx),
         inner_space,
-        ALIA_SUBSTRATE_KEEP_NONE,
+        ALIA_SUBSTRATE_RETAIN_NONE,
         NO_SITE);
     void* inner_ptr = keyed_visit_object(&t, inner, 1u, &inner_state, 101);
     keyed_visit_end(&t);
     alia_substrate_end_key_scope(alia_ctx_kernel(&t.ctx), inner);
-    alia_substrate_use_result outer_use = alia_substrate_use(
+    alia_substrate_field_use outer_use = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_memory_type, NO_SITE);
     TEST_ASSERT(outer_use.ptr != NULL);
     void* outer_ptr = outer_use.ptr;
     test_object* outer_obj = (test_object*) outer_use.ptr;
-    if (outer_use.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(outer_use))
     {
         outer_obj->state = &outer_state.destroy_state;
         outer_obj->id = 1;
@@ -1948,7 +1950,7 @@ run_nested_scope_pass(
         NO_SITE);
     alia_instance_id const space = alia_substrate_use_id(kernel, NO_SITE);
     alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
-        kernel, space, ALIA_SUBSTRATE_KEEP_NONE, NO_SITE);
+        kernel, space, ALIA_SUBSTRATE_RETAIN_NONE, NO_SITE);
     if (outer)
     {
         ensure_layout_slot(
@@ -2173,7 +2175,7 @@ test_key_scope_cache_clear_on_deactivate(void)
     alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
         alia_ctx_kernel(&t.ctx),
         ALIA_INSTANCE_ID_NONE,
-        ALIA_SUBSTRATE_KEEP_NONE,
+        ALIA_SUBSTRATE_RETAIN_NONE,
         NO_SITE);
 
     keyed_ptrs[0] = keyed_visit_object(&t, scope, 1u, &state, 1);
@@ -2216,7 +2218,7 @@ test_key_scope_cache_clear_on_deactivate(void)
     scope = alia_substrate_begin_key_scope(
         alia_ctx_kernel(&t.ctx),
         ALIA_INSTANCE_ID_NONE,
-        ALIA_SUBSTRATE_KEEP_NONE,
+        ALIA_SUBSTRATE_RETAIN_NONE,
         NO_SITE);
 
     alia_substrate_begin_keyed_block(
@@ -2225,10 +2227,10 @@ test_key_scope_cache_clear_on_deactivate(void)
         alia_id_make_u64(1u),
         &keyed_block_slot,
         NO_SITE);
-    alia_substrate_use_result reuse1 = alia_substrate_use(
+    alia_substrate_field_use reuse1 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(reuse1.ptr != NULL);
-    TEST_CHECK(reuse1.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL);
+    TEST_CHECK(reuse1.kind == ALIA_SUBSTRATE_SUBSEQUENT_USE);
     TEST_CHECK(reuse1.ptr == keyed_ptrs[0]);
     alia_substrate_end_keyed_block(alia_ctx_kernel(&t.ctx));
 
@@ -2238,10 +2240,10 @@ test_key_scope_cache_clear_on_deactivate(void)
         alia_id_make_u64(2u),
         &keyed_block_slot,
         NO_SITE);
-    alia_substrate_use_result reuse2 = alia_substrate_use(
+    alia_substrate_field_use reuse2 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(reuse2.ptr != NULL);
-    TEST_CHECK(reuse2.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL);
+    TEST_CHECK(reuse2.kind == ALIA_SUBSTRATE_SUBSEQUENT_USE);
     TEST_CHECK(reuse2.ptr == keyed_ptrs[1]);
     alia_substrate_end_keyed_block(alia_ctx_kernel(&t.ctx));
 
@@ -2293,7 +2295,7 @@ test_key_scope_cache_clear_preserves_sibling_block(void)
     alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
         alia_ctx_kernel(&t.ctx),
         ALIA_INSTANCE_ID_NONE,
-        ALIA_SUBSTRATE_KEEP_NONE,
+        ALIA_SUBSTRATE_RETAIN_NONE,
         NO_SITE);
     keyed_ptr = keyed_visit_object(&t, scope, 1u, &keyed_state, 1);
     ((test_object*) keyed_ptr)->cached_value = 42;
@@ -2306,7 +2308,7 @@ test_key_scope_cache_clear_preserves_sibling_block(void)
     TEST_ASSERT(sibling_child != NULL);
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), sibling_child, &sibling_slot, NO_SITE);
-    alia_substrate_use_result sibling_use = alia_substrate_use(
+    alia_substrate_field_use sibling_use = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(sibling_use.ptr != NULL);
     sibling_obj_ptr = sibling_use.ptr;
@@ -2361,9 +2363,9 @@ traverse_logged_blocks(
     alia_substrate_begin_block(kernel, child, &child_slot, NO_SITE);
     *child_ids = alia_substrate_use_id(kernel, NO_SITE);
     (void) alia_substrate_use_id(kernel, NO_SITE);
-    alia_substrate_use_result obj
+    alia_substrate_field_use obj
         = alia_substrate_use(kernel, &test_object_type, NO_SITE);
-    if (obj.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(obj))
     {
         ((test_object*) obj.ptr)->state = state;
         ((test_object*) obj.ptr)->id = 1;
@@ -2604,9 +2606,9 @@ test_substrate_discovery_cleanup_is_deferred(void)
     alia_substrate_block_type_slot slot = {0};
     alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
-    alia_substrate_use_result use = alia_substrate_use(
+    alia_substrate_field_use use = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
-    TEST_ASSERT(use.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY);
+    TEST_ASSERT(use.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
     ((test_object*) use.ptr)->state = &state;
     ((test_object*) use.ptr)->id = 7;
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -2629,9 +2631,9 @@ test_substrate_discovery_cleanup_is_deferred(void)
 static void
 use_discovered_object(alia_kernel_context* ctx, test_state* state, int id)
 {
-    alia_substrate_use_result use
+    alia_substrate_field_use use
         = alia_substrate_use(ctx, &test_object_type, NO_SITE);
-    TEST_ASSERT(use.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY);
+    TEST_ASSERT(use.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
     ((test_object*) use.ptr)->state = state;
     ((test_object*) use.ptr)->id = id;
 }
@@ -2687,14 +2689,14 @@ test_substrate_discovery_shadows_known_blocks(void)
     // a conditional's branch
     alia_substrate_conditional cond;
     alia_substrate_begin_conditional(
-        ctx, &cond, ALIA_SUBSTRATE_KEEP_ALL, NO_SITE);
+        ctx, &cond, ALIA_SUBSTRATE_RETAIN_ALL, NO_SITE);
     alia_substrate_take_branch(ctx, &cond, 0, &branch_slot, NO_SITE);
     use_discovered_object(ctx, &state, 3);
     alia_substrate_end_conditional(ctx, &cond);
 
     // a switch's case, with a key that needs storage
     alia_substrate_switch sw;
-    alia_substrate_begin_switch(ctx, &sw, ALIA_SUBSTRATE_KEEP_ALL, NO_SITE);
+    alia_substrate_begin_switch(ctx, &sw, ALIA_SUBSTRATE_RETAIN_ALL, NO_SITE);
     alia_substrate_enter_case(
         ctx,
         &sw,
@@ -2706,7 +2708,7 @@ test_substrate_discovery_shadows_known_blocks(void)
 
     // a keyed block
     alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
-        ctx, ALIA_INSTANCE_ID_NONE, ALIA_SUBSTRATE_KEEP_ALL, NO_SITE);
+        ctx, ALIA_INSTANCE_ID_NONE, ALIA_SUBSTRATE_RETAIN_ALL, NO_SITE);
     alia_substrate_begin_keyed_block(
         ctx, scope, alia_id_make_i32(7), &keyed_slot, NO_SITE);
     use_discovered_object(ctx, &state, 5);
@@ -2783,10 +2785,10 @@ test_substrate_standalone_block(void)
 
     // The first pass discovers the block's type, which goes to the owner
     // rather than to a slot.
-    enum alia_substrate_block_traversal_mode const expected_modes[]
-        = {ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY,
-           ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT,
-           ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL};
+    enum alia_substrate_field_use_kind const expected_kinds[]
+        = {ALIA_SUBSTRATE_DISCOVERY_USE,
+           ALIA_SUBSTRATE_INITIAL_USE,
+           ALIA_SUBSTRATE_SUBSEQUENT_USE};
     for (int i = 0; i != 3; ++i)
     {
         alia_test_substrate_fixture_reset_traversal(t.fixture, true);
@@ -2794,10 +2796,10 @@ test_substrate_standalone_block(void)
         alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
         alia_substrate_begin_standalone_block(
             alia_ctx_kernel(&t.ctx), root, &type, NO_SITE);
-        alia_substrate_use_result use = alia_substrate_use(
+        alia_substrate_field_use use = alia_substrate_use(
             alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
-        TEST_CHECK(use.mode == expected_modes[i]);
-        if (use.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+        TEST_CHECK(use.kind == expected_kinds[i]);
+        if (alia_substrate_field_is_new(use))
         {
             ((test_object*) use.ptr)->state = &state;
             ((test_object*) use.ptr)->id = i;
@@ -2831,7 +2833,7 @@ static alia_substrate_block_type_slot walk_child_slot = {0};
 
 // Run a refresh over the root block (of the type in `slot`) that uses a test
 // object, an instance ID, an anchor with a child block and a key scope (with
-// a key space of its own) that visits `keys` and keeps all of its blocks.
+// a key space of its own) that visits `keys` and retains all of its blocks.
 // Then sweep.
 static alia_substrate_anchor*
 run_walk_pass(
@@ -2850,9 +2852,9 @@ run_walk_pass(
         alia_test_substrate_fixture_root_anchor(t->fixture),
         slot,
         NO_SITE);
-    alia_substrate_use_result object
+    alia_substrate_field_use object
         = alia_substrate_use(kernel, &test_object_type, NO_SITE);
-    if (object.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(object))
     {
         test_object* obj = (test_object*) object.ptr;
         obj->state = &state->destroy_state;
@@ -2868,7 +2870,7 @@ run_walk_pass(
     run_keyed_pass_with(
         t,
         ALIA_INSTANCE_ID_NONE,
-        ALIA_SUBSTRATE_KEEP_ALL,
+        ALIA_SUBSTRATE_RETAIN_ALL,
         state,
         keys,
         key_count);
@@ -2936,7 +2938,7 @@ test_substrate_walk(void)
     memset(&state, 0, sizeof(state));
     uint64_t const pass1[] = {1u, 2u, 3u};
     run_walk_pass(&t, &slot, &state, pass1, 3);
-    // The second pass skips key 2, which the scope keeps.
+    // The second pass skips key 2, which the scope retains.
     uint64_t const pass2[] = {3u, 1u};
     alia_substrate_anchor* anchor = run_walk_pass(&t, &slot, &state, pass2, 2);
 
@@ -2977,7 +2979,7 @@ test_substrate_walk(void)
     TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_STRUCTURE);
     TEST_CHECK(field.value == anchor);
     TEST_CHECK(field.child_count == 1);
-    TEST_CHECK(field.kept_count == 0);
+    TEST_CHECK(field.retained_count == 0);
     TEST_CHECK(field.header_size == 0);
     alia_substrate_child_info children[4];
     TEST_CHECK(
@@ -2986,7 +2988,7 @@ test_substrate_walk(void)
         == 1);
     TEST_CHECK(children[0].block == anchor->block);
     TEST_CHECK(alia_id_is_null(children[0].key));
-    TEST_CHECK(!children[0].kept);
+    TEST_CHECK(!children[0].retained);
     TEST_CHECK(children[0].entry_size == 0);
     alia_substrate_block_info child;
     alia_substrate_get_block_info(system, children[0].block, &child);
@@ -2995,14 +2997,14 @@ test_substrate_walk(void)
     TEST_CHECK(child.field_count == 1u);
 
     // The key scope lists the keys of the last pass in order, and then the
-    // key that it keeps.
+    // key that it retains.
     uint32_t const scope_index
         = find_named_field(system, root, "substrate_key_scope");
     alia_substrate_get_field_info(system, root, scope_index, &field);
     TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE);
     TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_STRUCTURE);
     TEST_CHECK(field.child_count == 3);
-    TEST_CHECK(field.kept_count == 1);
+    TEST_CHECK(field.retained_count == 1);
     TEST_CHECK(field.modified_count == 0);
     TEST_CHECK(field.header_size != 0);
     // A scope that wasn't given a space uses its own ID as its space.
@@ -3014,10 +3016,10 @@ test_substrate_walk(void)
     TEST_CHECK(test_u64_from_id(children[1].key) == 1u);
     TEST_CHECK(test_u64_from_id(children[2].key) == 2u);
     // Every keyed block has an entry, which is at least 64 bytes, and only
-    // the last one is kept.
+    // the last one is retained.
     for (int i = 0; i != 3; ++i)
     {
-        TEST_CHECK(children[i].kept == (i == 2));
+        TEST_CHECK(children[i].retained == (i == 2));
         TEST_CHECK(children[i].entry_size >= 64u);
         TEST_CHECK(children[i].block != NULL);
         alia_substrate_block_info keyed;
@@ -3331,9 +3333,9 @@ test_substrate_incomplete_initialization_is_undone(void)
     alia_substrate_begin_block(kernel, root, &slot, NO_SITE);
     for (int i = 0; i != 2; ++i)
     {
-        alia_substrate_use_result use
+        alia_substrate_field_use use
             = alia_substrate_use(kernel, &test_object_type, NO_SITE);
-        TEST_CHECK(use.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT);
+        TEST_CHECK(use.kind == ALIA_SUBSTRATE_INITIAL_USE);
         ((test_object*) use.ptr)->state = &state;
         ((test_object*) use.ptr)->id = 20 + i;
     }
@@ -3470,7 +3472,7 @@ run_typed_pass(substrate_fixture* t, void const* data)
     {
         alia_substrate_field_type const* type = pass->fields[i].type;
         size_t const size = pass->fields[i].size;
-        alia_substrate_use_result use;
+        alia_substrate_field_use use;
         if (!pass->inline_uses)
             use = alia_substrate_use_sized(kernel, type, size, NO_SITE);
         else if (type->size != ALIA_SUBSTRATE_VARIABLE_SIZE)
@@ -3478,7 +3480,7 @@ run_typed_pass(substrate_fixture* t, void const* data)
         else
             use = alia_substrate_use_sized_inline(kernel, type, size, NO_SITE);
         if (pass->fields[i].type == &test_object_type
-            && use.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+            && alia_substrate_field_is_new(use))
         {
             ((test_object*) use.ptr)->state = pass->state;
             ((test_object*) use.ptr)->id = (int) i;
@@ -4550,7 +4552,7 @@ run_modified_keyed_pass(
         NO_SITE);
     alia_instance_id const space = alia_substrate_use_id(ctx, NO_SITE);
     alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
-        ctx, space, ALIA_SUBSTRATE_KEEP_NONE, NO_SITE);
+        ctx, space, ALIA_SUBSTRATE_RETAIN_NONE, NO_SITE);
     int* state = NULL;
     for (uint64_t key = 1; key <= 2; ++key)
     {
@@ -4718,10 +4720,10 @@ branch_is_modified(
 }
 
 static void
-test_conditional_keeps_all_branches(void)
+test_conditional_retains_all_branches(void)
 {
     conditional_fixture s;
-    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     alia_substrate_child_info children[4];
     destroyed_branches = 0;
 
@@ -4732,19 +4734,19 @@ test_conditional_keeps_all_branches(void)
     run_conditional_pass(&s, 0);
     TEST_CHECK(s.state == state0);
     TEST_CHECK(list_branches(&s, children) == 1);
-    TEST_CHECK(!children[0].kept);
+    TEST_CHECK(!children[0].retained);
 
-    // Taking branch 1 keeps branch 0, which comes back with its state.
+    // Taking branch 1 retains branch 0, which comes back with its state.
     run_conditional_pass(&s, 1);
     TEST_CHECK(s.state != state0);
     TEST_CHECK(*s.state == 0);
     *s.state = 11;
     TEST_CHECK(list_branches(&s, children) == 2);
     TEST_CHECK(branch_is_modified(&s, &children[1]));
-    // The current branch has no entry in the store, but the kept one does,
+    // The current branch has no entry in the store, but the retained one does,
     // and the conditional counts it as modified.
-    TEST_CHECK(!children[0].kept && children[0].entry_size == 0);
-    TEST_CHECK(children[1].kept && children[1].entry_size >= 64u);
+    TEST_CHECK(!children[0].retained && children[0].entry_size == 0);
+    TEST_CHECK(children[1].retained && children[1].entry_size >= 64u);
     {
         alia_substrate_system* system
             = alia_test_substrate_fixture_system(s.t.fixture);
@@ -4752,7 +4754,7 @@ test_conditional_keeps_all_branches(void)
         alia_substrate_get_field_info(
             system, alia_substrate_root_block(system), 0, &field);
         TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_CONDITIONAL);
-        TEST_CHECK(field.kept_count == 1);
+        TEST_CHECK(field.retained_count == 1);
         TEST_CHECK(field.modified_count == 1);
         TEST_CHECK(field.header_size != 0);
     }
@@ -4764,7 +4766,7 @@ test_conditional_keeps_all_branches(void)
     // Taking no branch keeps the current one too.
     run_conditional_pass(&s, -1);
     TEST_CHECK(list_branches(&s, children) == 2);
-    TEST_CHECK(children[0].kept && children[1].kept);
+    TEST_CHECK(children[0].retained && children[1].retained);
     run_conditional_pass(&s, 1);
     TEST_CHECK(*s.state == 11);
 
@@ -4778,12 +4780,12 @@ static void
 test_conditional_branch_paths(void)
 {
     conditional_fixture s;
-    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     s.track_path = true;
     alia_general_allocator const allocator = {
         .alloc = test_block_alloc, .free = test_block_free, .user_data = NULL};
 
-    // Each branch has a path of its own, and a kept branch comes back with
+    // Each branch has a path of its own, and a retained branch comes back with
     // its path.
     run_conditional_pass(&s, 0);
     alia_captured_id path0 = alia_captured_id_null();
@@ -4801,10 +4803,10 @@ test_conditional_branch_paths(void)
 }
 
 static void
-test_conditional_keeps_no_branches(void)
+test_conditional_retains_no_branches(void)
 {
     conditional_fixture s;
-    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_NONE);
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_NONE);
     alia_substrate_child_info children[4];
     destroyed_branches = 0;
 
@@ -4829,14 +4831,15 @@ test_conditional_keeps_no_branches(void)
 }
 
 static void
-test_conditional_keeps_modified_branches(void)
+test_conditional_retains_modified_branches(void)
 {
     conditional_fixture s;
-    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_MODIFIED);
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_MODIFIED);
     alia_substrate_child_info children[4];
     destroyed_branches = 0;
 
-    // Branch 0 is modified and kept, and branch 1 isn't, so it's destroyed.
+    // Branch 0 is modified and retained, and branch 1 isn't, so it's
+    // destroyed.
     run_conditional_pass(&s, 0);
     int* state0 = s.state;
     *state0 = 10;
@@ -4861,7 +4864,7 @@ static void
 test_conditional_deactivation(void)
 {
     conditional_fixture s;
-    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(s.t.fixture);
     alia_substrate_anchor* root
@@ -4880,7 +4883,7 @@ test_conditional_deactivation(void)
     alia_substrate_get_block_info(system, children[0].block, &info);
     TEST_CHECK(!info.active);
 
-    // A modified branch that the conditional keeps makes the block modified.
+    // A modified branch that the conditional retains makes the block modified.
     run_conditional_pass(&s, 0);
     *s.state = 10;
     run_conditional_pass(&s, 1);
@@ -4897,7 +4900,7 @@ test_conditional_deactivation(void)
     alia_substrate_get_block_info(system, root->block, &info);
     TEST_CHECK(info.modified);
 
-    // An inactive current branch is kept like an active one when a refresh
+    // An inactive current branch is retained like an active one when a refresh
     // takes another branch.
     run_conditional_pass(&s, 2);
     TEST_CHECK(list_branches(&s, children) == 3);
@@ -4912,7 +4915,7 @@ static void
 test_conditional_discovers_branches(void)
 {
     conditional_fixture s;
-    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     // Branch 1's type is discovered rather than created with its layout.
     s.branch_slots[1].index = 0;
     alia_substrate_child_info children[4];
@@ -4924,7 +4927,7 @@ test_conditional_discovers_branches(void)
     run_conditional_pass(&s, 1);
     TEST_CHECK(!alia_substrate_block_needs_discovery(&s.branch_slots[1]));
     TEST_CHECK(list_branches(&s, children) == 1);
-    TEST_CHECK(children[0].kept);
+    TEST_CHECK(children[0].retained);
     run_conditional_pass(&s, 1);
     TEST_CHECK(list_branches(&s, children) == 2);
     run_conditional_pass(&s, 0);
@@ -5032,11 +5035,11 @@ list_cases(
 static char const long_key_text[] = "a key that doesn't fit inline";
 
 static void
-test_switch_keeps_all_cases(void)
+test_switch_retains_all_cases(void)
 {
     int const allocations = live_allocations;
     switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    switch_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     alia_substrate_field_info field;
     alia_substrate_child_info children[4];
     destroyed_branches = 0;
@@ -5057,18 +5060,18 @@ test_switch_keeps_all_cases(void)
     TEST_CHECK(s.state == state10);
     TEST_CHECK(list_cases(&s, &field, children) == 1);
     TEST_CHECK(alia_id_equal(children[0].key, ten.key));
-    TEST_CHECK(!children[0].kept);
+    TEST_CHECK(!children[0].retained);
     TEST_CHECK(children[0].entry_size == 0);
 
-    // Entering case 20 keeps case 10, which is listed with its key.
+    // Entering case 20 retains case 10, which is listed with its key.
     run_switch_pass(&s, &twenty);
     TEST_CHECK(*s.state == 0);
     *s.state = 2;
     TEST_CHECK(list_cases(&s, &field, children) == 2);
     TEST_CHECK(alia_id_equal(children[0].key, twenty.key));
     TEST_CHECK(alia_id_equal(children[1].key, ten.key));
-    TEST_CHECK(children[1].kept && children[1].entry_size >= 64u);
-    TEST_CHECK(field.kept_count == 1 && field.modified_count == 1);
+    TEST_CHECK(children[1].retained && children[1].entry_size >= 64u);
+    TEST_CHECK(field.retained_count == 1 && field.modified_count == 1);
 
     // The default case's key is null.
     run_switch_pass(&s, &other);
@@ -5092,7 +5095,7 @@ test_switch_keeps_all_cases(void)
     // Entering no case keeps the current one too.
     run_switch_pass(&s, NULL);
     TEST_CHECK(list_cases(&s, &field, children) == 4);
-    TEST_CHECK(field.kept_count == 4);
+    TEST_CHECK(field.retained_count == 4);
     TEST_CHECK(destroyed_branches == 0);
 
     // Destroying the switch's block destroys every case and releases every
@@ -5108,14 +5111,14 @@ static void
 test_switch_case_paths(void)
 {
     switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    switch_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     s.track_path = true;
     alia_general_allocator const allocator = {
         .alloc = test_block_alloc, .free = test_block_free, .user_data = NULL};
     switch_case const ten = {alia_id_make_i32(10), 0};
     switch_case const twenty = {alia_id_make_i32(20), 1};
 
-    // Each case has a path of its own, and a kept case comes back with its
+    // Each case has a path of its own, and a retained case comes back with its
     // path.
     run_switch_pass(&s, &ten);
     alia_captured_id path10 = alia_captured_id_null();
@@ -5133,10 +5136,10 @@ test_switch_case_paths(void)
 }
 
 static void
-test_switch_keeps_no_cases(void)
+test_switch_retains_no_cases(void)
 {
     switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_NONE);
+    switch_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_NONE);
     alia_substrate_field_info field;
     alia_substrate_child_info children[4];
     destroyed_branches = 0;
@@ -5166,7 +5169,7 @@ static void
 test_switch_cases_share_a_site(void)
 {
     switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    switch_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
 
     // Cases with different keys at the same site (as in a router) are still
     // different cases, with state of their own.
@@ -5190,7 +5193,7 @@ static void
 test_switch_deactivation(void)
 {
     switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    switch_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(s.t.fixture);
     alia_substrate_anchor* root
@@ -5200,7 +5203,7 @@ test_switch_deactivation(void)
     switch_case const one = {alia_id_make_i32(1), 0};
     switch_case const two = {alia_id_make_i32(2), 1};
 
-    // A modified case that the switch keeps makes the block modified, and
+    // A modified case that the switch retains makes the block modified, and
     // deactivating the block deactivates the current case.
     run_switch_pass(&s, &one);
     *s.state = 10;
@@ -5226,7 +5229,7 @@ static void
 test_switch_discovers_cases(void)
 {
     switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    switch_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     // Case 2's type is discovered rather than created with its layout.
     s.case_slots[1].index = 0;
     alia_substrate_field_info field;
@@ -5242,7 +5245,7 @@ test_switch_discovers_cases(void)
     run_switch_pass(&s, &two);
     TEST_CHECK(!alia_substrate_block_needs_discovery(&s.case_slots[1]));
     TEST_CHECK(list_cases(&s, &field, children) == 1);
-    TEST_CHECK(children[0].kept);
+    TEST_CHECK(children[0].retained);
     run_switch_pass(&s, &two);
     TEST_CHECK(list_cases(&s, &field, children) == 2);
     TEST_CHECK(alia_id_equal(children[0].key, two.key));
@@ -5275,7 +5278,7 @@ static void
 test_conditional_misuse_panics(void)
 {
     conditional_fixture s;
-    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
 
     alia_event input_event;
     memset(&input_event, 0, sizeof(input_event));
@@ -5336,7 +5339,7 @@ static void
 test_conditional_second_branch_panics(void)
 {
     conditional_fixture s;
-    conditional_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     TEST_CHECK(panics(&s.t, take_two_branches, &s));
     TEST_CHECK(strstr(panic_message, "second branch") != NULL);
     TEST_MSG("message: %s", panic_message);
@@ -5383,7 +5386,7 @@ static void
 test_switch_misuse_panics(void)
 {
     switch_fixture s;
-    switch_fixture_init(&s, ALIA_SUBSTRATE_KEEP_ALL);
+    switch_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
 
     switch_case const one = {alia_id_make_i32(1), 0};
     switch_case const two = {alia_id_make_i32(2), 1};
@@ -5429,15 +5432,15 @@ substrate_tests(void)
     test_substrate_modified_state();
     test_substrate_modified_state_in_key_scope();
     test_substrate_transient_state();
-    test_conditional_keeps_all_branches();
+    test_conditional_retains_all_branches();
     test_conditional_branch_paths();
-    test_conditional_keeps_no_branches();
-    test_conditional_keeps_modified_branches();
+    test_conditional_retains_no_branches();
+    test_conditional_retains_modified_branches();
     test_conditional_deactivation();
     test_conditional_discovers_branches();
-    test_switch_keeps_all_cases();
+    test_switch_retains_all_cases();
     test_switch_case_paths();
-    test_switch_keeps_no_cases();
+    test_switch_retains_no_cases();
     test_switch_cases_share_a_site();
     test_switch_deactivation();
     test_switch_discovers_cases();
@@ -5459,7 +5462,7 @@ substrate_tests(void)
     test_keyed_block_basic();
     test_keyed_block_reorder();
     test_keyed_block_sweep_stale();
-    test_keyed_scope_keeps_all();
+    test_keyed_scope_retains_all();
     test_keyed_block_marked_while_visited_is_collected_once_stale();
     test_keyed_block_nested_scopes();
     test_keyed_block_moves_between_scopes();

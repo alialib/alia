@@ -75,20 +75,24 @@ alia_ctx_substrate_system(alia_kernel_context* ctx);
 alia_general_allocator*
 alia_substrate_system_allocator(alia_substrate_system* system);
 
-enum alia_substrate_block_traversal_mode
+// kind of a field use, which says whether the field's memory is new - A
+// subsequent use is 0, and every other kind of use has new memory, which is
+// zeroed. So a field needs initializing exactly when its use's kind isn't
+// `ALIA_SUBSTRATE_SUBSEQUENT_USE` (or, equivalently, is nonzero).
+enum alia_substrate_field_use_kind
 {
-    // normal mode
-    ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL = 0,
-    // initialization mode - This is set for the first pass over a freshly
-    // allocated block.
-    ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT = 1,
-    // discovery mode - This is set for a block that's being discovered (whose
-    // fields are being recorded to measure its memory layout) and for
-    // everything nested in it. As in initialization mode, the fields are
-    // fresh, but the pass discards them, so a field only has to stay valid
-    // until the pass ends. It should skip anything with effects or costs
-    // outside the pass (e.g., allocating resources or preparing text).
-    ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY = 2,
+    // use of a field whose memory is carried over from an earlier use - Note
+    // that the field may have been cleaned up in between (e.g., if its block
+    // was deactivated or its caches were cleared).
+    ALIA_SUBSTRATE_SUBSEQUENT_USE = 0,
+    // first use of a new field that the pass doesn't discard
+    ALIA_SUBSTRATE_INITIAL_USE = 1,
+    // use of a field that the pass discards - This is any field in a block
+    // that's being discovered (whose fields are being recorded to measure its
+    // memory layout) or in a block nested in one. The field only has to stay
+    // valid until the pass ends, so it should skip anything with effects or
+    // costs outside the pass (e.g., allocating resources or preparing text).
+    ALIA_SUBSTRATE_DISCOVERY_USE = 2,
 };
 
 // SITES
@@ -143,7 +147,7 @@ typedef enum
     // state. Nested blocks are cleared at the same level.
     ALIA_SUBSTRATE_CLEAR_CACHE,
     // Drop cached data and reset transient state, since the object's block
-    // has left the UI. The block is kept for possible reactivation.
+    // has left the UI. The block is retained for possible reactivation.
     ALIA_SUBSTRATE_DEACTIVATE,
     // Release everything. The object's memory is about to be freed.
     ALIA_SUBSTRATE_DESTROY
@@ -272,36 +276,47 @@ typedef struct alia_substrate_field
     alia_substrate_field_type const* type;
 } alia_substrate_field;
 
-// the result of a use - Note that `mode` comes before `id`. MSVC callers copy
-// the last 8 bytes of the result with one load, and with the mode there, that
-// load would also cover the padding after it and miss the 4-byte store that
-// wrote it, which stalls (and doubled the cost of a use).
-typedef struct alia_substrate_use_result
+// use of a field, as `alia_substrate_use` returns it - Note that `kind` comes
+// before `id`. MSVC callers copy the last 8 bytes of the struct with one load,
+// and with the kind there, that load would also cover the padding after it
+// and miss the 4-byte store that wrote it, which stalls (and doubled the cost
+// of a use).
+typedef struct alia_substrate_field_use
 {
     // pointer to the field
     void* ptr;
-    enum alia_substrate_block_traversal_mode mode;
+    // kind of the use (which says whether the field is new)
+    enum alia_substrate_field_use_kind kind;
     // the field's instance ID - In a block that's being discovered, this is
     // only valid until the end of the pass, and it can't be the ID of a field
     // that lives longer.
     alia_instance_id id;
-} alia_substrate_use_result;
+} alia_substrate_field_use;
+
+// Determine whether the field that `use` reached is new (and zeroed), which is
+// when it needs initializing.
+static inline bool
+alia_substrate_field_is_new(alia_substrate_field_use use)
+{
+    return use.kind != ALIA_SUBSTRATE_SUBSEQUENT_USE;
+}
 
 // Use a field of type `type` in the current substrate block. The type has to
 // fix the size of its fields.
 //
-// The `mode` field in the result indicates how the field should be treated:
-// - `NORMAL`: The field has been seen before.
-// - `INIT`: The field is new and should be initialized.
-// - `DISCOVERY`: The field is in a block that's being discovered. It's new,
-//   and it will be cleaned up (if its type has a cleanup function) and
-//   discarded at the end of the pass. You only need to initialize it to the
-//   extent that the calling function and the cleanup function require it.
+// The `kind` of the result says how the field should be treated:
+// - `ALIA_SUBSTRATE_SUBSEQUENT_USE`: The field has been used before.
+// - `ALIA_SUBSTRATE_INITIAL_USE`: The field is new and should be initialized.
+// - `ALIA_SUBSTRATE_DISCOVERY_USE`: The field is new, and it will be cleaned
+//   up (if its type has a cleanup function) and discarded at the end of the
+//   pass. It only needs to be initialized to the extent that the calling code
+//   and the cleanup function require.
 //
-// A new field's memory is zeroed (in both `INIT` and `DISCOVERY`), so a field
-// whose initial value is all zeros needs no initialization.
+// A new field's memory is zeroed, so a field whose initial value is all zeros
+// needs no initialization. `alia_substrate_field_is_new` tests whether the
+// field is new.
 //
-alia_substrate_use_result
+alia_substrate_field_use
 alia_substrate_use(
     alia_kernel_context* ctx,
     alia_substrate_field_type const* type,
@@ -312,7 +327,7 @@ alia_substrate_use(
 // pass the same size. This is for types whose size is
 // `ALIA_SUBSTRATE_VARIABLE_SIZE`, but a type that fixes its size can be used
 // too, if `size` is that size.
-alia_substrate_use_result
+alia_substrate_field_use
 alia_substrate_use_sized(
     alia_kernel_context* ctx,
     alia_substrate_field_type const* type,
@@ -364,8 +379,9 @@ typedef struct alia_substrate_cursor
     alia_instance_id id_base;
     // index of the next field within the block
     uint32_t field_index;
-    // the block's traversal mode (an `alia_substrate_block_traversal_mode`)
-    uint8_t mode;
+    // kind of use that the block's fields get (an
+    // `alia_substrate_field_use_kind`)
+    uint8_t kind;
 } alia_substrate_cursor;
 
 // Get the cursor of the traversal that `ctx` is part of. (It's at the start
@@ -416,7 +432,7 @@ alia_substrate_cursor_field(alia_substrate_cursor const* cursor)
 
 // Use a field of type `type` in the current substrate block, as
 // `alia_substrate_use` does.
-static inline alia_substrate_use_result
+static inline alia_substrate_field_use
 alia_substrate_use_inline(
     alia_kernel_context* ctx,
     alia_substrate_field_type const* type,
@@ -438,15 +454,15 @@ alia_substrate_use_inline(
     // made MSVC keep the result in memory on both, and copying it out
     // stalled.) So a caller that doesn't read the ID doesn't compute it.
     return ALIA_BRACED_INIT(
-        alia_substrate_use_result,
+        alia_substrate_field_use,
         ptr,
-        (enum alia_substrate_block_traversal_mode) cursor->mode,
+        (enum alia_substrate_field_use_kind) cursor->kind,
         alia_instance_id_at(cursor->id_base, cursor->field_index - 1));
 }
 
 // Use a field of type `type` whose size is `size` bytes in the current
 // substrate block, as `alia_substrate_use_sized` does.
-static inline alia_substrate_use_result
+static inline alia_substrate_field_use
 alia_substrate_use_sized_inline(
     alia_kernel_context* ctx,
     alia_substrate_field_type const* type,
@@ -466,9 +482,9 @@ alia_substrate_use_sized_inline(
     }
     // (See `alia_substrate_use_inline`.)
     return ALIA_BRACED_INIT(
-        alia_substrate_use_result,
+        alia_substrate_field_use,
         ptr,
-        (enum alia_substrate_block_traversal_mode) cursor->mode,
+        (enum alia_substrate_field_use_kind) cursor->kind,
         alia_instance_id_at(cursor->id_base, cursor->field_index - 1));
 }
 
@@ -702,17 +718,17 @@ alia_substrate_path_for_object(alia_kernel_context* ctx, void* object);
 // RETENTION POLICIES
 
 // what an owner of blocks does with a block that it stops visiting (see
-// "Retention policies" in `docs/design/substrate.md`) - A block that's kept
-// is deactivated, and it's kept until its owner visits it again or is
-// destroyed.
+// "Retention policies" in `docs/design/substrate.md`) - A block that's
+// retained is deactivated, and it's retained until its owner visits it again
+// or is destroyed.
 typedef enum alia_substrate_retention_policy
 {
-    // always destroy the block
-    ALIA_SUBSTRATE_KEEP_NONE,
-    // keep the block if and only if it holds modified state
-    ALIA_SUBSTRATE_KEEP_MODIFIED,
-    // always keep the block
-    ALIA_SUBSTRATE_KEEP_ALL
+    // don't retain any blocks
+    ALIA_SUBSTRATE_RETAIN_NONE,
+    // only retain blocks that have modified state
+    ALIA_SUBSTRATE_RETAIN_MODIFIED,
+    // retain all blocks
+    ALIA_SUBSTRATE_RETAIN_ALL
 } alia_substrate_retention_policy;
 
 // KEY SCOPES
@@ -736,10 +752,10 @@ typedef enum alia_substrate_retention_policy
 //   scopes that the refresh traversed, it applies each scope's retention
 //   policy to the blocks of the keys that the refresh didn't visit. The UI
 //   system sweeps after each refresh.
-// - A block that a scope keeps comes back when any scope of its space visits
+// - A block that a scope retains comes back when any scope of its space visits
 //   its key again.
 // - Deactivating a scope's block deactivates the blocks that the scope owns,
-//   and destroying it destroys them (including the ones that it keeps).
+//   and destroying it destroys them (including the ones that it retains).
 
 // `alia_substrate_key_scope` is one traversal of a key scope, from
 // `alia_substrate_begin_key_scope` to `alia_substrate_end_key_scope`. It lives
@@ -785,10 +801,10 @@ void
 alia_substrate_sweep_system_keys(alia_substrate_system* system);
 
 // Delete `key` from `space`. If the key's block is inactive (because its
-// scope stopped visiting it and kept it), the block is destroyed now. If it's
-// active, it's destroyed by the first sweep after a refresh that doesn't visit
-// it, regardless of its scope's policy. (This is how a scope that keeps all of
-// its blocks lets go of one.)
+// scope stopped visiting it and retained it), the block is destroyed now. If
+// it's active, it's destroyed by the first sweep after a refresh that doesn't
+// visit it, regardless of its scope's policy. (This is how a scope that
+// retains all of its blocks lets go of one.)
 void
 alia_substrate_delete_key(
     alia_kernel_context* ctx, alia_instance_id space, alia_id_view key);
@@ -808,7 +824,7 @@ alia_substrate_delete_key(
 //   of the conditional. So a branch has no end of its own.
 // - When a refresh takes a different branch or none, the conditional's
 //   retention policy decides what happens to the branch that it stopped
-//   taking. A branch that's kept comes back when the conditional takes it
+//   taking. A branch that's retained comes back when the conditional takes it
 //   again.
 // - Other passes must follow the most recent refresh, taking the branch that
 //   it took, or none if it took none. Development builds report passes that
@@ -877,7 +893,7 @@ alia_substrate_begin_conditional_inline(
             = (alia_substrate_anchor*) alia_substrate_cursor_field(cursor);
         cond->id = alia_instance_id_at(cursor->id_base, cursor->field_index);
         ++cursor->field_index;
-        if (cursor->mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+        if (cursor->kind != ALIA_SUBSTRATE_SUBSEQUENT_USE)
             anchor->block = NULL;
         cond->anchor = anchor;
         cond->policy = (uint8_t) policy;
@@ -924,7 +940,7 @@ alia_substrate_take_branch(
 // string), rather than by its site. Cases can share a site (e.g., a router
 // that runs each page's code through one call), but each key must always use
 // the same site. Otherwise, a switch follows the rules for conditionals
-// above. The cases that it keeps are in the block store, under the switch's
+// above. The cases that it retains are in the block store, under the switch's
 // own key space and their keys.
 //
 // - The switch gives the null key (`alia_id_null()`) no meaning of its
@@ -999,7 +1015,7 @@ alia_substrate_begin_switch_inline(
                 cursor);
         sw->id = alia_instance_id_at(cursor->id_base, cursor->field_index);
         ++cursor->field_index;
-        if (cursor->mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+        if (cursor->kind != ALIA_SUBSTRATE_SUBSEQUENT_USE)
         {
             record->anchor.block = NULL;
             record->key = alia_captured_id_null();
@@ -1091,9 +1107,9 @@ typedef enum alia_substrate_field_kind
     // a key scope, which holds the blocks of its keys
     ALIA_SUBSTRATE_FIELD_KEY_SCOPE,
     // a conditional, which holds its current branch and the branches that it
-    // keeps
+    // retains
     ALIA_SUBSTRATE_FIELD_CONDITIONAL,
-    // a switch, which holds its current case and the cases that it keeps
+    // a switch, which holds its current case and the cases that it retains
     ALIA_SUBSTRATE_FIELD_SWITCH
 } alia_substrate_field_kind;
 
@@ -1113,21 +1129,21 @@ typedef struct alia_substrate_field_info
     // the field's instance ID
     alia_instance_id id;
     // number of child blocks that the field holds - This is at most one for
-    // an anchor, one per entry that a key scope owns (active or kept), one
-    // per branch that a conditional holds (its current branch and the ones
-    // that it keeps), one per case that a switch holds (likewise) and 0 for
-    // other fields.
+    // an anchor, one per entry that a key scope owns (active or retained),
+    // one per branch that a conditional holds (its current branch and the
+    // ones that it retains), one per case that a switch holds (likewise) and
+    // 0 for other fields.
     uint32_t child_count;
-    // number of those children that the field keeps (inactive, in the block
-    // store) - Kept children are listed after the others.
-    uint32_t kept_count;
-    // number of kept children that held modified state when they were
+    // number of those children that the field retains (inactive, in the
+    // block store) - Retained children are listed after the others.
+    uint32_t retained_count;
+    // number of retained children that held modified state when they were
     // deactivated
     uint32_t modified_count;
     // size in bytes of the header that the block store holds for the field's
-    // kept children, or 0 if it keeps none - This, along with the size of
-    // each child's entry, is what the field's children cost outside of their
-    // blocks.
+    // retained children, or 0 if it retains none - This, along with the size
+    // of each child's entry, is what the field's children cost outside of
+    // their blocks.
     uint32_t header_size;
     // key space of a key scope (which is the scope's own ID if it has a space
     // of its own), or `ALIA_INSTANCE_ID_NONE` for other fields
@@ -1167,8 +1183,8 @@ typedef struct alia_substrate_child_info
     // the child's key (null for the child of an anchor or the branch of a
     // conditional, whose site identifies it, and for a switch's default case)
     alia_id_view key;
-    // whether the field keeps the child (inactive, in the block store)
-    bool kept;
+    // whether the field retains the child (inactive, in the block store)
+    bool retained;
     // size in bytes of the block store entry that holds the child (including
     // its captured key), or 0 if it has none (as for the child of an anchor
     // or the current branch of a conditional or switch)
@@ -1210,9 +1226,9 @@ alia_substrate_get_marker_info(
 // many were written. A key scope lists its children in the order of the most
 // recent refresh, followed by the entries that it didn't visit. A
 // conditional lists its current branch, followed by the branches that it
-// keeps, in the order that it stopped taking them. A switch lists its current
-// case, followed by the cases that it keeps, in the order that it stopped
-// entering them.
+// retains, in the order that it stopped taking them. A switch lists its
+// current case, followed by the cases that it retains, in the order that it
+// stopped entering them.
 uint32_t
 alia_substrate_list_children(
     alia_substrate_system const* system,

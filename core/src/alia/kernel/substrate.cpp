@@ -372,8 +372,7 @@ block_place(void* base, alia_substrate_block_type* type)
     if (type->standalone)
     {
         *reinterpret_cast<alia_substrate_block_type**>(
-            block_bytes - sizeof(alia_substrate_block_type*))
-            = type;
+            block_bytes - sizeof(alia_substrate_block_type*)) = type;
     }
     auto* const block = reinterpret_cast<alia_substrate_block*>(block_bytes);
     return block;
@@ -599,7 +598,7 @@ anchor_cleanup(
 
 // A conditional's record is the anchor that holds its current branch, and its
 // address identifies the conditional as an owner in the block store, where
-// the branches that it keeps are.
+// the branches that it retains are.
 bool
 conditional_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
@@ -608,7 +607,7 @@ conditional_cleanup(
     switch (mode)
     {
         case ALIA_SUBSTRATE_CLEAR_CACHE:
-            // The branches that the conditional keeps are inactive, so
+            // The branches that the conditional retains are inactive, so
             // deactivation already cleared their caches.
             break;
         case ALIA_SUBSTRATE_DEACTIVATE:
@@ -631,7 +630,7 @@ release_switch_key(
 
 // A switch's record holds the current case and its key, and its address
 // identifies the switch as an owner in the block store, where the cases that
-// it keeps are.
+// it retains are.
 bool
 switch_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
@@ -641,8 +640,8 @@ switch_cleanup(
     switch (mode)
     {
         case ALIA_SUBSTRATE_CLEAR_CACHE:
-            // The cases that the switch keeps are inactive, so deactivation
-            // already cleared their caches.
+            // The cases that the switch retains are inactive, so
+            // deactivation already cleared their caches.
             break;
         case ALIA_SUBSTRATE_DEACTIVATE:
             modified |= alia::block_store_owner_is_modified(system, ptr);
@@ -1279,7 +1278,7 @@ use_marker(
 // Use a field of type `type` and size `size` in a block whose fields are
 // being recorded, because the block is being discovered or because its type
 // only has its layout.
-ALIA_NEVER_INLINE alia_substrate_use_result
+ALIA_NEVER_INLINE alia_substrate_field_use
 use_recording_field(
     alia_substrate_traversal& traversal,
     alia_substrate_field_type const* type,
@@ -1369,12 +1368,12 @@ use_recording_field(
     uint32_t const index = block.cursor.field_index++;
     return {
         ptr,
-        alia_substrate_block_traversal_mode(block.cursor.mode),
+        alia_substrate_field_use_kind(block.cursor.kind),
         alia_instance_id_at(block.cursor.id_base, index)};
 }
 
 // Use a field of type `type` and size `size` in the current block.
-alia_substrate_use_result
+alia_substrate_field_use
 use_field(
     alia_substrate_traversal& traversal,
     alia_substrate_field_type const* type,
@@ -1408,7 +1407,7 @@ use_field(
     return {
         reinterpret_cast<std::uint8_t*>(block.cursor.block)
             + block.cursor.fields[index].offset,
-        alia_substrate_block_traversal_mode(block.cursor.mode),
+        alia_substrate_field_use_kind(block.cursor.kind),
         alia_instance_id_at(block.cursor.id_base, index)};
 }
 
@@ -1429,7 +1428,7 @@ begin_block(
     // Everything under a block that's being discovered is traversed in
     // discovery mode too, since the pass discards all of it.
     bool const under_discovery
-        = parent_scope.cursor.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY;
+        = parent_scope.cursor.kind == ALIA_SUBSTRATE_DISCOVERY_USE;
     alia_substrate_block_traversal_state& block = traversal.block;
     block.parent = &parent_scope;
     block.cursor.fields = nullptr;
@@ -1493,7 +1492,7 @@ begin_block(
         block.recorder = new_recorder(traversal);
         block.recorder->slot = slot;
         block.recorder->standalone_type = standalone_type;
-        block.cursor.mode = ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY;
+        block.cursor.kind = ALIA_SUBSTRATE_DISCOVERY_USE;
         return;
     }
 
@@ -1520,7 +1519,7 @@ begin_block(
             .log_entry = 0};
         traversal.next_discovery_id += discovery_id_stride;
         anchor->block = fresh;
-        block.cursor.mode = ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY;
+        block.cursor.kind = ALIA_SUBSTRATE_DISCOVERY_USE;
     }
     else if (anchor->block == nullptr)
     {
@@ -1554,7 +1553,7 @@ begin_block(
                 traversal.system->instance_ids, type->id_count);
         }
         anchor->block = fresh;
-        block.cursor.mode = ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT;
+        block.cursor.kind = ALIA_SUBSTRATE_INITIAL_USE;
     }
     else
     {
@@ -1586,7 +1585,7 @@ begin_block(
             retract_deactivation(
                 traversal.system->deactivation_log, anchor->block);
         }
-        block.cursor.mode = ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
+        block.cursor.kind = ALIA_SUBSTRATE_SUBSEQUENT_USE;
     }
     block.cursor.block = anchor->block;
     block.cursor.id_base = anchor->block->id_base;
@@ -1934,7 +1933,7 @@ free_sweep_list(alia_substrate_system& system)
 }
 
 // A scope holds modified state if any of its active entries' blocks does or if
-// it keeps a block that does.
+// it retains a block that does.
 bool
 key_scope_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
@@ -1963,7 +1962,7 @@ key_scope_cleanup(
             modified |= alia::block_store_owner_is_modified(system, scope);
             break;
         case ALIA_SUBSTRATE_DESTROY: {
-            // A scope's entries (active and kept) die with it.
+            // A scope's entries (active and retained) die with it.
             remove_from_sweep_list(system, scope);
             bool const transient = scope->transient;
             entries_to_destroy to_destroy;
@@ -2061,11 +2060,11 @@ resolve_key_entry(
         }
         if (entry->owner)
         {
-            // The entry was kept, so it comes back to an active scope (this
-            // one), and its block is reactivated when it begins. A pass that
-            // isn't a refresh can only get here by misusing the API, which
-            // development builds report when the block begins.
-            alia::block_store_unkeep_entry(traversal.system, entry);
+            // The entry was retained, so it comes back to an active scope
+            // (this one), and its block is reactivated when it begins. A pass
+            // that isn't a refresh can only get here by misusing the API,
+            // which development builds report when the block begins.
+            alia::block_store_detach_entry(traversal.system, entry);
             link_key_entry(scope, entry);
         }
         // Only refresh passes decide which scope owns an entry and the order
@@ -2085,8 +2084,8 @@ resolve_key_entry(
 }
 
 // Destroy the entries of `scope`'s list from `first` on (which the most
-// recent refresh didn't visit), except for the ones that its policy keeps.
-// Those are deactivated and kept in the block store.
+// recent refresh didn't visit), except for the ones that its policy retains.
+// Those are deactivated and retained in the block store.
 void
 sweep_key_scope(
     alia_substrate_system* system,
@@ -2099,25 +2098,25 @@ sweep_key_scope(
         alia_substrate_store_entry* next = first->next;
         unlink_key_entry(first);
         alia_substrate_block* block = first->anchor.block;
-        bool keep = false;
+        bool retain = false;
         if (block && !first->deleted)
         {
             switch (scope->policy)
             {
-                case ALIA_SUBSTRATE_KEEP_NONE:
+                case ALIA_SUBSTRATE_RETAIN_NONE:
                     break;
-                case ALIA_SUBSTRATE_KEEP_MODIFIED:
-                    keep = block_deactivate(system, block);
+                case ALIA_SUBSTRATE_RETAIN_MODIFIED:
+                    retain = block_deactivate(system, block);
                     break;
-                case ALIA_SUBSTRATE_KEEP_ALL:
+                case ALIA_SUBSTRATE_RETAIN_ALL:
                     block_deactivate(system, block);
-                    keep = true;
+                    retain = true;
                     break;
             }
         }
-        if (keep)
+        if (retain)
         {
-            alia::block_store_keep_entry(system, scope, first);
+            alia::block_store_retain_entry(system, scope, first);
         }
         else
         {
@@ -2129,12 +2128,12 @@ sweep_key_scope(
     destroy_key_entries(system, to_destroy, false);
 }
 
-// Destroy `entry`, which is kept.
+// Destroy `entry`, which is retained.
 void
-destroy_kept_entry(
+destroy_retained_entry(
     alia_substrate_system* system, alia_substrate_store_entry* entry)
 {
-    alia::block_store_unkeep_entry(system, entry);
+    alia::block_store_detach_entry(system, entry);
     alia::block_store_remove_entry(system, entry);
     alia_substrate_block* block = entry->anchor.block;
     alia::block_store_free_entry(system, entry);
@@ -2216,9 +2215,9 @@ field_kind(alia_substrate_field_type const* type)
 
 // CONDITIONALS
 
-// Get the key that a conditional keeps a branch of type index `type_index`
-// under in the block store. (A conditional tells its branches apart by their
-// types, so their indices aren't needed.)
+// Get the key that a conditional retains a branch of type index
+// `type_index` under in the block store. (A conditional tells its branches
+// apart by their types, so their indices aren't needed.)
 alia_id_view
 branch_key(uint32_t type_index)
 {
@@ -2226,18 +2225,19 @@ branch_key(uint32_t type_index)
 }
 
 // Apply `policy` to `block`, which its owner stopped using (as a branch or a
-// case), and return whether to keep it. A block that's kept is deactivated.
+// case), and return whether to retain it. A block that's retained is
+// deactivated.
 bool
 apply_retention(
     alia_substrate_system* system, uint8_t policy, alia_substrate_block* block)
 {
     switch (alia_substrate_retention_policy(policy))
     {
-        case ALIA_SUBSTRATE_KEEP_NONE:
+        case ALIA_SUBSTRATE_RETAIN_NONE:
             return false;
-        case ALIA_SUBSTRATE_KEEP_MODIFIED:
+        case ALIA_SUBSTRATE_RETAIN_MODIFIED:
             return block_deactivate(system, block);
-        case ALIA_SUBSTRATE_KEEP_ALL:
+        case ALIA_SUBSTRATE_RETAIN_ALL:
             block_deactivate(system, block);
             return true;
     }
@@ -2253,7 +2253,7 @@ retire_branch(alia_substrate_system* system, alia_substrate_conditional& cond)
     cond.anchor->block = nullptr;
     if (apply_retention(system, cond.policy, block))
     {
-        alia::block_store_keep(
+        alia::block_store_retain(
             system,
             cond.anchor,
             cond.id,
@@ -2278,7 +2278,8 @@ retire_case(alia_substrate_system* system, alia_substrate_switch& sw)
     record->anchor.block = nullptr;
     if (apply_retention(system, sw.policy, block))
     {
-        alia::block_store_keep(system, record, sw.id, record->key.view, block);
+        alia::block_store_retain(
+            system, record, sw.id, record->key.view, block);
     }
     else
     {
@@ -2338,7 +2339,7 @@ alia_substrate_field_type const alia_substrate_conditional_field_type = {
     .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
     .doc
     = "holds a conditional's current branch and the branches that it "
-      "keeps"};
+      "retains"};
 
 alia_substrate_field_type const alia_substrate_switch_field_type = {
     .alignment = alignof(alia_substrate_switch_record),
@@ -2350,7 +2351,7 @@ alia_substrate_field_type const alia_substrate_switch_field_type = {
     .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
     .doc
     = "holds a switch's current case and its key, along with the cases "
-      "that it keeps"};
+      "that it retains"};
 
 namespace alia {
 
@@ -2537,7 +2538,7 @@ alia_substrate_set_block_type_allocator(alia_general_allocator allocator)
     type_allocator = allocator;
 }
 
-alia_substrate_use_result
+alia_substrate_field_use
 alia_substrate_use(
     alia_kernel_context* ctx,
     alia_substrate_field_type const* type,
@@ -2546,7 +2547,7 @@ alia_substrate_use(
     return use_field(*alia_ctx_substrate(ctx), type, type->size, site);
 }
 
-alia_substrate_use_result
+alia_substrate_field_use
 alia_substrate_use_sized(
     alia_kernel_context* ctx,
     alia_substrate_field_type const* type,
@@ -2605,13 +2606,13 @@ alia_substrate_end_component(alia_kernel_context* ctx)
 alia_substrate_anchor*
 alia_substrate_use_anchor(alia_kernel_context* ctx, alia_substrate_site site)
 {
-    alia_substrate_use_result r = use_field(
+    alia_substrate_field_use r = use_field(
         *alia_ctx_substrate(ctx),
         &anchor_field_type,
         sizeof(alia_substrate_anchor),
         site);
     auto* anchor = static_cast<alia_substrate_anchor*>(r.ptr);
-    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(r))
         new (anchor) alia_substrate_anchor{.block = nullptr};
     return anchor;
 }
@@ -2780,7 +2781,7 @@ alia_substrate_end_block(alia_kernel_context* ctx)
         // only the fields that it reached are initialized. The block is
         // destroyed (cleaning up only those) rather than kept, so that a
         // later pass recreates it.
-        if (block.cursor.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+        if (block.cursor.kind != ALIA_SUBSTRATE_SUBSEQUENT_USE)
         {
             block_destroy(
                 traversal.system,
@@ -2804,7 +2805,7 @@ alia_substrate_path_for_object(alia_kernel_context* ctx, void* object)
         = alia_ctx_substrate(ctx)->block;
     // Whatever is under a block that's being discovered is discarded at the
     // end of the pass, so it has no path.
-    if (block.cursor.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY)
+    if (block.cursor.kind == ALIA_SUBSTRATE_DISCOVERY_USE)
         return alia_id_null();
 
     ALIA_ASSERT(block.cursor.block);
@@ -2831,7 +2832,7 @@ alia_substrate_begin_key_scope(
 {
     ALIA_ASSERT(ctx);
     alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
-    alia_substrate_use_result r = use_field(
+    alia_substrate_field_use r = use_field(
         traversal,
         &key_scope_field_type,
         sizeof(alia_substrate_key_scope_record),
@@ -2839,7 +2840,7 @@ alia_substrate_begin_key_scope(
     auto* record = static_cast<alia_substrate_key_scope_record*>(r.ptr);
     if (space.value == ALIA_INSTANCE_ID_NONE.value)
         space = r.id;
-    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(r))
     {
         *record = alia_substrate_key_scope_record{
             .space = space,
@@ -2849,7 +2850,7 @@ alia_substrate_begin_key_scope(
             .sweep_index = UINT32_MAX,
             .sweep_pass = 0,
             .policy = policy,
-            .transient = r.mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY};
+            .transient = r.kind == ALIA_SUBSTRATE_DISCOVERY_USE};
     }
     // The scope's entries are under its space, so the scope can't switch
     // spaces. (Its policy can change, though.)
@@ -2912,13 +2913,13 @@ alia_substrate_begin_conditional(
     alia_substrate_site site)
 {
     ALIA_ASSERT(ctx && cond);
-    alia_substrate_use_result r = use_field(
+    alia_substrate_field_use r = use_field(
         *alia_ctx_substrate(ctx),
         &alia_substrate_conditional_field_type,
         sizeof(alia_substrate_anchor),
         site);
     auto* anchor = static_cast<alia_substrate_anchor*>(r.ptr);
-    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(r))
         new (anchor) alia_substrate_anchor{.block = nullptr};
     *cond = alia_substrate_conditional{
         .anchor = anchor,
@@ -2999,7 +3000,7 @@ alia_substrate_take_branch(
 #endif
         if (current)
             retire_branch(traversal.system, *cond);
-        // A branch that the conditional kept comes back from the block
+        // A branch that the conditional retained comes back from the block
         // store. (It's reactivated when its block begins.) Otherwise, the
         // anchor stays empty, and the branch's block is created.
         if (type_index != 0)
@@ -3020,13 +3021,13 @@ alia_substrate_begin_switch(
     alia_substrate_site site)
 {
     ALIA_ASSERT(ctx && sw);
-    alia_substrate_use_result r = use_field(
+    alia_substrate_field_use r = use_field(
         *alia_ctx_substrate(ctx),
         &alia_substrate_switch_field_type,
         sizeof(alia_substrate_switch_record),
         site);
     auto* record = static_cast<alia_substrate_switch_record*>(r.ptr);
-    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(r))
     {
         new (record) alia_substrate_switch_record{
             .anchor = {.block = nullptr}, .key = alia_captured_id_null()};
@@ -3110,12 +3111,11 @@ alia_substrate_enter_case(
         // nothing reads its key before then (since it enters at most one
         // case per pass), so it doesn't capture one. It has no cases in the
         // block store either.
-        if (traversal.block.cursor.mode
-            != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_DISCOVERY)
+        if (traversal.block.cursor.kind != ALIA_SUBSTRATE_DISCOVERY_USE)
         {
             alia_captured_id_capture(
                 &record->key, key, &traversal.system->allocator);
-            // A case that the switch kept comes back from the block store.
+            // A case that the switch retained comes back from the block store.
             // (It's reactivated when its block begins.) Otherwise, the anchor
             // stays empty, and the case's block is created. A case whose site
             // hasn't been discovered can't have a block yet.
@@ -3182,7 +3182,7 @@ alia_substrate_delete_key(
     if (!entry)
         return;
     if (entry->owner)
-        destroy_kept_entry(system, entry);
+        destroy_retained_entry(system, entry);
     else
         entry->deleted = true;
 }
@@ -3239,13 +3239,13 @@ alia_substrate_get_field_info(
         = type_field_sites(type) ? &type_field_sites(type)[index] : nullptr;
     void const* const value = base + field.offset;
     alia_substrate_field_kind const kind = field_kind(field.type);
-    // Key scopes and conditionals keep their inactive children in the store,
+    // Key scopes and conditionals retain their inactive children in the store,
     // under a header that their records identify.
-    bool const keeps = kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE
-                    || kind == ALIA_SUBSTRATE_FIELD_CONDITIONAL
-                    || kind == ALIA_SUBSTRATE_FIELD_SWITCH;
+    bool const retains = kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE
+                      || kind == ALIA_SUBSTRATE_FIELD_CONDITIONAL
+                      || kind == ALIA_SUBSTRATE_FIELD_SWITCH;
     alia_substrate_store_owner const* const header
-        = keeps ? alia::block_store_find_owner(system, value) : nullptr;
+        = retains ? alia::block_store_find_owner(system, value) : nullptr;
     *info = alia_substrate_field_info{
         .kind = kind,
         .type = field.type,
@@ -3255,7 +3255,7 @@ alia_substrate_get_field_info(
         .value = value,
         .id = alia_instance_id_at(block->id_base, index),
         .child_count = field_child_count(system, field.type, value),
-        .kept_count = header ? header->count : 0,
+        .retained_count = header ? header->count : 0,
         .modified_count = header ? header->modified_count : 0,
         .header_size
         = header ? uint32_t(sizeof(alia_substrate_store_owner)) : 0,
@@ -3313,7 +3313,7 @@ alia_substrate_list_children(
             .block
             = static_cast<alia_substrate_anchor const*>(field.value)->block,
             .key = alia_id_null(),
-            .kept = false,
+            .retained = false,
             .entry_size = 0};
         return 1;
     }
@@ -3321,8 +3321,8 @@ alia_substrate_list_children(
         || field.kind == ALIA_SUBSTRATE_FIELD_SWITCH)
     {
         // The current branch or case comes first, followed by the ones that
-        // the conditional or switch keeps. (A switch's record begins with the
-        // anchor of its current case.)
+        // the conditional or switch retains. (A switch's record begins with
+        // the anchor of its current case.)
         alia_substrate_block const* current
             = static_cast<alia_substrate_anchor const*>(field.value)->block;
         alia_substrate_switch_record const* const record
@@ -3346,7 +3346,7 @@ alia_substrate_list_children(
                 children[count++] = alia_substrate_child_info{
                     .block = child,
                     .key = key,
-                    .kept = entry != nullptr,
+                    .retained = entry != nullptr,
                     .entry_size
                     = entry ? alia::block_store_entry_size(entry) : 0};
             }
@@ -3367,14 +3367,14 @@ alia_substrate_list_children(
     }
     ALIA_ASSERT(field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE);
     // The scope's active entries come first, followed by the ones that it
-    // keeps.
+    // retains.
     auto const* scope
         = static_cast<alia_substrate_key_scope_record const*>(field.value);
     alia_substrate_store_owner const* header
         = alia::block_store_find_owner(system, scope);
     alia_substrate_store_entry const* entry = scope->first;
     bool active = true;
-    // Get the next entry to list, moving on to the kept entries after the
+    // Get the next entry to list, moving on to the retained entries after the
     // active ones.
     auto next_entry = [&]() {
         if (!entry && active)
@@ -3392,7 +3392,7 @@ alia_substrate_list_children(
         children[count++] = alia_substrate_child_info{
             .block = entry->anchor.block,
             .key = alia::block_store_entry_key(entry),
-            .kept = !active,
+            .retained = !active,
             .entry_size = alia::block_store_entry_size(entry)};
     }
     return count;

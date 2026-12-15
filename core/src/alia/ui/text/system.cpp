@@ -84,18 +84,18 @@ alia_resolve_font(alia_ui_context* ctx, alia_font font)
     static constexpr alia_substrate_field_type alia_resolved_font_field
         = ALIA_FIELD_TYPE(
             alia_resolved_font, &alia_core_module, "resolved_font");
-    alia_substrate_use_result const result = alia_substrate_use_inline(
+    alia_substrate_field_use const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &alia_resolved_font_field, ALIA_SITE(nullptr));
     alia_resolved_font* const slot = (alia_resolved_font*) result.ptr;
 
-    // On INIT/DISCOVERY, the slot is fresh. On NORMAL, it has been seen
-    // before, so it's safe to compare. Recompute whenever the requested font
-    // differs from what's cached or the typeface has changed since it was
-    // cached.
+    // On an initial or discovery use, the slot is fresh. On a subsequent use,
+    // it has been seen before, so it's safe to compare. Recompute whenever the
+    // requested font differs from what's cached or the typeface has changed
+    // since it was cached.
     // TODO: Discovery should be a no-op.
     alia_resolved_typeface const typeface
         = alia_typeface_resolve(alia_ctx_system(ctx), font.typeface);
-    bool const fresh = result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
+    bool const fresh = alia_substrate_field_is_new(result);
     if (fresh || slot->typeface.id != font.typeface || slot->size != font.size
         || slot->typeface.generation != typeface.generation)
     {

@@ -104,14 +104,12 @@ struct palette_scope_record
     alia_general_allocator allocator;
 };
 
-// Initialize `record` (from the substrate usage `mode`) for `ctx`.
+// Initialize `record` for `ctx` if `is_new` says that its field is new.
 void
 init_palette_scope_record(
-    alia_ui_context* ctx,
-    palette_scope_record& record,
-    alia_substrate_block_traversal_mode mode)
+    alia_ui_context* ctx, palette_scope_record& record, bool is_new)
 {
-    if (mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (is_new)
     {
         std::memset(&record, 0, sizeof(record));
         record.allocator = alia_ctx_system(ctx)->styling.styles.allocator;
@@ -342,10 +340,10 @@ alia_palette_push(
            .module = &alia_core_module,
            .name = "palette_scope_record",
            .describe = nullptr};
-    alia_substrate_use_result const r = alia_substrate_use_inline(
+    alia_substrate_field_use const r = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &palette_scope_record_field, ALIA_SITE(nullptr));
     palette_scope_record* record = static_cast<palette_scope_record*>(r.ptr);
-    init_palette_scope_record(ctx, *record, r.mode);
+    init_palette_scope_record(ctx, *record, alia_substrate_field_is_new(r));
     push_palette_scope(ctx, palette, serial, *record);
 }
 
@@ -382,12 +380,12 @@ alia_palette_push_elevated(alia_ui_context* ctx, float delta_l)
            .module = &alia_core_module,
            .name = "elevated_palette",
            .describe = nullptr};
-    alia_substrate_use_result const r = alia_substrate_use_inline(
+    alia_substrate_field_use const r = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &elevated_palette_field, ALIA_SITE(nullptr));
     elevated_palette* e = static_cast<elevated_palette*>(r.ptr);
-    if (r.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(r))
         e->serial = 0;
-    init_palette_scope_record(ctx, e->scope, r.mode);
+    init_palette_scope_record(ctx, e->scope, alia_substrate_field_is_new(r));
 
     // Derived palettes are only updated on refresh passes (see "Derived
     // palettes" in docs/design/style_environment.md). The exception is one

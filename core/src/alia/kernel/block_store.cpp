@@ -48,9 +48,8 @@ constexpr size_t entry_key_offset
     = round_up(sizeof(alia_substrate_store_entry), alignof(alia_id_view));
 constexpr size_t entry_storage_offset
     = round_up(entry_key_offset + sizeof(alia_id_view), ALIA_ID_STORAGE_ALIGN);
-constexpr size_t entry_align
-    = (std::max) (alignof(alia_substrate_store_entry),
-                  size_t(ALIA_ID_STORAGE_ALIGN));
+constexpr size_t entry_align = (std::max) (alignof(alia_substrate_store_entry),
+                                           size_t(ALIA_ID_STORAGE_ALIGN));
 
 alia_id_view const*
 entry_key(alia_substrate_store_entry const* entry)
@@ -424,7 +423,7 @@ block_store_entry_size(alia_substrate_store_entry const* entry)
 }
 
 void
-block_store_keep(
+block_store_retain(
     alia_substrate_system* system,
     void const* owner,
     alia_instance_id space,
@@ -461,7 +460,7 @@ block_store_reclaim(
 }
 
 void
-block_store_keep_entry(
+block_store_retain_entry(
     alia_substrate_system* system,
     void const* owner,
     alia_substrate_store_entry* entry)
@@ -470,7 +469,7 @@ block_store_keep_entry(
 }
 
 void
-block_store_unkeep_entry(
+block_store_detach_entry(
     alia_substrate_system* system, alia_substrate_store_entry* entry)
 {
     unlink_from_owner(system->block_store, system->allocator, entry);

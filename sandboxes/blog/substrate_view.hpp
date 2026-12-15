@@ -194,7 +194,7 @@ struct node
     // bytes that the node costs in the block store - For a block, this is
     // its entry (if it has one) along with the store bytes of everything
     // nested in it. For a key scope, a conditional or a switch, it's the
-    // header that the store holds for its kept blocks.
+    // header that the store holds for its retained blocks.
     uint64_t store_bytes = 0;
     // number of instance IDs that the block (and its nested blocks) owns
     uint32_t block_ids = 0;
@@ -208,7 +208,7 @@ struct node
     // that it owns.
     bool key_scope = false;
     // whether the node is a conditional or a switch - Its children are its
-    // current branch (or case) and the ones that it keeps.
+    // current branch (or case) and the ones that it retains.
     bool conditional = false;
 
     // field type name, as the view shows it
@@ -558,14 +558,14 @@ holds_blocks(node const& n)
 }
 
 // Format how many of the blocks of a key scope, a conditional or a switch
-// (`field`) are inactive (i.e., kept), and how many of those are modified, as
-// a suffix of its value.
+// (`field`) are inactive (i.e., retained), and how many of those are modified,
+// as a suffix of its value.
 inline std::string
 format_inactive_count(alia_substrate_field_info const& field)
 {
     std::string result;
-    if (field.kept_count != 0)
-        result += ", " + std::to_string(field.kept_count) + " inactive";
+    if (field.retained_count != 0)
+        result += ", " + std::to_string(field.retained_count) + " inactive";
     if (field.modified_count != 0)
         result += ", " + std::to_string(field.modified_count) + " modified";
     return result;
@@ -590,7 +590,7 @@ format_key_scope(alia_substrate_field_info const& field)
 inline std::string
 format_conditional(alia_substrate_field_info const& field, char const* verb)
 {
-    bool const current = field.child_count != field.kept_count;
+    bool const current = field.child_count != field.retained_count;
     return (current ? "1 " : "none ") + std::string(verb)
          + format_inactive_count(field);
 }
@@ -762,7 +762,7 @@ struct byte_totals
 };
 
 // Format `t`. Store bytes are shown apart from the bytes in blocks, since
-// they're the cost of keeping blocks by key rather than the blocks
+// they're the cost of retaining blocks by key rather than the blocks
 // themselves.
 inline std::string
 format_totals(byte_totals const& t)
@@ -1686,7 +1686,7 @@ emit_node(
             key_scope(
                 ctx,
                 space,
-                ALIA_SUBSTRATE_KEEP_NONE,
+                ALIA_SUBSTRATE_RETAIN_NONE,
                 [&](alia_substrate_key_scope* inner) {
                     for (size_t i = 0; i != n.details.size(); ++i)
                     {
@@ -1848,7 +1848,7 @@ view(alia::ui_context ctx)
                 key_scope(
                     ctx,
                     space,
-                    ALIA_SUBSTRATE_KEEP_NONE,
+                    ALIA_SUBSTRATE_RETAIN_NONE,
                     [&](alia_substrate_key_scope* scope) {
                         for (auto const& n : shown.nodes)
                             detail::emit_node(

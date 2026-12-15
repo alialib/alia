@@ -26,30 +26,31 @@ substrate_allocator(kernel_context ctx)
     return alia_substrate_system_allocator(alia_ctx_substrate_system(ctx));
 }
 
-// result of a typed substrate usage
+// typed use of a substrate field (see `alia_substrate_field_use`)
 template<class T>
-struct use_result
+struct field_use
 {
     T* ptr = nullptr;
-    alia_substrate_block_traversal_mode mode
-        = ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
+    alia_substrate_field_use_kind kind = ALIA_SUBSTRATE_SUBSEQUENT_USE;
     // Is `*ptr` newly created? For `use_memory` and `use_object`, this is true
-    // for any non-NORMAL traversal mode. For `use_cache`, it is also true when
-    // the value was re-created after a cache clear (mode may still be NORMAL).
+    // whenever the field is new (on an initial or a discovery use). For
+    // `use_cache`, it's also true when the value was re-created after a cache
+    // clear (even on a subsequent use).
     bool freshly_constructed = false;
 
-    // Is this usage visiting a freshly constructed value?
+    // Is this use visiting a freshly constructed value?
     bool
     is_fresh() const
     {
         return freshly_constructed;
     }
 
-    // Is this the first persistent usage of the node?
+    // Is this the initial use of a field that's kept (rather than one that
+    // discovery discards)?
     bool
-    is_init() const
+    is_initial_use() const
     {
-        return mode == ALIA_SUBSTRATE_BLOCK_TRAVERSAL_INIT;
+        return kind == ALIA_SUBSTRATE_INITIAL_USE;
     }
 
     T&
@@ -261,15 +262,15 @@ inline constexpr alia_substrate_field_type object_field_type
 // Use raw memory for a `T` from the current substrate block. The caller is
 // responsible for initializing fresh nodes.
 template<class T>
-use_result<T>
+field_use<T>
 use_memory(
     kernel_context ctx,
     std::source_location const& location = std::source_location::current())
 {
-    alia_substrate_use_result usage = alia_substrate_use_inline(
+    alia_substrate_field_use use = alia_substrate_use_inline(
         ctx, &detail::memory_field_type<T>, make_site(location));
-    bool const fresh = usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
-    return {static_cast<T*>(usage.ptr), usage.mode, fresh};
+    bool const fresh = alia_substrate_field_is_new(use);
+    return {static_cast<T*>(use.ptr), use.kind, fresh};
 }
 
 // Use a persistent C++ object of type `T` from the current substrate block,
@@ -291,7 +292,7 @@ use_memory(
 // constructed either way. On `ALIA_SUBSTRATE_DESTROY`, only the destructor
 // runs.
 template<class T>
-use_result<T>
+field_use<T>
 use_object(
     kernel_context ctx,
     std::source_location const& location = std::source_location::current(),
@@ -299,13 +300,11 @@ use_object(
 {
     static_assert(std::is_default_constructible_v<T>);
 
-    alia_substrate_use_result usage = alia_substrate_use_inline(
+    alia_substrate_field_use use = alia_substrate_use_inline(
         ctx, &detail::object_field_type<T>, make_site(location, name));
 
-    use_result<T> result{
-        static_cast<T*>(usage.ptr),
-        usage.mode,
-        usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL};
+    field_use<T> result{
+        static_cast<T*>(use.ptr), use.kind, alia_substrate_field_is_new(use)};
     if (result.is_fresh())
         new (result.ptr) T();
     return result;
@@ -315,27 +314,27 @@ use_object(
 // The value is destroyed on cache clear and re-created on the next visit
 // (`is_fresh()` is true when it was just constructed).
 template<class T>
-use_result<T>
+field_use<T>
 use_cache(
     kernel_context ctx,
     std::source_location const& location = std::source_location::current())
 {
     static_assert(std::is_default_constructible_v<T>);
 
-    alia_substrate_use_result usage = alia_substrate_use_inline(
+    alia_substrate_field_use use = alia_substrate_use_inline(
         ctx,
         &detail::object_field_type<detail::cache_storage<T>, T>,
         make_site(location));
 
-    auto* storage = static_cast<detail::cache_storage<T>*>(usage.ptr);
-    if (usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    auto* storage = static_cast<detail::cache_storage<T>*>(use.ptr);
+    if (alia_substrate_field_is_new(use))
         new (storage) detail::cache_storage<T>();
 
     bool const fresh = !storage->value.has_value();
     if (fresh)
         storage->value.emplace();
 
-    return {&*storage->value, usage.mode, fresh};
+    return {&*storage->value, use.kind, fresh};
 }
 
 // Use an anchor from the current substrate block.

@@ -181,12 +181,12 @@ template<class Storage, std::size_t Capacity, class... Args>
 ALIA_ALWAYS_INLINE Storage&
 use_cached_text_storage(kernel_context ctx)
 {
-    alia_substrate_use_result const usage = alia_substrate_use_inline(
+    alia_substrate_field_use const use = alia_substrate_use_inline(
         ctx,
         &cached_text_field_type<Storage, Args...>,
         make_site(std::source_location::current()));
-    auto* const storage = static_cast<Storage*>(usage.ptr);
-    if (usage.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    auto* const storage = static_cast<Storage*>(use.ptr);
+    if (alia_substrate_field_is_new(use))
     {
         new (storage) Storage();
         alia_text_buffer_init(

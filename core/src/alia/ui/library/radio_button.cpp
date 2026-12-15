@@ -232,10 +232,10 @@ alia_radio_button(
     static constexpr alia_substrate_field_type radio_button_data_field
         = ALIA_FIELD_TYPE(
             radio_button_data, &alia_core_module, "radio_button_data");
-    alia_substrate_use_result result = alia_substrate_use_inline(
+    alia_substrate_field_use result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &radio_button_data_field, ALIA_SITE(nullptr));
     radio_button_data* data = (radio_button_data*) result.ptr;
-    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(result))
     {
         new (data) radio_button_data{
             .bits = {0},

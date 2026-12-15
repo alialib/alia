@@ -89,14 +89,14 @@ alia_timer_use(alia_kernel_context* ctx)
 
     static constexpr alia_substrate_field_type alia_timer_state_field
         = ALIA_FIELD_TYPE(alia_timer_state, &alia_core_module, "timer_state");
-    alia_substrate_use_result result = alia_substrate_use_inline(
+    alia_substrate_field_use result = alia_substrate_use_inline(
         ctx, &alia_timer_state_field, ALIA_SITE(nullptr));
     ALIA_ASSERT(result.ptr);
 
     auto* state = static_cast<alia_timer_state*>(result.ptr);
 
     // Initialize on first use.
-    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(result))
     {
         state->active = false;
         state->expected_fire_time = 0;

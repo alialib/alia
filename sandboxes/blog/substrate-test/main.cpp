@@ -1,9 +1,9 @@
 // This is a test bed for the substrate view, not a post's demo. One entry has
 // conditional blocks nested two deep, so that the view's block lines can be
-// checked, another has an if/else chain whose branches keep their state, and
-// another has a switch whose cases keep theirs.
+// checked, another has an if/else chain that retains its branches, and
+// another has a switch that retains its cases.
 // The others have keyed blocks: a list, a list inside a conditional block, two
-// lists that share a key space and a list that keeps the blocks of the items
+// lists that share a key space and a list that retains the blocks of the items
 // that it stops showing. It isn't meant to be published.
 
 #include <alia/impl/kernel/substrate.hpp>
@@ -201,7 +201,7 @@ two_lists(ui_context ctx)
             alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
                 alia_ctx_kernel(ctx),
                 space,
-                ALIA_SUBSTRATE_KEEP_NONE,
+                ALIA_SUBSTRATE_RETAIN_NONE,
                 make_site(std::source_location::current(), name));
             for (int i = 0; i != 3; ++i)
             {
@@ -217,11 +217,11 @@ two_lists(ui_context ctx)
     });
 }
 
-// Show a list whose key scope keeps the blocks of the items that it stops
+// Show a list whose key scope retains the blocks of the items that it stops
 // showing, so an item that's hidden and shown again comes back with its
 // count.
 void
-keep_all_list(ui_context ctx)
+retain_all_list(ui_context ctx)
 {
     // the hidden items, as a bit mask with bit `i` for item `i`
     auto hidden = use_state(ctx, 0);
@@ -235,7 +235,7 @@ keep_all_list(ui_context ctx)
         key_scope(
             ctx,
             ALIA_INSTANCE_ID_NONE,
-            ALIA_SUBSTRATE_KEEP_ALL,
+            ALIA_SUBSTRATE_RETAIN_ALL,
             [&](alia_substrate_key_scope* scope) {
                 for (int i = 0; i != 3; ++i)
                 {
@@ -259,11 +259,11 @@ main(int argc, char** argv)
              .substrate = true},
             {.name = "chain-substrate",
              .component = BLOG_COMPONENT(panel_chain),
-             .title = "An if/else chain that keeps its branches",
+             .title = "An if/else chain that retains its branches",
              .substrate = true},
             {.name = "switch-substrate",
              .component = BLOG_COMPONENT(panel_switch),
-             .title = "A switch that keeps its cases",
+             .title = "A switch that retains its cases",
              .substrate = true},
             {.name = "keyed-substrate",
              .component = BLOG_COMPONENT(keyed_list),
@@ -277,9 +277,9 @@ main(int argc, char** argv)
              .component = BLOG_COMPONENT(two_lists),
              .title = "Two lists that share a key space",
              .substrate = true},
-            {.name = "keep-all-substrate",
-             .component = BLOG_COMPONENT(keep_all_list),
-             .title = "A list that keeps its hidden items",
+            {.name = "retain-all-substrate",
+             .component = BLOG_COMPONENT(retain_all_list),
+             .title = "A list that retains its hidden items",
              .substrate = true},
         },
         {.title = "Substrate view test"});

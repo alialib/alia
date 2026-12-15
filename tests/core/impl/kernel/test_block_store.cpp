@@ -76,7 +76,7 @@ alia_substrate_field_type const nested_owner_type
        .describe = nullptr};
 
 // a child block that was created in a pass, deactivated and taken out of its
-// anchor, as a conditional does with a branch that it keeps
+// anchor, as a conditional does with a branch that it retains
 struct loose_block
 {
     alia_substrate_block* block;
@@ -116,7 +116,7 @@ make_loose_blocks(substrate_fixture& t, int count, Modified&& modified)
         alia_substrate_use(ctx, &counter_type, alia_substrate_site{});
         auto* state = static_cast<int*>(
             alia_substrate_use(ctx, &state_type, alia_substrate_site{}).ptr);
-        alia_substrate_use_result owner = alia_substrate_use(
+        alia_substrate_field_use owner = alia_substrate_use(
             ctx, &nested_owner_type, alia_substrate_site{});
         alia_substrate_end_block(ctx);
         if (modified(i))
@@ -166,7 +166,7 @@ key(int32_t value)
 
 } // namespace
 
-TEST_CASE("block store keeps and returns blocks")
+TEST_CASE("block store retains and returns blocks")
 {
     substrate_fixture t;
     alia_substrate_system* system
@@ -177,7 +177,7 @@ TEST_CASE("block store keeps and returns blocks")
 
     CHECK(block_store_find_owner(system, owner) == nullptr);
     for (int i = 0; i != 3; ++i)
-        block_store_keep(system, owner, space, key(i), blocks[i].block);
+        block_store_retain(system, owner, space, key(i), blocks[i].block);
     alia_substrate_store_owner const* header
         = block_store_find_owner(system, owner);
     REQUIRE(header);
@@ -212,7 +212,7 @@ TEST_CASE("block store counts modified blocks")
     alia_instance_id const space = space_id(1);
 
     for (int i = 0; i != 3; ++i)
-        block_store_keep(system, owner, space, key(i), blocks[i].block);
+        block_store_retain(system, owner, space, key(i), blocks[i].block);
     CHECK(block_store_find_owner(system, owner)->modified_count == 1);
     CHECK(block_store_owner_is_modified(system, owner));
     CHECK_FALSE(block_store_owner_is_modified(system, record(2)));
@@ -236,17 +236,17 @@ TEST_CASE("block store destroys an owner's blocks")
     alia_instance_id const space = space_id(1);
 
     // Two owners share a space.
-    block_store_keep(system, record(1), space, key(0), blocks[0].block);
-    block_store_keep(system, record(1), space, key(1), blocks[1].block);
-    block_store_keep(system, record(2), space, key(2), blocks[2].block);
-    block_store_keep(system, record(2), space, key(3), blocks[3].block);
+    block_store_retain(system, record(1), space, key(0), blocks[0].block);
+    block_store_retain(system, record(1), space, key(1), blocks[1].block);
+    block_store_retain(system, record(2), space, key(2), blocks[2].block);
+    block_store_retain(system, record(2), space, key(3), blocks[3].block);
 
     destroyed_blocks = 0;
     block_store_destroy_owner(system, record(1));
     CHECK(destroyed_blocks == 2);
     CHECK(block_store_find_owner(system, record(1)) == nullptr);
     CHECK(block_store_reclaim(system, space, key(0)) == nullptr);
-    // Destroying an owner that keeps nothing does nothing.
+    // Destroying an owner that retains nothing does nothing.
     block_store_destroy_owner(system, record(1));
     CHECK(destroyed_blocks == 2);
 
@@ -265,14 +265,14 @@ TEST_CASE("block store handles owners nested in stored blocks")
     auto blocks = make_loose_blocks(t, 4);
     alia_instance_id const space = space_id(1);
 
-    // Block 0 is kept by the outer owner. Its nested owner keeps blocks 1 and
-    // 2, and block 1's nested owner keeps block 3.
-    block_store_keep(system, record(1), space, key(0), blocks[0].block);
-    block_store_keep(
+    // Block 0 is retained by the outer owner. Its nested owner retains blocks
+    // 1 and 2, and block 1's nested owner retains block 3.
+    block_store_retain(system, record(1), space, key(0), blocks[0].block);
+    block_store_retain(
         system, blocks[0].owner, blocks[0].space, key(0), blocks[1].block);
-    block_store_keep(
+    block_store_retain(
         system, blocks[0].owner, blocks[0].space, key(1), blocks[2].block);
-    block_store_keep(
+    block_store_retain(
         system, blocks[1].owner, blocks[1].space, key(0), blocks[3].block);
 
     // Destroying the outer owner destroys the nested owners' blocks as its
@@ -305,7 +305,7 @@ TEST_CASE("block store grows and removes blocks in any order")
     };
     for (int i = 0; i != count; ++i)
     {
-        block_store_keep(
+        block_store_retain(
             system,
             record(i % 3),
             space_id(i % 5),

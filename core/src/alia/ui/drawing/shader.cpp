@@ -90,12 +90,12 @@ alia_do_shader(
     static constexpr alia_substrate_field_type shader_component_data_field
         = ALIA_FIELD_TYPE(
             shader_component_data, &alia_core_module, "shader_component_data");
-    alia_substrate_use_result result = alia_substrate_use_inline(
+    alia_substrate_field_use result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx),
         &shader_component_data_field,
         ALIA_SITE(nullptr));
     shader_component_data* data = (shader_component_data*) result.ptr;
-    if (result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL)
+    if (alia_substrate_field_is_new(result))
         data->reserved = 0;
 
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));

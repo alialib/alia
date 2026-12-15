@@ -18,7 +18,7 @@ using namespace alia;
 using namespace alia::test;
 
 // Run `content` until refresh is complete. A discovery pass marks refresh
-// incomplete so the system re-traverses for INIT.
+// incomplete so the system re-traverses for the initial uses.
 template<class Content>
 void
 traverse_until_complete(
@@ -61,7 +61,7 @@ TEST_CASE("use_object persists across traversals")
         alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
     {
         auto obj = use_object<counted>(t.ctx, site);
-        CHECK(obj.is_init());
+        CHECK(obj.is_initial_use());
         CHECK(obj.is_fresh());
         CHECK(obj->n == 0);
         obj->n = 11;
@@ -74,7 +74,7 @@ TEST_CASE("use_object persists across traversals")
     {
         auto obj = use_object<counted>(t.ctx, site);
         CHECK_FALSE(obj.is_fresh());
-        CHECK_FALSE(obj.is_init());
+        CHECK_FALSE(obj.is_initial_use());
         CHECK(obj->n == 11);
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
@@ -142,7 +142,7 @@ TEST_CASE("use_object clear_cache is a no-op without the member")
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
         auto obj = use_object<persist_only>(t.ctx, site);
-        CHECK(obj.is_init());
+        CHECK(obj.is_initial_use());
         obj->n = 42;
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
@@ -330,7 +330,7 @@ TEST_CASE("use_cache recreates after deactivate")
     {
         auto cache = use_cache<cached_value>(t.ctx, site);
         CHECK(cache.is_fresh());
-        CHECK(cache.is_init());
+        CHECK(cache.is_initial_use());
         cache->n = 5;
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
@@ -351,7 +351,7 @@ TEST_CASE("use_cache recreates after deactivate")
     {
         auto cache = use_cache<cached_value>(t.ctx, site);
         CHECK(cache.is_fresh());
-        CHECK_FALSE(cache.is_init());
+        CHECK_FALSE(cache.is_initial_use());
         CHECK(cache->n == 0);
         cache->n = 8;
     }
@@ -407,7 +407,7 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
             {
                 auto visits = use_memory<int>(ctx);
                 auto obj = use_object<with_cache>(ctx);
-                if (obj.is_init())
+                if (obj.is_initial_use())
                 {
                     *visits = 1;
                     obj->persist = 1;
@@ -419,7 +419,7 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
                     ++*visits;
                     ++obj->cached;
                 }
-                if (obj.is_init() || !obj.is_fresh())
+                if (obj.is_initial_use() || !obj.is_fresh())
                 {
                     then_visits = *visits;
                     then_cached = obj->cached;
@@ -430,7 +430,7 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
             {
                 auto visits = use_memory<int>(ctx);
                 auto obj = use_object<with_cache>(ctx);
-                if (obj.is_init())
+                if (obj.is_initial_use())
                 {
                     *visits = 1;
                     obj->persist = 2;
@@ -442,7 +442,7 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
                     ++*visits;
                     ++obj->cached;
                 }
-                if (obj.is_init() || !obj.is_fresh())
+                if (obj.is_initial_use() || !obj.is_fresh())
                     else_visits = *visits;
             }
         });
@@ -582,9 +582,9 @@ TEST_CASE("alia_if/alia_else_if/alia_else share one chain")
             alia_if (which == 0)
             {
                 auto n = use_memory<int>(ctx);
-                if (n.is_init())
+                if (n.is_initial_use())
                     *n = 100;
-                if (n.is_init() || !n.is_fresh())
+                if (n.is_initial_use() || !n.is_fresh())
                 {
                     visited = 0;
                     branch_value = *n;
@@ -594,9 +594,9 @@ TEST_CASE("alia_if/alia_else_if/alia_else share one chain")
             alia_else_if (which == 1)
             {
                 auto n = use_memory<int>(ctx);
-                if (n.is_init())
+                if (n.is_initial_use())
                     *n = 200;
-                if (n.is_init() || !n.is_fresh())
+                if (n.is_initial_use() || !n.is_fresh())
                 {
                     visited = 1;
                     branch_value = *n;
@@ -606,9 +606,9 @@ TEST_CASE("alia_if/alia_else_if/alia_else share one chain")
             alia_else
             {
                 auto n = use_memory<int>(ctx);
-                if (n.is_init())
+                if (n.is_initial_use())
                     *n = 300;
-                if (n.is_init() || !n.is_fresh())
+                if (n.is_initial_use() || !n.is_fresh())
                 {
                     visited = 2;
                     branch_value = *n;

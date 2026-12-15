@@ -318,7 +318,7 @@ text_block_handle_cleanup(
         &handle->value_id, alia_substrate_system_allocator(system));
     if (mode != ALIA_SUBSTRATE_DESTROY)
     {
-        // Reset regenerable fields so a later NORMAL visit rebuilds.
+        // Reset regenerable fields so a later subsequent use rebuilds.
         handle->engine = nullptr;
         handle->engine_handle = nullptr;
         handle->physical_size = 0.f;
@@ -396,10 +396,10 @@ alia_text(
         = "holds the engine's shaped text, so that it's only shaped again "
           "when the text or its font changes - Its font_size is in physical "
           "pixels."};
-    alia_substrate_use_result const result = alia_substrate_use_inline(
+    alia_substrate_field_use const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &text_block_handle_field, ALIA_SITE(nullptr));
     auto* handle = reinterpret_cast<text_block_handle*>(result.ptr);
-    bool const fresh = result.mode != ALIA_SUBSTRATE_BLOCK_TRAVERSAL_NORMAL;
+    bool const fresh = alia_substrate_field_is_new(result);
     if (fresh)
         *handle = text_block_handle{};
     // The component only covers the text's use of the substrate, since

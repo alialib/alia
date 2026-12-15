@@ -626,10 +626,9 @@ alia_color_program_materialize(
                .module = &alia_core_module,
                .name = "color_program_step",
                .describe = nullptr};
-        alia_substrate_use_result const usage
-            = alia_substrate_use_sized_inline(
-                ctx, &field_type, bytes, ALIA_SITE(nullptr));
-        dst = static_cast<alia_color_program_step*>(usage.ptr);
+        alia_substrate_field_use const use = alia_substrate_use_sized_inline(
+            ctx, &field_type, bytes, ALIA_SITE(nullptr));
+        dst = static_cast<alia_color_program_step*>(use.ptr);
         std::memcpy(dst, emitter->base, bytes);
     }
     else
