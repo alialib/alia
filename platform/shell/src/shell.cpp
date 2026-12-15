@@ -6,6 +6,7 @@
 #include <alia/abi/kernel/animation.h>
 #include <alia/abi/kernel/effects.h>
 #include <alia/abi/kernel/object.h>
+#include <alia/abi/kernel/routing.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
@@ -268,8 +269,8 @@ shell_controller(void* user_data, alia_ui_context* ctx)
     // In GPU content mode on a native root surface, the content goes on a GPU
     // surface that fills the root. (Entering it activates the default font for
     // GPU surfaces.)
-    alia_instance_id const content_surface_id = alia_substrate_use_id_inline(
-        alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
+    alia_instance_id const content_surface_id
+        = alia_element_use_id(alia_ctx_kernel(ctx)).instance;
     bool const wrap_content
         = shell->config.gpu_content
        && alia_ctx_geometry(ctx)->surface_kind != ALIA_SURFACE_KIND_GPU;
@@ -282,8 +283,8 @@ shell_controller(void* user_data, alia_ui_context* ctx)
             ctx, content_surface_id, root_box, ALIA_SURFACE_KIND_GPU);
     }
 
-    alia_instance_id const foundation_id = alia_substrate_use_id_inline(
-        alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
+    alia_instance_id const foundation_id
+        = alia_element_use_id(alia_ctx_kernel(ctx)).instance;
     if (alia_is_draw_pass(ctx) && shell->config.underlay == ALIA_SHELL_ON)
     {
         shell_draw_foundation_underlay(ctx, foundation_id);

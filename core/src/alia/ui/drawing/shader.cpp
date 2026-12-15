@@ -2,7 +2,6 @@
 
 #include <alia/abi/base/arena.h>
 #include <alia/abi/kernel/routing.h>
-#include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/system/renderer.h>
@@ -13,15 +12,6 @@
 #include <cstring>
 
 using namespace alia::operators;
-
-namespace alia {
-
-struct shader_component_data
-{
-    uint32_t reserved;
-};
-
-} // namespace alia
 
 using namespace alia;
 
@@ -87,18 +77,6 @@ alia_do_shader(
     alia_layout_flags_t layout_flags,
     alia_vec2f min_size)
 {
-    static constexpr alia_substrate_field_type shader_component_data_field
-        = ALIA_FIELD_TYPE(
-            shader_component_data,
-            &alia_core_module,
-            "shader_component_data",
-            ALIA_SUBSTRATE_ROLE_NONE);
-    // The field is a placeholder, which is valid as zeros.
-    alia_substrate_use_inline(
-        alia_ctx_kernel(ctx),
-        &shader_component_data_field,
-        ALIA_SITE(nullptr));
-
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
 
     alia_event_category const category = get_event_category(*ctx);

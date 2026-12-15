@@ -568,7 +568,8 @@ alia_scroll_region_use(alia_ui_context* ctx)
             scroll_region_data,
             &alia_core_module,
             "scroll_region_data",
-            ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE);
+            ALIA_SUBSTRATE_LIFETIME_ACTIVATION
+                | ALIA_SUBSTRATE_ROLE_PRESENTATION | ALIA_SUBSTRATE_USES_ID);
     alia_substrate_field_use const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &scroll_region_data_field, ALIA_SITE(nullptr));
     auto* data = static_cast<scroll_region_data*>(result.ptr);
@@ -809,7 +810,8 @@ alia_scrollbar_use(alia_ui_context* ctx)
             alia_scrollbar_data,
             &alia_core_module,
             "scrollbar_data",
-            ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE);
+            ALIA_SUBSTRATE_LIFETIME_ACTIVATION
+                | ALIA_SUBSTRATE_ROLE_PRESENTATION | ALIA_SUBSTRATE_USES_ID);
     alia_substrate_field_use const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &scrollbar_data_field, ALIA_SITE(nullptr));
     auto* data = static_cast<alia_scrollbar_data*>(result.ptr);

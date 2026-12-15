@@ -266,7 +266,8 @@ alia_toggle_switch(
             toggle_switch_data,
             &alia_core_module,
             "toggle_switch_data",
-            ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE);
+            ALIA_SUBSTRATE_LIFETIME_ACTIVATION
+                | ALIA_SUBSTRATE_ROLE_PRESENTATION | ALIA_SUBSTRATE_USES_ID);
     alia_substrate_field_use result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &toggle_switch_data_field, ALIA_SITE(nullptr));
     toggle_switch_data* data = (toggle_switch_data*) result.ptr;
@@ -277,7 +278,8 @@ alia_toggle_switch(
             .keyboard_click_state_ = {0},
         };
     }
-    alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
+    alia_element_id const id
+        = alia_element_id_here(alia_ctx_kernel(ctx), result.id);
 
     if (!style)
         style = alia_toggle_switch_style_resolved_active(ctx);

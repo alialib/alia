@@ -1,7 +1,7 @@
 #include <alia/abi/ui/library.h>
 
 #include <alia/abi/kernel/events.h>
-#include <alia/abi/kernel/substrate.h>
+#include <alia/abi/kernel/routing.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
@@ -54,8 +54,8 @@ alia_swatch(
     alia_srgba8 color,
     alia_swatch_resolved_style const* style)
 {
-    alia_instance_id const id = alia_substrate_use_id_inline(
-        alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
+    alia_instance_id const id
+        = alia_element_use_id(alia_ctx_kernel(ctx)).instance;
 
     // The style is only needed for the size on refresh passes (where the
     // layout reads the metrics) and for the colors on draw passes.

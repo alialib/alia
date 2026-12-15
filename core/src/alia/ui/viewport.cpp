@@ -1,7 +1,6 @@
 #include <alia/abi/ui/viewport.h>
 
 #include <alia/abi/kernel/routing.h>
-#include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/api.h>
 
@@ -10,11 +9,6 @@
 using namespace alia::operators;
 
 namespace alia {
-
-struct viewport_data
-{
-    uint32_t reserved;
-};
 
 static alia_viewport_style const default_viewport_style = {
     .min_size = {40.f, 40.f},
@@ -51,16 +45,6 @@ alia_do_viewport(
     alia_layout_flags_t layout_flags,
     alia_viewport_style const* style)
 {
-    static constexpr alia_substrate_field_type viewport_data_field
-        = ALIA_FIELD_TYPE(
-            viewport_data,
-            &alia_core_module,
-            "viewport_data",
-            ALIA_SUBSTRATE_ROLE_NONE);
-    // The field is a placeholder, which is valid as zeros.
-    alia_substrate_use_inline(
-        alia_ctx_kernel(ctx), &viewport_data_field, ALIA_SITE(nullptr));
-
     alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
 
     alia_viewport_style const* const effective_style

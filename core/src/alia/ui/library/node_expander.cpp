@@ -196,7 +196,8 @@ alia_node_expander(
             node_expander_data,
             &alia_core_module,
             "node_expander_data",
-            ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE);
+            ALIA_SUBSTRATE_LIFETIME_ACTIVATION
+                | ALIA_SUBSTRATE_ROLE_PRESENTATION | ALIA_SUBSTRATE_USES_ID);
     alia_substrate_field_use result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &node_expander_data_field, ALIA_SITE(nullptr));
     node_expander_data* data = (node_expander_data*) result.ptr;
@@ -208,7 +209,8 @@ alia_node_expander(
         };
     }
 
-    alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
+    alia_element_id const id
+        = alia_element_id_here(alia_ctx_kernel(ctx), result.id);
 
     bool const is_disabled = (expanded == nullptr)
                           || ((expanded->flags & ALIA_SIGNAL_WRITABLE) == 0);

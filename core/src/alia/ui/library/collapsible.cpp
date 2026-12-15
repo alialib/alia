@@ -150,7 +150,8 @@ alia_collapsible_begin(
             collapsible_state,
             &alia_core_module,
             "collapsible_state",
-            ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE);
+            ALIA_SUBSTRATE_LIFETIME_ACTIVATION
+                | ALIA_SUBSTRATE_ROLE_PRESENTATION | ALIA_SUBSTRATE_USES_ID);
     alia_substrate_field_use result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &collapsible_state_field, ALIA_SITE(nullptr));
     auto* data = reinterpret_cast<collapsible_state*>(result.ptr);
@@ -163,7 +164,7 @@ alia_collapsible_begin(
 
     scope.data = data;
     scope.offset_factor = offset_factor;
-    scope.id = alia_element_use_id(alia_ctx_kernel(ctx));
+    scope.id = alia_element_id_here(alia_ctx_kernel(ctx), result.id);
 
     alia_animated_transition const* transition_eff
         = transition != nullptr ? transition : &default_collapsible_transition;

@@ -239,7 +239,8 @@ alia_checkbox(
             checkbox_data,
             &alia_core_module,
             "checkbox_data",
-            ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE);
+            ALIA_SUBSTRATE_LIFETIME_ACTIVATION
+                | ALIA_SUBSTRATE_ROLE_PRESENTATION | ALIA_SUBSTRATE_USES_ID);
     alia_substrate_field_use result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &checkbox_data_field, ALIA_SITE(nullptr));
     checkbox_data* data = (checkbox_data*) result.ptr;
@@ -250,7 +251,8 @@ alia_checkbox(
             .keyboard_click_state_ = {0},
         };
     }
-    alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
+    alia_element_id const id
+        = alia_element_id_here(alia_ctx_kernel(ctx), result.id);
 
     if (!style)
         style = alia_checkbox_style_resolved_active(ctx);

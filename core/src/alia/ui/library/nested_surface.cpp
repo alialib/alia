@@ -1,6 +1,6 @@
 #include <alia/abi/ui/library.h>
 
-#include <alia/abi/kernel/substrate.h>
+#include <alia/abi/kernel/routing.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/impl/events.hpp>
@@ -12,8 +12,8 @@ ALIA_EXTERN_C_BEGIN
 void
 alia_nested_surface_begin(alia_ui_context* ctx, alia_surface_kind kind)
 {
-    alia_instance_id const surface_id = alia_substrate_use_id_inline(
-        alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
+    alia_instance_id const surface_id
+        = alia_element_use_id(alia_ctx_kernel(ctx)).instance;
     alia_layout_box_reader_begin(ctx);
 
     // The surface is pushed on every pass (so that the content always sees the
