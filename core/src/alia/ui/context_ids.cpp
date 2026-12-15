@@ -145,7 +145,7 @@ alia_context_id_collapse_begin(alia_ui_context* ctx)
         .name = "collapse_state",
         .describe = nullptr,
         .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_CACHE_CLEARED
-               | ALIA_SUBSTRATE_DEACTIVATED | ALIA_SUBSTRATE_ROLE_CACHE};
+               | ALIA_SUBSTRATE_ROLE_CACHE};
     // The state is a cache with the block lifetime, since its revisions never
     // go back (as a consumer may have seen them). A new state is zeroed, which
     // is its initial value.

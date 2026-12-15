@@ -119,17 +119,17 @@ enum
     ALIA_SUBSTRATE_LIFETIME_BLOCK = 1u << 2,
 
     // The lifecycle bits report events, and a type only sees the ones that
-    // it opts into. Several can be set at once (e.g., if a block's caches
-    // were cleared and then it was deactivated and reactivated).
+    // it opts into. Several can be set at once (e.g., a reactivation also
+    // reports a cache clear, since the deactivation cleared the caches).
 
     // creation of the field's block (on a use) - This includes blocks that
     // are being discovered.
     ALIA_SUBSTRATE_CREATED = 1u << 3,
     // reactivation of the field's block (on a use)
     ALIA_SUBSTRATE_REACTIVATED = 1u << 4,
-    // clearing of the caches of the field's block - A cleanup with this bit
-    // is clearing them, and a use with it is the field's first use since
-    // they were cleared.
+    // clearing of the caches of the field's block, on its own or as part of
+    // a deactivation - A cleanup with this bit is clearing them, and a use
+    // with it is the field's first use since they were cleared.
     ALIA_SUBSTRATE_CACHE_CLEARED = 1u << 5,
     // discovery of the field's block (on a use) - The pass discards the
     // block. This is any block that's being discovered (whose fields are
@@ -241,7 +241,7 @@ typedef struct alia_substrate_site
 //
 // - A cache clear is `ALIA_SUBSTRATE_LIFETIME_CACHE` and
 //   `ALIA_SUBSTRATE_CACHE_CLEARED`.
-// - A deactivation is `ALIA_SUBSTRATE_LIFETIME_CACHE`,
+// - A deactivation is those two along with
 //   `ALIA_SUBSTRATE_LIFETIME_ACTIVATION` and `ALIA_SUBSTRATE_DEACTIVATED`.
 // - A destruction is every lifetime bit.
 //

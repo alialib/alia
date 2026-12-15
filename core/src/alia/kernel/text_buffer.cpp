@@ -287,8 +287,8 @@ alia_use_growable_text_buffer(alia_kernel_context* ctx)
     ALIA_ASSERT(ctx);
     // The buffer is a cache with the block lifetime, since its revision never
     // goes back (as a consumer may have seen it). Its cleanup drops its text
-    // (which is on the heap) when its block's caches are cleared or the block
-    // is deactivated.
+    // (which is on the heap) when its block's caches are cleared (which
+    // deactivating the block also does).
     static constexpr alia_substrate_field_type alia_text_buffer_field = {
         .alignment = alignof(alia_text_buffer),
         .size = sizeof(alia_text_buffer),
@@ -297,7 +297,7 @@ alia_use_growable_text_buffer(alia_kernel_context* ctx)
         .name = "text_buffer",
         .describe = describe_text_buffer,
         .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_CACHE_CLEARED
-               | ALIA_SUBSTRATE_DEACTIVATED | ALIA_SUBSTRATE_ROLE_CACHE,
+               | ALIA_SUBSTRATE_ROLE_CACHE,
         .doc = text_buffer_doc};
     alia_substrate_field_use const use = alia_substrate_use_inline(
         ctx, &alia_text_buffer_field, ALIA_SITE(nullptr));

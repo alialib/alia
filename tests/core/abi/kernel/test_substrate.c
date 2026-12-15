@@ -676,8 +676,8 @@ test_substrate_deactivate_mount_point(void)
     TEST_CHECK(state.count == 0);
     TEST_CHECK(((test_object*) child_obj_ptr)->cached_value == 0);
 
-    // Second traversal: the block is reused, so its fields get subsequent
-    // uses.
+    // Second traversal: the block is reused, so its fields aren't new, but
+    // their uses report that deactivating it cleared its caches.
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
 
@@ -694,7 +694,7 @@ test_substrate_deactivate_mount_point(void)
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(c2.ptr != NULL);
     TEST_CHECK(c2.ptr == child_obj_ptr);
-    TEST_CHECK(c2.flags == SUBSEQUENT_USE);
+    TEST_CHECK(c2.flags == ALIA_SUBSTRATE_CACHE_CLEARED);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -2259,7 +2259,7 @@ test_key_scope_cache_clear_on_deactivate(void)
     alia_substrate_field_use reuse1 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(reuse1.ptr != NULL);
-    TEST_CHECK(reuse1.flags == SUBSEQUENT_USE);
+    TEST_CHECK(reuse1.flags == ALIA_SUBSTRATE_CACHE_CLEARED);
     TEST_CHECK(reuse1.ptr == keyed_ptrs[0]);
     alia_substrate_end_keyed_block(alia_ctx_kernel(&t.ctx));
 
@@ -2272,7 +2272,7 @@ test_key_scope_cache_clear_on_deactivate(void)
     alia_substrate_field_use reuse2 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(reuse2.ptr != NULL);
-    TEST_CHECK(reuse2.flags == SUBSEQUENT_USE);
+    TEST_CHECK(reuse2.flags == ALIA_SUBSTRATE_CACHE_CLEARED);
     TEST_CHECK(reuse2.ptr == keyed_ptrs[1]);
     alia_substrate_end_keyed_block(alia_ctx_kernel(&t.ctx));
 
@@ -2479,10 +2479,13 @@ test_substrate_clear_caches(void)
     TEST_CHECK(state.last_bits == ALIA_SUBSTRATE_CACHE_CLEARED);
     TEST_CHECK(alia_substrate_deactivation_log_end(system) == cursor);
 
-    // The blocks are still active, so deactivating the child still works.
+    // The blocks are still active, so deactivating the child still works. It
+    // clears the caches too.
     alia_substrate_deactivate_mount_point(system, child);
     TEST_CHECK(state.clear_cache_count == 2);
-    TEST_CHECK(state.last_bits == ALIA_SUBSTRATE_DEACTIVATED);
+    TEST_CHECK(
+        state.last_bits
+        == (ALIA_SUBSTRATE_CACHE_CLEARED | ALIA_SUBSTRATE_DEACTIVATED));
     check_logged_blocks(system, cursor, child_ids, nested_id, 2);
 
     // Inactive blocks are skipped.
@@ -4791,7 +4794,8 @@ test_substrate_lifetimes_and_lifecycle_bits(void)
     alia_substrate_deactivate_mount_point(system, child);
     {
         logged_cleanup_entry const expected[]
-            = {{STATE_TAG, ALIA_SUBSTRATE_DEACTIVATED},
+            = {{STATE_TAG,
+                ALIA_SUBSTRATE_CACHE_CLEARED | ALIA_SUBSTRATE_DEACTIVATED},
                {TRANSIENT_TAG, ALIA_SUBSTRATE_LIFETIME_ACTIVATION}};
         check_cleanup_log(expected, 2);
     }
@@ -4815,6 +4819,26 @@ test_substrate_lifetimes_and_lifecycle_bits(void)
     run_lifecycle_pass(&t, &root_slot, &child_slot, &child, uses);
     for (int i = 0; i != 3; ++i)
         TEST_CHECK(uses[i].flags == 0);
+
+    // A deactivation clears the caches itself, so it reports that too, both
+    // when it happens and on reactivation.
+    alia_substrate_deactivate_mount_point(system, child);
+    {
+        logged_cleanup_entry const expected[]
+            = {{STATE_TAG,
+                ALIA_SUBSTRATE_CACHE_CLEARED | ALIA_SUBSTRATE_DEACTIVATED},
+               {TRANSIENT_TAG, ALIA_SUBSTRATE_LIFETIME_ACTIVATION},
+               {CACHE_TAG,
+                ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_CACHE_CLEARED}};
+        check_cleanup_log(expected, 3);
+    }
+    run_lifecycle_pass(&t, &root_slot, &child_slot, &child, uses);
+    TEST_CHECK(
+        uses[0].flags
+        == (ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_REACTIVATED
+            | ALIA_SUBSTRATE_CACHE_CLEARED));
+    TEST_CHECK(uses[1].flags == ALIA_SUBSTRATE_LIFETIME_ACTIVATION);
+    TEST_CHECK(uses[2].flags == ALIA_SUBSTRATE_CACHE_CLEARED);
 
     // Destroying an inactive block only resets what deactivation didn't.
     alia_substrate_deactivate_mount_point(system, child);

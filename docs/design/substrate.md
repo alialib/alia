@@ -607,10 +607,18 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
 - **The lifecycle bits tell the story:** `CREATED`, `REACTIVATED`,
   `CACHE_CLEARED` and `DISCOVERY` (the pass discards the block) on uses, each
   set only if it happened, and `DEACTIVATED` on cleanups. Several can be set
-  at once (e.g., if the block's caches were cleared and then it was
-  deactivated). `CACHE_CLEARED` is one bit on both sides, so a type that hears
+  at once. `CACHE_CLEARED` is one bit on both sides, so a type that hears
   about a cache clear when it happens also hears about it on its next use.
   (They were called event bits, which collided with input and timer events.)
+- **A deactivation is also a cache clear**, so it reports `CACHE_CLEARED`, and
+  so does a reactivation. The lifecycle bits then nest as the lifetimes do,
+  and a type that holds a cache only opts into `CACHE_CLEARED`. A type that
+  has to tell the two apart opts into the other bit too. (If a block's caches
+  are cleared and then it's deactivated, a field that isn't reset hears about
+  both, so it can be told to drop a cache that it already dropped.)
+  - *Rejected:* reporting `CACHE_CLEARED` only for cache clears on their own.
+    Every type that held a cache had to opt into both bits and treat them
+    alike.
 - **A role is a number, and it doesn't affect what resets a field.** It says
   what a field is for: `STATE` (authoritative data that can't be recomputed),
   `CACHE` (data that's kept to make something quicker), `STRUCTURE` (the
@@ -642,9 +650,9 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
     because no pass is abandoned partway, so a traversal that begins a block
     uses all of its fields.
 - **A cleanup gets bits too, mirroring a use.** A cache clear is
-  `LIFETIME_CACHE | CACHE_CLEARED`, a deactivation is
-  `LIFETIME_CACHE | LIFETIME_ACTIVATION | DEACTIVATED`, and a destruction is
-  every lifetime bit. A field's cleanup function gets those bits masked by
+  `LIFETIME_CACHE | CACHE_CLEARED`, a deactivation adds
+  `LIFETIME_ACTIVATION | DEACTIVATED` to those, and a destruction is every
+  lifetime bit. A field's cleanup function gets those bits masked by
   its type's flags (plus `DEACTIVATED` for state with the block lifetime), and
   it's only called if any are left. A lifetime bit means that the field is
   being reset (so it releases everything), and the other bits are notices of
@@ -671,8 +679,8 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
   lifetime than its source survives the source's resets. So the source isn't
   reset. Instead, it opts into the events on which it should drop its
   contents, and dropping them counts as a change. Text buffers and collapsed
-  context IDs are caches that do this on cache clears and deactivations, and
-  transient state (in C++) is state that does it on deactivations.
+  context IDs are caches that do this on cache clears (and so on deactivations
+  too), and transient state (in C++) is state that does it on deactivations.
   - A cache with the cache lifetime is the simpler form, for anything that
     doesn't hand out counts. One that does can take its value IDs from
     `alia_kernel_mint_revision`, which are unique across resets.

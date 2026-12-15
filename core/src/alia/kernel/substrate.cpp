@@ -412,12 +412,12 @@ block_release(alia_substrate_system* system, alia_substrate_block* block)
         block_allocation_align(type));
 }
 
-// the cleanup bits of a cache clear, a deactivation and a destruction (see
-// "CLEANUPS" in `alia/abi/kernel/substrate.h`)
+// the cleanup bits of a cache clear, a deactivation (which also clears caches)
+// and a destruction (see "CLEANUPS" in `alia/abi/kernel/substrate.h`)
 constexpr alia_substrate_field_flags_t cache_clear_bits
     = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_CACHE_CLEARED;
 constexpr alia_substrate_field_flags_t deactivation_bits
-    = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_LIFETIME_ACTIVATION
+    = cache_clear_bits | ALIA_SUBSTRATE_LIFETIME_ACTIVATION
     | ALIA_SUBSTRATE_DEACTIVATED;
 constexpr alia_substrate_field_flags_t destruction_bits
     = ALIA_SUBSTRATE_LIFETIME_BITS;
@@ -1674,7 +1674,11 @@ begin_block(
                                    | ALIA_SUBSTRATE_BLOCK_CACHE_CLEARED_BIT);
         if (recorded != 0) [[unlikely]]
         {
-            // Traversing the block reactivates it.
+            // The block's caches were cleared, on their own or by deactivating
+            // the block.
+            block.cursor.bits
+                = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_CACHE_CLEARED;
+            // Traversing an inactive block reactivates it.
             if (recorded & ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT)
             {
 #if ALIA_DEVELOPMENT
@@ -1687,14 +1691,8 @@ begin_block(
 #endif
                 retract_deactivation(
                     traversal.system->deactivation_log, mount->block);
-                block.cursor.bits |= ALIA_SUBSTRATE_LIFETIME_CACHE
-                                   | ALIA_SUBSTRATE_LIFETIME_ACTIVATION
+                block.cursor.bits |= ALIA_SUBSTRATE_LIFETIME_ACTIVATION
                                    | ALIA_SUBSTRATE_REACTIVATED;
-            }
-            if (recorded & ALIA_SUBSTRATE_BLOCK_CACHE_CLEARED_BIT)
-            {
-                block.cursor.bits |= ALIA_SUBSTRATE_LIFETIME_CACHE
-                                   | ALIA_SUBSTRATE_CACHE_CLEARED;
             }
             // A traversal that begins a block uses all of its fields (since
             // no pass is abandoned partway), so they all see these bits.
