@@ -132,9 +132,9 @@ downstream component makes of upstream state aren't assumptions, since that
 state is already final when it runs.
 
 **stage result** (provisional, proposed) - persistent data that a later point
-in the frame pipeline writes and earlier code reads (e.g., a scroll state
-that's declared ahead of its scroll region) - Reading one is a backward
-dependency. See "What a pass may write" in
+in the frame pipeline writes and earlier code reads (e.g., a scroll region's
+layout, when a scrollbar ahead of the region reads it) - Reading one is a
+backward dependency. See "What a pass may write" in
 [passes_and_effects.md](passes_and_effects.md).
 
 **frame** - the period between successive presentations of the UI - A frame

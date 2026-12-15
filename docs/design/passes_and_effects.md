@@ -290,8 +290,8 @@ Direction agreed. The names are placeholders.
 
 "No state mutation during a pass" is too broad as stated. The built-ins write
 persistent data during passes: a checkbox fires its click flare during an input
-pass, and a scroll region updates its scroll state (viewport, content size
-and gutters) on every pass other than refresh. There are three classes of
+pass, and a scroll region updates its layout (viewport, content size and
+gutters) on every pass other than refresh. There are three classes of
 persistent data, with different rules:
 
 - **observable state** - state that other components, or earlier code in the

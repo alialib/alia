@@ -32,7 +32,7 @@
 // the stock scrollbar painter. The standard scroll view at the bottom is just
 // those three put together.
 //
-// The layers only communicate through `alia_scroll_state`, which keeps the
+// The layers only communicate through the region's handle, which keeps the
 // boundaries honest: a scrollbar doesn't know which region it belongs to (or
 // whether it's along the region's edge), and a region doesn't know whether
 // the app draws scrollbars for it at all. The only things that a region knows
@@ -65,29 +65,31 @@ clamp_float(float x, float lo, float hi)
 }
 
 static inline bool
-can_scroll(alia_scroll_state const& state, unsigned axis)
+can_scroll(alia_scroll_region_handle region, unsigned axis)
 {
-    return (state.scrollable & (1u << axis)) != 0;
+    return (region.info->scrollable & (1u << axis)) != 0;
 }
 
-// Clamp `offset` to the range that `state` can scroll along `axis`.
+// Clamp `offset` to the range that `region` can scroll along `axis`. (This
+// never returns `-0.0`, so an offset at the start is all zero bytes. That's
+// what makes it unmodified state.)
 static float
-clamp_offset(alia_scroll_state const& state, unsigned axis, float offset)
+clamp_offset(alia_scroll_region_handle region, unsigned axis, float offset)
 {
-    if (!can_scroll(state, axis))
+    if (!can_scroll(region, axis))
         return 0.f;
-    return clamp_float(offset, 0.f, alia_scroll_max_offset(&state, axis));
+    return clamp_float(offset, 0.f, alia_scroll_max_offset(region, axis));
 }
 
 // SCROLL REGIONS
 
-// persistent data for a scroll region
+// persistent data for a scroll region (other than its offset, which is a field
+// of its own)
 struct scroll_region_data
 {
-    // the region's own state (if the app doesn't supply one)
-    alia_scroll_state own_state = {};
-    // the state that the region is currently using
-    alia_scroll_state* state = nullptr;
+    // the public part - The region's handle points to this, so it has to come
+    // first.
+    alia_scroll_region_info info = {};
     alia_scroll_view_flags_t flags = ALIA_SCROLL_VIEW_X | ALIA_SCROLL_VIEW_Y;
     // thickness of the gutter for each axis's scrollbar
     float gutter[2] = {0.f, 0.f};
@@ -269,7 +271,7 @@ alia_layout_node_vtable scroll_region_vtable
 struct scroll_region_scope
 {
     scroll_region_layout_node* node = nullptr;
-    alia_scroll_state* state = nullptr;
+    alia_scroll_region_handle region = {};
     // distance to scroll for each press of an arrow key
     float line_size = 0.f;
     // geometry offset and clip from outside the region - The region replaces
@@ -282,16 +284,17 @@ struct scroll_region_scope
 static void
 scroll_region_handle_key(
     alia_ui_context* ctx,
-    alia_scroll_state* state,
+    alia_scroll_region_handle region,
     float line_size,
     alia_key_info const& key)
 {
     if (key.mods != 0)
         return;
     auto scroll_by = [&](unsigned axis, float delta) {
-        alia_scroll_to(ctx, state, axis, axis_of(state->offset, axis) + delta);
+        alia_scroll_to(
+            ctx, region, axis, axis_of(*region.offset, axis) + delta);
     };
-    float const page = state->viewport.size.y;
+    float const page = region.info->viewport.size.y;
     if (alia_key_info_matches_hid_or_logical(
             key, ALIA_HID_UP_ARROW, ALIA_KEY_UP_ARROW))
         scroll_by(1, -line_size);
@@ -318,35 +321,36 @@ scroll_region_handle_key(
     else if (
         alia_key_info_matches_hid_or_logical(
             key, ALIA_HID_HOME, ALIA_KEY_HOME))
-        alia_scroll_to(ctx, state, 1, 0.f);
+        alia_scroll_to(ctx, region, 1, 0.f);
     else if (
         alia_key_info_matches_hid_or_logical(key, ALIA_HID_END, ALIA_KEY_END))
-        alia_scroll_to(ctx, state, 1, alia_scroll_max_offset(state, 1));
+        alia_scroll_to(ctx, region, 1, alia_scroll_max_offset(region, 1));
 }
 
-// Scroll so that `region` (in the same coordinates as `viewport`) is visible.
+// Scroll `region` so that `target` (in the same coordinates as `viewport`) is
+// visible.
 static void
 scroll_region_into_view(
     alia_ui_context* ctx,
-    alia_scroll_state* state,
+    alia_scroll_region_handle region,
     alia_box const& viewport,
-    alia_box const& region)
+    alia_box const& target)
 {
     for (unsigned axis = 0; axis != 2; ++axis)
     {
-        float const r_min = axis_of(region.min, axis);
-        float const r_max = r_min + axis_of(region.size, axis);
+        float const t_min = axis_of(target.min, axis);
+        float const t_max = t_min + axis_of(target.size, axis);
         float const v_min = axis_of(viewport.min, axis);
         float const v_max = v_min + axis_of(viewport.size, axis);
         float correction = 0.f;
-        if (r_min < v_min)
-            correction = r_min - v_min;
-        else if (r_max > v_max)
-            correction = r_max - v_max;
+        if (t_min < v_min)
+            correction = t_min - v_min;
+        else if (t_max > v_max)
+            correction = t_max - v_max;
         if (correction != 0.f)
         {
             alia_scroll_to(
-                ctx, state, axis, axis_of(state->offset, axis) + correction);
+                ctx, region, axis, axis_of(*region.offset, axis) + correction);
         }
     }
 }
@@ -413,7 +417,7 @@ slice_box(alia_box box, unsigned axis, float start, float length)
 static scrollbar_geometry
 compute_scrollbar_geometry(
     alia_ui_context* ctx,
-    alia_scroll_state const& state,
+    alia_scroll_region_info const& region,
     unsigned axis,
     alia_box const& box,
     alia_scrollbar_config const& config)
@@ -426,8 +430,8 @@ compute_scrollbar_geometry(
     float const track_length = length - 2 * g.button_length;
     g.track = slice_box(box, axis, g.button_length, track_length);
 
-    float const content = axis_of(state.content_size, axis);
-    float const view = axis_of(state.viewport.size, axis);
+    float const content = axis_of(region.content_size, axis);
+    float const view = axis_of(region.viewport.size, axis);
     float thumb_length = track_length;
     if (content > 0.f)
     {
@@ -439,29 +443,31 @@ compute_scrollbar_geometry(
     return g;
 }
 
-// Get the thumb position that corresponds to the scroll offset of `state`.
+// Get the thumb position that corresponds to the scroll offset of `region`.
 static float
 offset_to_position(
-    alia_scroll_state const& state, unsigned axis, scrollbar_geometry const& g)
+    alia_scroll_region_handle region,
+    unsigned axis,
+    scrollbar_geometry const& g)
 {
-    float const max_offset = alia_scroll_max_offset(&state, axis);
+    float const max_offset = alia_scroll_max_offset(region, axis);
     if (max_offset <= 0.f || g.travel <= 0.f)
         return 0.f;
     return clamp_float(
-        axis_of(state.offset, axis) * g.travel / max_offset, 0.f, g.travel);
+        axis_of(*region.offset, axis) * g.travel / max_offset, 0.f, g.travel);
 }
 
 // Get the scroll offset that corresponds to a thumb position.
 static float
 position_to_offset(
-    alia_scroll_state const& state,
+    alia_scroll_region_handle region,
     unsigned axis,
     scrollbar_geometry const& g,
     float position)
 {
     if (g.travel <= 0.f)
         return 0.f;
-    return position * alia_scroll_max_offset(&state, axis) / g.travel;
+    return position * alia_scroll_max_offset(region, axis) / g.travel;
 }
 
 } // namespace alia
@@ -471,72 +477,76 @@ using namespace alia::color;
 
 ALIA_EXTERN_C_BEGIN
 
-alia_scroll_state*
-alia_use_scroll_state(alia_ui_context* ctx)
+alia_scroll_region_handle
+alia_scroll_region_use(alia_ui_context* ctx)
 {
-    static constexpr alia_substrate_field_type alia_scroll_state_field
+    // The offset is a field of its own because it's the only part of the
+    // region that the user changes, so it's all that should survive
+    // deactivation (and count as modified state). It starts at zero, as new
+    // blocks do.
+    static constexpr alia_substrate_field_type scroll_offset_field
         = ALIA_FIELD_TYPE(
-            alia_scroll_state,
+            alia_vec2f,
             &alia_core_module,
-            "scroll_state",
-            ALIA_SUBSTRATE_LIFETIME_BLOCK);
-    alia_substrate_field_use const result = alia_substrate_use_inline(
-        alia_ctx_kernel(ctx), &alia_scroll_state_field, ALIA_SITE(nullptr));
-    auto* state = static_cast<alia_scroll_state*>(result.ptr);
-    if (alia_substrate_field_is_new(result))
-        *state = alia_scroll_state{};
-    return state;
-}
-
-void
-alia_scroll_to(
-    alia_ui_context* ctx,
-    alia_scroll_state* state,
-    unsigned axis,
-    float offset)
-{
-    ALIA_ASSERT(state && axis < 2);
-    axis_of(state->offset, axis) = clamp_offset(*state, axis, offset);
-    if (state->native)
-    {
-        alia_native_ops const* native_ops
-            = alia_ui_system_get_native_ops(alia_ctx_system(ctx));
-        if (native_ops->set_scroll_offset)
-        {
-            native_ops->set_scroll_offset(
-                native_ops->user, state->id, state->offset);
-        }
-    }
-}
-
-alia_scroll_state*
-alia_scroll_region_begin(
-    alia_ui_context* ctx,
-    alia_layout_flags_t layout_flags,
-    alia_scroll_region_config const* config,
-    alia_scroll_state* state)
-{
-    ALIA_ASSERT(config);
-    auto& scope = stack_push<scroll_region_scope>(alia_ctx_kernel(ctx));
+            "scroll_offset",
+            ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_STATE);
+    alia_substrate_field_use const offset = alia_substrate_use_inline(
+        alia_ctx_kernel(ctx), &scroll_offset_field, ALIA_SITE(nullptr));
 
     static constexpr alia_substrate_field_type scroll_region_data_field
         = ALIA_FIELD_TYPE(
             scroll_region_data,
             &alia_core_module,
             "scroll_region_data",
-            ALIA_SUBSTRATE_LIFETIME_BLOCK);
+            ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE);
     alia_substrate_field_use const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &scroll_region_data_field, ALIA_SITE(nullptr));
     auto* data = static_cast<scroll_region_data*>(result.ptr);
     if (alia_substrate_field_is_new(result))
         new (data) scroll_region_data;
-    if (!state)
-        state = &data->own_state;
-    data->state = state;
-    scope.state = state;
-    scope.line_size = alia_px(ctx, config->line_size);
 
-    alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
+    return alia_scroll_region_handle{
+        .id = alia_element_use_id(alia_ctx_kernel(ctx)),
+        .offset = static_cast<alia_vec2f*>(offset.ptr),
+        .info = &data->info};
+}
+
+void
+alia_scroll_to(
+    alia_ui_context* ctx,
+    alia_scroll_region_handle region,
+    unsigned axis,
+    float offset)
+{
+    ALIA_ASSERT(region.offset && region.info && axis < 2);
+    axis_of(*region.offset, axis) = clamp_offset(region, axis, offset);
+    if (region.info->native)
+    {
+        alia_native_ops const* native_ops
+            = alia_ui_system_get_native_ops(alia_ctx_system(ctx));
+        if (native_ops->set_scroll_offset)
+        {
+            native_ops->set_scroll_offset(
+                native_ops->user, region.id, *region.offset);
+        }
+    }
+}
+
+void
+alia_scroll_region_begin(
+    alia_ui_context* ctx,
+    alia_scroll_region_handle region,
+    alia_layout_flags_t layout_flags,
+    alia_scroll_region_config const* config)
+{
+    ALIA_ASSERT(region.offset && region.info && config);
+    alia_scroll_region_info* const info = region.info;
+    auto* data = reinterpret_cast<scroll_region_data*>(info);
+    alia_element_id const id = region.id;
+
+    auto& scope = stack_push<scroll_region_scope>(alia_ctx_kernel(ctx));
+    scope.region = region;
+    scope.line_size = alia_px(ctx, config->line_size);
 
     // On surfaces with native scrolling, the native layer owns the offset (and
     // handles scroll input).
@@ -564,9 +574,8 @@ alia_scroll_region_begin(
             data->gutter[axis] = 0.f;
     }
 
-    state->id = id;
-    state->native = native;
-    state->native_scrollbars = native_scrollbars;
+    info->native = native;
+    info->native_scrollbars = native_scrollbars;
 
     if (is_refresh_event(*ctx))
     {
@@ -581,16 +590,16 @@ alia_scroll_region_begin(
             .data = data};
         scope.node = node;
         alia_layout_container_activate(ctx, &node->base);
-        return state;
+        return;
     }
 
     auto const& placement = *arena_alloc<scroll_region_placement>(
         *alia_layout_placement_arena(ctx));
-    state->viewport = placement.viewport;
-    state->content_size = placement.content_size;
-    state->gutter[0] = data->gutter[0];
-    state->gutter[1] = data->gutter[1];
-    state->scrollable = static_cast<uint8_t>(
+    info->viewport = placement.viewport;
+    info->content_size = placement.content_size;
+    info->gutter[0] = data->gutter[0];
+    info->gutter[1] = data->gutter[1];
+    info->scrollable = static_cast<uint8_t>(
         (placement.scrollbar_on[0] ? 1u : 0u)
         | (placement.scrollbar_on[1] ? 2u : 0u));
 
@@ -603,8 +612,8 @@ alia_scroll_region_begin(
                 : alia_vec2f{0.f, 0.f};
         for (unsigned axis = 0; axis != 2; ++axis)
         {
-            axis_of(state->offset, axis)
-                = clamp_offset(*state, axis, axis_of(offset, axis));
+            axis_of(*region.offset, axis)
+                = clamp_offset(region, axis, axis_of(offset, axis));
         }
     }
     else
@@ -612,8 +621,8 @@ alia_scroll_region_begin(
         // The content might have changed size since the offset was set.
         for (unsigned axis = 0; axis != 2; ++axis)
         {
-            axis_of(state->offset, axis)
-                = clamp_offset(*state, axis, axis_of(state->offset, axis));
+            axis_of(*region.offset, axis)
+                = clamp_offset(region, axis, axis_of(*region.offset, axis));
         }
 
         if (get_event_category(*ctx) == ALIA_CATEGORY_OUTPUT)
@@ -621,7 +630,7 @@ alia_scroll_region_begin(
             alia_element_box_region(
                 ctx,
                 id,
-                &state->viewport,
+                &info->viewport,
                 ALIA_Z_PLANE_CONTENT,
                 ALIA_REGION_SCROLL_INPUT);
         }
@@ -633,13 +642,13 @@ alia_scroll_region_begin(
             {
                 for (unsigned axis = 0; axis != 2; ++axis)
                 {
-                    if (!can_scroll(*state, axis))
+                    if (!can_scroll(region, axis))
                         continue;
                     alia_scroll_to(
                         ctx,
-                        state,
+                        region,
                         axis,
-                        axis_of(state->offset, axis)
+                        axis_of(*region.offset, axis)
                             + alia_px(ctx, axis_of(delta, axis))
                                   * config->scroll_sensitivity);
                 }
@@ -648,7 +657,7 @@ alia_scroll_region_begin(
             alia_element_focus_on_click(ctx, id);
             alia_key_info key = {};
             if (alia_element_detect_key_press(ctx, id, &key))
-                scroll_region_handle_key(ctx, state, scope.line_size, key);
+                scroll_region_handle_key(ctx, region, scope.line_size, key);
         }
     }
 
@@ -661,7 +670,7 @@ alia_scroll_region_begin(
     alia_geometry_context& g = *alia_ctx_geometry(ctx);
     scope.saved_offset = g.offset;
     scope.saved_clip = g.clip;
-    set_clip_box(ctx, alia_box_translate(state->viewport, g.offset));
+    set_clip_box(ctx, alia_box_translate(info->viewport, g.offset));
     if (alia_display_list_builder* builder = builder_of(ctx))
     {
         uint8_t const scrollable_axes
@@ -671,15 +680,14 @@ alia_scroll_region_begin(
             *builder,
             g.offset,
             id,
-            state->viewport,
-            state->content_size,
-            state->offset,
+            info->viewport,
+            info->content_size,
+            *region.offset,
             scrollable_axes,
             native,
             native_scrollbars ? config->native_scrollbars : nullptr);
     }
-    g.offset += state->viewport.min - state->offset;
-    return state;
+    g.offset += info->viewport.min - *region.offset;
 }
 
 void
@@ -700,36 +708,38 @@ alia_scroll_region_end(alia_ui_context* ctx)
     g.offset = scope.saved_offset;
     g.clip = scope.saved_clip;
 
-    alia_scroll_state* state = scope.state;
+    alia_scroll_region_handle const region = scope.region;
     if (get_event_type(*ctx) == ALIA_EVENT_SCROLL_INTO_VIEW)
     {
         auto const& e = as_scroll_into_view_event(*ctx);
         if (e.acknowledged)
         {
             alia_box const viewport = alia_box_translate(
-                state->viewport, alia_ctx_geometry(ctx)->offset);
-            scroll_region_into_view(ctx, state, viewport, e.region);
+                region.info->viewport, alia_ctx_geometry(ctx)->offset);
+            scroll_region_into_view(ctx, region, viewport, e.region);
         }
     }
-    else if (!state->native && get_event_category(*ctx) == ALIA_CATEGORY_INPUT)
+    else if (
+        !region.info->native
+        && get_event_category(*ctx) == ALIA_CATEGORY_INPUT)
     {
         // Keys that nothing else handled scroll the innermost region.
         alia_key_info key = {};
         if (alia_input_detect_key_press(ctx, &key))
-            scroll_region_handle_key(ctx, state, scope.line_size, key);
+            scroll_region_handle_key(ctx, region, scope.line_size, key);
     }
 }
 
 bool
 alia_scrollbar_do(
     alia_ui_context* ctx,
-    alia_scroll_state* state,
+    alia_scroll_region_handle region,
     unsigned axis,
     alia_box box,
     alia_scrollbar_config const* config,
     alia_scrollbar* out)
 {
-    ALIA_ASSERT(state && config && out && axis < 2);
+    ALIA_ASSERT(region.offset && region.info && config && out && axis < 2);
 
     static constexpr alia_substrate_field_type scrollbar_data_field
         = ALIA_FIELD_TYPE(
@@ -752,17 +762,17 @@ alia_scrollbar_do(
 
     if (is_refresh_event(*ctx))
         return false;
-    if (!can_scroll(*state, axis) || state->native_scrollbars)
+    if (!can_scroll(region, axis) || region.info->native_scrollbars)
         return false;
 
     scrollbar_geometry const g
-        = compute_scrollbar_geometry(ctx, *state, axis, box, *config);
+        = compute_scrollbar_geometry(ctx, *region.info, axis, box, *config);
 
     // Keep the thumb in sync with the offset (which other things can change),
     // except while it's being dragged, when it follows the pointer instead.
     alia_element_id const thumb_id = part_id(SCROLLBAR_THUMB);
     if (!alia_element_is_drag_in_progress(ctx, thumb_id, ALIA_BUTTON_LEFT))
-        data->position = offset_to_position(*state, axis, g);
+        data->position = offset_to_position(region, axis, g);
 
     float const track_start = axis_of(g.track.min, axis);
     float const track_length = axis_of(g.track.size, axis);
@@ -789,13 +799,14 @@ alia_scrollbar_do(
             = part == SCROLLBAR_BUTTON_START || part == SCROLLBAR_BUTTON_END;
         bool const toward_start
             = part == SCROLLBAR_BUTTON_START || part == SCROLLBAR_PAGE_START;
-        float const distance = button ? alia_px(ctx, config->line_size)
-                                      : axis_of(state->viewport.size, axis);
+        float const distance
+            = button ? alia_px(ctx, config->line_size)
+                     : axis_of(region.info->viewport.size, axis);
         alia_scroll_to(
             ctx,
-            state,
+            region,
             axis,
-            axis_of(state->offset, axis)
+            axis_of(*region.offset, axis)
                 + (toward_start ? -distance : distance));
     };
     if (alia_timer_handle_event(alia_ctx_kernel(ctx), repeat_timer))
@@ -853,9 +864,9 @@ alia_scrollbar_do(
                 pointer + data->drag_start_delta - track_start, 0.f, g.travel);
             alia_scroll_to(
                 ctx,
-                state,
+                region,
                 axis,
-                position_to_offset(*state, axis, g, data->position));
+                position_to_offset(region, axis, g, data->position));
         }
     }
 
@@ -899,7 +910,7 @@ alia_scrollbar_do(
     bool const engaged = status != 0;
     if (config->auto_hide)
     {
-        float const offset = axis_of(state->offset, axis);
+        float const offset = axis_of(*region.offset, axis);
         if (offset != data->last_offset)
         {
             data->last_offset = offset;
@@ -1143,7 +1154,7 @@ namespace {
 
 struct scroll_view_scope
 {
-    alia_scroll_state* state = nullptr;
+    alia_scroll_region_handle region = {};
     alia_scrollbar_resolved_style const* style = nullptr;
 };
 
@@ -1182,10 +1193,10 @@ alia_scroll_view_begin(
         .native_scrollbars
         = use_native_scrollbars ? &native_scrollbars : nullptr,
     };
-    alia_scroll_state* state
-        = alia_scroll_region_begin(ctx, layout_flags, &config, nullptr);
+    alia_scroll_region_handle const region = alia_scroll_region_use(ctx);
+    alia_scroll_region_begin(ctx, region, layout_flags, &config);
     auto& scope = stack_push<scroll_view_scope>(alia_ctx_kernel(ctx));
-    scope.state = state;
+    scope.region = region;
     scope.style = style;
 }
 
@@ -1193,7 +1204,7 @@ void
 alia_scroll_view_end(alia_ui_context* ctx)
 {
     auto const scope = stack_pop<scroll_view_scope>(alia_ctx_kernel(ctx));
-    alia_scroll_state* state = scope.state;
+    alia_scroll_region_handle const region = scope.region;
     alia_scrollbar_resolved_style const* style = scope.style;
     alia_scroll_region_end(ctx);
 
@@ -1210,10 +1221,10 @@ alia_scroll_view_end(alia_ui_context* ctx)
     for (unsigned axis = 0; axis != 2; ++axis)
     {
         alia_box const box
-            = style->overlay ? alia_scroll_overlay_box(state, axis, thickness)
-                             : alia_scroll_gutter_box(state, axis);
+            = style->overlay ? alia_scroll_overlay_box(region, axis, thickness)
+                             : alia_scroll_gutter_box(region, axis);
         alia_scrollbar scrollbar;
-        if (alia_scrollbar_do(ctx, state, axis, box, &config, &scrollbar))
+        if (alia_scrollbar_do(ctx, region, axis, box, &config, &scrollbar))
             alia_scrollbar_paint(ctx, &scrollbar, style);
     }
 }

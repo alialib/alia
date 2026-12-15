@@ -1192,7 +1192,15 @@ the widgets sandbox and the pass log overlay.
 - **State without a cleanup function answers by its bytes.** It's modified if
   any of them is nonzero. That works for state whose initial value is all
   zeros (e.g., a flag, a counter or an enum), and setting such a state back to
-  zero makes it unmodified again.
+  zero makes it unmodified again. State that's stored with anything else (e.g.,
+  sizes from layout) needs a cleanup function to answer for it, so it's
+  usually simpler to give the state a field of its own.
+- **A scroll region's position is modified state** unless it's at the start,
+  so `RETAIN_MODIFIED` keeps content that the user has scrolled, and it comes
+  back where they left it. The cost is that a long list whose items have
+  scroll regions of their own retains every item that was left scrolled. The
+  offset is a field of its own, since layout fills in the rest of a region's
+  data.
 - **New blocks are zeroed**, which the rule for bytes needs. It also means
   that state whose initial value is all zeros needs no initialization. It
   costs a `memset` for each block that's created (and for each block that's

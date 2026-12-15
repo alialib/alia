@@ -2,6 +2,7 @@
 #define ALIA_ABI_UI_LIBRARY_H
 
 #include <alia/abi/kernel/animation.h>
+#include <alia/abi/kernel/routing.h>
 #include <alia/abi/kernel/signals.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
@@ -975,11 +976,11 @@ alia_swatch(
 //   (`alia_scrollbar_paint`) draws it according to the scrollbar style. Apps
 //   that want a look that the style can't express can paint it themselves.
 //
-// The parts communicate through a scroll state (`alia_scroll_state`). A region
-// normally keeps its own, but an app can declare one at a place of its
-// choosing (`alia_use_scroll_state`) and pass it to the region. Then anything
-// that has the state can scroll the region, even if it comes before the
-// region in the component tree.
+// A region separates using its fields of the substrate
+// (`alia_scroll_region_use`) from doing the rest (see "Widgets and the
+// substrate" in `docs/design/c_abi.md`). The parts communicate through the
+// region's handle. Anything that has the handle can scroll the region, even if
+// it comes before the region in the component tree.
 //
 // On surfaces that scroll natively (e.g., the DOM), the native layer owns the
 // scroll offset and handles scroll input. Scrollbars can either be left to the
@@ -1027,15 +1028,12 @@ enum
 #undef ALIA_DEFINE_SCROLL_VIEW_FLAG
 };
 
-// state of a scroll region - Sizes and positions are in physical pixels.
-// Everything except the offset is updated by the region on each pass (other
-// than refresh passes), so it describes the region as of its last placement.
-// Use `alia_scroll_to` to change the offset.
-typedef struct alia_scroll_state
+// the layout of a scroll region, as of its last placement - Sizes and
+// positions are in physical pixels. The region updates this on each pass
+// (other than refresh passes). It's all zeros until the region has been
+// placed.
+typedef struct alia_scroll_region_info
 {
-    // scroll offset - This is the position of the viewport within the
-    // content.
-    alia_vec2f offset;
     // size of the content - This is at least as large as the viewport.
     alia_vec2f content_size;
     // the viewport, in the coordinates that the region was placed in
@@ -1051,58 +1049,70 @@ typedef struct alia_scroll_state
     bool native;
     // whether the native layer shows its own scrollbars for the region
     bool native_scrollbars;
+} alia_scroll_region_info;
+
+// handle to the substrate fields of a scroll region - This is only valid for
+// the pass that it was obtained in.
+typedef struct alia_scroll_region_handle
+{
     // element ID of the region
     alia_element_id id;
-} alia_scroll_state;
+    // scroll offset - This is the position of the viewport within the content
+    // (in physical pixels). Use `alia_scroll_to` to change it.
+    alia_vec2f* offset;
+    // layout of the region
+    alia_scroll_region_info* info;
+} alia_scroll_region_handle;
 
-// Get the maximum scroll offset of `state` along `axis`.
+// Get the maximum scroll offset of `region` along `axis`.
 static inline float
-alia_scroll_max_offset(alia_scroll_state const* state, unsigned axis)
+alia_scroll_max_offset(alia_scroll_region_handle region, unsigned axis)
 {
+    alia_scroll_region_info const* info = region.info;
     float const content
-        = axis == 0 ? state->content_size.x : state->content_size.y;
+        = axis == 0 ? info->content_size.x : info->content_size.y;
     float const view
-        = axis == 0 ? state->viewport.size.x : state->viewport.size.y;
+        = axis == 0 ? info->viewport.size.x : info->viewport.size.y;
     return content > view ? content - view : 0.f;
 }
 
-// Get the box of the gutter that the region of `state` sets aside for the
-// scrollbar of `axis`, in the coordinates that the region was placed in. This
-// is where the region's own scrollbars go (when they're showing).
+// Get the box of the gutter that `region` sets aside for the scrollbar of
+// `axis`, in the coordinates that the region was placed in. This is where the
+// region's own scrollbars go (when they're showing).
 static inline alia_box
-alia_scroll_gutter_box(alia_scroll_state const* state, unsigned axis)
+alia_scroll_gutter_box(alia_scroll_region_handle region, unsigned axis)
 {
-    alia_box const v = state->viewport;
+    alia_box const v = region.info->viewport;
     alia_box box;
     if (axis == 0)
     {
         box.min.x = v.min.x;
         box.min.y = v.min.y + v.size.y;
         box.size.x = v.size.x;
-        box.size.y = state->gutter[0];
+        box.size.y = region.info->gutter[0];
     }
     else
     {
         box.min.x = v.min.x + v.size.x;
         box.min.y = v.min.y;
-        box.size.x = state->gutter[1];
+        box.size.x = region.info->gutter[1];
         box.size.y = v.size.y;
     }
     return box;
 }
 
-// Use scroll state from the substrate (for passing to
+// Use the fields of a scroll region. This doesn't emit the region itself (see
 // `alia_scroll_region_begin`).
-alia_scroll_state*
-alia_use_scroll_state(alia_ui_context* ctx);
+alia_scroll_region_handle
+alia_scroll_region_use(alia_ui_context* ctx);
 
-// Scroll the region of `state` along `axis` so that its offset is `offset`
+// Scroll `region` along `axis` so that its offset is `offset`
 // (clamped to the content). If the region scrolls natively, this asks the
 // native layer to scroll it.
 void
 alia_scroll_to(
     alia_ui_context* ctx,
-    alia_scroll_state* state,
+    alia_scroll_region_handle region,
     unsigned axis,
     float offset);
 
@@ -1131,33 +1141,33 @@ typedef struct alia_scroll_region_config
     alia_scrollbar_colors const* native_scrollbars;
 } alia_scroll_region_config;
 
-// Begin a scroll region. `state` is the region's scroll state, or NULL for
-// the region to keep its own. Either way, return the state.
-alia_scroll_state*
+// Begin a scroll region. `region` comes from `alia_scroll_region_use`.
+void
 alia_scroll_region_begin(
     alia_ui_context* ctx,
+    alia_scroll_region_handle region,
     alia_layout_flags_t layout_flags,
-    alia_scroll_region_config const* config,
-    alia_scroll_state* state);
+    alia_scroll_region_config const* config);
 
 // End a scroll region.
 void
 alia_scroll_region_end(alia_ui_context* ctx);
 
 // Get the box for an overlay scrollbar of `thickness` (in physical pixels)
-// along `axis` of the region of `state`. This is the strip along the inside of
-// the viewport edge where the region's gutter would be (along the bottom for X
-// and along the right for Y). If the other axis can also scroll, the strip
-// stops short of the corner, where the other scrollbar would cross it.
+// along `axis` of `region`. This is the strip along the inside of the viewport
+// edge where the region's gutter would be (along the bottom for X and along
+// the right for Y). If the other axis can also scroll, the strip stops short
+// of the corner, where the other scrollbar would cross it.
 static inline alia_box
 alia_scroll_overlay_box(
-    alia_scroll_state const* state, unsigned axis, float thickness)
+    alia_scroll_region_handle region, unsigned axis, float thickness)
 {
-    alia_box const v = state->viewport;
-    float const corner = (state->scrollable & (1u << (1 - axis))) != 0
-                           && !state->native_scrollbars
-                             ? thickness
-                             : 0.f;
+    alia_box const v = region.info->viewport;
+    float const corner
+        = (region.info->scrollable & (1u << (1 - axis))) != 0
+               && !region.info->native_scrollbars
+            ? thickness
+            : 0.f;
     alia_box box;
     if (axis == 0)
     {
@@ -1236,9 +1246,9 @@ typedef struct alia_scrollbar
     float expansion;
 } alia_scrollbar;
 
-// Do a scrollbar that scrolls the region of `state` along `axis`, occupying
-// `box` (e.g., `alia_scroll_gutter_box(state, axis)` or
-// `alia_scroll_overlay_box(state, axis, thickness)`). Call this on every pass.
+// Do a scrollbar that scrolls `region` along `axis`, occupying `box` (e.g.,
+// `alia_scroll_gutter_box(region, axis)` or
+// `alia_scroll_overlay_box(region, axis, thickness)`). Call this on every pass.
 // Return true if the scrollbar should be painted now (i.e., it's showing and
 // this is a draw pass), in which case `out` describes it. A scrollbar is
 // showing when its axis can scroll and the native layer isn't showing its own
@@ -1246,7 +1256,7 @@ typedef struct alia_scrollbar
 bool
 alia_scrollbar_do(
     alia_ui_context* ctx,
-    alia_scroll_state* state,
+    alia_scroll_region_handle region,
     unsigned axis,
     alia_box box,
     alia_scrollbar_config const* config,

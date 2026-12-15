@@ -6,6 +6,7 @@
 #include <alia/abi/ui/library.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/input_processing.h>
+#include <alia/abi/ui/system/work.h>
 #include <alia/impl/events.hpp>
 #include <alia/ui/system/object.h>
 
@@ -119,6 +120,154 @@ TEST_CASE("scroll view: scroll input moves the content")
     CHECK(rig.offset().y == doctest::Approx(820.f));
 }
 
+TEST_CASE("scroll view: a scrolled view is modified state")
+{
+    // The view is in a conditional that only retains modified content.
+    bool shown = true;
+    alia_substrate_block_type_slot slot = {};
+    scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
+        alia_kernel_context* kernel = alia_ctx_kernel(ctx);
+        alia_substrate_conditional conditional;
+        alia_substrate_begin_conditional(
+            kernel,
+            &conditional,
+            ALIA_SUBSTRATE_RETAIN_MODIFIED,
+            ALIA_SITE(nullptr));
+        if (shown)
+        {
+            alia_substrate_take_branch(
+                kernel, &conditional, 0, &slot, ALIA_SITE(nullptr));
+            tall_view(ctx);
+        }
+        alia_substrate_end_conditional(kernel, &conditional);
+    });
+    rig.frame();
+
+    // Hide the view and show it again.
+    auto toggle = [&] {
+        for (bool value : {false, true})
+        {
+            shown = value;
+            alia_ui_mark_dirty(rig.ui);
+            rig.frame();
+        }
+        rig.frame();
+    };
+    // Get the ID of the view, which only stays the same if the view is
+    // retained.
+    auto view_id = [&] {
+        alia_display_list const* list
+            = alia_ui_latest_display_list(rig.ui, ALIA_OUTPUT_ELEMENTS);
+        REQUIRE(list != nullptr);
+        REQUIRE(list->scroll_count == 1);
+        return list->scrolls[0].id.instance;
+    };
+
+    // A view that was never scrolled isn't retained.
+    alia_instance_id const original = view_id();
+    toggle();
+    alia_instance_id const recreated = view_id();
+    CHECK_FALSE(alia_instance_id_equal(original, recreated));
+
+    // A scrolled view is retained, and it comes back where it was.
+    alia_ui_enqueue_mouse_motion(rig.ui, {100.f, 100.f});
+    alia_ui_enqueue_scroll(rig.ui, {100.f, 100.f}, {0.f, 50.f});
+    rig.frame();
+    CHECK(rig.offset().y == doctest::Approx(50.f));
+    toggle();
+    CHECK(alia_instance_id_equal(view_id(), recreated));
+    CHECK(rig.offset().y == doctest::Approx(50.f));
+
+    // Scrolling back to the start makes it unmodified again.
+    alia_ui_enqueue_scroll(rig.ui, {100.f, 100.f}, {0.f, -50.f});
+    rig.frame();
+    toggle();
+    CHECK_FALSE(alia_instance_id_equal(view_id(), recreated));
+}
+
+TEST_CASE("scroll view: it can come and go around its content")
+{
+    // The container's fields are in a conditional block that ends before the
+    // content, so the content stays in the surrounding block (and keeps its
+    // state) whether or not there's a container around it.
+    static constexpr alia_substrate_field_type content_state_type
+        = ALIA_FIELD_TYPE(
+            int,
+            nullptr,
+            "content_state",
+            ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_STATE);
+
+    bool scrollable = true;
+    int* content_state = nullptr;
+    alia_substrate_block_type_slot slot = {};
+    scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
+        alia_kernel_context* kernel = alia_ctx_kernel(ctx);
+        alia_scroll_region_handle region = {};
+        alia_substrate_conditional conditional;
+        alia_substrate_begin_conditional(
+            kernel,
+            &conditional,
+            ALIA_SUBSTRATE_RETAIN_ALL,
+            ALIA_SITE(nullptr));
+        if (scrollable)
+        {
+            alia_substrate_take_branch(
+                kernel, &conditional, 0, &slot, ALIA_SITE(nullptr));
+            region = alia_scroll_region_use(ctx);
+        }
+        alia_substrate_end_conditional(kernel, &conditional);
+
+        if (scrollable)
+        {
+            alia_scroll_region_config const config
+                = {.flags = ALIA_SCROLL_VIEW_Y,
+                   .gutter = 0.f,
+                   .minimum_length = 20.f,
+                   .line_size = 40.f,
+                   .scroll_sensitivity = 1.f,
+                   .native_scrollbars = nullptr};
+            alia_scroll_region_begin(ctx, region, ALIA_GROW, &config);
+        }
+        content_state = static_cast<int*>(
+            alia_substrate_use(kernel, &content_state_type, ALIA_SITE(nullptr))
+                .ptr);
+        fixed_leaf(ctx, {100.f, 1000.f});
+        if (scrollable)
+            alia_scroll_region_end(ctx);
+    });
+    auto set_scrollable = [&](bool value) {
+        scrollable = value;
+        alia_ui_mark_dirty(rig.ui);
+        rig.frame();
+        rig.frame();
+    };
+    rig.frame();
+
+    *content_state = 12;
+    int* const original = content_state;
+    alia_ui_enqueue_mouse_motion(rig.ui, {100.f, 100.f});
+    alia_ui_enqueue_scroll(rig.ui, {100.f, 100.f}, {0.f, 50.f});
+    rig.frame();
+    CHECK(rig.offset().y == doctest::Approx(50.f));
+
+    set_scrollable(false);
+    alia_display_list const* list
+        = alia_ui_latest_display_list(rig.ui, ALIA_OUTPUT_ELEMENTS);
+    REQUIRE(list != nullptr);
+    CHECK(list->scroll_count == 0);
+    CHECK(content_state == original);
+    CHECK(*content_state == 12);
+
+    // The container comes back with its offset, and it still works.
+    set_scrollable(true);
+    CHECK(content_state == original);
+    CHECK(*content_state == 12);
+    CHECK(rig.offset().y == doctest::Approx(50.f));
+    alia_ui_enqueue_scroll(rig.ui, {100.f, 100.f}, {0.f, 10.f});
+    rig.frame();
+    CHECK(rig.offset().y == doctest::Approx(60.f));
+}
+
 TEST_CASE("scroll view: clicking the track pages")
 {
     scroll_test_rig rig({300, 200}, tall_view);
@@ -148,23 +297,23 @@ TEST_CASE("scroll view: dragging the thumb scrolls proportionally")
 
 TEST_CASE("scroll view: a scrollbar can come before its region")
 {
-    // The app owns the scroll state, so a scrollbar along the left edge can
-    // come before the region that it scrolls.
+    // Anything that has the region's handle can scroll it, so a scrollbar
+    // along the left edge can come before the region that it scrolls.
     alia_scrollbar_config const config = {
         .button_length = 0.f, .minimum_thumb_length = 20.f, .line_size = 40.f};
     scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
-        alia_scroll_state* state = alia_use_scroll_state(ctx);
+        alia_scroll_region_handle const region = alia_scroll_region_use(ctx);
         alia_scrollbar scrollbar;
         alia_scrollbar_do(
-            ctx, state, 1, {{0.f, 0.f}, {15.f, 200.f}}, &config, &scrollbar);
-        alia_scroll_region_config const region
+            ctx, region, 1, {{0.f, 0.f}, {15.f, 200.f}}, &config, &scrollbar);
+        alia_scroll_region_config const region_config
             = {.flags = ALIA_SCROLL_VIEW_Y,
                .gutter = 0.f,
                .minimum_length = 20.f,
                .line_size = 40.f,
                .scroll_sensitivity = 1.f,
                .native_scrollbars = nullptr};
-        alia_scroll_region_begin(ctx, ALIA_GROW, &region, state);
+        alia_scroll_region_begin(ctx, region, ALIA_GROW, &region_config);
         fixed_leaf(ctx, {100.f, 1000.f});
         alia_scroll_region_end(ctx);
     });
@@ -187,23 +336,23 @@ TEST_CASE("scroll view: arrow buttons scroll by lines")
            .minimum_thumb_length = 20.f,
            .line_size = 40.f};
     scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
-        alia_scroll_region_config const region
+        alia_scroll_region_config const region_config
             = {.flags = ALIA_SCROLL_VIEW_Y,
                .gutter = 15.f,
                .minimum_length = 20.f,
                .line_size = 40.f,
                .scroll_sensitivity = 1.f,
                .native_scrollbars = nullptr};
-        alia_scroll_state* state
-            = alia_scroll_region_begin(ctx, ALIA_GROW, &region, nullptr);
+        alia_scroll_region_handle const region = alia_scroll_region_use(ctx);
+        alia_scroll_region_begin(ctx, region, ALIA_GROW, &region_config);
         fixed_leaf(ctx, {100.f, 1000.f});
         alia_scroll_region_end(ctx);
         alia_scrollbar scrollbar;
         alia_scrollbar_do(
             ctx,
-            state,
+            region,
             1,
-            alia_scroll_gutter_box(state, 1),
+            alia_scroll_gutter_box(region, 1),
             &config,
             &scrollbar);
     });
@@ -259,23 +408,23 @@ TEST_CASE("scroll view: scrollbars can hide while idle")
            .transition = {alia_linear_curve, 0}};
     alia_scrollbar latest = {};
     scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
-        alia_scroll_region_config const region
+        alia_scroll_region_config const region_config
             = {.flags = ALIA_SCROLL_VIEW_Y,
                .gutter = 0.f,
                .minimum_length = 20.f,
                .line_size = 40.f,
                .scroll_sensitivity = 1.f,
                .native_scrollbars = nullptr};
-        alia_scroll_state* state
-            = alia_scroll_region_begin(ctx, ALIA_GROW, &region, nullptr);
+        alia_scroll_region_handle const region = alia_scroll_region_use(ctx);
+        alia_scroll_region_begin(ctx, region, ALIA_GROW, &region_config);
         fixed_leaf(ctx, {100.f, 1000.f});
         alia_scroll_region_end(ctx);
         alia_scrollbar scrollbar;
         if (alia_scrollbar_do(
                 ctx,
-                state,
+                region,
                 1,
-                alia_scroll_overlay_box(state, 1, 12.f),
+                alia_scroll_overlay_box(region, 1, 12.f),
                 &config,
                 &scrollbar))
         {
