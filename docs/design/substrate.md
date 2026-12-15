@@ -7,7 +7,8 @@ key scopes on key spaces (swept after complete refreshes), modified state, the
 block store, retention policies, conditionals and switches, the C++ macros on
 them (`ALIA_IF` and `ALIA_SWITCH`) and the checking of branch decisions outside
 refresh exist. Precompiled block types, inline blocks, merging deactivation log
-entries, dynamic block types and the work tracked in the roadmap don't.
+entries, dynamic block types, the presentation role and the work tracked in the
+roadmap don't.
 
 The substrate holds the persistent data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -1607,6 +1608,58 @@ This would replace standalone blocks (see "Standalone blocks").
 - *Open:* a dynamic slot that's a field of a block that's being discovered.
   It's in scratch memory, so the type that it learns is thrown away, and the
   next refresh has to discover it again.
+
+### Presentation and used IDs
+
+This would replace the identity role, and it would change the role of most
+widget data (see "Lifetimes, lifecycle bits and roles").
+
+- **A field's role follows from what's lost if the field is lost.**
+
+  | Role           | If it's lost                                            |
+  | -------------- | ------------------------------------------------------- |
+  | `STATE`        | the user or the application loses something             |
+  | `PRESENTATION` | there's a glitch, but nothing that anyone wants back    |
+  | `CACHE`        | recomputing it takes time, but nothing looks different  |
+  | `STRUCTURE`    | (it can't be lost alone, since it holds the tree)       |
+
+  State would mean something even if nothing were on screen, and presentation
+  only exists because something is.
+- **Presentation is a widget's presence in the UI:** its interaction (e.g., a
+  key press in progress), its animations and its layout. Some cases that show
+  where the line is:
+  - A checkbox's data is presentation. It's labeled as state now, like a form
+    that starts over when it's hidden, although nobody would miss it.
+  - A collapsible's animation is presentation, but whether it's expanded is
+    state.
+  - A scroll region's layout is presentation, since the next frame would be
+    wrong without it. Its offset is state, since the user would lose their
+    place.
+  - Timers are presentation, although an application could use one for its
+    own logic. The substrate already treats them as disposable, since
+    deactivation resets them.
+- **Presentation never counts as modified state**, so it's never a reason to
+  retain a block.
+- **A bit in a field type's flags says that its fields' IDs are used.** Every
+  field has an ID, so being an identity doesn't say what a field is for. The
+  bit does that job for any role (e.g., a text block's handle is a cache, but
+  its ID is the text's presence on screen).
+  - In development builds, a use of a type without the bit returns an invalid
+    ID, so the bit can be trusted.
+  - The bit is for tools and for checking. It doesn't save anything, since a
+    block's IDs are allocated as one range.
+- **An ID on its own has no role, and an element's ID is presentation.**
+  `alia_substrate_use_id` doesn't know what its ID is for, so its field type
+  only has the bit. Elements (which include things that nobody interacts with,
+  like separators) get a field type of their own.
+- **Widgets take their IDs from their data.** A widget that has data uses one
+  field for both, rather than a second field for its ID.
+- **The substrate view shows IDs quietly**, and only where they're used. They
+  lose their tint, presentation takes over the one that transient state has
+  now, and transient state is tinted as a kind of state.
+- *Rejected:* an "interaction" role. It's too narrow, since it leaves out
+  animations, layout and everything that's only shown.
+- *Open:* the names of the role's constant and the bit.
 
 ## Planned work
 
