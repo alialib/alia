@@ -17,6 +17,50 @@
 using namespace alia;
 using namespace alia::test;
 
+// an int that opts into discovery, so that its uses tell the passes that
+// discovery discards from the ones that it keeps
+struct discoverable_int
+{
+    static constexpr alia_substrate_field_flags_t substrate_events
+        = ALIA_SUBSTRATE_DISCOVERY;
+    int value = 0;
+};
+
+// an object with a cache that opts into discovery (as `discoverable_int`
+// does)
+struct discoverable_with_cache
+{
+    static constexpr alia_substrate_field_flags_t substrate_events
+        = ALIA_SUBSTRATE_DISCOVERY;
+
+    int persist = 0;
+    int cached = 0;
+
+    void
+    clear_cache()
+    {
+        cached = 0;
+    }
+};
+
+// Is `use` the first use of a field that the pass keeps (rather than one that
+// discovery discards)? The field's type must opt into discovery.
+template<class T>
+bool
+is_initial_use(field_use<T> const& use)
+{
+    return use.is_new() && !use.reports(ALIA_SUBSTRATE_DISCOVERY);
+}
+
+// Is `use` in a pass that keeps its field (rather than one that discovery
+// discards)? The field's type must opt into discovery.
+template<class T>
+bool
+is_kept(field_use<T> const& use)
+{
+    return !use.reports(ALIA_SUBSTRATE_DISCOVERY);
+}
+
 // Run `content` until refresh is complete. A discovery pass marks refresh
 // incomplete so the system re-traverses for the initial uses.
 template<class Content>
@@ -61,8 +105,9 @@ TEST_CASE("use_object persists across traversals")
         alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
     {
         auto obj = use_object<counted>(t.ctx, site);
-        CHECK(obj.is_initial_use());
-        CHECK(obj.is_fresh());
+        // An object has the block lifetime by default.
+        CHECK(obj.flags == ALIA_SUBSTRATE_LIFETIME_BLOCK);
+        CHECK(obj.is_new());
         CHECK(obj->n == 0);
         obj->n = 11;
     }
@@ -73,8 +118,8 @@ TEST_CASE("use_object persists across traversals")
         alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
     {
         auto obj = use_object<counted>(t.ctx, site);
-        CHECK_FALSE(obj.is_fresh());
-        CHECK_FALSE(obj.is_initial_use());
+        CHECK_FALSE(obj.is_new());
+        CHECK(obj.flags == 0);
         CHECK(obj->n == 11);
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
@@ -95,8 +140,11 @@ TEST_CASE("use_memory persists across traversals")
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
     {
+        // Memory is plain, so it's never reported as new, and it starts out
+        // zeroed.
         auto mem = use_memory<int>(t.ctx, site);
-        CHECK(mem.is_fresh());
+        CHECK_FALSE(mem.is_new());
+        CHECK(*mem == 0);
         *mem = 7;
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
@@ -106,7 +154,7 @@ TEST_CASE("use_memory persists across traversals")
         alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
     {
         auto mem = use_memory<int>(t.ctx, site);
-        CHECK_FALSE(mem.is_fresh());
+        CHECK_FALSE(mem.is_new());
         CHECK(*mem == 7);
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
@@ -142,7 +190,7 @@ TEST_CASE("use_object clear_cache is a no-op without the member")
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
         auto obj = use_object<persist_only>(t.ctx, site);
-        CHECK(obj.is_initial_use());
+        CHECK(obj.is_new());
         obj->n = 42;
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
@@ -162,7 +210,7 @@ TEST_CASE("use_object clear_cache is a no-op without the member")
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
         auto obj = use_object<persist_only>(t.ctx, site);
-        CHECK_FALSE(obj.is_fresh());
+        CHECK_FALSE(obj.is_new());
         CHECK(obj->n == 42);
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
@@ -226,7 +274,7 @@ TEST_CASE("use_object clear_cache runs the member")
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
         auto obj = use_object<with_cache>(t.ctx, site);
-        CHECK_FALSE(obj.is_fresh());
+        CHECK_FALSE(obj.is_new());
         CHECK(obj->persist == 7);
         CHECK(obj->cached == 0);
     }
@@ -329,8 +377,7 @@ TEST_CASE("use_cache recreates after deactivate")
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
         auto cache = use_cache<cached_value>(t.ctx, site);
-        CHECK(cache.is_fresh());
-        CHECK(cache.is_initial_use());
+        CHECK(cache.is_new());
         cache->n = 5;
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
@@ -350,8 +397,7 @@ TEST_CASE("use_cache recreates after deactivate")
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
         auto cache = use_cache<cached_value>(t.ctx, site);
-        CHECK(cache.is_fresh());
-        CHECK_FALSE(cache.is_initial_use());
+        CHECK(cache.is_new());
         CHECK(cache->n == 0);
         cache->n = 8;
     }
@@ -369,11 +415,68 @@ TEST_CASE("use_cache recreates after deactivate")
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
         auto cache = use_cache<cached_value>(t.ctx, site);
-        CHECK_FALSE(cache.is_fresh());
+        CHECK_FALSE(cache.is_new());
         CHECK(cache->n == 8);
     }
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+
+    t.cleanup_root_block();
+}
+
+// an object that opts into reactivation, so that it can tell when its block
+// reappears
+struct reactivation_watcher
+{
+    static constexpr alia_substrate_field_flags_t substrate_events
+        = ALIA_SUBSTRATE_REACTIVATED;
+    int n = 0;
+};
+
+TEST_CASE("use_object reports the lifecycle bits that its type opts into")
+{
+    substrate_fixture t;
+    // The passes are written out separately, so they pass the same site for
+    // each use.
+    auto const site = std::source_location::current();
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
+
+    alia_substrate_block_type_slot root_slot = layout_slot(1024u, 16u);
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
+    alia_substrate_mount_point* child = nullptr;
+
+    auto traverse = [&]() {
+        t.reset_traversal();
+        alia_substrate_begin_block(
+            alia_ctx_kernel(t.ctx),
+            t.root_mount(),
+            &root_slot,
+            alia_substrate_site{});
+        child = use_mount_point(t.ctx, site);
+        alia_substrate_begin_block(
+            alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
+        auto obj = use_object<reactivation_watcher>(t.ctx, site);
+        alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+        alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+        alia_test_substrate_fixture_finish_traversal(t.fixture);
+        return obj;
+    };
+
+    auto obj = traverse();
+    CHECK(obj.is_new());
+    CHECK_FALSE(obj.reports(ALIA_SUBSTRATE_REACTIVATED));
+    obj->n = 3;
+
+    // The object is state, so reactivation doesn't reset it, but it's told.
+    alia_substrate_deactivate_mount_point(system, child);
+    obj = traverse();
+    CHECK_FALSE(obj.is_new());
+    CHECK(obj.reports(ALIA_SUBSTRATE_REACTIVATED));
+    CHECK(obj->n == 3);
+
+    obj = traverse();
+    CHECK(obj.flags == 0);
 
     t.cleanup_root_block();
 }
@@ -384,17 +487,7 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
 
     alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
 
-    struct with_cache
-    {
-        int persist = 0;
-        int cached = 0;
-
-        void
-        clear_cache()
-        {
-            cached = 0;
-        }
-    };
+    using with_cache = discoverable_with_cache;
 
     int then_visits = 0;
     int then_cached = -1;
@@ -407,19 +500,19 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
             {
                 auto visits = use_memory<int>(ctx);
                 auto obj = use_object<with_cache>(ctx);
-                if (obj.is_initial_use())
+                if (is_initial_use(obj))
                 {
                     *visits = 1;
                     obj->persist = 1;
                     obj->cached = 10;
                 }
-                else if (!obj.is_fresh())
+                else if (!obj.is_new())
                 {
                     CHECK(obj->persist == 1);
                     ++*visits;
                     ++obj->cached;
                 }
-                if (obj.is_initial_use() || !obj.is_fresh())
+                if (is_kept(obj))
                 {
                     then_visits = *visits;
                     then_cached = obj->cached;
@@ -430,19 +523,19 @@ TEST_CASE("alia_if/alia_else preserves persist and clears cache")
             {
                 auto visits = use_memory<int>(ctx);
                 auto obj = use_object<with_cache>(ctx);
-                if (obj.is_initial_use())
+                if (is_initial_use(obj))
                 {
                     *visits = 1;
                     obj->persist = 2;
                     obj->cached = 20;
                 }
-                else if (!obj.is_fresh())
+                else if (!obj.is_new())
                 {
                     CHECK(obj->persist == 2);
                     ++*visits;
                     ++obj->cached;
                 }
-                if (obj.is_initial_use() || !obj.is_fresh())
+                if (is_kept(obj))
                     else_visits = *visits;
             }
         });
@@ -581,38 +674,38 @@ TEST_CASE("alia_if/alia_else_if/alia_else share one chain")
         traverse_until_complete(t, root_slot, [&](ui_context ctx) {
             alia_if (which == 0)
             {
-                auto n = use_memory<int>(ctx);
-                if (n.is_initial_use())
-                    *n = 100;
-                if (n.is_initial_use() || !n.is_fresh())
+                auto n = use_object<discoverable_int>(ctx);
+                if (is_initial_use(n))
+                    n->value = 100;
+                if (is_kept(n))
                 {
                     visited = 0;
-                    branch_value = *n;
-                    CHECK(*n == 100);
+                    branch_value = n->value;
+                    CHECK(n->value == 100);
                 }
             }
             alia_else_if (which == 1)
             {
-                auto n = use_memory<int>(ctx);
-                if (n.is_initial_use())
-                    *n = 200;
-                if (n.is_initial_use() || !n.is_fresh())
+                auto n = use_object<discoverable_int>(ctx);
+                if (is_initial_use(n))
+                    n->value = 200;
+                if (is_kept(n))
                 {
                     visited = 1;
-                    branch_value = *n;
-                    CHECK(*n == 200);
+                    branch_value = n->value;
+                    CHECK(n->value == 200);
                 }
             }
             alia_else
             {
-                auto n = use_memory<int>(ctx);
-                if (n.is_initial_use())
-                    *n = 300;
-                if (n.is_initial_use() || !n.is_fresh())
+                auto n = use_object<discoverable_int>(ctx);
+                if (is_initial_use(n))
+                    n->value = 300;
+                if (is_kept(n))
                 {
                     visited = 2;
-                    branch_value = *n;
-                    CHECK(*n == 300);
+                    branch_value = n->value;
+                    CHECK(n->value == 300);
                 }
             }
         });
@@ -974,15 +1067,23 @@ TEST_CASE("C++ field types are named and described")
     CHECK(describe_with(state_type, state) == "(empty)");
     state.untracked_nonconst_ref() = 7;
     CHECK(describe_with(state_type, state) == "7");
-    CHECK(state_type.role == ALIA_SUBSTRATE_ROLE_STATE);
+    // State reports whether it's modified, so it hears about deactivation.
+    CHECK(
+        state_type.flags
+        == (ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_DEACTIVATED
+            | ALIA_SUBSTRATE_ROLE_STATE));
 
-    // A cache is named after what it holds.
-    auto const& cache_type
-        = detail::object_field_type<detail::cache_storage<int>, int>;
+    // A cache is an object with the cache lifetime and role, which is
+    // described as its value is.
+    auto const& cache_type = detail::object_field_type<
+        int,
+        ALIA_SUBSTRATE_LIFETIME_CACHE,
+        ALIA_SUBSTRATE_ROLE_CACHE>;
     CHECK(std::string(cache_type.name) == "int");
-    detail::cache_storage<int> cache;
-    CHECK(describe_with(cache_type, cache) == "(cleared)");
-    CHECK(cache_type.role == ALIA_SUBSTRATE_ROLE_CACHE);
+    CHECK(describe_with(cache_type, 5) == "5");
+    CHECK(
+        cache_type.flags
+        == (ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_ROLE_CACHE));
 
     // Raw memory is named but not described.
     CHECK(std::string(detail::memory_field_type<int>.name) == "int");

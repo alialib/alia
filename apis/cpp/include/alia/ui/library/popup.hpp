@@ -24,9 +24,8 @@ template<class Content>
 void
 popup(ui_context ctx, alia_box anchor, alia_vec2f min_size, Content&& content)
 {
+    // A zeroed detached layout tree is valid.
     auto data = use_memory<alia_layout_detached>(ctx);
-    if (data.is_fresh())
-        *data = alia_layout_detached{};
 
     if (is_refresh_event(ctx))
     {

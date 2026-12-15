@@ -856,9 +856,8 @@ do_pass_overlay(
     if (is_refresh_event(ctx))
         update(log, thresholds, state);
 
+    // A zeroed detached layout tree is valid.
     auto detached = use_memory<alia_layout_detached>(ctx);
-    if (detached.is_fresh())
-        *detached = alia_layout_detached{};
     alia_element_id const panel_id = alia_element_use_id(alia_ctx_kernel(ctx));
 
     pass_overlay_figures const& figures = state.figures;

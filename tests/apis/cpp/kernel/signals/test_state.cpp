@@ -134,16 +134,16 @@ TEST_CASE("state is modified by changes, not by initialization")
     storage.initial_value_ref() = 4;
     CHECK(storage.has_value());
     CHECK_FALSE(storage.is_modified());
-    CHECK_FALSE(cleanup(nullptr, &storage, ALIA_SUBSTRATE_DEACTIVATE));
+    CHECK_FALSE(cleanup(nullptr, &storage, ALIA_SUBSTRATE_DEACTIVATED));
 
     auto s = make_state_binding(storage, fx.ctx);
     write_signal(fx.ctx, s, 4);
     fx.run();
     // Writing counts as a change, even if it writes the same value.
     CHECK(storage.is_modified());
-    CHECK(cleanup(nullptr, &storage, ALIA_SUBSTRATE_DEACTIVATE));
+    CHECK(cleanup(nullptr, &storage, ALIA_SUBSTRATE_DEACTIVATED));
     // Only deactivation reports it.
-    CHECK_FALSE(cleanup(nullptr, &storage, ALIA_SUBSTRATE_CLEAR_CACHE));
+    CHECK_FALSE(cleanup(nullptr, &storage, ALIA_SUBSTRATE_CACHE_CLEARED));
 }
 
 TEST_CASE("use_state reports modified state when its block is deactivated")

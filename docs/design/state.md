@@ -120,7 +120,7 @@ stored, including outside the substrate. Terms are in
 - **`use_memory<T>` is for data that's valid as zeros.** It has no lifetime,
   so it's never reported as new, and `T` must be trivially copyable.
 - **A type opts into lifecycle bits with a static `substrate_events`
-  member**, and `field_use<T>` holds the use's flags, with `is_fresh()` for
+  member**, and `field_use<T>` holds the use's flags, with `is_new()` for
   whether the field was reset (so the object was just constructed) and
   `reports()` for the lifecycle bits that it opted into.
   - *Rejected:* keeping `is_initial_use()`, which told the first use of a

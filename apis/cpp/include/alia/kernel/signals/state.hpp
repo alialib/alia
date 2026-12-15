@@ -23,7 +23,7 @@ namespace alia {
 template<class Value>
 struct state_storage
 {
-    static constexpr alia_substrate_field_role substrate_role
+    static constexpr alia_substrate_field_flags_t substrate_role
         = ALIA_SUBSTRATE_ROLE_STATE;
 
     // TODO: Make these private?
@@ -247,7 +247,7 @@ use_state(
     // The initial value is applied on discovery passes too, so that code that
     // reads the state sees the same value there as on the first real pass.
     auto storage = use_object<state_storage<Value>>(ctx, location, name);
-    if (storage.is_fresh() && signal_has_value(initial_signal))
+    if (storage.is_new() && signal_has_value(initial_signal))
     {
         initial_signal.read_into(&storage->initial_value_ref());
     }
