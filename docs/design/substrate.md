@@ -595,9 +595,12 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
     what can be done to a field (which is true of some fields with the block
     lifetime too) and don't match the name of the operation.
   - A field with no lifetime is never reset, and it isn't cleaned up on
-    destruction either, so it can't hold anything that needs releasing. A
-    type with a cleanup function must have a lifetime (which is asserted),
-    since its cleanup would otherwise never hear about destruction.
+    destruction either, so it can't hold anything that needs releasing.
+  - Only plain data can go without a lifetime. A type that's state or has a
+    cleanup function must have one, which is checked when its fields are
+    recorded. Otherwise, state would never be told that it's new (so it might
+    never be initialized), and a cleanup function would never hear about
+    destruction.
 - **The lifetime constants are the reset bits.** A cache clear resets the
   cache lifetime, a deactivation also resets the activation lifetime, and
   creation and destruction reset them all.
@@ -613,8 +616,9 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
   `CACHE` (data that's kept to make something quicker), `STRUCTURE` (the
   substrate's own mount points, key scopes, conditionals and switches),
   `IDENTITY` (instance IDs) or none. Tools group and color fields by it. The
-  only behavior that depends on it is that state that survives deactivation is
-  asked whether it's modified (see "Modified state").
+  only behavior that depends on it is that state with the block lifetime is
+  asked whether it's modified when its block is deactivated (see "Modified
+  state").
   - *Rejected:* "derived" for caches. It's a property of the data, while a
     role is a purpose.
 - **A use reports what happened to its field since the field's last use.**
@@ -641,11 +645,11 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
   `LIFETIME_CACHE | CACHE_CLEARED`, a deactivation is
   `LIFETIME_CACHE | LIFETIME_ACTIVATION | DEACTIVATED`, and a destruction is
   every lifetime bit. A field's cleanup function gets those bits masked by
-  its type's flags (plus `DEACTIVATED` for state that survives it), and it's
-  only called if any are left. A lifetime bit means that the field is being
-  reset (so it releases everything), and the other bits are notices of events
-  that it survives. So a cleanup function never needs to know its own
-  lifetime, and nothing that isn't a destruction is called one.
+  its type's flags (plus `DEACTIVATED` for state with the block lifetime), and
+  it's only called if any are left. A lifetime bit means that the field is
+  being reset (so it releases everything), and the other bits are notices of
+  events that don't reset it. So a cleanup function never needs to know its
+  own lifetime, and nothing that isn't a destruction is called one.
   - *Rejected:* keeping the three cleanup modes and passing `DESTROY` for
     every reset. It's a destruction of the field's value, but not of the
     field, and it mirrored nothing on the side of uses.
@@ -682,7 +686,8 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
   `ALIA_FIELD_TYPE` takes the flags as a required argument, so the usual way
   to make a type can't reach that default by accident. A type that's written
   out and leaves its flags out has no lifetime, as one that leaves its cleanup
-  function out has none. (If it has a cleanup function, that's caught.)
+  function out has none. (If it's state or has a cleanup function, that's
+  caught.)
 - **Discovery is a lifecycle bit that a type opts into.** A discovery use
   also creates the field, so a type that ignores discovery initializes as if
   the field were new, which is correct and only wasteful. Types that do
@@ -1164,13 +1169,14 @@ the widgets sandbox and the pass log overlay.
 - **A block holds modified state if any of its fields does**, including the
   fields of blocks nested in it. That's what `RETAIN_MODIFIED` retains, and it's
   only asked when a block is deactivated.
-- **State is asked when its block is deactivated**, if it survives that (if
-  its lifetime isn't `ACTIVATION` or `CACHE`). Fields with other roles never
-  hold modified state, unless they opt into `DEACTIVATED` and say so (as the
-  substrate's own structure does, for the blocks in it).
+- **State with the block lifetime is asked when its block is deactivated.**
+  (State with a shorter lifetime is reset then, so it has nothing to keep.)
+  Fields with other roles never hold modified state, unless they opt into
+  `DEACTIVATED` and say so (as the substrate's own structure does, for the
+  blocks in it).
 - **Cleanup gives the answer.** State with a cleanup function is told about
   the deactivation, and the function returns whether it still holds modified
-  state. (The return is ignored otherwise.) The field decides what survives
+  state. (The return is ignored otherwise.) The field decides what to drop on
   deactivation, so it knows what's left. It returns true only for changed
   state that's worth keeping, so a type that doesn't care returns false and
   doesn't make blocks pile up. Deactivation already walks the block's

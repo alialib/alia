@@ -67,9 +67,9 @@ struct alia_substrate_block_type
     // the last field fails the same check as a use of the wrong type.
     alia_substrate_field* fields;
     // indices (within `fields`) of the fields that need cleaning up, in
-    // order - Cleanup runs them in reverse. This also lists the `STATE` and
-    // `TRANSIENT` fields whose types have no cleanup function, since
-    // deactivation checks the first for modified state and resets the second.
+    // order - Cleanup runs them in reverse. This also lists the fields whose
+    // types have no cleanup function but that a cache clear or a deactivation
+    // resets, or that a deactivation checks for modified state.
     uint32_t* cleanups;
     uint32_t cleanup_count;
     // whether the fields have been recorded - A type that was created with
@@ -117,12 +117,17 @@ static_assert(
 // state when it was deactivated.
 #define ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT 0x40000000u
 
+// This bit is set in the `type_bits` of a block whose caches were cleared
+// since its last traversal. (It stays set if the block is then deactivated, so
+// its reactivation reports both.)
+#define ALIA_SUBSTRATE_BLOCK_CACHE_CLEARED_BIT 0x20000000u
+
 // the bits of `type_bits` that hold the block's type index
-#define ALIA_SUBSTRATE_BLOCK_TYPE_INDEX_MASK 0x3fffffffu
+#define ALIA_SUBSTRATE_BLOCK_TYPE_INDEX_MASK 0x1fffffffu
 
 // This block type index means that the block is standalone, so a pointer to
 // its type is stored just before the block's header.
-#define ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX 0x3fffffffu
+#define ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX 0x1fffffffu
 
 // An `alia_substrate_block` represents the basic block of the substrate
 // system. During a single traversal of the substrate system:
@@ -142,10 +147,13 @@ struct alia_substrate_block
     // from the traversal's discovery range instead.
     alia_instance_id id_base;
     // the index of the block's type, with `ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT`
-    // set if the block has been deactivated since it was last traversed, and
-    // `ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT` set if it held modified state then -
-    // The inactive bit keeps repeated deactivations from clearing the block's
-    // caches (and logging its IDs) again, and the modified bit lets them
+    // set if the block has been deactivated since it was last traversed,
+    // `ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT` set if it held modified state then,
+    // and `ALIA_SUBSTRATE_BLOCK_CACHE_CLEARED_BIT` set if its caches have been
+    // cleared since it was last traversed - The inactive and cache-cleared
+    // bits record which of the block's fields have been reset, so they aren't
+    // cleaned up again, and they become the lifetime and lifecycle bits of the
+    // block's next traversal. The modified bit lets repeated deactivations
     // report the block's state without walking it again. Blocks that are
     // being discovered have an index of 0.
     uint32_t type_bits;

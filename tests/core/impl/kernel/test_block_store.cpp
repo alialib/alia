@@ -25,12 +25,12 @@ struct counter
     int unused;
 };
 
+// Count a destruction. (The counter has the block lifetime and no role, so its
+// cleanup is only called when it's destroyed.)
 bool
-counter_cleanup(
-    alia_substrate_system*, void*, alia_substrate_cleanup_mode mode)
+counter_cleanup(alia_substrate_system*, void*, alia_substrate_field_flags_t)
 {
-    if (mode == ALIA_SUBSTRATE_DESTROY)
-        ++destroyed_blocks;
+    ++destroyed_blocks;
     return false;
 }
 
@@ -39,7 +39,8 @@ alia_substrate_field_type const counter_type
        .size = sizeof(counter),
        .cleanup = counter_cleanup,
        .name = "counter",
-       .describe = nullptr};
+       .describe = nullptr,
+       .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK};
 
 // plain state, whose bytes say whether it's modified
 alia_substrate_field_type const state_type
@@ -48,7 +49,7 @@ alia_substrate_field_type const state_type
        .cleanup = nullptr,
        .name = "state",
        .describe = nullptr,
-       .role = ALIA_SUBSTRATE_ROLE_STATE};
+       .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_STATE};
 
 // field that owns blocks in the store under its own address, as a
 // conditional does, and destroys them with its block
@@ -57,14 +58,13 @@ struct nested_owner
     char unused;
 };
 
+// Destroy the owner's blocks. (The owner has the block lifetime and no role,
+// so its cleanup is only called when it's destroyed.)
 bool
 nested_owner_cleanup(
-    alia_substrate_system* system,
-    void* field,
-    alia_substrate_cleanup_mode mode)
+    alia_substrate_system* system, void* field, alia_substrate_field_flags_t)
 {
-    if (mode == ALIA_SUBSTRATE_DESTROY)
-        block_store_destroy_owner(system, field);
+    block_store_destroy_owner(system, field);
     return false;
 }
 
@@ -73,7 +73,8 @@ alia_substrate_field_type const nested_owner_type
        .size = sizeof(nested_owner),
        .cleanup = nested_owner_cleanup,
        .name = "nested owner",
-       .describe = nullptr};
+       .describe = nullptr,
+       .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK};
 
 // a child block that was created in a pass, deactivated and taken out of its
 // mount point, as a conditional does with a branch that it retains

@@ -89,8 +89,8 @@ typedef struct test_state
     int count;
     int clear_cache_ids[6];
     int clear_cache_count;
-    // mode of the most recent cleanup short of destruction
-    alia_substrate_cleanup_mode last_mode;
+    // bits of the most recent cleanup short of destruction
+    alia_substrate_field_flags_t last_bits;
 } test_state;
 
 typedef struct test_object
@@ -102,22 +102,19 @@ typedef struct test_object
 
 static bool
 test_object_cleanup(
-    alia_substrate_system* system, void* p, alia_substrate_cleanup_mode mode)
+    alia_substrate_system* system, void* p, alia_substrate_field_flags_t bits)
 {
     (void) system;
     test_object* obj = (test_object*) p;
-    switch (mode)
+    if (bits & ALIA_SUBSTRATE_LIFETIME_BITS)
     {
-        case ALIA_SUBSTRATE_CLEAR_CACHE:
-        case ALIA_SUBSTRATE_DEACTIVATE:
-            obj->state->last_mode = mode;
-            obj->state->clear_cache_ids[obj->state->clear_cache_count++]
-                = obj->id;
-            obj->cached_value = 0;
-            break;
-        case ALIA_SUBSTRATE_DESTROY:
-            obj->state->ids[obj->state->count++] = obj->id;
-            break;
+        obj->state->ids[obj->state->count++] = obj->id;
+    }
+    else
+    {
+        obj->state->last_bits = bits;
+        obj->state->clear_cache_ids[obj->state->clear_cache_count++] = obj->id;
+        obj->cached_value = 0;
     }
     return false;
 }
@@ -128,22 +125,34 @@ test_object_cleanup(
 // block is written out separately.
 #define NO_SITE ((alia_substrate_site) {0})
 
+// The test's field types have the block lifetime, and they opt into
+// discovery, so the flags of their uses tell new fields apart from fields that
+// the pass discards. (They have no role, so their bytes don't make them
+// modified state.) These are the flags of their uses.
+#define TEST_FLAGS (ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_DISCOVERY)
+#define SUBSEQUENT_USE 0u
+#define INITIAL_USE ALIA_SUBSTRATE_LIFETIME_BLOCK
+#define DISCOVERY_USE                                                         \
+    (ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_DISCOVERY)
+
 // field type for a test object, with its cleanup
-static alia_substrate_field_type const test_object_type
-    = {.alignment = _Alignof(test_object),
-       .size = sizeof(test_object),
-       .cleanup = test_object_cleanup,
-       .name = "test_object",
-       .describe = NULL};
+static alia_substrate_field_type const test_object_type = {
+    .alignment = _Alignof(test_object),
+    .size = sizeof(test_object),
+    .cleanup = test_object_cleanup,
+    .name = "test_object",
+    .describe = NULL,
+    .flags
+    = TEST_FLAGS | ALIA_SUBSTRATE_CACHE_CLEARED | ALIA_SUBSTRATE_DEACTIVATED};
 
 // field type for raw memory that holds a test object
 static alia_substrate_field_type const test_object_memory_type
-    = ALIA_FIELD_TYPE(test_object, NULL, "test_object memory");
+    = ALIA_FIELD_TYPE(test_object, NULL, "test_object memory", TEST_FLAGS);
 
 // a copy of `test_object_memory_type`, as a static in an inline function can
 // be duplicated across DLLs
 static alia_substrate_field_type const test_object_memory_type_copy
-    = ALIA_FIELD_TYPE(test_object, NULL, "test_object memory");
+    = ALIA_FIELD_TYPE(test_object, NULL, "test_object memory", TEST_FLAGS);
 
 // field type for raw bytes whose size is given by each use
 static alia_substrate_field_type const bytes_type
@@ -151,7 +160,26 @@ static alia_substrate_field_type const bytes_type
        .size = ALIA_SUBSTRATE_VARIABLE_SIZE,
        .cleanup = NULL,
        .name = "bytes",
+       .describe = NULL,
+       .flags = TEST_FLAGS};
+
+// field type that has a cleanup function but leaves out its flags (and so its
+// lifetime), by mistake
+static alia_substrate_field_type const leaky_type
+    = {.alignment = _Alignof(test_object),
+       .size = sizeof(test_object),
+       .cleanup = test_object_cleanup,
+       .name = "leaky",
        .describe = NULL};
+
+// field type for state that leaves out its lifetime, by mistake
+static alia_substrate_field_type const unbounded_state_type
+    = {.alignment = _Alignof(int),
+       .size = sizeof(int),
+       .cleanup = NULL,
+       .name = "unbounded state",
+       .describe = NULL,
+       .flags = ALIA_SUBSTRATE_ROLE_STATE};
 
 // field type that leaves out its size, by mistake
 static alia_substrate_field_type const sizeless_type
@@ -294,17 +322,17 @@ test_basic_block(void)
 
     alia_substrate_field_use use1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use1.ptr != NULL);
-    TEST_CHECK(use1.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(use1.flags == INITIAL_USE);
 
     alia_substrate_field_use use2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use2.ptr != NULL);
     TEST_CHECK(((uint8_t*) use2.ptr - (uint8_t*) use1.ptr) == 256);
-    TEST_CHECK(use2.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(use2.flags == INITIAL_USE);
 
     alia_substrate_field_use use3 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use3.ptr != NULL);
     TEST_CHECK(((uint8_t*) use3.ptr - (uint8_t*) use2.ptr) == 256);
-    TEST_CHECK(use3.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(use3.flags == INITIAL_USE);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
@@ -368,7 +396,7 @@ test_new_fields_are_zeroed(void)
             alia_ctx_kernel(&t.ctx), root, &discovery_slot, NO_SITE);
         alia_substrate_field_use a = use_bytes(alia_ctx_kernel(&t.ctx), 48u);
         alia_substrate_field_use b = use_bytes(alia_ctx_kernel(&t.ctx), 16u);
-        TEST_ASSERT(a.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
+        TEST_ASSERT(a.flags == DISCOVERY_USE);
         TEST_CHECK(is_zeroed(a.ptr, 48u));
         TEST_CHECK(is_zeroed(b.ptr, 16u));
         memset(a.ptr, 0xff, 48u);
@@ -384,7 +412,7 @@ test_new_fields_are_zeroed(void)
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
     alia_substrate_field_use a = use_bytes(alia_ctx_kernel(&t.ctx), 48u);
     alia_substrate_field_use b = use_bytes(alia_ctx_kernel(&t.ctx), 16u);
-    TEST_ASSERT(a.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_ASSERT(a.flags == INITIAL_USE);
     TEST_CHECK(is_zeroed(a.ptr, 48u));
     TEST_CHECK(is_zeroed(b.ptr, 16u));
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -413,19 +441,19 @@ test_basic_block_discovery(void)
 
     alia_substrate_field_use use1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use1.ptr != NULL);
-    TEST_CHECK(use1.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
+    TEST_CHECK(use1.flags == DISCOVERY_USE);
 
     alia_substrate_field_use use2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use2.ptr != NULL);
     // In discovery, each field gets its own scratch memory, so fields aren't
     // laid out as they are in a block.
     TEST_CHECK(use2.ptr != use1.ptr);
-    TEST_CHECK(use2.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
+    TEST_CHECK(use2.flags == DISCOVERY_USE);
 
     alia_substrate_field_use use3 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use3.ptr != NULL);
     TEST_CHECK(use3.ptr != use2.ptr);
-    TEST_CHECK(use3.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
+    TEST_CHECK(use3.flags == DISCOVERY_USE);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     // Discovery recorded the block's type in its slot. The block header is
@@ -446,17 +474,17 @@ test_basic_block_discovery(void)
 
     alia_substrate_field_use init1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(init1.ptr != NULL);
-    TEST_CHECK(init1.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(init1.flags == INITIAL_USE);
 
     alia_substrate_field_use init2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(init2.ptr != NULL);
     TEST_CHECK(((uint8_t*) init2.ptr - (uint8_t*) init1.ptr) == 256);
-    TEST_CHECK(init2.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(init2.flags == INITIAL_USE);
 
     alia_substrate_field_use init3 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(init3.ptr != NULL);
     TEST_CHECK(((uint8_t*) init3.ptr - (uint8_t*) init2.ptr) == 256);
-    TEST_CHECK(init3.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(init3.flags == INITIAL_USE);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
@@ -489,12 +517,12 @@ test_substrate_use_mount_point(void)
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
     alia_substrate_field_use use1 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use1.ptr != NULL);
-    TEST_CHECK(use1.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(use1.flags == INITIAL_USE);
 
     alia_substrate_field_use use2 = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(use2.ptr != NULL);
     TEST_CHECK(((uint8_t*) use2.ptr - (uint8_t*) use1.ptr) == 256);
-    TEST_CHECK(use2.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(use2.flags == INITIAL_USE);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -527,14 +555,14 @@ test_substrate_destructors(void)
     alia_substrate_field_use r1 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(r1.ptr != NULL);
-    TEST_CHECK(r1.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(r1.flags == INITIAL_USE);
     ((test_object*) r1.ptr)->state = &state;
     ((test_object*) r1.ptr)->id = 1;
 
     alia_substrate_field_use r2 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(r2.ptr != NULL);
-    TEST_CHECK(r2.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(r2.flags == INITIAL_USE);
     ((test_object*) r2.ptr)->state = &state;
     ((test_object*) r2.ptr)->id = 2;
 
@@ -549,14 +577,14 @@ test_substrate_destructors(void)
     alia_substrate_field_use c1 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(c1.ptr != NULL);
-    TEST_CHECK(c1.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(c1.flags == INITIAL_USE);
     ((test_object*) c1.ptr)->state = &state;
     ((test_object*) c1.ptr)->id = 3;
 
     alia_substrate_field_use c2 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(c2.ptr != NULL);
-    TEST_CHECK(c2.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(c2.flags == INITIAL_USE);
     ((test_object*) c2.ptr)->state = &state;
     ((test_object*) c2.ptr)->id = 4;
 
@@ -566,14 +594,14 @@ test_substrate_destructors(void)
     alia_substrate_field_use r3 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(r3.ptr != NULL);
-    TEST_CHECK(r3.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(r3.flags == INITIAL_USE);
     ((test_object*) r3.ptr)->state = &state;
     ((test_object*) r3.ptr)->id = 5;
 
     alia_substrate_field_use r4 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(r4.ptr != NULL);
-    TEST_CHECK(r4.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(r4.flags == INITIAL_USE);
     ((test_object*) r4.ptr)->state = &state;
     ((test_object*) r4.ptr)->id = 6;
 
@@ -627,7 +655,7 @@ test_substrate_deactivate_mount_point(void)
     alia_substrate_field_use c1 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(c1.ptr != NULL);
-    TEST_CHECK(c1.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(c1.flags == INITIAL_USE);
     child_obj_ptr = c1.ptr;
     ((test_object*) c1.ptr)->state = &state;
     ((test_object*) c1.ptr)->id = 1;
@@ -666,7 +694,7 @@ test_substrate_deactivate_mount_point(void)
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(c2.ptr != NULL);
     TEST_CHECK(c2.ptr == child_obj_ptr);
-    TEST_CHECK(c2.kind == ALIA_SUBSTRATE_SUBSEQUENT_USE);
+    TEST_CHECK(c2.flags == SUBSEQUENT_USE);
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -810,7 +838,7 @@ test_substrate_path_for_object_stable_normal_pass(void)
     alia_substrate_field_use init_use
         = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(init_use.ptr != NULL);
-    TEST_CHECK(init_use.kind == ALIA_SUBSTRATE_INITIAL_USE);
+    TEST_CHECK(init_use.flags == INITIAL_USE);
     alia_id_view init_path = alia_substrate_path_for_object(
         alia_ctx_kernel(&t.ctx), init_use.ptr);
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -822,7 +850,7 @@ test_substrate_path_for_object_stable_normal_pass(void)
     alia_substrate_field_use normal_use
         = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
     TEST_ASSERT(normal_use.ptr != NULL);
-    TEST_CHECK(normal_use.kind == ALIA_SUBSTRATE_SUBSEQUENT_USE);
+    TEST_CHECK(normal_use.flags == SUBSEQUENT_USE);
     alia_id_view normal_path = alia_substrate_path_for_object(
         alia_ctx_kernel(&t.ctx), normal_use.ptr);
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -965,7 +993,7 @@ test_substrate_generations(void)
             = alia_substrate_use_id(alia_ctx_kernel(&t.ctx), NO_SITE);
 
         TEST_ASSERT(use.ptr != NULL);
-        TEST_CHECK(use.kind == ALIA_SUBSTRATE_INITIAL_USE);
+        TEST_CHECK(use.flags == INITIAL_USE);
         TEST_CHECK(alia_instance_id_is_valid(id));
         TEST_CHECK(!alia_instance_id_equal(id, previous_id));
         previous_id = id;
@@ -2231,7 +2259,7 @@ test_key_scope_cache_clear_on_deactivate(void)
     alia_substrate_field_use reuse1 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(reuse1.ptr != NULL);
-    TEST_CHECK(reuse1.kind == ALIA_SUBSTRATE_SUBSEQUENT_USE);
+    TEST_CHECK(reuse1.flags == SUBSEQUENT_USE);
     TEST_CHECK(reuse1.ptr == keyed_ptrs[0]);
     alia_substrate_end_keyed_block(alia_ctx_kernel(&t.ctx));
 
@@ -2244,7 +2272,7 @@ test_key_scope_cache_clear_on_deactivate(void)
     alia_substrate_field_use reuse2 = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
     TEST_ASSERT(reuse2.ptr != NULL);
-    TEST_CHECK(reuse2.kind == ALIA_SUBSTRATE_SUBSEQUENT_USE);
+    TEST_CHECK(reuse2.flags == SUBSEQUENT_USE);
     TEST_CHECK(reuse2.ptr == keyed_ptrs[1]);
     alia_substrate_end_keyed_block(alia_ctx_kernel(&t.ctx));
 
@@ -2448,13 +2476,13 @@ test_substrate_clear_caches(void)
     // deactivate anything, so nothing is logged.
     alia_substrate_clear_caches(system);
     TEST_CHECK(state.clear_cache_count == 1);
-    TEST_CHECK(state.last_mode == ALIA_SUBSTRATE_CLEAR_CACHE);
+    TEST_CHECK(state.last_bits == ALIA_SUBSTRATE_CACHE_CLEARED);
     TEST_CHECK(alia_substrate_deactivation_log_end(system) == cursor);
 
     // The blocks are still active, so deactivating the child still works.
     alia_substrate_deactivate_mount_point(system, child);
     TEST_CHECK(state.clear_cache_count == 2);
-    TEST_CHECK(state.last_mode == ALIA_SUBSTRATE_DEACTIVATE);
+    TEST_CHECK(state.last_bits == ALIA_SUBSTRATE_DEACTIVATED);
     check_logged_blocks(system, cursor, child_ids, nested_id, 2);
 
     // Inactive blocks are skipped.
@@ -2612,7 +2640,7 @@ test_substrate_discovery_cleanup_is_deferred(void)
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
     alia_substrate_field_use use = alia_substrate_use(
         alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
-    TEST_ASSERT(use.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
+    TEST_ASSERT(use.flags == DISCOVERY_USE);
     ((test_object*) use.ptr)->state = &state;
     ((test_object*) use.ptr)->id = 7;
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
@@ -2637,7 +2665,7 @@ use_discovered_object(alia_kernel_context* ctx, test_state* state, int id)
 {
     alia_substrate_field_use use
         = alia_substrate_use(ctx, &test_object_type, NO_SITE);
-    TEST_ASSERT(use.kind == ALIA_SUBSTRATE_DISCOVERY_USE);
+    TEST_ASSERT(use.flags == DISCOVERY_USE);
     ((test_object*) use.ptr)->state = state;
     ((test_object*) use.ptr)->id = id;
 }
@@ -2790,10 +2818,8 @@ test_substrate_standalone_block(void)
 
     // The first pass discovers the block's type, which goes to the owner
     // rather than to a slot.
-    enum alia_substrate_field_use_kind const expected_kinds[]
-        = {ALIA_SUBSTRATE_DISCOVERY_USE,
-           ALIA_SUBSTRATE_INITIAL_USE,
-           ALIA_SUBSTRATE_SUBSEQUENT_USE};
+    alia_substrate_field_flags_t const expected_flags[]
+        = {DISCOVERY_USE, INITIAL_USE, SUBSEQUENT_USE};
     for (int i = 0; i != 3; ++i)
     {
         alia_test_substrate_fixture_reset_traversal(t.fixture, true);
@@ -2803,7 +2829,7 @@ test_substrate_standalone_block(void)
             alia_ctx_kernel(&t.ctx), root, &type, NO_SITE);
         alia_substrate_field_use use = alia_substrate_use(
             alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
-        TEST_CHECK(use.kind == expected_kinds[i]);
+        TEST_CHECK(use.flags == expected_flags[i]);
         if (alia_substrate_field_is_new(use))
         {
             ((test_object*) use.ptr)->state = &state;
@@ -2973,7 +2999,9 @@ test_substrate_walk(void)
     uint32_t const id_index = find_named_field(system, root, "instance_id");
     alia_substrate_get_field_info(system, root, id_index, &field);
     TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_INSTANCE_ID);
-    TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_IDENTITY);
+    TEST_CHECK(
+        alia_substrate_role_of(field.type->flags)
+        == ALIA_SUBSTRATE_ROLE_IDENTITY);
     TEST_CHECK(alia_instance_id_equal(
         field.id, alia_instance_id_at(info.ids.base, id_index)));
     TEST_CHECK(field.size == 0);
@@ -2983,7 +3011,9 @@ test_substrate_walk(void)
         = find_named_field(system, root, "substrate_mount_point");
     alia_substrate_get_field_info(system, root, mount_index, &field);
     TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_MOUNT_POINT);
-    TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_STRUCTURE);
+    TEST_CHECK(
+        alia_substrate_role_of(field.type->flags)
+        == ALIA_SUBSTRATE_ROLE_STRUCTURE);
     TEST_CHECK(field.value == mount);
     TEST_CHECK(field.child_count == 1);
     TEST_CHECK(field.retained_count == 0);
@@ -3008,7 +3038,9 @@ test_substrate_walk(void)
         = find_named_field(system, root, "substrate_key_scope");
     alia_substrate_get_field_info(system, root, scope_index, &field);
     TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE);
-    TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_STRUCTURE);
+    TEST_CHECK(
+        alia_substrate_role_of(field.type->flags)
+        == ALIA_SUBSTRATE_ROLE_STRUCTURE);
     TEST_CHECK(field.child_count == 3);
     TEST_CHECK(field.retained_count == 1);
     TEST_CHECK(field.modified_count == 0);
@@ -3342,7 +3374,7 @@ test_substrate_incomplete_initialization_is_undone(void)
     {
         alia_substrate_field_use use
             = alia_substrate_use(kernel, &test_object_type, NO_SITE);
-        TEST_CHECK(use.kind == ALIA_SUBSTRATE_INITIAL_USE);
+        TEST_CHECK(use.flags == INITIAL_USE);
         ((test_object*) use.ptr)->state = &state;
         ((test_object*) use.ptr)->id = 20 + i;
     }
@@ -3572,6 +3604,35 @@ test_substrate_field_size_mismatch_panics(void)
                 "A field type that isn't for instance IDs has no size")
             != NULL);
         TEST_MSG("message: %s", panic_message);
+        alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    }
+
+    substrate_fixture_destroy(&t);
+}
+
+// A type that's state or has a cleanup function has to have a lifetime, since
+// its fields would never be reported as new or cleaned up on destruction
+// otherwise.
+static void
+test_substrate_missing_lifetime_panics(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+
+    alia_substrate_field_type const* const types[]
+        = {&leaky_type, &unbounded_state_type};
+    for (int i = 0; i != 2; ++i)
+    {
+        alia_substrate_block_type_slot slot = layout_slot(256u, 16u);
+        plain_pass const pass = {&slot, types[i]};
+        TEST_CHECK(panics(&t, run_plain_pass, &pass));
+        TEST_CHECK(
+            strstr(
+                panic_message,
+                "A field type that's state or has a cleanup function has no "
+                "lifetime")
+            != NULL);
+        TEST_MSG("type: %s, message: %s", types[i]->name, panic_message);
         alia_test_substrate_fixture_cleanup_root_block(t.fixture);
     }
 
@@ -4291,7 +4352,7 @@ static alia_substrate_field_type const plain_state_type
        .cleanup = NULL,
        .name = "plain state",
        .describe = NULL,
-       .role = ALIA_SUBSTRATE_ROLE_STATE};
+       .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_STATE};
 
 // object that reports whether it's modified through its cleanup function
 typedef struct reporting_object
@@ -4303,11 +4364,11 @@ typedef struct reporting_object
 
 static bool
 reporting_object_cleanup(
-    alia_substrate_system* system, void* p, alia_substrate_cleanup_mode mode)
+    alia_substrate_system* system, void* p, alia_substrate_field_flags_t bits)
 {
     (void) system;
     reporting_object* obj = (reporting_object*) p;
-    if (mode != ALIA_SUBSTRATE_DESTROY)
+    if (!(bits & ALIA_SUBSTRATE_LIFETIME_BITS))
         ++obj->cleanups;
     // The substrate only listens to this on deactivation.
     return obj->modified;
@@ -4318,7 +4379,19 @@ static alia_substrate_field_type const reporting_object_type
        .size = sizeof(reporting_object),
        .cleanup = reporting_object_cleanup,
        .name = "reporting object",
-       .describe = NULL};
+       .describe = NULL,
+       .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_CACHE_CLEARED
+              | ALIA_SUBSTRATE_ROLE_STATE};
+
+// field type for a cache with the block lifetime, which has no cleanup
+// function
+static alia_substrate_field_type const plain_block_cache_type
+    = {.alignment = _Alignof(int),
+       .size = sizeof(int),
+       .cleanup = NULL,
+       .name = "plain block cache",
+       .describe = NULL,
+       .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_CACHE};
 
 // a root block with a conditional child block, whose fields hold state
 typedef struct modified_fixture
@@ -4329,8 +4402,9 @@ typedef struct modified_fixture
     alia_substrate_mount_point* child;
     int* plain;
     reporting_object* reporting;
-    // bytes of a field whose role is unspecified
+    // bytes of a field without a role
     uint8_t* untyped;
+    int* cache;
 } modified_fixture;
 
 // Run a refresh pass that visits the child block if `visit_child` is set and
@@ -4357,6 +4431,9 @@ run_modified_pass(modified_fixture* m, bool visit_child)
                            ctx, &reporting_object_type, NO_SITE)
                            .ptr;
         m->untyped = (uint8_t*) use_bytes(ctx, 16u).ptr;
+        m->cache
+            = (int*) alia_substrate_use(ctx, &plain_block_cache_type, NO_SITE)
+                  .ptr;
         alia_substrate_end_block(ctx);
     }
     else
@@ -4391,16 +4468,19 @@ test_substrate_modified_state(void)
     alia_substrate_mount_point* root
         = alia_test_substrate_fixture_root_mount(m.t.fixture);
 
-    // A new block holds nothing but zeros, so it isn't modified. Bytes of a
-    // field whose role isn't `STATE` don't count.
+    // A new block holds nothing but zeros, so it isn't modified. The bytes of
+    // a field whose role isn't state don't count, even if it has the block
+    // lifetime.
     run_modified_pass(&m, true);
     m.untyped[0] = 1;
+    *m.cache = 1;
     run_modified_pass(&m, false);
+    TEST_CHECK(*m.cache == 1);
     alia_substrate_block_info info = mount_block_info(&m, m.child);
     TEST_CHECK(!info.active);
     TEST_CHECK(!info.modified);
 
-    // A nonzero `STATE` field without a cleanup function is modified.
+    // A nonzero state field without a cleanup function is modified.
     run_modified_pass(&m, true);
     *m.plain = 3;
     run_modified_pass(&m, false);
@@ -4456,13 +4536,13 @@ test_substrate_modified_state(void)
 
 // field type for plain transient state, which has no cleanup function, so
 // the substrate zeroes it on deactivation
-static alia_substrate_field_type const plain_transient_type
-    = {.alignment = _Alignof(int),
-       .size = sizeof(int),
-       .cleanup = NULL,
-       .name = "plain transient state",
-       .describe = NULL,
-       .role = ALIA_SUBSTRATE_ROLE_TRANSIENT};
+static alia_substrate_field_type const plain_transient_type = {
+    .alignment = _Alignof(int),
+    .size = sizeof(int),
+    .cleanup = NULL,
+    .name = "plain transient state",
+    .describe = NULL,
+    .flags = ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE};
 
 // Run a refresh pass whose root block has a child block with a transient
 // field, and return the field. If `visit_child` isn't set, deactivate the
@@ -4540,6 +4620,216 @@ test_substrate_transient_state(void)
     substrate_fixture_destroy(&t);
 }
 
+// --------- lifetimes and lifecycle bits ---------
+
+// a cleanup that `logged_cleanup` recorded
+typedef struct logged_cleanup_entry
+{
+    // tag of the field that was cleaned up
+    int tag;
+    alia_substrate_field_flags_t bits;
+} logged_cleanup_entry;
+
+// cleanups that `logged_cleanup` has recorded
+static logged_cleanup_entry cleanup_log[16];
+static int cleanup_log_count = 0;
+
+// Record a cleanup of a logged field (an int that holds its tag).
+static bool
+logged_cleanup(
+    alia_substrate_system* system, void* p, alia_substrate_field_flags_t bits)
+{
+    (void) system;
+    TEST_ASSERT(cleanup_log_count < 16);
+    cleanup_log[cleanup_log_count++]
+        = (logged_cleanup_entry) {.tag = *(int*) p, .bits = bits};
+    return false;
+}
+
+// Check that the cleanups since the last check were those in `expected` (of
+// `count` entries), in order, and clear the log.
+static void
+check_cleanup_log(logged_cleanup_entry const* expected, int count)
+{
+    TEST_CHECK(cleanup_log_count == count);
+    for (int i = 0; i != count && i != cleanup_log_count; ++i)
+    {
+        TEST_CHECK(cleanup_log[i].tag == expected[i].tag);
+        TEST_CHECK(cleanup_log[i].bits == expected[i].bits);
+        TEST_MSG(
+            "entry %d: tag %d, bits 0x%x",
+            i,
+            cleanup_log[i].tag,
+            (unsigned) cleanup_log[i].bits);
+    }
+    cleanup_log_count = 0;
+}
+
+// a logged cache, which opts into the lifecycle bits of its uses
+static alia_substrate_field_type const logged_cache_type = {
+    .alignment = _Alignof(int),
+    .size = sizeof(int),
+    .cleanup = logged_cleanup,
+    .name = "logged cache",
+    .describe = NULL,
+    .flags = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_CREATED
+           | ALIA_SUBSTRATE_REACTIVATED | ALIA_SUBSTRATE_CACHE_CLEARED
+           | ALIA_SUBSTRATE_ROLE_CACHE};
+
+// logged transient state, which opts into nothing
+static alia_substrate_field_type const logged_transient_type = {
+    .alignment = _Alignof(int),
+    .size = sizeof(int),
+    .cleanup = logged_cleanup,
+    .name = "logged transient state",
+    .describe = NULL,
+    .flags = ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE};
+
+// logged state, which opts into cache clears (and hears about deactivations,
+// since it's state with the block lifetime)
+static alia_substrate_field_type const logged_state_type
+    = {.alignment = _Alignof(int),
+       .size = sizeof(int),
+       .cleanup = logged_cleanup,
+       .name = "logged state",
+       .describe = NULL,
+       .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_CACHE_CLEARED
+              | ALIA_SUBSTRATE_ROLE_STATE};
+
+// tags of the logged fields
+enum
+{
+    CACHE_TAG = 1,
+    TRANSIENT_TAG = 2,
+    STATE_TAG = 3
+};
+
+// Run a refresh pass whose root block has a child block with a logged cache,
+// logged transient state and logged state (in that order), and store their
+// uses in `uses`. Each field gets its tag when it's new.
+static void
+run_lifecycle_pass(
+    substrate_fixture* t,
+    alia_substrate_block_type_slot* root_slot,
+    alia_substrate_block_type_slot* child_slot,
+    alia_substrate_mount_point** child,
+    alia_substrate_field_use uses[3])
+{
+    alia_kernel_context* ctx = alia_ctx_kernel(&t->ctx);
+    alia_test_substrate_fixture_reset_traversal(t->fixture, true);
+    alia_stack_reset(&t->stack);
+    alia_substrate_begin_block(
+        ctx,
+        alia_test_substrate_fixture_root_mount(t->fixture),
+        root_slot,
+        NO_SITE);
+    *child = alia_substrate_use_mount_point(ctx, NO_SITE);
+    alia_substrate_begin_block(ctx, *child, child_slot, NO_SITE);
+    alia_substrate_field_type const* const types[3]
+        = {&logged_cache_type, &logged_transient_type, &logged_state_type};
+    for (int i = 0; i != 3; ++i)
+    {
+        uses[i] = alia_substrate_use(ctx, types[i], NO_SITE);
+        if (alia_substrate_field_is_new(uses[i]))
+            *(int*) uses[i].ptr = i + 1;
+    }
+    alia_substrate_end_block(ctx);
+    alia_substrate_end_block(ctx);
+    alia_test_substrate_fixture_finish_traversal(t->fixture);
+}
+
+static void
+test_substrate_lifetimes_and_lifecycle_bits(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
+    alia_substrate_block_type_slot root_slot = layout_slot(256u, 16u);
+    alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
+    alia_substrate_mount_point* child = NULL;
+    alia_substrate_field_use uses[3];
+    cleanup_log_count = 0;
+
+    // Creation resets every field and reports `CREATED` to the cache, which
+    // opts into it.
+    run_lifecycle_pass(&t, &root_slot, &child_slot, &child, uses);
+    TEST_CHECK(
+        uses[0].flags
+        == (ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_CREATED));
+    TEST_CHECK(uses[1].flags == ALIA_SUBSTRATE_LIFETIME_ACTIVATION);
+    TEST_CHECK(uses[2].flags == ALIA_SUBSTRATE_LIFETIME_BLOCK);
+
+    // Nothing happens on the next pass, so no use has any bits set.
+    run_lifecycle_pass(&t, &root_slot, &child_slot, &child, uses);
+    for (int i = 0; i != 3; ++i)
+        TEST_CHECK(uses[i].flags == 0);
+    int* const cache = (int*) uses[0].ptr;
+    int* const transient = (int*) uses[1].ptr;
+    int* const state = (int*) uses[2].ptr;
+
+    // A cache clear resets the cache, which is zeroed, and the state hears
+    // about it. (The cache also opts into the clear's lifecycle bit.) Fields
+    // are cleaned up in reverse order.
+    alia_substrate_clear_caches(system);
+    {
+        logged_cleanup_entry const expected[]
+            = {{STATE_TAG, ALIA_SUBSTRATE_CACHE_CLEARED},
+               {CACHE_TAG,
+                ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_CACHE_CLEARED}};
+        check_cleanup_log(expected, 2);
+    }
+    TEST_CHECK(*cache == 0);
+    TEST_CHECK(*transient == TRANSIENT_TAG);
+
+    // Clearing the caches again before the block is traversed does nothing.
+    alia_substrate_clear_caches(system);
+    check_cleanup_log(NULL, 0);
+
+    // Deactivation resets the transient state and tells the state, but it
+    // skips the cache, which is still reset.
+    alia_substrate_deactivate_mount_point(system, child);
+    {
+        logged_cleanup_entry const expected[]
+            = {{STATE_TAG, ALIA_SUBSTRATE_DEACTIVATED},
+               {TRANSIENT_TAG, ALIA_SUBSTRATE_LIFETIME_ACTIVATION}};
+        check_cleanup_log(expected, 2);
+    }
+    TEST_CHECK(*transient == 0);
+    TEST_CHECK(*state == STATE_TAG);
+
+    // Reactivation reports both resets, and the lifecycle bits that each
+    // field opts into.
+    run_lifecycle_pass(&t, &root_slot, &child_slot, &child, uses);
+    TEST_CHECK(
+        uses[0].flags
+        == (ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_REACTIVATED
+            | ALIA_SUBSTRATE_CACHE_CLEARED));
+    TEST_CHECK(uses[1].flags == ALIA_SUBSTRATE_LIFETIME_ACTIVATION);
+    TEST_CHECK(uses[2].flags == ALIA_SUBSTRATE_CACHE_CLEARED);
+    TEST_CHECK(*cache == CACHE_TAG);
+    TEST_CHECK(*transient == TRANSIENT_TAG);
+    check_cleanup_log(NULL, 0);
+
+    // The bits are only reported once.
+    run_lifecycle_pass(&t, &root_slot, &child_slot, &child, uses);
+    for (int i = 0; i != 3; ++i)
+        TEST_CHECK(uses[i].flags == 0);
+
+    // Destroying an inactive block only resets what deactivation didn't.
+    alia_substrate_deactivate_mount_point(system, child);
+    cleanup_log_count = 0;
+    alia_substrate_reset_mount_point(system, child);
+    {
+        logged_cleanup_entry const expected[]
+            = {{STATE_TAG, ALIA_SUBSTRATE_LIFETIME_BLOCK}};
+        check_cleanup_log(expected, 1);
+    }
+
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
+}
+
 // slot for the keyed blocks of `test_substrate_modified_state_in_key_scope`
 static alia_substrate_block_type_slot modified_keyed_slot = {0};
 
@@ -4609,12 +4899,14 @@ static int destroyed_branches = 0;
 
 static bool
 branch_counter_cleanup(
-    alia_substrate_system* system, void* p, alia_substrate_cleanup_mode mode)
+    alia_substrate_system* system, void* p, alia_substrate_field_flags_t bits)
 {
     (void) system;
     (void) p;
-    if (mode == ALIA_SUBSTRATE_DESTROY)
-        ++destroyed_branches;
+    (void) bits;
+    // The field has the block lifetime and no role, so its cleanup is only
+    // called when it's destroyed.
+    ++destroyed_branches;
     return false;
 }
 
@@ -4624,7 +4916,8 @@ static alia_substrate_field_type const branch_counter_type
        .size = 1,
        .cleanup = branch_counter_cleanup,
        .name = "branch counter",
-       .describe = NULL};
+       .describe = NULL,
+       .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK};
 
 // a root block whose first field is a conditional with three branches, each
 // with a plain state field
@@ -5440,6 +5733,7 @@ substrate_tests(void)
     test_substrate_modified_state();
     test_substrate_modified_state_in_key_scope();
     test_substrate_transient_state();
+    test_substrate_lifetimes_and_lifecycle_bits();
     test_conditional_retains_all_branches();
     test_conditional_branch_paths();
     test_conditional_retains_no_branches();
@@ -5498,6 +5792,7 @@ substrate_tests(void)
 #if ALIA_HARDENED
     test_substrate_overflow_panics();
     test_substrate_field_size_mismatch_panics();
+    test_substrate_missing_lifetime_panics();
     test_key_visited_twice_panics();
     test_mount_point_of_another_type_panics();
 #endif

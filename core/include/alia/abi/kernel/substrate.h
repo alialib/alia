@@ -75,25 +75,120 @@ alia_ctx_substrate_system(alia_kernel_context* ctx);
 alia_general_allocator*
 alia_substrate_system_allocator(alia_substrate_system* system);
 
-// kind of a field use, which says whether the field's memory is new - A
-// subsequent use is 0, and every other kind of use has new memory, which is
-// zeroed. So a field needs initializing exactly when its use's kind isn't
-// `ALIA_SUBSTRATE_SUBSEQUENT_USE` (or, equivalently, is nonzero).
-enum alia_substrate_field_use_kind
+// LIFETIMES, LIFECYCLE BITS AND ROLES
+//
+// A field type's flags have three independent parts:
+//
+// - its lifetime, which says what resets its fields (one bit, or none)
+// - the lifecycle bits that it opts into, which tell its fields about events
+//   that don't reset them
+// - its role, which says what its fields are for
+//
+// A use of a field reports what happened to the field since its last use, and
+// a cleanup of a field says what's happening to it, both as bits, which are
+// masked by the field's type's flags. A field's lifetime bit says that the
+// field is new (on a use) or that it's being reset (on a cleanup). On nearly
+// every pass, a use has no bits set, which promises that nothing happened to
+// the field since its last use. (See "Lifetimes, lifecycle bits and roles" in
+// `docs/design/substrate.md`.)
+
+// field type flags, and the bits that uses and cleanups report
+typedef uint32_t alia_substrate_field_flags_t;
+
+enum
 {
-    // use of a field whose memory is carried over from an earlier use - Note
-    // that the field may have been cleaned up in between (e.g., if its block
-    // was deactivated or its caches were cleared).
-    ALIA_SUBSTRATE_SUBSEQUENT_USE = 0,
-    // first use of a new field that the pass doesn't discard
-    ALIA_SUBSTRATE_INITIAL_USE = 1,
-    // use of a field that the pass discards - This is any field in a block
-    // that's being discovered (whose fields are being recorded to measure its
-    // memory layout) or in a block nested in one. The field only has to stay
-    // valid until the pass ends, so it should skip anything with effects or
-    // costs outside the pass (e.g., allocating resources or preparing text).
-    ALIA_SUBSTRATE_DISCOVERY_USE = 2,
+    // The lifetimes nest. A field with the cache lifetime is reset when its
+    // block's caches are cleared, when the block is deactivated and when
+    // it's created or destroyed. A field with the activation lifetime is
+    // reset by all of those but cache clears, and one with the block
+    // lifetime is only reset when its block is created or destroyed. A type
+    // with no lifetime bit holds data that's valid as zeros. Its fields are
+    // never reset (or reported as new), and they aren't cleaned up on
+    // destruction either, so they can't hold anything that needs releasing.
+    // (A type that's state or has a cleanup function must have a lifetime.) A
+    // field that's reset is cleaned up (if its type has a cleanup function)
+    // and then zeroed (or freed, on destruction), so its next use finds it
+    // new.
+
+    // lifetime of the caches of the field's block (until they're cleared)
+    ALIA_SUBSTRATE_LIFETIME_CACHE = 1u << 0,
+    // lifetime of the current activation of the field's block (until it's
+    // deactivated)
+    ALIA_SUBSTRATE_LIFETIME_ACTIVATION = 1u << 1,
+    // lifetime of the field's block
+    ALIA_SUBSTRATE_LIFETIME_BLOCK = 1u << 2,
+
+    // The lifecycle bits report events, and a type only sees the ones that
+    // it opts into. Several can be set at once (e.g., if a block's caches
+    // were cleared and then it was deactivated and reactivated).
+
+    // creation of the field's block (on a use) - This includes blocks that
+    // are being discovered.
+    ALIA_SUBSTRATE_CREATED = 1u << 3,
+    // reactivation of the field's block (on a use)
+    ALIA_SUBSTRATE_REACTIVATED = 1u << 4,
+    // clearing of the caches of the field's block - A cleanup with this bit
+    // is clearing them, and a use with it is the field's first use since
+    // they were cleared.
+    ALIA_SUBSTRATE_CACHE_CLEARED = 1u << 5,
+    // discovery of the field's block (on a use) - The pass discards the
+    // block. This is any block that's being discovered (whose fields are
+    // being recorded to measure its memory layout) or that's nested in one.
+    // Its fields only have to stay valid until the pass ends, so a type that
+    // opts into this can skip anything with effects or costs outside the pass
+    // (e.g., allocating resources or preparing text). (A type that doesn't
+    // opt in initializes its fields as new ones, which is correct and only
+    // wasteful.)
+    ALIA_SUBSTRATE_DISCOVERY = 1u << 6,
+    // deactivation of the field's block (on a cleanup) - A field that's told
+    // about this returns whether it holds modified state. State with the block
+    // lifetime is always told about it (see `ALIA_SUBSTRATE_ROLE_STATE`).
+    ALIA_SUBSTRATE_DEACTIVATED = 1u << 7,
+
+    // all of the lifetime bits
+    ALIA_SUBSTRATE_LIFETIME_BITS = ALIA_SUBSTRATE_LIFETIME_CACHE
+        | ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_LIFETIME_BLOCK,
+    // all of the lifecycle bits
+    ALIA_SUBSTRATE_LIFECYCLE_BITS = ALIA_SUBSTRATE_CREATED
+        | ALIA_SUBSTRATE_REACTIVATED | ALIA_SUBSTRATE_CACHE_CLEARED
+        | ALIA_SUBSTRATE_DISCOVERY | ALIA_SUBSTRATE_DEACTIVATED,
+
+    // A field's role is what it's for, independently of its lifetime (e.g.,
+    // a cache can have the block lifetime, so that a count that it hands out
+    // never starts over, and drop its contents when it's told that its
+    // block's caches were cleared). The role is a number in
+    // `ALIA_SUBSTRATE_ROLE_BITS`. Tools use it to group and color fields, and
+    // to state costs (e.g., how much of a block is state and how much is
+    // caches). (The roles are in the same enum as the bits, so that combining
+    // them stays within one type.)
+
+    // no particular role (e.g., a placeholder) - This is the default (zero).
+    ALIA_SUBSTRATE_ROLE_NONE = 0u << 8,
+    // authoritative state, which can't be recomputed (e.g., application state)
+    // - State must have a lifetime. State with the block lifetime is asked
+    // whether it's modified when its block is deactivated: its cleanup
+    // function is told about the deactivation and answers, or if it has none,
+    // it's considered modified if any of its bytes is nonzero.
+    ALIA_SUBSTRATE_ROLE_STATE = 1u << 8,
+    // data that's kept to make something quicker (e.g., text layout), which
+    // can be recomputed
+    ALIA_SUBSTRATE_ROLE_CACHE = 2u << 8,
+    // the substrate's own structure (mount points, key scopes, conditionals
+    // and switches)
+    ALIA_SUBSTRATE_ROLE_STRUCTURE = 3u << 8,
+    // identity (instance IDs)
+    ALIA_SUBSTRATE_ROLE_IDENTITY = 4u << 8,
+
+    // the bits of a type's flags that hold its role
+    ALIA_SUBSTRATE_ROLE_BITS = 0xffu << 8,
 };
+
+// Get the role in the field type flags `flags`.
+static inline alia_substrate_field_flags_t
+alia_substrate_role_of(alia_substrate_field_flags_t flags)
+{
+    return flags & ALIA_SUBSTRATE_ROLE_BITS;
+}
 
 // SITES
 
@@ -139,29 +234,34 @@ typedef struct alia_substrate_site
 // Each field also has an instance ID, which identifies it for as long as its
 // block lives. A block's fields have consecutive IDs.
 
-// the level of cleanup that a field is asked to perform - Each level includes
-// everything that the levels before it do.
-typedef enum
-{
-    // Drop data that can be regenerated. The object stays live and keeps its
-    // state. Nested blocks are cleared at the same level.
-    ALIA_SUBSTRATE_CLEAR_CACHE,
-    // Drop cached data and reset transient state, since the object's block
-    // has left the UI. The block is retained for possible reactivation.
-    ALIA_SUBSTRATE_DEACTIVATE,
-    // Release everything. The object's memory is about to be freed.
-    ALIA_SUBSTRATE_DESTROY
-} alia_substrate_cleanup_mode;
+// CLEANUPS
+//
+// A block's fields are cleaned up when its caches are cleared, when it's
+// deactivated and when it's destroyed. Each of those is a set of bits:
+//
+// - A cache clear is `ALIA_SUBSTRATE_LIFETIME_CACHE` and
+//   `ALIA_SUBSTRATE_CACHE_CLEARED`.
+// - A deactivation is `ALIA_SUBSTRATE_LIFETIME_CACHE`,
+//   `ALIA_SUBSTRATE_LIFETIME_ACTIVATION` and `ALIA_SUBSTRATE_DEACTIVATED`.
+// - A destruction is every lifetime bit.
+//
+// A field's cleanup function gets those bits masked by its type's flags (plus
+// `ALIA_SUBSTRATE_DEACTIVATED` for state with the block lifetime), and it's
+// only called if any are left. A field whose lifetime bit is left is being
+// reset, so it releases everything, and the substrate then zeroes its memory
+// (or frees it, on destruction). Otherwise, the field isn't being reset, and
+// the bits are notices of events. A field that was reset and hasn't been used
+// since isn't cleaned up again, since it's zeroed.
 
-// function that cleans up a field at the given level - On
-// `ALIA_SUBSTRATE_DEACTIVATE`, it returns whether the field still holds
-// modified state (state that has changed since the field was initialized and
-// that's worth keeping), and it should return false if it doesn't track that.
-// The return is ignored at the other levels.
+// function that cleans up a field - `bits` says what's happening to it (see
+// "CLEANUPS" above). On `ALIA_SUBSTRATE_DEACTIVATED`, it returns whether the
+// field still holds modified state (state that has changed since the field
+// was initialized and that's worth keeping), and it should return false if it
+// doesn't track that. The return is ignored otherwise.
 typedef bool (*alia_substrate_cleanup_fn)(
     alia_substrate_system* system,
     void* field,
-    alia_substrate_cleanup_mode mode);
+    alia_substrate_field_flags_t bits);
 
 // VALUES
 //
@@ -173,32 +273,6 @@ typedef bool (*alia_substrate_cleanup_fn)(
 // `sink` - It must handle fields whose blocks have been deactivated.
 typedef void (*alia_substrate_describe_fn)(
     void const* field, alia_value_sink const* sink);
-
-// what a field is for - Tools use this to group and color fields, and to
-// state costs (e.g., how much of a block is state and how much is caches).
-// The substrate also uses it for fields whose types have no cleanup function
-// (see `ALIA_SUBSTRATE_ROLE_STATE` and `ALIA_SUBSTRATE_ROLE_TRANSIENT`).
-typedef enum alia_substrate_field_role
-{
-    ALIA_SUBSTRATE_ROLE_UNSPECIFIED = 0,
-    // data that can't be regenerated (e.g., application state) - A field of
-    // this role whose type has no cleanup function holds modified state if
-    // any of its bytes is nonzero.
-    ALIA_SUBSTRATE_ROLE_STATE,
-    // state that's reset when its block is deactivated (e.g., a form that
-    // starts over when it's hidden) - It never holds modified state. A field
-    // of this role whose type has no cleanup function is zeroed on
-    // deactivation, which returns it to the value that a new field has.
-    ALIA_SUBSTRATE_ROLE_TRANSIENT,
-    // data that can be regenerated (and is dropped by
-    // `ALIA_SUBSTRATE_CLEAR_CACHE`)
-    ALIA_SUBSTRATE_ROLE_CACHE,
-    // identity (instance IDs)
-    ALIA_SUBSTRATE_ROLE_IDENTITY,
-    // the substrate's own structure (mount points, key scopes and
-    // conditionals)
-    ALIA_SUBSTRATE_ROLE_STRUCTURE
-} alia_substrate_field_role;
 
 // the `size` of a field type whose fields' sizes are passed by their uses
 #define ALIA_SUBSTRATE_VARIABLE_SIZE UINT32_MAX
@@ -220,9 +294,11 @@ typedef struct alia_substrate_field_type
     uint32_t size;
     // cleanup function, or null if the field doesn't need cleaning up - Note
     // that it's called on every field of the type that was initialized,
-    // including fields in blocks that are being discovered. It also says
+    // including fields in blocks that are being discovered. It can also say
     // whether the field holds modified state (see `alia_substrate_cleanup_fn`
-    // and `ALIA_SUBSTRATE_ROLE_STATE`).
+    // and `ALIA_SUBSTRATE_ROLE_STATE`). A type with a cleanup function must
+    // have a lifetime, since a field without one isn't cleaned up on
+    // destruction.
     alia_substrate_cleanup_fn cleanup;
     // module that defines the type (for inspection), or null for the
     // application - For a type that holds other types (e.g., a template),
@@ -235,17 +311,22 @@ typedef struct alia_substrate_field_type
     char const* name;
     // description function (for inspection), or null
     alia_substrate_describe_fn describe;
-    // what fields of the type are for (for inspection)
-    alia_substrate_field_role role;
+    // the type's lifetime, the lifecycle bits that it opts into and its role
+    // (see "LIFETIMES, LIFECYCLE BITS AND ROLES" above) - Leaving this out
+    // gives the type no lifetime (so its fields are never reset), no
+    // lifecycle bits and no role, which is only right for plain data.
+    alia_substrate_field_flags_t flags;
     // short explanation of what fields of the type are for (for inspection),
     // or null
     char const* doc;
 } alia_substrate_field_type;
 
 // Make a field type that stores a `T`, defined by `module` and named `name`,
-// with no cleanup function.
+// with no cleanup function. `flags` are its flags (its lifetime, lifecycle
+// bits and role). (They're required, so that a type can't have no lifetime by
+// accident.)
 #ifdef __cplusplus
-#define ALIA_FIELD_TYPE(T, module, name)                                      \
+#define ALIA_FIELD_TYPE(T, module, name, flags)                               \
     ALIA_BRACED_INIT(                                                         \
         alia_substrate_field_type,                                            \
         (uint32_t) alignof(T),                                                \
@@ -253,15 +334,17 @@ typedef struct alia_substrate_field_type
         NULL,                                                                 \
         (module),                                                             \
         (name),                                                               \
-        NULL)
+        NULL,                                                                 \
+        (alia_substrate_field_flags_t) (flags))
 #else
-#define ALIA_FIELD_TYPE(T, module, name)                                      \
+#define ALIA_FIELD_TYPE(T, module, name, flags)                               \
     {(uint32_t) _Alignof(T),                                                  \
      (uint32_t) sizeof(T),                                                    \
      NULL,                                                                    \
      (module),                                                                \
      (name),                                                                  \
-     NULL}
+     NULL,                                                                    \
+     (alia_substrate_field_flags_t) (flags)}
 #endif
 
 // entry in a block type's table of fields - Each use of a field is checked
@@ -277,17 +360,18 @@ typedef struct alia_substrate_field
     alia_substrate_field_type const* type;
 } alia_substrate_field;
 
-// use of a field, as `alia_substrate_use` returns it - Note that `kind` comes
+// use of a field, as `alia_substrate_use` returns it - Note that `flags` comes
 // before `id`. MSVC callers copy the last 8 bytes of the struct with one load,
-// and with the kind there, that load would also cover the padding after it
-// and miss the 4-byte store that wrote it, which stalls (and doubled the cost
-// of a use).
+// and with the flags there, that load would also cover the padding after them
+// and miss the 4-byte store that wrote them, which stalls (and doubled the
+// cost of a use).
 typedef struct alia_substrate_field_use
 {
     // pointer to the field
     void* ptr;
-    // kind of the use (which says whether the field is new)
-    enum alia_substrate_field_use_kind kind;
+    // what happened to the field since its last use (see "LIFETIMES,
+    // LIFECYCLE BITS AND ROLES" above)
+    alia_substrate_field_flags_t flags;
     // the field's instance ID - In a block that's being discovered, this is
     // only valid until the end of the pass, and it can't be the ID of a field
     // that lives longer.
@@ -299,24 +383,17 @@ typedef struct alia_substrate_field_use
 static inline bool
 alia_substrate_field_is_new(alia_substrate_field_use use)
 {
-    return use.kind != ALIA_SUBSTRATE_SUBSEQUENT_USE;
+    return (use.flags & ALIA_SUBSTRATE_LIFETIME_BITS) != 0;
 }
 
 // Use a field of type `type` in the current substrate block. The type has to
 // fix the size of its fields.
 //
-// The `kind` of the result says how the field should be treated:
-// - `ALIA_SUBSTRATE_SUBSEQUENT_USE`: The field has been used before.
-// - `ALIA_SUBSTRATE_INITIAL_USE`: The field is new and should be initialized.
-// - `ALIA_SUBSTRATE_DISCOVERY_USE`: The field is new, and it will be cleaned
-//   up (if its type has a cleanup function) and discarded at the end of the
-//   pass. It only needs to be initialized to the extent that the calling code
-//   and the cleanup function require.
-//
-// A new field's memory is zeroed, so a field whose initial value is all zeros
-// needs no initialization. `alia_substrate_field_is_new` tests whether the
-// field is new.
-//
+// The `flags` of the result say what happened to the field since its last use
+// (see "LIFETIMES, LIFECYCLE BITS AND ROLES" above). The field is new if its
+// lifetime bit is set (which `alia_substrate_field_is_new` tests), and then it
+// should be initialized. A new field's memory is zeroed, so a field whose
+// initial value is all zeros needs no initialization.
 alia_substrate_field_use
 alia_substrate_use(
     alia_kernel_context* ctx,
@@ -380,9 +457,9 @@ typedef struct alia_substrate_cursor
     alia_instance_id id_base;
     // index of the next field within the block
     uint32_t field_index;
-    // kind of use that the block's fields get (an
-    // `alia_substrate_field_use_kind`)
-    uint8_t kind;
+    // what happened to the block since its last traversal (the bits that its
+    // fields' uses report, before they're masked by their types' flags)
+    uint8_t bits;
 } alia_substrate_cursor;
 
 // Get the cursor of the traversal that `ctx` is part of. (It's at the start
@@ -457,7 +534,7 @@ alia_substrate_use_inline(
     return ALIA_BRACED_INIT(
         alia_substrate_field_use,
         ptr,
-        (enum alia_substrate_field_use_kind) cursor->kind,
+        (alia_substrate_field_flags_t) (cursor->bits & type->flags),
         alia_instance_id_at(cursor->id_base, cursor->field_index - 1));
 }
 
@@ -485,7 +562,7 @@ alia_substrate_use_sized_inline(
     return ALIA_BRACED_INIT(
         alia_substrate_field_use,
         ptr,
-        (enum alia_substrate_field_use_kind) cursor->kind,
+        (alia_substrate_field_flags_t) (cursor->bits & type->flags),
         alia_instance_id_at(cursor->id_base, cursor->field_index - 1));
 }
 
@@ -533,12 +610,15 @@ void
 alia_substrate_deactivate_mount_point(
     alia_substrate_system* system, alia_substrate_mount_point* mount);
 
-// Clear the cached data in every active block of `system`. Objects get
-// `ALIA_SUBSTRATE_CLEAR_CACHE`. Unlike deactivation, this doesn't change which
-// blocks are active, it doesn't touch the deactivation log and it keeps
-// transient state. (Inactive blocks are skipped, since deactivation already
-// cleared them.) This can be called outside of any pass, e.g., to make caches
-// release resources that are about to be destroyed.
+// Clear the caches of every active block of `system` (see "CLEANUPS" above).
+// Unlike deactivation, this doesn't change which blocks are active, it doesn't
+// touch the deactivation log and it keeps fields with the activation lifetime.
+// (Inactive blocks are skipped, since deactivation already cleared them, and
+// so are blocks whose caches were cleared and that haven't been traversed
+// since.) The next traversal of each cleared block reports
+// `ALIA_SUBSTRATE_LIFETIME_CACHE` and `ALIA_SUBSTRATE_CACHE_CLEARED`. This can
+// be called outside of any pass, e.g., to make caches release resources that
+// are about to be destroyed.
 void
 alia_substrate_clear_caches(alia_substrate_system* system);
 
@@ -897,7 +977,9 @@ alia_substrate_begin_conditional_inline(
                 cursor);
         cond->id = alia_instance_id_at(cursor->id_base, cursor->field_index);
         ++cursor->field_index;
-        if (cursor->kind != ALIA_SUBSTRATE_SUBSEQUENT_USE)
+        // (This tests the conditional's lifetime bit as a constant, since the
+        // type is only declared here, so its flags would have to be loaded.)
+        if (cursor->bits & ALIA_SUBSTRATE_LIFETIME_BLOCK)
             mount->block = NULL;
         cond->mount = mount;
         cond->policy = (uint8_t) policy;
@@ -1019,7 +1101,8 @@ alia_substrate_begin_switch_inline(
                 cursor);
         sw->id = alia_instance_id_at(cursor->id_base, cursor->field_index);
         ++cursor->field_index;
-        if (cursor->kind != ALIA_SUBSTRATE_SUBSEQUENT_USE)
+        // (See `alia_substrate_begin_conditional_inline`.)
+        if (cursor->bits & ALIA_SUBSTRATE_LIFETIME_BLOCK)
         {
             record->mount.block = NULL;
             record->key = alia_captured_id_null();
