@@ -221,11 +221,11 @@ See "Inline uses" in [substrate.md](substrate.md).
 
 **field type** - the type of a field, as a static description of the stored
 type at run time: its alignment, its size, its cleanup function, its flags (its
-lifetime, which says what resets it, the lifecycle bits that it opts into, and
-its role, which says what it's for), and optionally a name and a describe
-function for development tooling - A type with a variable size (e.g., for a
-struct that ends in a flexible array member) has each use pass the size of its
-field.
+lifetime, which says what resets it, the lifecycle bits that it opts into, its
+role, which says what it's for, and whether its ID is used), and optionally a
+name and a describe function for development tooling - A type with a variable
+size (e.g., for a struct that ends in a flexible array member) has each use
+pass the size of its field.
 
 **site** - a place in the code (a file, line and column, and a label) that's
 passed with each use of the substrate and each block in development builds -

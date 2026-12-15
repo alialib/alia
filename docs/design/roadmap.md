@@ -397,18 +397,17 @@ The design is described in [assets.md](assets.md).
   more than their names and roles. Most of them have none yet (see
   "Presenting the substrate" in [inspection.md](inspection.md)).
   [cleanup, demo:inspector]
-- Replace the identity role with a presentation role and a bit that says that a
-  field's ID is used (see "Presentation and used IDs" in
+- Finish adopting the presentation role and the bit that says that a field's ID
+  is used (see "Lifetimes, lifecycle bits and roles" in
   [substrate.md](substrate.md)). [cleanup, demo:inspector]
   - Take instance IDs from the uses that components already make. Every field
     has an ID now, so a component that uses an ID and then its state (e.g.,
     `alia_text` in `core/src/alia/ui/text/layout.cpp`) can take the ID from
     the state's use and drop a field. The C++ API's typed uses would need to
     return it too.
-  - Add the bit, and return invalid IDs for types without it in development
-    builds.
-  - Add the role, give it to the widgets' data and the layouts of scroll
-    regions, and give elements an ID field type of their own.
+  - In development builds, return invalid IDs for types without the bit, so
+    that it can be trusted.
+  - Give the role to the widgets' data and the layouts of scroll regions.
   - Show IDs quietly in the substrate view, and only where they're used, and
     tint fields by the new roles.
 - Warn in development builds when the table of block types grows past a

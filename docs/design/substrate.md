@@ -7,8 +7,7 @@ key scopes on key spaces (swept after complete refreshes), modified state, the
 block store, retention policies, conditionals and switches, the C++ macros on
 them (`ALIA_IF` and `ALIA_SWITCH`) and the checking of branch decisions outside
 refresh exist. Precompiled block types, inline blocks, merging deactivation log
-entries, dynamic block types, the presentation role and the work tracked in the
-roadmap don't.
+entries, dynamic block types and the work tracked in the roadmap don't.
 
 The substrate holds the persistent data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -564,10 +563,10 @@ dynamic types.
 These replaced the kind of a use (see "Fields and sites") and the three
 cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
 
-- **A field type's flags have three independent parts:** its lifetime (what
+- **A field type's flags have four independent parts:** its lifetime (what
   resets its fields), the lifecycle bits that it opts into (the events that its
-  fields hear about without being reset) and its role (what its fields are
-  for).
+  fields hear about without being reset), its role (what its fields are for)
+  and whether its fields' IDs are used.
   - *Rejected:* roles that were lifetimes (`PLAIN`, `STATE`, `TRANSIENT` and
     `CACHE`, each with its own reset bit). A text buffer is a cache, but its
     count has to live as long as its block, so it could only be declared as
@@ -582,7 +581,7 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
   | ------------ | --------------------------------------- | ------------------------------- |
   | (none)       | nothing (and never reported as new)     | `use_memory`                    |
   | `BLOCK`      | creation and destruction                | `use_state`, text buffers       |
-  | `ACTIVATION` | the above and deactivation              | a widget's interaction state    |
+  | `ACTIVATION` | the above and deactivation              | a widget's data                 |
   | `CACHE`      | the above and cache clears              | `use_cache`, text block handles |
 
   - Each is named after what it lasts as long as: the block, its current
@@ -621,15 +620,53 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
     Every type that held a cache had to opt into both bits and treat them
     alike.
 - **A role is a number, and it doesn't affect what resets a field.** It says
-  what a field is for: `STATE` (authoritative data that can't be recomputed),
-  `CACHE` (data that's kept to make something quicker), `STRUCTURE` (the
-  substrate's own mount points, key scopes, conditionals and switches),
-  `IDENTITY` (instance IDs) or none. Tools group and color fields by it. The
+  what a field is for, which follows from what's lost if the field is lost:
+
+  | Role           | If it's lost                                            |
+  | -------------- | ------------------------------------------------------- |
+  | `STATE`        | the user or the application loses something             |
+  | `PRESENTATION` | there's a glitch, but nothing that anyone wants back    |
+  | `CACHE`        | recomputing it takes time, but nothing looks different  |
+  | `STRUCTURE`    | (it can't be lost alone, since it holds the tree)       |
+  | (none)         | (the type doesn't know what its fields are for)         |
+
+  State would mean something even if nothing were on screen, and presentation
+  only exists because something is. Tools group and color fields by role. The
   only behavior that depends on it is that state with the block lifetime is
   asked whether it's modified when its block is deactivated (see "Modified
   state").
   - *Rejected:* "derived" for caches. It's a property of the data, while a
     role is a purpose.
+  - *Rejected:* an "identity" role for fields that only hold IDs. Every field
+    has an ID, so being an identity doesn't say what a field is for.
+  - *Rejected:* an "interaction" role. It's too narrow, since it leaves out
+    animations, layout and everything that's only shown.
+- **Presentation is a widget's presence in the UI:** its interaction (e.g., a
+  key press in progress), its animations and its layout. Some cases that show
+  where the line is:
+  - A checkbox's data is presentation. It isn't like a form that starts over
+    when it's hidden, since nobody would miss it.
+  - A collapsible's animation is presentation, but whether it's expanded is
+    state.
+  - A scroll region's layout is presentation, since the next frame would be
+    wrong without it. Its offset is state, since the user would lose their
+    place.
+  - A timer is part of its owner's data, so its role is whatever its owner's
+    is.
+- **Presentation is never modified state**, so it's never a reason to retain a
+  block. The substrate doesn't ask about it, and a type of presentation that
+  opts into hearing about deactivation answers that it isn't modified.
+- **A bit in a field type's flags says that its fields' IDs are used**
+  (`ALIA_SUBSTRATE_USES_ID`). It goes with any role (e.g., a text block's
+  handle is a cache, but its ID is the text's presence on screen, and a key
+  scope is structure, but its ID is its key space). It's for tools and for
+  checking. It doesn't save anything, since a block's IDs are allocated as one
+  range.
+- **An ID on its own has no role, and an element's ID is presentation.**
+  `alia_substrate_use_id` doesn't know what its ID is for (e.g., a key space),
+  so its field type only has the bit. Elements (which include things that
+  nobody interacts with, like separators) have a field type of their own, which
+  `alia_element_use_id` uses.
 - **A use reports what happened to its field since the field's last use.**
   The block records it as bits when its traversal begins, and each use masks
   them with its field type's flags. So a field sees its own lifetime's bit if
@@ -1608,57 +1645,6 @@ This would replace standalone blocks (see "Standalone blocks").
 - *Open:* a dynamic slot that's a field of a block that's being discovered.
   It's in scratch memory, so the type that it learns is thrown away, and the
   next refresh has to discover it again.
-
-### Presentation and used IDs
-
-This would replace the identity role, and it would change the role of most
-widget data (see "Lifetimes, lifecycle bits and roles").
-
-- **A field's role follows from what's lost if the field is lost.**
-
-  | Role           | If it's lost                                            |
-  | -------------- | ------------------------------------------------------- |
-  | `STATE`        | the user or the application loses something             |
-  | `PRESENTATION` | there's a glitch, but nothing that anyone wants back    |
-  | `CACHE`        | recomputing it takes time, but nothing looks different  |
-  | `STRUCTURE`    | (it can't be lost alone, since it holds the tree)       |
-
-  State would mean something even if nothing were on screen, and presentation
-  only exists because something is.
-- **Presentation is a widget's presence in the UI:** its interaction (e.g., a
-  key press in progress), its animations and its layout. Some cases that show
-  where the line is:
-  - A checkbox's data is presentation. It's labeled as state now, like a form
-    that starts over when it's hidden, although nobody would miss it.
-  - A collapsible's animation is presentation, but whether it's expanded is
-    state.
-  - A scroll region's layout is presentation, since the next frame would be
-    wrong without it. Its offset is state, since the user would lose their
-    place.
-  - A timer is part of its owner's data, so its role is whatever its owner's
-    is.
-- **Presentation never counts as modified state**, so it's never a reason to
-  retain a block.
-- **A bit in a field type's flags says that its fields' IDs are used.** Every
-  field has an ID, so being an identity doesn't say what a field is for. The
-  bit does that job for any role (e.g., a text block's handle is a cache, but
-  its ID is the text's presence on screen).
-  - In development builds, a use of a type without the bit returns an invalid
-    ID, so the bit can be trusted.
-  - The bit is for tools and for checking. It doesn't save anything, since a
-    block's IDs are allocated as one range.
-- **An ID on its own has no role, and an element's ID is presentation.**
-  `alia_substrate_use_id` doesn't know what its ID is for, so its field type
-  only has the bit. Elements (which include things that nobody interacts with,
-  like separators) get a field type of their own.
-- **Widgets take their IDs from their data.** A widget that has data uses one
-  field for both, rather than a second field for its ID.
-- **The substrate view shows IDs quietly**, and only where they're used. They
-  lose their tint, presentation takes over the one that transient state has
-  now, and transient state is tinted as a kind of state.
-- *Rejected:* an "interaction" role. It's too narrow, since it leaves out
-  animations, layout and everything that's only shown.
-- *Open:* the names of the role's constant and the bit.
 
 ## Planned work
 

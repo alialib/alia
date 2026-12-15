@@ -77,12 +77,13 @@ alia_substrate_system_allocator(alia_substrate_system* system);
 
 // LIFETIMES, LIFECYCLE BITS AND ROLES
 //
-// A field type's flags have three independent parts:
+// A field type's flags have four independent parts:
 //
 // - its lifetime, which says what resets its fields (one bit, or none)
 // - the lifecycle bits that it opts into, which tell its fields about events
 //   that don't reset them
 // - its role, which says what its fields are for
+// - whether its fields' instance IDs are used
 //
 // A use of a field reports what happened to the field since its last use, and
 // a cleanup of a field says what's happening to it, both as bits, which are
@@ -159,28 +160,41 @@ enum
     // block's caches were cleared). The role is a number in
     // `ALIA_SUBSTRATE_ROLE_BITS`. Tools use it to group and color fields, and
     // to state costs (e.g., how much of a block is state and how much is
-    // caches). (The roles are in the same enum as the bits, so that combining
-    // them stays within one type.)
+    // caches). It follows from what's lost if the field is lost. (The roles
+    // are in the same enum as the bits, so that combining them stays within
+    // one type.)
 
-    // no particular role (e.g., a placeholder) - This is the default (zero).
+    // no particular role (e.g., raw memory) - This is the default (zero).
     ALIA_SUBSTRATE_ROLE_NONE = 0u << 8,
     // authoritative state, which can't be recomputed (e.g., application state)
-    // - State must have a lifetime. State with the block lifetime is asked
-    // whether it's modified when its block is deactivated: its cleanup
-    // function is told about the deactivation and answers, or if it has none,
-    // it's considered modified if any of its bytes is nonzero.
+    // - If it's lost, the user or the application loses something. State must
+    // have a lifetime. State with the block lifetime is asked whether it's
+    // modified when its block is deactivated: its cleanup function is told
+    // about the deactivation and answers, or if it has none, it's considered
+    // modified if any of its bytes is nonzero.
     ALIA_SUBSTRATE_ROLE_STATE = 1u << 8,
+    // a widget's presence in the UI: its interaction (e.g., a key press in
+    // progress), its animations and its layout - If it's lost, there might be
+    // a glitch, but nothing that anyone wants back, so it's never modified
+    // state.
+    ALIA_SUBSTRATE_ROLE_PRESENTATION = 2u << 8,
     // data that's kept to make something quicker (e.g., text layout), which
-    // can be recomputed
-    ALIA_SUBSTRATE_ROLE_CACHE = 2u << 8,
+    // can be recomputed - If it's lost, nothing looks different.
+    ALIA_SUBSTRATE_ROLE_CACHE = 3u << 8,
     // the substrate's own structure (mount points, key scopes, conditionals
     // and switches)
-    ALIA_SUBSTRATE_ROLE_STRUCTURE = 3u << 8,
-    // identity (instance IDs)
-    ALIA_SUBSTRATE_ROLE_IDENTITY = 4u << 8,
+    ALIA_SUBSTRATE_ROLE_STRUCTURE = 4u << 8,
 
     // the bits of a type's flags that hold its role
     ALIA_SUBSTRATE_ROLE_BITS = 0xffu << 8,
+
+    // The instance IDs of the type's fields are used. Every field has an ID,
+    // so this says which ones matter. It goes with any role (e.g., the ID of a
+    // text block's cache also identifies the text on screen). It's only for
+    // tools and checks. (Leaving it out saves nothing, since a block's IDs are
+    // allocated as one range.) A type whose fields hold nothing but their IDs
+    // has this, no size and no lifetime.
+    ALIA_SUBSTRATE_USES_ID = 1u << 16,
 };
 
 // Get the role in the field type flags `flags`.
@@ -311,10 +325,11 @@ typedef struct alia_substrate_field_type
     char const* name;
     // description function (for inspection), or null
     alia_substrate_describe_fn describe;
-    // the type's lifetime, the lifecycle bits that it opts into and its role
-    // (see "LIFETIMES, LIFECYCLE BITS AND ROLES" above) - Leaving this out
-    // gives the type no lifetime (so its fields are never reset), no
-    // lifecycle bits and no role, which is only right for plain data.
+    // the type's lifetime, the lifecycle bits that it opts into, its role and
+    // whether its fields' IDs are used (see "LIFETIMES, LIFECYCLE BITS AND
+    // ROLES" above) - Leaving this out gives the type no lifetime (so its
+    // fields are never reset), no lifecycle bits and no role, which is only
+    // right for plain data.
     alia_substrate_field_flags_t flags;
     // short explanation of what fields of the type are for (for inspection),
     // or null
@@ -323,8 +338,8 @@ typedef struct alia_substrate_field_type
 
 // Make a field type that stores a `T`, defined by `module` and named `name`,
 // with no cleanup function. `flags` are its flags (its lifetime, lifecycle
-// bits and role). (They're required, so that a type can't have no lifetime by
-// accident.)
+// bits and role, and whether its fields' IDs are used). (They're required, so
+// that a type can't have no lifetime by accident.)
 #ifdef __cplusplus
 #define ALIA_FIELD_TYPE(T, module, name, flags)                               \
     ALIA_BRACED_INIT(                                                         \
@@ -417,7 +432,8 @@ alia_instance_id
 alia_substrate_use_id(alia_kernel_context* ctx, alia_substrate_site site);
 
 // the field type of the fields that `alia_substrate_use_id` uses, which only
-// hold their instance IDs
+// hold their instance IDs - It has no role, since it doesn't know what the IDs
+// are for. (Elements have a type of their own. See `alia_element_use_id`.)
 extern alia_substrate_field_type const alia_substrate_id_field_type;
 
 // INLINE USES

@@ -15,6 +15,7 @@ add_library(alia_core STATIC
     src/alia/kernel/animation/transitions.cpp
     src/alia/kernel/flow/dispatch.cpp
     src/alia/kernel/flow/traversal.cpp
+    src/alia/kernel/routing.cpp
     src/alia/kernel/timing.cpp
     src/alia/kernel/object.cpp
     src/alia/kernel/animation/unit_cubic_bezier.cpp

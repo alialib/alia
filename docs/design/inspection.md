@@ -299,10 +299,10 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   in a quieter label and in the detail line. Tools can hide them. The capture
   hook isn't in the ABI yet.
 - **Field types have a role and a lifetime** (in their flags). The role is
-  state, cache, identity, structure or none, and tools tint and group fields by
-  it. State with the activation lifetime (transient state) has a tint of its
-  own. A field type can also carry a `doc` string that says what its fields are
-  for, for tools to show on hover.
+  state, presentation, cache, structure or none, and tools tint and group
+  fields by it. State with the activation lifetime (transient state) has a tint
+  of its own. A field type can also carry a `doc` string that says what its
+  fields are for, for tools to show on hover.
 - **Field type names are the names in the code without their modules'
   prefixes** (e.g., `text_buffer` for `alia_text_buffer`, or
   `state_storage<int>`), and tools show them as they are. The C++ API's

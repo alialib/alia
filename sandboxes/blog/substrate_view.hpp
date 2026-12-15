@@ -170,8 +170,6 @@ tint_of(alia_substrate_field_flags_t flags)
                      : tint::state;
         case ALIA_SUBSTRATE_ROLE_CACHE:
             return tint::cache;
-        case ALIA_SUBSTRATE_ROLE_IDENTITY:
-            return tint::identity;
         default:
             return tint::none;
     }

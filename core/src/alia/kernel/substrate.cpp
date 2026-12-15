@@ -25,7 +25,7 @@ alia_substrate_field_type const alia_substrate_id_field_type = {
     .module = &alia_core_module,
     .name = "instance_id",
     .describe = nullptr,
-    .flags = ALIA_SUBSTRATE_ROLE_IDENTITY,
+    .flags = ALIA_SUBSTRATE_USES_ID,
     .doc = "identifies one part of the UI for as long as its block lives"};
 
 namespace {
@@ -274,6 +274,16 @@ bool
 block_is_modified(alia_substrate_block const* block)
 {
     return (block->type_bits & ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT) != 0;
+}
+
+// Do fields of `type` hold nothing but their instance IDs? (A type that has a
+// lifetime has something to reset, so it isn't one of these, even if its size
+// was left out.)
+bool
+only_holds_id(alia_substrate_field_type const* type)
+{
+    return type->size == 0 && (type->flags & ALIA_SUBSTRATE_USES_ID)
+        && !(type->flags & ALIA_SUBSTRATE_LIFETIME_BITS);
 }
 
 // Are `flags` the flags of a type of state with the block lifetime? Such state
@@ -648,7 +658,8 @@ block_destroy(
 
 // the flags of the substrate's structural fields - They live as long as their
 // block, and they hear about cache clears and deactivations, which they pass
-// on to their blocks.
+// on to their blocks. (The ones that hold blocks by key also use their IDs, as
+// their key spaces.)
 constexpr alia_substrate_field_flags_t structure_flags
     = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_CACHE_CLEARED
     | ALIA_SUBSTRATE_DEACTIVATED | ALIA_SUBSTRATE_ROLE_STRUCTURE;
@@ -752,7 +763,8 @@ alia_substrate_field_type const key_scope_field_type = {
     .module = &alia_core_module,
     .name = "substrate_key_scope",
     .describe = nullptr,
-    .flags = structure_flags | ALIA_SUBSTRATE_DISCOVERY,
+    .flags
+    = structure_flags | ALIA_SUBSTRATE_DISCOVERY | ALIA_SUBSTRATE_USES_ID,
     .doc = "holds the blocks of the keys that it visited most recently"};
 
 // BUILDING BLOCK TYPES
@@ -1363,8 +1375,8 @@ use_recording_field(
     ALIA_ASSERT(recorder);
     // A type that fixes its size has that size in every entry of a field
     // table, which is what lets inline uses of it skip comparing sizes. Only
-    // instance IDs are empty, so an empty field of another type means that
-    // its type's size was left out.
+    // fields that just hold their instance IDs are empty, so an empty field of
+    // another type means that its type's size was left out.
     bool const variable = type->size == ALIA_SUBSTRATE_VARIABLE_SIZE;
     // Only plain data can go without a lifetime. A field without one is never
     // reported as new or cleaned up on destruction, so state might never be
@@ -1386,7 +1398,7 @@ use_recording_field(
         report_block_misuse(
             block, "A field type with a variable size was used without one");
     }
-    if (size == 0 && type != &alia_substrate_id_field_type)
+    if (size == 0 && !only_holds_id(type))
     {
         report_block_misuse(
             block, "A field type that isn't for instance IDs has no size");
@@ -1401,7 +1413,7 @@ use_recording_field(
 #else
     ALIA_ASSERT(variable || size == type->size);
     ALIA_ASSERT(size != ALIA_SUBSTRATE_VARIABLE_SIZE);
-    ALIA_ASSERT(size != 0 || type == &alia_substrate_id_field_type);
+    ALIA_ASSERT(size != 0 || only_holds_id(type));
     ALIA_ASSERT(!lacks_lifetime);
     (void) variable;
     (void) lacks_lifetime;
@@ -2315,7 +2327,7 @@ field_child_count(
 alia_substrate_field_kind
 field_kind(alia_substrate_field_type const* type)
 {
-    if (type == &alia_substrate_id_field_type)
+    if (only_holds_id(type))
         return ALIA_SUBSTRATE_FIELD_INSTANCE_ID;
     if (type == &mount_point_field_type)
         return ALIA_SUBSTRATE_FIELD_MOUNT_POINT;
@@ -2451,7 +2463,7 @@ alia_substrate_field_type const alia_substrate_conditional_field_type = {
     .module = &alia_core_module,
     .name = "substrate_conditional",
     .describe = nullptr,
-    .flags = structure_flags,
+    .flags = structure_flags | ALIA_SUBSTRATE_USES_ID,
     .doc
     = "holds a conditional's current branch and the branches that it "
       "retains"};
@@ -2463,7 +2475,7 @@ alia_substrate_field_type const alia_substrate_switch_field_type = {
     .module = &alia_core_module,
     .name = "substrate_switch",
     .describe = nullptr,
-    .flags = structure_flags,
+    .flags = structure_flags | ALIA_SUBSTRATE_USES_ID,
     .doc
     = "holds a switch's current case and its key, along with the cases "
       "that it retains"};

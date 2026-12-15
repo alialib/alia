@@ -185,6 +185,14 @@ static alia_substrate_field_type const unbounded_state_type
 static alia_substrate_field_type const sizeless_type
     = {.alignment = 4, .cleanup = NULL, .name = "sizeless", .describe = NULL};
 
+// field type for data that uses its ID but leaves out its size
+static alia_substrate_field_type const sizeless_data_type
+    = {.alignment = 4,
+       .cleanup = NULL,
+       .name = "sizeless data",
+       .describe = NULL,
+       .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_USES_ID};
+
 // Use `size` raw bytes from the current block.
 static alia_substrate_field_use
 use_bytes(alia_kernel_context* ctx, size_t size)
@@ -3002,9 +3010,7 @@ test_substrate_walk(void)
     uint32_t const id_index = find_named_field(system, root, "instance_id");
     alia_substrate_get_field_info(system, root, id_index, &field);
     TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_INSTANCE_ID);
-    TEST_CHECK(
-        alia_substrate_role_of(field.type->flags)
-        == ALIA_SUBSTRATE_ROLE_IDENTITY);
+    TEST_CHECK(field.type->flags == ALIA_SUBSTRATE_USES_ID);
     TEST_CHECK(alia_instance_id_equal(
         field.id, alia_instance_id_at(info.ids.base, id_index)));
     TEST_CHECK(field.size == 0);
@@ -3596,17 +3602,22 @@ test_substrate_field_size_mismatch_panics(void)
     }
 
     // A type that leaves out its size makes empty fields, which only
-    // instance IDs have.
+    // instance IDs have. (Using their IDs doesn't make up for it if they have
+    // a lifetime.)
+    alia_substrate_field_type const* const sizeless_types[]
+        = {&sizeless_type, &sizeless_data_type};
+    for (int i = 0; i != 2; ++i)
     {
         alia_substrate_block_type_slot slot = layout_slot(256u, 16u);
-        plain_pass const pass = {&slot, &sizeless_type};
+        plain_pass const pass = {&slot, sizeless_types[i]};
         TEST_CHECK(panics(&t, run_plain_pass, &pass));
         TEST_CHECK(
             strstr(
                 panic_message,
                 "A field type that isn't for instance IDs has no size")
             != NULL);
-        TEST_MSG("message: %s", panic_message);
+        TEST_MSG(
+            "type: %s, message: %s", sizeless_types[i]->name, panic_message);
         alia_test_substrate_fixture_cleanup_root_block(t.fixture);
     }
 
