@@ -97,11 +97,10 @@ stored, including outside the substrate. Terms are in
   inactive somewhere safe to go. It's dropped on reactivation.
 - **An object that mixes lifetimes resets its own parts.** A `use_object`
   type with the block lifetime that holds transient parts resets them in
-  `reset_transient_state()`, which is called on deactivation, after
-  `clear_cache()`, and never on a cache clear, so a cache clear can't reset a
-  form that's still showing. An object that's transient as a whole, and whose
-  value IDs nothing keeps, can have the activation lifetime instead, and it
-  needs no hook.
+  `substrate_deactivated()`, which isn't called on a cache clear, so a cache
+  clear can't reset a form that's still showing. An object that's transient as
+  a whole, and whose value IDs nothing keeps, can have the activation lifetime
+  instead, and it needs no hook.
 
 ### Lifetimes in C++
 
@@ -111,9 +110,20 @@ stored, including outside the substrate. Terms are in
 - **Objects take their lifetime and role from their type.** `use_object<T>`
   uses `T::substrate_lifetime` (the block lifetime by default) and
   `T::substrate_role` (`STATE` by default), since an object's type usually
-  implies them. An object's hooks opt its type into the notices that call them
-  (`clear_cache()` into cache clears and deactivations, and
-  `reset_transient_state()` and `is_modified()` into deactivations).
+  implies them.
+- **An object's hooks are named after the lifecycle bits that call them.**
+  `substrate_cache_cleared()` hears `CACHE_CLEARED`, `substrate_deactivated()`
+  hears `DEACTIVATED` (and returns whether the object still holds modified
+  state, as a cleanup function does), and defining one opts the type into its
+  bit. These and the static members start with `substrate_`, since they're
+  found by name alone. Otherwise, a class that happened to have a member with
+  the same name would opt in by accident. (`describe()` has no prefix, since it
+  isn't only for the substrate, and the sink that it takes rules out
+  accidents.)
+  - *Rejected:* hooks named after what they should do (`clear_cache()`,
+    `reset_transient_state()` and `is_modified()`). It's the object's choice
+    what to drop, the last two were halves of one decision, and an ordinary
+    class could easily have the first or the last.
 - **`use_cache<T>` is `use_object` with the cache lifetime and role**, so a
   reset destroys the value, and its next use constructs it again. (It used to
   keep its value in a `std::optional` to re-create it after a clear.)

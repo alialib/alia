@@ -37,7 +37,7 @@ struct discoverable_with_cache
     int cached = 0;
 
     void
-    clear_cache()
+    substrate_cache_cleared()
     {
         cached = 0;
     }
@@ -235,7 +235,7 @@ TEST_CASE("use_object clear_cache runs the member")
         int cached = 0;
 
         void
-        clear_cache()
+        substrate_cache_cleared()
         {
             cached = 0;
         }
@@ -284,7 +284,7 @@ TEST_CASE("use_object clear_cache runs the member")
     t.cleanup_root_block();
 }
 
-TEST_CASE("use_object resets transient state only on deactivation")
+TEST_CASE("use_object calls hooks on cache clears and deactivations")
 {
     substrate_fixture t;
     // The passes are written out separately, so they pass the same site for
@@ -297,22 +297,24 @@ TEST_CASE("use_object resets transient state only on deactivation")
     alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
 
     // This records the order in which its hooks are called, as a string of
-    // 'c' (for `clear_cache`) and 't' (for `reset_transient_state`).
+    // 'c' (for `substrate_cache_cleared`) and 'd' (for
+    // `substrate_deactivated`).
     struct with_both
     {
         char calls[8] = {};
         int call_count = 0;
 
         void
-        clear_cache()
+        substrate_cache_cleared()
         {
             calls[call_count++] = 'c';
         }
 
-        void
-        reset_transient_state()
+        bool
+        substrate_deactivated()
         {
-            calls[call_count++] = 't';
+            calls[call_count++] = 'd';
+            return false;
         }
     };
 
@@ -341,10 +343,10 @@ TEST_CASE("use_object resets transient state only on deactivation")
     CHECK(std::string(obj->calls) == "c");
 
     alia_substrate_deactivate_mount_point(system, child);
-    CHECK(std::string(obj->calls) == "cct");
+    CHECK(std::string(obj->calls) == "ccd");
 
     traverse();
-    CHECK(std::string(obj->calls) == "cct");
+    CHECK(std::string(obj->calls) == "ccd");
 
     t.cleanup_root_block();
 }

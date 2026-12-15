@@ -7,6 +7,7 @@
 #include <alia/kernel/substrate.hpp>
 
 #include <optional>
+#include <type_traits>
 #include <utility>
 
 // This file implements component-local persistent state.
@@ -49,6 +50,12 @@ struct state_storage
     is_modified() const
     {
         return (revision >> 1) != 0;
+    }
+
+    bool
+    substrate_deactivated()
+    {
+        return is_modified();
     }
 
     void
@@ -240,19 +247,20 @@ struct transient_state_storage : state_storage<Value>
     static constexpr alia_substrate_field_flags_t substrate_events
         = ALIA_SUBSTRATE_REACTIVATED;
 
+    // Drop the value. This counts as a change if there was one.
     void
-    reset_transient_state()
+    drop_value()
     {
         this->value = Value{};
         if (this->has_value())
             this->untracked_clear();
     }
 
-    // Is there modified state to keep? There never is, since the value
-    // doesn't survive deactivation.
+    // This leaves nothing to keep, so the state never counts as modified.
     bool
-    is_modified() const
+    substrate_deactivated()
     {
+        drop_value();
         return false;
     }
 };
@@ -276,12 +284,15 @@ use_state_as(
     // reads the state sees the same value there as on the first real pass.
     auto storage = use_object<Storage<Value>>(ctx, location, name);
     bool initializing = storage.is_new();
-    if constexpr (transient_state_resettable<Storage<Value>>)
+    if constexpr (std::is_same_v<
+                      Storage<Value>,
+                      transient_state_storage<Value>>)
     {
-        // Reset it again in case a write arrived while it was inactive.
+        // Drop the value again in case a write arrived while the block was
+        // inactive.
         if (storage.reports(ALIA_SUBSTRATE_REACTIVATED))
         {
-            storage->reset_transient_state();
+            storage->drop_value();
             initializing = true;
         }
     }

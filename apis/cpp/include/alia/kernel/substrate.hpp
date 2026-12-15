@@ -69,16 +69,10 @@ struct field_use
 namespace detail {
 
 template<class T>
-concept cache_clearable = requires(T& t) { t.clear_cache(); };
+concept hears_cache_clears = requires(T& t) { t.substrate_cache_cleared(); };
 
 template<class T>
-concept transient_state_resettable
-    = requires(T& t) { t.reset_transient_state(); };
-
-template<class T>
-concept modification_reporting = requires(T const& t) {
-    { t.is_modified() } -> std::convertible_to<bool>;
-};
+concept hears_deactivations = requires(T& t) { t.substrate_deactivated(); };
 
 // Get the notices that an object of type `T` needs for its hooks.
 template<class T>
@@ -86,14 +80,10 @@ constexpr alia_substrate_field_flags_t
 object_notices()
 {
     alia_substrate_field_flags_t notices = 0;
-    if constexpr (cache_clearable<T>)
-    {
-        notices |= ALIA_SUBSTRATE_CACHE_CLEARED | ALIA_SUBSTRATE_DEACTIVATED;
-    }
-    if constexpr (transient_state_resettable<T> || modification_reporting<T>)
-    {
+    if constexpr (hears_cache_clears<T>)
+        notices |= ALIA_SUBSTRATE_CACHE_CLEARED;
+    if constexpr (hears_deactivations<T>)
         notices |= ALIA_SUBSTRATE_DEACTIVATED;
-    }
     return notices;
 }
 
@@ -111,17 +101,15 @@ object_cleanup(
         obj->~T();
         return false;
     }
-    if constexpr (cache_clearable<T>)
+    if constexpr (hears_cache_clears<T>)
     {
-        if (bits & (ALIA_SUBSTRATE_CACHE_CLEARED | ALIA_SUBSTRATE_DEACTIVATED))
-            obj->clear_cache();
+        if (bits & ALIA_SUBSTRATE_CACHE_CLEARED)
+            obj->substrate_cache_cleared();
     }
-    if (bits & ALIA_SUBSTRATE_DEACTIVATED)
+    if constexpr (hears_deactivations<T>)
     {
-        if constexpr (transient_state_resettable<T>)
-            obj->reset_transient_state();
-        if constexpr (modification_reporting<T>)
-            return obj->is_modified();
+        if (bits & ALIA_SUBSTRATE_DEACTIVATED)
+            return obj->substrate_deactivated();
     }
     return false;
 }
@@ -334,16 +322,16 @@ use_memory(
 // it's for. `T` can also hear about cleanups that don't reset it by defining
 // these members:
 //
-// - `clear_cache()` drops data that can be regenerated. It's called when the
-//   object's caches are cleared and when it's deactivated.
-// - `reset_transient_state()` resets state that shouldn't survive the block
-//   leaving the UI. It's called when the object is deactivated, after
-//   `clear_cache()`.
-// - `is_modified() const` says whether the object holds state that has
-//   changed since it was initialized and that's worth keeping. It's called
-//   when the object is deactivated, after the other two, and an object that
-//   doesn't define it never holds modified state. (Only objects with the
-//   state role are asked.)
+// - `void substrate_cache_cleared()` is called on
+//   `ALIA_SUBSTRATE_CACHE_CLEARED` (when the caches of the object's block are
+//   cleared, which deactivating the block also does). It should drop any data
+//   that can be regenerated.
+// - `bool substrate_deactivated()` is called on `ALIA_SUBSTRATE_DEACTIVATED`
+//   (when the object's block is deactivated), after the other one. It should
+//   drop anything that shouldn't outlive the activation and return whether the
+//   object still holds modified state (state that has changed since it was
+//   initialized and that's worth keeping). An object that doesn't define it
+//   never holds modified state.
 //
 // Each member that `T` doesn't define is skipped. `T` can opt into the
 // lifecycle bits of its uses with a static `substrate_events` member (e.g.,
