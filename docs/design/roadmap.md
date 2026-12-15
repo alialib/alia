@@ -495,6 +495,16 @@ The design is described in [assets.md](assets.md).
   points" in [substrate.md](substrate.md)). Their uses (resets, deactivation
   and building constructs) rarely come up in ordinary C++ code. [cleanup]
   {discuss}
+- Give every member that the C++ API looks for on a type the prefix `alia_`,
+  in place of `substrate_` (or nothing, for `describe()`). They're found by
+  name alone in other people's classes, where Alia's namespace can't protect
+  them, so the prefix should say which library is asking. They'd become
+  `alia_cache_cleared()`, `alia_deactivated()`, `alia_lifetime`,
+  `alia_lifecycle_bits` (since `alia_events` would sound like input events)
+  and `alia_describe()`. The name of `substrate_role` is open, since
+  `alia_role` could be mistaken for an accessibility role (`alia_field_role`
+  is one option). Update "Lifetimes in C++" in [state.md](state.md) to match.
+  [cleanup] {discuss}
 - Audit the field types that do real work (text buffers, text blocks,
   timers, GPU resources, and anything that allocates for itself) so that each
   skips that work under discovery, leaving only a valid field (see
