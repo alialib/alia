@@ -174,7 +174,12 @@ TEST_CASE(
     alia_element_id bottom_slider_id = ALIA_ELEMENT_ID_NONE;
 
     dom_test_rig rig({240, 120}, [&](alia_ui_context* ctx) {
-        alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y, nullptr);
+        alia_scroll_view_begin(
+            ctx,
+            alia_scroll_view_use(ctx),
+            ALIA_GROW,
+            ALIA_SCROLL_VIEW_Y,
+            nullptr);
         alia_layout_column_begin(ctx, ALIA_FILL_X, 0.f);
 
         // Tall spacer pushing the slider below the 120px viewport (y >= 200).
@@ -755,7 +760,12 @@ TEST_CASE("DOM driver stress: 1000-row scroll_view unchanged frame is zero-op")
     constexpr int k_rows = 1000;
 
     dom_test_rig rig({240, 320}, [&](alia_ui_context* ctx) {
-        alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y, nullptr);
+        alia_scroll_view_begin(
+            ctx,
+            alia_scroll_view_use(ctx),
+            ALIA_GROW,
+            ALIA_SCROLL_VIEW_Y,
+            nullptr);
         alia_layout_column_begin(ctx, ALIA_FILL_X, 0.f);
         for (int i = 0; i < k_rows; ++i)
         {

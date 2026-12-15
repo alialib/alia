@@ -1180,15 +1180,27 @@ namespace {
 
 struct scroll_view_scope
 {
-    alia_scroll_region_handle region = {};
+    alia_scroll_view_handle view = {};
     alia_scrollbar_resolved_style const* style = nullptr;
 };
 
 } // namespace
 
+alia_scroll_view_handle
+alia_scroll_view_use(alia_ui_context* ctx)
+{
+    // (These use fields in the order that they're written.)
+    alia_scroll_view_handle view;
+    view.region = alia_scroll_region_use(ctx);
+    for (alia_scrollbar_handle& scrollbar : view.scrollbars)
+        scrollbar = alia_scrollbar_use(ctx);
+    return view;
+}
+
 void
 alia_scroll_view_begin(
     alia_ui_context* ctx,
+    alia_scroll_view_handle view,
     alia_layout_flags_t layout_flags,
     alia_scroll_view_flags_t flags,
     alia_scrollbar_resolved_style const* style)
@@ -1219,10 +1231,9 @@ alia_scroll_view_begin(
         .native_scrollbars
         = use_native_scrollbars ? &native_scrollbars : nullptr,
     };
-    alia_scroll_region_handle const region = alia_scroll_region_use(ctx);
-    alia_scroll_region_begin(ctx, region, layout_flags, &config);
+    alia_scroll_region_begin(ctx, view.region, layout_flags, &config);
     auto& scope = stack_push<scroll_view_scope>(alia_ctx_kernel(ctx));
-    scope.region = region;
+    scope.view = view;
     scope.style = style;
 }
 
@@ -1230,7 +1241,7 @@ void
 alia_scroll_view_end(alia_ui_context* ctx)
 {
     auto const scope = stack_pop<scroll_view_scope>(alia_ctx_kernel(ctx));
-    alia_scroll_region_handle const region = scope.region;
+    alia_scroll_region_handle const region = scope.view.region;
     alia_scrollbar_resolved_style const* style = scope.style;
     alia_scroll_region_end(ctx);
 
@@ -1252,7 +1263,7 @@ alia_scroll_view_end(alia_ui_context* ctx)
         alia_scrollbar scrollbar;
         if (alia_scrollbar_do(
                 ctx,
-                alia_scrollbar_use(ctx),
+                scope.view.scrollbars[axis],
                 region,
                 axis,
                 box,

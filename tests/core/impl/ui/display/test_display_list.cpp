@@ -774,7 +774,12 @@ TEST_CASE("display list: element-only and full display lists match")
 {
     double value = 25.0;
     display_test_rig rig({320, 160}, [&](alia_ui_context* ctx) {
-        alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y, nullptr);
+        alia_scroll_view_begin(
+            ctx,
+            alia_scroll_view_use(ctx),
+            ALIA_GROW,
+            ALIA_SCROLL_VIEW_Y,
+            nullptr);
         alia_layout_column_begin(ctx, ALIA_FILL_X, 4.f);
         for (int i = 0; i != 12; ++i)
         {

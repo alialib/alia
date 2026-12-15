@@ -1291,14 +1291,30 @@ alia_scrollbar_paint(
     alia_scrollbar const* scrollbar,
     alia_scrollbar_resolved_style const* style);
 
+// handle to the substrate fields of a scroll view - This is only valid for the
+// pass that it was obtained in.
+typedef struct alia_scroll_view_handle
+{
+    alia_scroll_region_handle region;
+    // the scrollbar for each axis
+    alia_scrollbar_handle scrollbars[2];
+} alia_scroll_view_handle;
+
+// Use the fields of a scroll view. This doesn't emit the view itself (see
+// `alia_scroll_view_begin`).
+alia_scroll_view_handle
+alia_scroll_view_use(alia_ui_context* ctx);
+
 // Begin a scroll view, which is a scroll region with scrollbars along its
-// edges, configured and painted according to `style`. If `style` is NULL, the
-// active scrollbar style is used. (Otherwise, `style` must remain valid until
-// the matching end.) Note that if neither `SCROLL_VIEW_X` nor `SCROLL_VIEW_Y`
-// is set in `flags`, both axes are scrollable.
+// edges, configured and painted according to `style`. `view` comes from
+// `alia_scroll_view_use`. If `style` is NULL, the active scrollbar style is
+// used. (Otherwise, `style` must remain valid until the matching end.) Note
+// that if neither `SCROLL_VIEW_X` nor `SCROLL_VIEW_Y` is set in `flags`, both
+// axes are scrollable.
 void
 alia_scroll_view_begin(
     alia_ui_context* ctx,
+    alia_scroll_view_handle view,
     alia_layout_flags_t layout_flags,
     alia_scroll_view_flags_t flags,
     alia_scrollbar_resolved_style const* style);

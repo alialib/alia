@@ -97,7 +97,12 @@ fixed_leaf(alia_ui_context* ctx, alia_vec2f size)
 void
 tall_view(alia_ui_context* ctx)
 {
-    alia_scroll_view_begin(ctx, ALIA_GROW, ALIA_SCROLL_VIEW_Y, nullptr);
+    alia_scroll_view_begin(
+        ctx,
+        alia_scroll_view_use(ctx),
+        ALIA_GROW,
+        ALIA_SCROLL_VIEW_Y,
+        nullptr);
     fixed_leaf(ctx, {100.f, 1000.f});
     alia_scroll_view_end(ctx);
 }
@@ -190,6 +195,15 @@ TEST_CASE("scroll view: it can come and go around its content")
     // The container's fields are in a conditional block that ends before the
     // content, so the content stays in the surrounding block (and keeps its
     // state) whether or not there's a container around it.
+    bool with_scrollbars = false;
+    SUBCASE("as a region alone")
+    {
+    }
+    SUBCASE("as a whole view")
+    {
+        with_scrollbars = true;
+    }
+
     static constexpr alia_substrate_field_type content_state_type
         = ALIA_FIELD_TYPE(
             int,
@@ -203,6 +217,7 @@ TEST_CASE("scroll view: it can come and go around its content")
     scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
         alia_kernel_context* kernel = alia_ctx_kernel(ctx);
         alia_scroll_region_handle region = {};
+        alia_scroll_view_handle view = {};
         alia_substrate_conditional conditional;
         alia_substrate_begin_conditional(
             kernel,
@@ -213,11 +228,19 @@ TEST_CASE("scroll view: it can come and go around its content")
         {
             alia_substrate_take_branch(
                 kernel, &conditional, 0, &slot, ALIA_SITE(nullptr));
-            region = alia_scroll_region_use(ctx);
+            if (with_scrollbars)
+                view = alia_scroll_view_use(ctx);
+            else
+                region = alia_scroll_region_use(ctx);
         }
         alia_substrate_end_conditional(kernel, &conditional);
 
-        if (scrollable)
+        if (scrollable && with_scrollbars)
+        {
+            alia_scroll_view_begin(
+                ctx, view, ALIA_GROW, ALIA_SCROLL_VIEW_Y, nullptr);
+        }
+        else if (scrollable)
         {
             alia_scroll_region_config const config
                 = {.flags = ALIA_SCROLL_VIEW_Y,
@@ -232,7 +255,9 @@ TEST_CASE("scroll view: it can come and go around its content")
             alia_substrate_use(kernel, &content_state_type, ALIA_SITE(nullptr))
                 .ptr);
         fixed_leaf(ctx, {100.f, 1000.f});
-        if (scrollable)
+        if (scrollable && with_scrollbars)
+            alia_scroll_view_end(ctx);
+        else if (scrollable)
             alia_scroll_region_end(ctx);
     });
     auto set_scrollable = [&](bool value) {
@@ -516,7 +541,11 @@ TEST_CASE("scroll view: its content gets a baseline of its own")
         alia_box box{};
         scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
             alia_scroll_view_begin(
-                ctx, layout_flags, ALIA_SCROLL_VIEW_Y, nullptr);
+                ctx,
+                alia_scroll_view_use(ctx),
+                layout_flags,
+                ALIA_SCROLL_VIEW_Y,
+                nullptr);
             alia_layout_leaf(
                 ctx,
                 {.size = {100.f, 20.f}, .ascent = 16.f, .descent = 4.f},
