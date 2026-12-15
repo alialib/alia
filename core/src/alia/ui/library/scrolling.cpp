@@ -481,6 +481,67 @@ using namespace alia::color;
 
 ALIA_EXTERN_C_BEGIN
 
+float
+alia_scroll_max_offset(alia_scroll_region_handle region, unsigned axis)
+{
+    alia_scroll_region_info const* info = region.info;
+    float const content
+        = axis == 0 ? info->content_size.x : info->content_size.y;
+    float const view
+        = axis == 0 ? info->viewport.size.x : info->viewport.size.y;
+    return content > view ? content - view : 0.f;
+}
+
+alia_box
+alia_scroll_gutter_box(alia_scroll_region_handle region, unsigned axis)
+{
+    alia_box const v = region.info->viewport;
+    alia_box box;
+    if (axis == 0)
+    {
+        box.min.x = v.min.x;
+        box.min.y = v.min.y + v.size.y;
+        box.size.x = v.size.x;
+        box.size.y = region.info->gutter[0];
+    }
+    else
+    {
+        box.min.x = v.min.x + v.size.x;
+        box.min.y = v.min.y;
+        box.size.x = region.info->gutter[1];
+        box.size.y = v.size.y;
+    }
+    return box;
+}
+
+alia_box
+alia_scroll_overlay_box(
+    alia_scroll_region_handle region, unsigned axis, float thickness)
+{
+    alia_box const v = region.info->viewport;
+    float const corner
+        = (region.info->scrollable & (1u << (1 - axis))) != 0
+               && !region.info->native_scrollbars
+            ? thickness
+            : 0.f;
+    alia_box box;
+    if (axis == 0)
+    {
+        box.min.x = v.min.x;
+        box.min.y = v.min.y + v.size.y - thickness;
+        box.size.x = v.size.x - corner;
+        box.size.y = thickness;
+    }
+    else
+    {
+        box.min.x = v.min.x + v.size.x - thickness;
+        box.min.y = v.min.y;
+        box.size.x = thickness;
+        box.size.y = v.size.y - corner;
+    }
+    return box;
+}
+
 alia_scroll_region_handle
 alia_scroll_region_use(alia_ui_context* ctx)
 {
