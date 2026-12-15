@@ -27,8 +27,8 @@ alia_test_substrate_fixture_traversal(alia_test_substrate_fixture* fixture);
 alia_substrate_system*
 alia_test_substrate_fixture_system(alia_test_substrate_fixture* fixture);
 
-alia_substrate_anchor*
-alia_test_substrate_fixture_root_anchor(alia_test_substrate_fixture* fixture);
+alia_substrate_mount_point*
+alia_test_substrate_fixture_root_mount(alia_test_substrate_fixture* fixture);
 
 // instance ID pool used by this fixture's substrate system
 alia_instance_id_pool*

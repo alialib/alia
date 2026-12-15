@@ -138,7 +138,7 @@ struct collapse_pass
             fixture, pass.ctx.kernel.refresh);
         alia_substrate_begin_block(
             alia_ctx_kernel(&pass.ctx),
-            alia_test_substrate_fixture_root_anchor(fixture),
+            alia_test_substrate_fixture_root_mount(fixture),
             &root_slot,
             alia_substrate_site{});
         body();

@@ -319,13 +319,13 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                                 = {};
                             for (int i = 0; i < 8; ++i)
                             {
-                                alia_substrate_anchor* row_anchor
-                                    = alia_substrate_use_anchor(
+                                alia_substrate_mount_point* row_mount
+                                    = alia_substrate_use_mount_point(
                                         alia_ctx_kernel(raw_ctx),
                                         ALIA_SITE(nullptr));
                                 alia_substrate_begin_block(
                                     alia_ctx_kernel(raw_ctx),
-                                    row_anchor,
+                                    row_mount,
                                     &gpu_row_slot,
                                     ALIA_SITE("GPU row"));
                                 auto row_value
@@ -358,12 +358,12 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
                 static alia_substrate_block_type_slot row_card_slot = {};
                 for (int i = 0; i < 12; ++i)
                 {
-                    alia_substrate_anchor* row_anchor
-                        = alia_substrate_use_anchor(
+                    alia_substrate_mount_point* row_mount
+                        = alia_substrate_use_mount_point(
                             alia_ctx_kernel(raw_ctx), ALIA_SITE(nullptr));
                     alia_substrate_begin_block(
                         alia_ctx_kernel(raw_ctx),
-                        row_anchor,
+                        row_mount,
                         &row_card_slot,
                         ALIA_SITE("row card"));
                     card_panel(ctx, card_surface, card_border, 12.f, [&] {

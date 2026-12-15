@@ -257,7 +257,7 @@ allocate_entry(
         = alia_id_copy_into(key, bytes + entry_storage_offset, storage_size);
     auto* entry = static_cast<alia_substrate_store_entry*>(mem);
     *entry = alia_substrate_store_entry{
-        .anchor = {.block = nullptr},
+        .mount = {.block = nullptr},
         .space = space,
         .hash = hash,
         .deleted = false,
@@ -300,7 +300,7 @@ link_to_owner(
     alia_substrate_store_entry* entry)
 {
     ALIA_ASSERT(!entry->scope && !entry->owner);
-    alia_substrate_block* block = entry->anchor.block;
+    alia_substrate_block* block = entry->mount.block;
     ALIA_ASSERT(block);
     ALIA_ASSERT(block->type_bits & ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT);
     alia_substrate_store_owner* header = find_owner(store, owner);
@@ -350,7 +350,7 @@ unlink_from_owner(
     entry->prev = nullptr;
     entry->next = nullptr;
     --header->count;
-    if (block_is_modified(entry->anchor.block))
+    if (block_is_modified(entry->mount.block))
         --header->modified_count;
     if (header->count == 0)
     {
@@ -437,7 +437,7 @@ block_store_retain(
     ALIA_ASSERT(!find_entry(store, space, key, hash));
     alia_substrate_store_entry* entry
         = allocate_entry(allocator, space, key, hash);
-    entry->anchor.block = block;
+    entry->mount.block = block;
     link_to_owner(store, allocator, owner, entry);
     insert(allocator, store.entries, entry);
 }
@@ -454,7 +454,7 @@ block_store_reclaim(
         return nullptr;
     erase(store.entries, entry);
     unlink_from_owner(store, allocator, entry);
-    alia_substrate_block* block = entry->anchor.block;
+    alia_substrate_block* block = entry->mount.block;
     free_entry(allocator, entry);
     return block;
 }
@@ -497,7 +497,7 @@ block_store_destroy_owner(alia_substrate_system* system, void const* owner)
     while (entry)
     {
         alia_substrate_store_entry* next = entry->next;
-        alia_substrate_block* block = entry->anchor.block;
+        alia_substrate_block* block = entry->mount.block;
         free_entry(allocator, entry);
         substrate_destroy_block(system, block);
         entry = next;

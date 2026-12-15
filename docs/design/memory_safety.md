@@ -226,8 +226,8 @@ the proposals below have to cover.
   `ALIA_HARDENED`, which is on by default and can be turned off when the core
   is built (and in callers, for their inline substrate uses). The
   substrate's are the first. Each use is checked against the
-  field type and size that its block's type records at its position, and an
-  anchor's block against the type that the traversal expects. Sites aren't
+  field type and size that its block's type records at its position, and a
+  mount point's block against the type that the traversal expects. Sites aren't
   checked (see "Identity validation" in [substrate.md](substrate.md)).
   Existing assertions need sorting on that basis.
 - **Identity validation is split into an always-on part and a part for

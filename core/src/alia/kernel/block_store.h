@@ -32,9 +32,9 @@ struct alia_substrate_key_scope_record;
 // while it's retained.
 struct alia_substrate_store_entry
 {
-    // the entry's block - A keyed block is traversed through this anchor, so
-    // it's empty until the block is created.
-    alia_substrate_anchor anchor;
+    // the entry's block - A keyed block is traversed through this mount point,
+    // so it's empty until the block is created.
+    alia_substrate_mount_point mount;
     // key space that the entry is under
     alia_instance_id space;
     // hash of the space and the key

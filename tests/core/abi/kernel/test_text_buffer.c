@@ -115,7 +115,7 @@ begin_pass_with_slot(
     alia_substrate_site const site = {0};
     alia_substrate_begin_block(
         kernel(t),
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         slot,
         site);
 }

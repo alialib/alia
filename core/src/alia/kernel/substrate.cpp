@@ -574,36 +574,37 @@ block_destroy(
 }
 
 bool
-anchor_cleanup(
+mount_point_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
-    alia_substrate_anchor* anchor = static_cast<alia_substrate_anchor*>(ptr);
-    // It's possible that the anchor was never used.
-    if (!anchor->block)
+    alia_substrate_mount_point* mount
+        = static_cast<alia_substrate_mount_point*>(ptr);
+    // It's possible that the mount point was never used.
+    if (!mount->block)
         return false;
     switch (mode)
     {
         case ALIA_SUBSTRATE_CLEAR_CACHE:
-            block_clear_cache(system, anchor->block);
+            block_clear_cache(system, mount->block);
             break;
         case ALIA_SUBSTRATE_DEACTIVATE:
-            return block_deactivate(system, anchor->block);
+            return block_deactivate(system, mount->block);
         case ALIA_SUBSTRATE_DESTROY:
-            block_destroy(system, anchor->block);
-            anchor->block = nullptr;
+            block_destroy(system, mount->block);
+            mount->block = nullptr;
             break;
     }
     return false;
 }
 
-// A conditional's record is the anchor that holds its current branch, and its
-// address identifies the conditional as an owner in the block store, where
+// A conditional's record is the mount point that holds its current branch, and
+// its address identifies the conditional as an owner in the block store, where
 // the branches that it retains are.
 bool
 conditional_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
-    bool modified = anchor_cleanup(system, ptr, mode);
+    bool modified = mount_point_cleanup(system, ptr, mode);
     switch (mode)
     {
         case ALIA_SUBSTRATE_CLEAR_CACHE:
@@ -636,7 +637,7 @@ switch_cleanup(
     alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
 {
     auto* record = static_cast<alia_substrate_switch_record*>(ptr);
-    bool modified = anchor_cleanup(system, &record->anchor, mode);
+    bool modified = mount_point_cleanup(system, &record->mount, mode);
     switch (mode)
     {
         case ALIA_SUBSTRATE_CLEAR_CACHE:
@@ -662,12 +663,12 @@ key_scope_cleanup(
 
 // BUILT-IN FIELD TYPES
 
-alia_substrate_field_type const anchor_field_type = {
-    .alignment = alignof(alia_substrate_anchor),
-    .size = sizeof(alia_substrate_anchor),
-    .cleanup = anchor_cleanup,
+alia_substrate_field_type const mount_point_field_type = {
+    .alignment = alignof(alia_substrate_mount_point),
+    .size = sizeof(alia_substrate_mount_point),
+    .cleanup = mount_point_cleanup,
     .module = &alia_core_module,
-    .name = "substrate_anchor",
+    .name = "substrate_mount_point",
     .describe = nullptr,
     .role = ALIA_SUBSTRATE_ROLE_STRUCTURE,
     .doc = "holds the block of a conditional or other nested content"};
@@ -794,7 +795,7 @@ create_discovered_type(
         .cleanup_count = 0,
         .fields_recorded = false,
         .standalone = standalone,
-        .holder = alia_substrate_block_holder::anchor,
+        .holder = alia_substrate_block_holder::mount_point,
         .allocation_size = static_cast<uint32_t>(total),
         .branch_index = UINT32_MAX,
 #if ALIA_DEVELOPMENT
@@ -1415,7 +1416,7 @@ use_field(
 void
 begin_block(
     alia_kernel_context* ctx,
-    alia_substrate_anchor* anchor,
+    alia_substrate_mount_point* mount,
     alia_substrate_block_type_slot* slot,
     alia_substrate_block_type** standalone_type,
     alia_substrate_site const& site)
@@ -1434,7 +1435,7 @@ begin_block(
     block.cursor.fields = nullptr;
     block.cursor.field_index = 0;
     block.recorder = nullptr;
-    block.anchor = anchor;
+    block.mount = mount;
 #if ALIA_DEVELOPMENT
     block.site = site;
     block.component_depth = 0;
@@ -1500,13 +1501,13 @@ begin_block(
     if (under_discovery)
     {
         // A block of a known type that's nested in a block that's being
-        // discovered is a shadow block. Its fields are fresh, as a new
-        // block's are, but it's in scratch memory, and its instance IDs come
-        // from the discovery range, so the pass leaves no trace of it. Its
-        // fields are cleaned up at the end of the pass, with the discovered
-        // field that holds it (or the shadow block that does). (Its anchor is
-        // always empty, since the anchor is in memory that's as fresh.)
-        ALIA_ASSERT(anchor->block == nullptr);
+        // discovered is a shadow block. Its fields are fresh, as a new block's
+        // are, but it's in scratch memory, and its instance IDs come from the
+        // discovery range, so the pass leaves no trace of it. Its fields are
+        // cleaned up at the end of the pass, with the discovered field that
+        // holds it (or the shadow block that does). (Its mount point is always
+        // empty, since the mount point is in memory that's as fresh.)
+        ALIA_ASSERT(mount->block == nullptr);
         alia_substrate_block* fresh = block_place(
             scratch_alloc(
                 &traversal.scratch,
@@ -1518,10 +1519,10 @@ begin_block(
             .type_bits = index,
             .log_entry = 0};
         traversal.next_discovery_id += discovery_id_stride;
-        anchor->block = fresh;
+        mount->block = fresh;
         block.cursor.kind = ALIA_SUBSTRATE_DISCOVERY_USE;
     }
-    else if (anchor->block == nullptr)
+    else if (mount->block == nullptr)
     {
         // Only refresh passes decide what the UI consists of (see "Only
         // refresh passes make lifecycle decisions" in
@@ -1552,24 +1553,24 @@ begin_block(
             fresh->id_base = alia_instance_id_alloc_range(
                 traversal.system->instance_ids, type->id_count);
         }
-        anchor->block = fresh;
+        mount->block = fresh;
         block.cursor.kind = ALIA_SUBSTRATE_INITIAL_USE;
     }
     else
     {
-        // An anchor that holds a block of a different type would have its
+        // A mount point that holds a block of a different type would have its
         // block's memory misread.
 #if ALIA_HARDENED
-        if (block_type_of(anchor->block) != type)
+        if (block_type_of(mount->block) != type)
         {
             report_block_misuse(
-                block, "An anchor holds a block of a different type");
+                block, "A mount point holds a block of a different type");
         }
 #else
-        ALIA_ASSERT(block_type_of(anchor->block) == type);
+        ALIA_ASSERT(block_type_of(mount->block) == type);
 #endif
         // Traversing the block reactivates it.
-        if (block_is_inactive(anchor->block))
+        if (block_is_inactive(mount->block))
         {
 #if ALIA_DEVELOPMENT
             if (!alia_is_refresh_pass(ctx))
@@ -1579,16 +1580,16 @@ begin_block(
                     "A block was reactivated outside of a refresh pass");
             }
 #endif
-            anchor->block->type_bits &= ~(
+            mount->block->type_bits &= ~(
                 ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT
                 | ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT);
             retract_deactivation(
-                traversal.system->deactivation_log, anchor->block);
+                traversal.system->deactivation_log, mount->block);
         }
         block.cursor.kind = ALIA_SUBSTRATE_SUBSEQUENT_USE;
     }
-    block.cursor.block = anchor->block;
-    block.cursor.id_base = anchor->block->id_base;
+    block.cursor.block = mount->block;
+    block.cursor.id_base = mount->block->id_base;
     // A type that only has its layout gets its fields from the first block
     // of it that's traversed to its end. Until then, its blocks record them.
     if (type->fields_recorded)
@@ -1669,7 +1670,7 @@ block_path_segment(
     uint64_t const field = parent->cursor.field_index - 1;
     switch (state->type->holder.load(std::memory_order_relaxed))
     {
-        case alia_substrate_block_holder::anchor:
+        case alia_substrate_block_holder::mount_point:
         default:
             state = parent;
             return alia_id_make_u64(field);
@@ -1683,10 +1684,10 @@ block_path_segment(
                 alia_id_make_u32(index));
         }
         case alia_substrate_block_holder::switch_case: {
-            // The case's anchor is the start of its switch's record.
+            // The case's mount point is the start of its switch's record.
             auto const* record
                 = reinterpret_cast<alia_substrate_switch_record const*>(
-                    state->anchor);
+                    state->mount);
             state = parent;
             return alia_id_make_pair(
                 scratch_alloc_pair(scratch),
@@ -1694,10 +1695,10 @@ block_path_segment(
                 record->key.view);
         }
         case alia_substrate_block_holder::key_scope: {
-            // The keyed block's anchor is the start of its entry.
+            // The keyed block's mount point is the start of its entry.
             auto const* entry
                 = reinterpret_cast<alia_substrate_store_entry const*>(
-                    state->anchor);
+                    state->mount);
             // The space is the ID of a field in a block that encloses the
             // scope, so it's on the traversal stack.
             uint64_t const space = entry->space.value;
@@ -1855,7 +1856,7 @@ destroy_key_entries(
     while (entry)
     {
         alia_substrate_store_entry* next = entry->next;
-        alia::substrate_reset_anchor(system, &entry->anchor);
+        alia::substrate_reset_mount_point(system, &entry->mount);
         if (!transient)
             alia::block_store_free_entry(system, entry);
         entry = next;
@@ -1946,17 +1947,17 @@ key_scope_cleanup(
             for (alia_substrate_store_entry* entry = scope->first; entry;
                  entry = entry->next)
             {
-                if (entry->anchor.block)
-                    block_clear_cache(system, entry->anchor.block);
+                if (entry->mount.block)
+                    block_clear_cache(system, entry->mount.block);
             }
             break;
         case ALIA_SUBSTRATE_DEACTIVATE:
             for (alia_substrate_store_entry* entry = scope->first; entry;
                  entry = entry->next)
             {
-                if (entry->anchor.block)
+                if (entry->mount.block)
                 {
-                    modified |= block_deactivate(system, entry->anchor.block);
+                    modified |= block_deactivate(system, entry->mount.block);
                 }
             }
             modified |= alia::block_store_owner_is_modified(system, scope);
@@ -1991,7 +1992,7 @@ add_transient_entry(
             &traversal.scratch,
             sizeof(alia_substrate_store_entry),
             alignof(alia_substrate_store_entry)))) alia_substrate_store_entry{
-        .anchor = {.block = nullptr},
+        .mount = {.block = nullptr},
         .space = scope.record->space,
         .hash = 0,
         .deleted = false,
@@ -2097,7 +2098,7 @@ sweep_key_scope(
     {
         alia_substrate_store_entry* next = first->next;
         unlink_key_entry(first);
-        alia_substrate_block* block = first->anchor.block;
+        alia_substrate_block* block = first->mount.block;
         bool retain = false;
         if (block && !first->deleted)
         {
@@ -2135,7 +2136,7 @@ destroy_retained_entry(
 {
     alia::block_store_detach_entry(system, entry);
     alia::block_store_remove_entry(system, entry);
-    alia_substrate_block* block = entry->anchor.block;
+    alia_substrate_block* block = entry->mount.block;
     alia::block_store_free_entry(system, entry);
     alia::substrate_destroy_block(system, block);
 }
@@ -2168,20 +2169,21 @@ field_child_count(
     alia_substrate_field_type const* type,
     void const* value)
 {
-    // A switch's record begins with the anchor of its current case, like a
-    // conditional's.
+    // A switch's record begins with the mount point of its current case, like
+    // a conditional's.
     if (type == &alia_substrate_conditional_field_type
         || type == &alia_substrate_switch_field_type)
     {
         alia_substrate_store_owner const* header
             = alia::block_store_find_owner(system, value);
-        return (static_cast<alia_substrate_anchor const*>(value)->block ? 1u
-                                                                        : 0u)
+        return (static_cast<alia_substrate_mount_point const*>(value)->block
+                    ? 1u
+                    : 0u)
              + (header ? header->count : 0u);
     }
-    if (type == &anchor_field_type)
+    if (type == &mount_point_field_type)
     {
-        return static_cast<alia_substrate_anchor const*>(value)->block
+        return static_cast<alia_substrate_mount_point const*>(value)->block
                  ? 1u
                  : 0u;
     }
@@ -2202,8 +2204,8 @@ field_kind(alia_substrate_field_type const* type)
 {
     if (type == &alia_substrate_id_field_type)
         return ALIA_SUBSTRATE_FIELD_INSTANCE_ID;
-    if (type == &anchor_field_type)
-        return ALIA_SUBSTRATE_FIELD_ANCHOR;
+    if (type == &mount_point_field_type)
+        return ALIA_SUBSTRATE_FIELD_MOUNT_POINT;
     if (type == &key_scope_field_type)
         return ALIA_SUBSTRATE_FIELD_KEY_SCOPE;
     if (type == &alia_substrate_conditional_field_type)
@@ -2245,17 +2247,17 @@ apply_retention(
 }
 
 // Apply the policy of `cond` to its current branch, which it stopped taking,
-// and empty its anchor.
+// and empty its mount point.
 void
 retire_branch(alia_substrate_system* system, alia_substrate_conditional& cond)
 {
-    alia_substrate_block* block = cond.anchor->block;
-    cond.anchor->block = nullptr;
+    alia_substrate_block* block = cond.mount->block;
+    cond.mount->block = nullptr;
     if (apply_retention(system, cond.policy, block))
     {
         alia::block_store_retain(
             system,
-            cond.anchor,
+            cond.mount,
             cond.id,
             branch_key(block_type_index(block)),
             block);
@@ -2274,8 +2276,8 @@ void
 retire_case(alia_substrate_system* system, alia_substrate_switch& sw)
 {
     alia_substrate_switch_record* record = sw.record;
-    alia_substrate_block* block = record->anchor.block;
-    record->anchor.block = nullptr;
+    alia_substrate_block* block = record->mount.block;
+    record->mount.block = nullptr;
     if (apply_retention(system, sw.policy, block))
     {
         alia::block_store_retain(
@@ -2330,8 +2332,8 @@ record_holder(
 // (This is defined here, after the anonymous namespace, so that it's
 // exported. Its cleanup function is above.)
 alia_substrate_field_type const alia_substrate_conditional_field_type = {
-    .alignment = alignof(alia_substrate_anchor),
-    .size = sizeof(alia_substrate_anchor),
+    .alignment = alignof(alia_substrate_mount_point),
+    .size = sizeof(alia_substrate_mount_point),
     .cleanup = conditional_cleanup,
     .module = &alia_core_module,
     .name = "substrate_conditional",
@@ -2383,10 +2385,10 @@ substrate_system_destroy(alia_substrate_system& system)
 void
 substrate_system_reset(alia_substrate_system& system)
 {
-    if (system.root_anchor.block)
+    if (system.root_mount.block)
     {
-        block_destroy(&system, system.root_anchor.block);
-        system.root_anchor.block = nullptr;
+        block_destroy(&system, system.root_mount.block);
+        system.root_mount.block = nullptr;
     }
     // The root's type goes too, since whatever runs next may be different.
     alia_substrate_release_block_type(&system, system.root_type);
@@ -2452,13 +2454,13 @@ substrate_traversal_finish(alia_substrate_traversal& traversal)
 }
 
 void
-substrate_reset_anchor(
-    alia_substrate_system* system, alia_substrate_anchor* anchor)
+substrate_reset_mount_point(
+    alia_substrate_system* system, alia_substrate_mount_point* mount)
 {
-    if (anchor->block)
+    if (mount->block)
     {
-        block_destroy(system, anchor->block);
-        anchor->block = nullptr;
+        block_destroy(system, mount->block);
+        mount->block = nullptr;
     }
 }
 
@@ -2487,7 +2489,7 @@ substrate_create_block_type(size_t size, size_t align, uint32_t max_fields)
         .cleanup_count = 0,
         .fields_recorded = false,
         .standalone = false,
-        .holder = alia_substrate_block_holder::anchor,
+        .holder = alia_substrate_block_holder::mount_point,
         .allocation_size = sizeof(alia_substrate_block_type),
         .branch_index = UINT32_MAX,
 #if ALIA_DEVELOPMENT
@@ -2603,40 +2605,41 @@ alia_substrate_end_component(alia_kernel_context* ctx)
 #endif
 }
 
-alia_substrate_anchor*
-alia_substrate_use_anchor(alia_kernel_context* ctx, alia_substrate_site site)
+alia_substrate_mount_point*
+alia_substrate_use_mount_point(
+    alia_kernel_context* ctx, alia_substrate_site site)
 {
     alia_substrate_field_use r = use_field(
         *alia_ctx_substrate(ctx),
-        &anchor_field_type,
-        sizeof(alia_substrate_anchor),
+        &mount_point_field_type,
+        sizeof(alia_substrate_mount_point),
         site);
-    auto* anchor = static_cast<alia_substrate_anchor*>(r.ptr);
+    auto* mount = static_cast<alia_substrate_mount_point*>(r.ptr);
     if (alia_substrate_field_is_new(r))
-        new (anchor) alia_substrate_anchor{.block = nullptr};
-    return anchor;
+        new (mount) alia_substrate_mount_point{.block = nullptr};
+    return mount;
 }
 
 void
-alia_substrate_reset_anchor(
-    alia_substrate_system* system, alia_substrate_anchor* anchor)
+alia_substrate_reset_mount_point(
+    alia_substrate_system* system, alia_substrate_mount_point* mount)
 {
-    alia::substrate_reset_anchor(system, anchor);
+    alia::substrate_reset_mount_point(system, mount);
 }
 
 void
-alia_substrate_deactivate_anchor(
-    alia_substrate_system* system, alia_substrate_anchor* anchor)
+alia_substrate_deactivate_mount_point(
+    alia_substrate_system* system, alia_substrate_mount_point* mount)
 {
-    if (anchor->block)
-        block_deactivate(system, anchor->block);
+    if (mount->block)
+        block_deactivate(system, mount->block);
 }
 
 void
 alia_substrate_clear_caches(alia_substrate_system* system)
 {
-    if (system->root_anchor.block)
-        block_clear_cache(system, system->root_anchor.block);
+    if (system->root_mount.block)
+        block_clear_cache(system, system->root_mount.block);
 }
 
 uint32_t
@@ -2691,23 +2694,23 @@ alia_substrate_set_deactivation_log_capacity(
 void
 alia_substrate_begin_block(
     alia_kernel_context* ctx,
-    alia_substrate_anchor* anchor,
+    alia_substrate_mount_point* mount,
     alia_substrate_block_type_slot* slot,
     alia_substrate_site site)
 {
     ALIA_ASSERT(slot);
-    begin_block(ctx, anchor, slot, nullptr, site);
+    begin_block(ctx, mount, slot, nullptr, site);
 }
 
 void
 alia_substrate_begin_standalone_block(
     alia_kernel_context* ctx,
-    alia_substrate_anchor* anchor,
+    alia_substrate_mount_point* mount,
     alia_substrate_block_type** type,
     alia_substrate_site site)
 {
     ALIA_ASSERT(type);
-    begin_block(ctx, anchor, nullptr, type, site);
+    begin_block(ctx, mount, nullptr, type, site);
 }
 
 void
@@ -2787,7 +2790,7 @@ alia_substrate_end_block(alia_kernel_context* ctx)
                 traversal.system,
                 block.cursor.block,
                 block.cursor.field_index);
-            block.anchor->block = nullptr;
+            block.mount->block = nullptr;
         }
 #endif
     }
@@ -2894,7 +2897,7 @@ alia_substrate_begin_keyed_block(
 {
     ALIA_ASSERT(ctx && scope && scope->record && slot);
     alia_substrate_store_entry* entry = resolve_key_entry(ctx, *scope, key);
-    begin_block(ctx, &entry->anchor, slot, nullptr, site);
+    begin_block(ctx, &entry->mount, slot, nullptr, site);
     record_holder(
         *alia_ctx_substrate(ctx), alia_substrate_block_holder::key_scope);
 }
@@ -2916,13 +2919,13 @@ alia_substrate_begin_conditional(
     alia_substrate_field_use r = use_field(
         *alia_ctx_substrate(ctx),
         &alia_substrate_conditional_field_type,
-        sizeof(alia_substrate_anchor),
+        sizeof(alia_substrate_mount_point),
         site);
-    auto* anchor = static_cast<alia_substrate_anchor*>(r.ptr);
+    auto* mount = static_cast<alia_substrate_mount_point*>(r.ptr);
     if (alia_substrate_field_is_new(r))
-        new (anchor) alia_substrate_anchor{.block = nullptr};
+        new (mount) alia_substrate_mount_point{.block = nullptr};
     *cond = alia_substrate_conditional{
-        .anchor = anchor,
+        .mount = mount,
         .id = r.id,
         .policy = uint8_t(policy),
         .branch_taken = false};
@@ -2937,7 +2940,7 @@ alia_substrate_end_conditional(
     {
         alia_substrate_end_block(ctx);
     }
-    else if (cond->anchor->block)
+    else if (cond->mount->block)
     {
         alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
         if (alia_is_refresh_pass(ctx))
@@ -2985,7 +2988,7 @@ alia_substrate_take_branch(
         record_branch_index(
             traversal.block, lookup_block_type(type_index), index);
     }
-    alia_substrate_block* current = cond->anchor->block;
+    alia_substrate_block* current = cond->mount->block;
     // (A branch that hasn't been discovered can't be the current one.)
     if (!current || type_index == 0 || block_type_index(current) != type_index)
     {
@@ -3002,14 +3005,14 @@ alia_substrate_take_branch(
             retire_branch(traversal.system, *cond);
         // A branch that the conditional retained comes back from the block
         // store. (It's reactivated when its block begins.) Otherwise, the
-        // anchor stays empty, and the branch's block is created.
+        // mount point stays empty, and the branch's block is created.
         if (type_index != 0)
         {
-            cond->anchor->block = alia::block_store_reclaim(
+            cond->mount->block = alia::block_store_reclaim(
                 traversal.system, cond->id, branch_key(type_index));
         }
     }
-    begin_block(ctx, cond->anchor, slot, nullptr, site);
+    begin_block(ctx, cond->mount, slot, nullptr, site);
     record_holder(traversal, alia_substrate_block_holder::branch);
 }
 
@@ -3030,7 +3033,7 @@ alia_substrate_begin_switch(
     if (alia_substrate_field_is_new(r))
     {
         new (record) alia_substrate_switch_record{
-            .anchor = {.block = nullptr}, .key = alia_captured_id_null()};
+            .mount = {.block = nullptr}, .key = alia_captured_id_null()};
     }
     *sw = alia_substrate_switch{
         .record = record,
@@ -3047,7 +3050,7 @@ alia_substrate_end_switch(alia_kernel_context* ctx, alia_substrate_switch* sw)
     {
         alia_substrate_end_block(ctx);
     }
-    else if (sw->record->anchor.block)
+    else if (sw->record->mount.block)
     {
         alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
         if (alia_is_refresh_pass(ctx))
@@ -3089,7 +3092,7 @@ alia_substrate_enter_case(
 #endif
     sw->case_entered = true;
     alia_substrate_switch_record* record = sw->record;
-    alia_substrate_block* current = record->anchor.block;
+    alia_substrate_block* current = record->mount.block;
     if (!current || !alia_id_equal_inline(record->key.view, key))
     {
 #if ALIA_DEVELOPMENT
@@ -3116,17 +3119,17 @@ alia_substrate_enter_case(
             alia_captured_id_capture(
                 &record->key, key, &traversal.system->allocator);
             // A case that the switch retained comes back from the block store.
-            // (It's reactivated when its block begins.) Otherwise, the anchor
-            // stays empty, and the case's block is created. A case whose site
-            // hasn't been discovered can't have a block yet.
+            // (It's reactivated when its block begins.) Otherwise, the mount
+            // point stays empty, and the case's block is created. A case whose
+            // site hasn't been discovered can't have a block yet.
             if (load_slot(slot) != 0)
             {
-                record->anchor.block
+                record->mount.block
                     = alia::block_store_reclaim(traversal.system, sw->id, key);
             }
         }
     }
-    begin_block(ctx, &record->anchor, slot, nullptr, site);
+    begin_block(ctx, &record->mount, slot, nullptr, site);
     record_holder(traversal, alia_substrate_block_holder::switch_case);
 }
 
@@ -3191,7 +3194,7 @@ alia_substrate_block const*
 alia_substrate_root_block(alia_substrate_system const* system)
 {
     check_walk_allowed(system);
-    return system->root_anchor.block;
+    return system->root_mount.block;
 }
 
 void
@@ -3307,11 +3310,12 @@ alia_substrate_list_children(
     if (first >= field.child_count || capacity == 0)
         return 0;
     ALIA_ASSERT(children);
-    if (field.kind == ALIA_SUBSTRATE_FIELD_ANCHOR)
+    if (field.kind == ALIA_SUBSTRATE_FIELD_MOUNT_POINT)
     {
         children[0] = alia_substrate_child_info{
             .block
-            = static_cast<alia_substrate_anchor const*>(field.value)->block,
+            = static_cast<alia_substrate_mount_point const*>(field.value)
+                  ->block,
             .key = alia_id_null(),
             .retained = false,
             .entry_size = 0};
@@ -3322,9 +3326,10 @@ alia_substrate_list_children(
     {
         // The current branch or case comes first, followed by the ones that
         // the conditional or switch retains. (A switch's record begins with
-        // the anchor of its current case.)
+        // the mount point of its current case.)
         alia_substrate_block const* current
-            = static_cast<alia_substrate_anchor const*>(field.value)->block;
+            = static_cast<alia_substrate_mount_point const*>(field.value)
+                  ->block;
         alia_substrate_switch_record const* const record
             = field.kind == ALIA_SUBSTRATE_FIELD_SWITCH
                 ? static_cast<alia_substrate_switch_record const*>(field.value)
@@ -3360,7 +3365,7 @@ alia_substrate_list_children(
                  entry && count != capacity;
                  entry = entry->next)
             {
-                add(entry->anchor.block, entry);
+                add(entry->mount.block, entry);
             }
         }
         return count;
@@ -3390,7 +3395,7 @@ alia_substrate_list_children(
     for (; count != capacity && next_entry(); entry = entry->next)
     {
         children[count++] = alia_substrate_child_info{
-            .block = entry->anchor.block,
+            .block = entry->mount.block,
             .key = alia::block_store_entry_key(entry),
             .retained = !active,
             .entry_size = alia::block_store_entry_size(entry)};

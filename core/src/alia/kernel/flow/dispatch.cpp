@@ -125,7 +125,7 @@ invoke_controller(ui_system& sys, event_traversal& events)
     // controller does.
     alia_substrate_begin_standalone_block(
         alia_ctx_kernel(&ctx),
-        &sys.kernel.substrate.root_anchor,
+        &sys.kernel.substrate.root_mount,
         &sys.kernel.substrate.root_type,
         ALIA_SITE("root"));
 

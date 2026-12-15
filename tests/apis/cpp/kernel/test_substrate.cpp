@@ -32,7 +32,7 @@ traverse_until_complete(
         ui_context ctx = t.ctx;
         alia_substrate_begin_block(
             alia_ctx_kernel(ctx),
-            t.root_anchor(),
+            t.root_mount(),
             &root_slot,
             alia_substrate_site{});
         content(ctx);
@@ -58,7 +58,7 @@ TEST_CASE("use_object persists across traversals")
 
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
+        alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
     {
         auto obj = use_object<counted>(t.ctx, site);
         CHECK(obj.is_initial_use());
@@ -70,7 +70,7 @@ TEST_CASE("use_object persists across traversals")
 
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
+        alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
     {
         auto obj = use_object<counted>(t.ctx, site);
         CHECK_FALSE(obj.is_fresh());
@@ -93,7 +93,7 @@ TEST_CASE("use_memory persists across traversals")
 
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
+        alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
     {
         auto mem = use_memory<int>(t.ctx, site);
         CHECK(mem.is_fresh());
@@ -103,7 +103,7 @@ TEST_CASE("use_memory persists across traversals")
 
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
+        alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
     {
         auto mem = use_memory<int>(t.ctx, site);
         CHECK_FALSE(mem.is_fresh());
@@ -129,15 +129,15 @@ TEST_CASE("use_object clear_cache is a no-op without the member")
         int n = 0;
     };
 
-    alia_substrate_anchor* child = nullptr;
+    alia_substrate_mount_point* child = nullptr;
 
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx),
-        t.root_anchor(),
+        t.root_mount(),
         &root_slot,
         alia_substrate_site{});
-    child = use_anchor(t.ctx, site);
+    child = use_mount_point(t.ctx, site);
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
@@ -148,16 +148,16 @@ TEST_CASE("use_object clear_cache is a no-op without the member")
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    alia_substrate_deactivate_anchor(
+    alia_substrate_deactivate_mount_point(
         alia_test_substrate_fixture_system(t.fixture), child);
 
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx),
-        t.root_anchor(),
+        t.root_mount(),
         &root_slot,
         alia_substrate_site{});
-    CHECK(use_anchor(t.ctx, site) == child);
+    CHECK(use_mount_point(t.ctx, site) == child);
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
@@ -193,15 +193,15 @@ TEST_CASE("use_object clear_cache runs the member")
         }
     };
 
-    alia_substrate_anchor* child = nullptr;
+    alia_substrate_mount_point* child = nullptr;
 
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx),
-        t.root_anchor(),
+        t.root_mount(),
         &root_slot,
         alia_substrate_site{});
-    child = use_anchor(t.ctx, site);
+    child = use_mount_point(t.ctx, site);
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
@@ -212,16 +212,16 @@ TEST_CASE("use_object clear_cache runs the member")
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    alia_substrate_deactivate_anchor(
+    alia_substrate_deactivate_mount_point(
         alia_test_substrate_fixture_system(t.fixture), child);
 
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx),
-        t.root_anchor(),
+        t.root_mount(),
         &root_slot,
         alia_substrate_site{});
-    CHECK(use_anchor(t.ctx, site) == child);
+    CHECK(use_mount_point(t.ctx, site) == child);
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
@@ -268,17 +268,17 @@ TEST_CASE("use_object resets transient state only on deactivation")
         }
     };
 
-    alia_substrate_anchor* child = nullptr;
+    alia_substrate_mount_point* child = nullptr;
     with_both* obj = nullptr;
 
     auto traverse = [&]() {
         t.reset_traversal();
         alia_substrate_begin_block(
             alia_ctx_kernel(t.ctx),
-            t.root_anchor(),
+            t.root_mount(),
             &root_slot,
             alia_substrate_site{});
-        child = use_anchor(t.ctx, site);
+        child = use_mount_point(t.ctx, site);
         alia_substrate_begin_block(
             alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
         obj = &*use_object<with_both>(t.ctx, site);
@@ -292,7 +292,7 @@ TEST_CASE("use_object resets transient state only on deactivation")
     alia_substrate_clear_caches(system);
     CHECK(std::string(obj->calls) == "c");
 
-    alia_substrate_deactivate_anchor(system, child);
+    alia_substrate_deactivate_mount_point(system, child);
     CHECK(std::string(obj->calls) == "cct");
 
     traverse();
@@ -316,15 +316,15 @@ TEST_CASE("use_cache recreates after deactivate")
         int n = 0;
     };
 
-    alia_substrate_anchor* child = nullptr;
+    alia_substrate_mount_point* child = nullptr;
 
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx),
-        t.root_anchor(),
+        t.root_mount(),
         &root_slot,
         alia_substrate_site{});
-    child = use_anchor(t.ctx, site);
+    child = use_mount_point(t.ctx, site);
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
@@ -336,16 +336,16 @@ TEST_CASE("use_cache recreates after deactivate")
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(t.ctx));
 
-    alia_substrate_deactivate_anchor(
+    alia_substrate_deactivate_mount_point(
         alia_test_substrate_fixture_system(t.fixture), child);
 
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx),
-        t.root_anchor(),
+        t.root_mount(),
         &root_slot,
         alia_substrate_site{});
-    CHECK(use_anchor(t.ctx, site) == child);
+    CHECK(use_mount_point(t.ctx, site) == child);
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
@@ -361,10 +361,10 @@ TEST_CASE("use_cache recreates after deactivate")
     t.reset_traversal();
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx),
-        t.root_anchor(),
+        t.root_mount(),
         &root_slot,
         alia_substrate_site{});
-    CHECK(use_anchor(t.ctx, site) == child);
+    CHECK(use_mount_point(t.ctx, site) == child);
     alia_substrate_begin_block(
         alia_ctx_kernel(t.ctx), child, &child_slot, alia_substrate_site{});
     {
@@ -508,7 +508,7 @@ TEST_CASE("alia_if only changes its branch on refresh passes")
         ui_context ctx = t.ctx;
         alia_substrate_begin_block(
             alia_ctx_kernel(ctx),
-            t.root_anchor(),
+            t.root_mount(),
             &root_slot,
             alia_substrate_site{});
         content(ctx);

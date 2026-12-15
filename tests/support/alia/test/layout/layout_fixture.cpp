@@ -179,7 +179,7 @@ run_with_substrate_root(
     {
         alia_substrate_begin_block(
             alia_ctx_kernel(&fixture.context),
-            &fixture.substrate_system.root_anchor,
+            &fixture.substrate_system.root_mount,
             &fixture.root_block_slot,
             alia_substrate_site{});
         fn(&fixture.context, user);

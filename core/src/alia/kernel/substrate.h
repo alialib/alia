@@ -32,8 +32,8 @@ struct alia_substrate_marker
 // depends on (see `alia_substrate_path_for_object`)
 enum class alia_substrate_block_holder : uint8_t
 {
-    // an anchor field (or the root anchor)
-    anchor,
+    // a mount point field (or the root mount point)
+    mount_point,
     // a conditional, as one of its branches
     branch,
     // a switch, as one of its cases
@@ -261,7 +261,7 @@ struct alia_substrate_system
 {
     alia_general_allocator allocator;
     // the root block, which is standalone, and its type
-    alia_substrate_anchor root_anchor;
+    alia_substrate_mount_point root_mount;
     alia_substrate_block_type* root_type;
     // instance ID pool used by this system - This is owned by the kernel.
     alia_instance_id_pool* instance_ids;
@@ -348,8 +348,8 @@ struct alia_substrate_block_traversal_state
     // Otherwise, it's null.
     alia_substrate_type_recorder* recorder;
 
-    // the anchor that holds the block
-    alia_substrate_anchor* anchor;
+    // the mount point that holds the block
+    alia_substrate_mount_point* mount;
 
     // the parent block's state, as it was when this block began - This is
     // used for reconstructing the full path to nodes in this block. The
@@ -435,10 +435,10 @@ void
 substrate_traversal_finish(alia_substrate_traversal& traversal);
 
 void
-substrate_reset_anchor(
-    alia_substrate_system* system, alia_substrate_anchor* anchor);
+substrate_reset_mount_point(
+    alia_substrate_system* system, alia_substrate_mount_point* mount);
 
-// Destroy `block`, which no anchor holds.
+// Destroy `block`, which no mount point holds.
 void
 substrate_destroy_block(
     alia_substrate_system* system, alia_substrate_block* block);

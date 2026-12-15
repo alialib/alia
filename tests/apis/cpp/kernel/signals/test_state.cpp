@@ -101,7 +101,7 @@ TEST_CASE("use_state persists across traversals")
 
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
+        alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
     {
         auto s = use_state(t.ctx, 42, site);
         CHECK(signal_has_value(s));
@@ -114,7 +114,7 @@ TEST_CASE("use_state persists across traversals")
 
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
+        alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
     {
         auto s = use_state(t.ctx, 42, site);
         CHECK(signal_has_value(s));
@@ -159,7 +159,7 @@ TEST_CASE("use_state reports modified state when its block is deactivated")
         t.reset_traversal();
         alia_substrate_begin_block(
             alia_ctx_kernel(t.ctx),
-            t.root_anchor(),
+            t.root_mount(),
             &slot,
             alia_substrate_site{});
         auto s = use_state(t.ctx, 42, site);
@@ -168,9 +168,9 @@ TEST_CASE("use_state reports modified state when its block is deactivated")
     };
     auto deactivated_block_is_modified = [&]() {
         alia_test_substrate_fixture_finish_traversal(t.fixture);
-        alia_substrate_deactivate_anchor(system, t.root_anchor());
+        alia_substrate_deactivate_mount_point(system, t.root_mount());
         alia_substrate_block_info info;
-        alia_substrate_get_block_info(system, t.root_anchor()->block, &info);
+        alia_substrate_get_block_info(system, t.root_mount()->block, &info);
         return info.modified;
     };
 

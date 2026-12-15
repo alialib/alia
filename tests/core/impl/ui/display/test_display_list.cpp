@@ -839,16 +839,16 @@ TEST_CASE("display list: both kinds report deactivated blocks")
     static alia_substrate_block_type_slot slot = {};
     display_test_rig rig({200, 100}, [&](alia_ui_context* ctx) {
         alia_kernel_context* const kernel = alia_ctx_kernel(ctx);
-        alia_substrate_anchor* const anchor
-            = alia_substrate_use_anchor(kernel, ALIA_SITE(nullptr));
+        alia_substrate_mount_point* const mount
+            = alia_substrate_use_mount_point(kernel, ALIA_SITE(nullptr));
         if (!show)
         {
-            alia_substrate_deactivate_anchor(
-                alia_ctx_substrate_system(kernel), anchor);
+            alia_substrate_deactivate_mount_point(
+                alia_ctx_substrate_system(kernel), mount);
             return;
         }
         alia_substrate_begin_block(
-            kernel, anchor, &slot, alia_substrate_site{});
+            kernel, mount, &slot, alia_substrate_site{});
         box_id = alia_substrate_use_id(kernel, ALIA_SITE(nullptr));
         leaf(ctx, alia_element_id_here(kernel, box_id), {{0, 0}, {20, 20}});
         alia_substrate_end_block(kernel);

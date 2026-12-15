@@ -128,10 +128,10 @@ struct substrate_fixture
         storage.kernel.effects = {};
     }
 
-    alia_substrate_anchor*
-    root_anchor()
+    alia_substrate_mount_point*
+    root_mount()
     {
-        return alia_test_substrate_fixture_root_anchor(fixture);
+        return alia_test_substrate_fixture_root_mount(fixture);
     }
 
     void

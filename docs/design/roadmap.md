@@ -437,8 +437,8 @@ The design is described in [assets.md](assets.md).
   (`alia_substrate_begin_conditional` and `alia_substrate_begin_switch`).
   [probe] {discuss}
   - Make changing a conditional's branch (or a switch's case) cheaper. A lone
-    `if` that changes on every pass costs about 120 ns more per change than an
-    anchor that's deactivated and reactivated (see "Conditionals" in
+    `if` that changes on every pass costs about 120 ns more per change than a
+    mount point that's deactivated and reactivated (see "Conditionals" in
     [substrate.md](substrate.md)). Each change allocates and frees an entry and
     the owner's header. (Capturing the key no longer allocates for scalar
     keys, which are inline.) With a free-list allocator in place of the
@@ -484,12 +484,14 @@ The design is described in [assets.md](assets.md).
   zeroing reset fields, and the C++ mapping (see "Lifetimes are roles" in
   [state.md](state.md)), which makes `use_cache` an ordinary object and
   gives `use_transient_state`. [cleanup] {discuss}
-- Rename anchors to mount points, and replace standalone blocks with dynamic
-  block types (see "Mount points" and "Dynamic block types" in
-  [substrate.md](substrate.md)): static and dynamic slots taken by every
-  construct, reference-counted dynamic types, and the root as a mount point
-  and a dynamic slot. Whether the C++ API exposes plain mount points at all
-  is still open. [cleanup] {discuss}
+- Replace standalone blocks with dynamic block types (see "Dynamic block
+  types" in [substrate.md](substrate.md)): static and dynamic slots taken by
+  every construct, reference-counted dynamic types, and the root as a mount
+  point and a dynamic slot. [cleanup] {discuss}
+- Decide whether the C++ API exposes plain mount points at all (see "Mount
+  points" in [substrate.md](substrate.md)). Their uses (resets, deactivation
+  and building constructs) rarely come up in ordinary C++ code. [cleanup]
+  {discuss}
 - Audit the field types that do real work (text buffers, text blocks,
   timers, GPU resources, and anything that allocates for itself) so that each
   skips that work under discovery, leaving only a valid field (see
@@ -569,7 +571,7 @@ The design is described in [assets.md](assets.md).
   (`platform/shell/src/pass_overlay.cpp`) is a good test case. Its small,
   fixed-shape conditionals (each entry's detail line and the `state.expanded`
   sections) would fit inline blocks. Its listing's entry slots also nest one
-  of those conditionals inside another, which gives about 130 anchored blocks
+  of those conditionals inside another, which gives about 130 mounted blocks
   for a few rows of text, but those slots should become keyed blocks instead.
   [probe]
 - Measure moving the substrate cursor into the kernel context, as a first

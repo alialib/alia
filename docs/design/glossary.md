@@ -166,13 +166,10 @@ generations of Alia.)
 **block** - a contiguous region of substrate memory that corresponds to a
 section of component code that is executed (or not executed) as a unit
 
-**anchor** - a field within a block where a child block (typically a
-conditional one) attaches - It's proposed to become a mount point.
-
-**mount point** (proposed) - a field (or a place in a substrate system) where
-one block is mounted at a time - Every block but the root's is mounted at one.
-Blocks mount at mount points, but components don't mount. See "Mount points"
-in [substrate.md](substrate.md).
+**mount point** - a field (or a place in a substrate system) where one block
+is mounted at a time - Every block but the root's is mounted at one. Blocks
+mount at mount points, but components don't mount. (Mount points were called
+anchors.) See "Mount points" in [substrate.md](substrate.md).
 
 **keyed block** - a block whose identity comes from an application-supplied
 key rather than its position in the traversal - Keyed blocks are visited in
@@ -389,8 +386,8 @@ invokes the items that are visible (plus pinned items) and represents the rest
 with estimated filler - See [virtualization.md](virtualization.md).
 
 **scroll anchor** (proposed) - the key of an item and an offset within it, which
-serves as the scroll position of a virtual container - Scroll anchors are
-unrelated to substrate anchors. See [virtualization.md](virtualization.md).
+serves as the scroll position of a virtual container - See
+[virtualization.md](virtualization.md).
 
 **natural size** (proposed) - the size that a layout node would like on an
 axis, as opposed to the minimum that it can make do with - See "Natural

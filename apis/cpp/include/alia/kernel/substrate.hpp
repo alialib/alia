@@ -337,13 +337,13 @@ use_cache(
     return {&*storage->value, use.kind, fresh};
 }
 
-// Use an anchor from the current substrate block.
-inline alia_substrate_anchor*
-use_anchor(
+// Use a mount point from the current substrate block.
+inline alia_substrate_mount_point*
+use_mount_point(
     kernel_context ctx,
     std::source_location const& location = std::source_location::current())
 {
-    return alia_substrate_use_anchor(ctx, make_site(location));
+    return alia_substrate_use_mount_point(ctx, make_site(location));
 }
 
 // Use an instance ID from the current substrate block.

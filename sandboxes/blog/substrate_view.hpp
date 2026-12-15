@@ -87,8 +87,8 @@ inline constexpr char const* entry_label = "blog entry";
 // kinds of nodes in a resolved substrate tree
 enum class node_kind
 {
-    // control flow: a block that's entered conditionally or for a key, an
-    // anchor that holds no block, a key scope, a conditional or a switch
+    // control flow: a block that's entered conditionally or for a key, a
+    // mount point that holds no block, a key scope, a conditional or a switch
     control_flow,
     // a component that marks itself in the substrate
     marked_component,
@@ -202,8 +202,8 @@ struct node
     bool inactive = false;
     // whether the block held modified state when it was deactivated
     bool modified = false;
-    // whether the node is an anchor (whether or not it holds a block)
-    bool anchor = false;
+    // whether the node is a mount point (whether or not it holds a block)
+    bool mount_point = false;
     // whether the node is a key scope - Its children are the keyed blocks
     // that it owns.
     bool key_scope = false;
@@ -679,17 +679,17 @@ resolve_block(
         if (field.child_count != 0)
             resolve_children(system, block, i, field.kind, n);
 
-        // An anchor and the block that it holds are one piece of control
+        // A mount point and the block that it holds are one piece of control
         // flow, so they share a row.
-        if (field.kind == ALIA_SUBSTRATE_FIELD_ANCHOR)
+        if (field.kind == ALIA_SUBSTRATE_FIELD_MOUNT_POINT)
         {
             n.kind = node_kind::control_flow;
-            n.anchor = true;
+            n.mount_point = true;
             if (n.children.size() == 1 && n.children[0].begins_block)
             {
                 node block_child = std::move(n.children[0]);
-                // Without a label of its own, the anchor goes by its block's
-                // name.
+                // Without a label of its own, the mount point goes by its
+                // block's name.
                 if (n.name.empty())
                     n.name = std::move(block_child.name);
                 n.children = std::move(block_child.children);
@@ -705,9 +705,9 @@ resolve_block(
                 n.value = "no block";
             }
         }
-        // A key scope is a place where blocks attach, like an anchor, so it's
-        // shown as control flow too, with `keys` as its keyword and its name
-        // (if it has one) in the place of a condition.
+        // A key scope is a place where blocks mount, like a mount point, so
+        // it's shown as control flow too, with `keys` as its keyword and its
+        // name (if it has one) in the place of a condition.
         else if (field.kind == ALIA_SUBSTRATE_FIELD_KEY_SCOPE)
         {
             n.kind = node_kind::control_flow;
@@ -786,19 +786,19 @@ add_totals(node const& n, byte_totals& t)
         t.store_bytes += child.store_bytes;
         if (child.begins_block)
         {
-            // An anchor that holds a block shares a row with it, but the
-            // anchor itself is a field of the block that `n` is in, so its
-            // own bytes and ID count too. (A node that's only a block, like a
-            // keyed block, has neither.)
+            // A mount point that holds a block shares a row with it, but the
+            // mount point itself is a field of the block that `n` is in, so
+            // its own bytes and ID count too. (A node that's only a block,
+            // like a keyed block, has neither.)
             t.bytes += child.size;
             t.bytes += child.block_bytes;
             t.ids += child.block_ids;
-            if (child.anchor)
+            if (child.mount_point)
                 ++t.ids;
             continue;
         }
         t.bytes += child.size;
-        if (child.kind == node_kind::field || child.anchor
+        if (child.kind == node_kind::field || child.mount_point
             || holds_blocks(child))
         {
             ++t.ids;
@@ -966,13 +966,13 @@ inline constexpr float block_line_step = 10.f;
 inline constexpr float offset_gap = 6.f;
 // diameter of the dot that marks a field that holds a block, in logical
 // pixels
-inline constexpr float anchor_dot_size = 8.f;
-// width of the ring on an anchor that holds no block, in logical pixels
-inline constexpr float anchor_ring_width = 1.5f;
+inline constexpr float mount_dot_size = 8.f;
+// width of the ring on a mount point that holds no block, in logical pixels
+inline constexpr float mount_ring_width = 1.5f;
 // side of the square that marks a key scope, in logical pixels
 inline constexpr float square_mark_size = 7.f;
 // space between a dot and the line that runs through it, in logical pixels
-inline constexpr float anchor_dot_gap = 1.5f;
+inline constexpr float mount_dot_gap = 1.5f;
 // opacity of inactive blocks (their rows, lines and dots), relative to
 // active ones
 inline constexpr float inactive_opacity = 0.4f;
@@ -1084,8 +1084,8 @@ make_styles(alia::ui_context ctx)
     s.tag = s.normal;
     s.tag.color = alia_srgba8_with_alpha(s.normal.color, tag_alpha);
     alia_palette const* palette = alia_palette_active(ctx);
-    // Structure fields (anchors and key scopes) are shown as control flow, so
-    // their types aren't tinted.
+    // Structure fields (mount points and key scopes) are shown as control
+    // flow, so their types aren't tinted.
     for (int i = 0; i != role_count; ++i)
     {
         s.roles[i] = s.normal;
@@ -1214,19 +1214,19 @@ struct row_lines
 // shapes of the marks on fields that hold blocks
 enum class mark_shape
 {
-    // an anchor that holds a block
+    // a mount point that holds a block
     dot,
-    // an anchor that holds no block
+    // a mount point that holds no block
     ring,
     // a key scope, which holds the keyed blocks that it visited most recently
     square
 };
 
-// the mark on a row whose field is an anchor or otherwise holds blocks - It
-// sits on the line of the block that holds the field, in the color that the
+// the mark on a row whose field is a mount point or otherwise holds blocks -
+// It sits on the line of the block that holds the field, in the color that the
 // held blocks' lines have (or would have). It belongs to the field, so it
 // fades with the field's block, not the held ones.
-struct anchor_dot
+struct mount_dot
 {
     // level of the line that the mark sits on, or -1 if there's no mark
     int level = -1;
@@ -1291,16 +1291,16 @@ emit_row(
     bool collapsed,
     int depth,
     row_lines lines,
-    anchor_dot dot,
+    mount_dot dot,
     styles const& layout,
     styles const& s,
     Slot&& slot)
 {
     using namespace alia;
     float const spacing = alia_spacing_active(ctx);
-    // the row's draw ID - Part 1 is its anchor's dot, parts 2 to 33 are its
-    // block lines, parts 34 to 97 are its guides and parts 98 to 129 are the
-    // lower halves of block lines that break around a dot.
+    // the row's draw ID - Part 1 is its mount point's dot, parts 2 to 33 are
+    // its block lines, parts 34 to 97 are its guides and parts 98 to 129 are
+    // the lower halves of block lines that break around a dot.
     alia_instance_id const draw_id = alia_substrate_use_id(
         alia_ctx_kernel(ctx),
         make_site(std::source_location::current(), "row drawing"));
@@ -1438,7 +1438,7 @@ emit_row(
         float const dot_size = alia_px(
             ctx,
             dot.shape == mark_shape::square ? square_mark_size
-                                            : anchor_dot_size);
+                                            : mount_dot_size);
         float const dot_y = line_box.min.y + line_box.size.y / 2;
         // Each block line runs the full height of the row, except that it
         // breaks around a dot on it, so that a ring is empty.
@@ -1457,7 +1457,7 @@ emit_row(
             float const x = block_line_x(level);
             if (dot.level == std::min(level, line_positions - 1))
             {
-                float const gap = dot_size / 2 + alia_px(ctx, anchor_dot_gap);
+                float const gap = dot_size / 2 + alia_px(ctx, mount_dot_gap);
                 float const bottom = row_box.min.y + row_box.size.y;
                 draw_line(
                     uint32_t(2 + level),
@@ -1476,7 +1476,7 @@ emit_row(
                     color);
             }
         }
-        // An anchor (or another field that holds blocks) has a mark on its
+        // A mount point (or another field that holds blocks) has a mark on its
         // line, in the color of the held blocks' lines, which start below it
         // when it's expanded. The mark is on the label's line, which the
         // offset shares.
@@ -1498,7 +1498,7 @@ emit_row(
                 {{center_x - size / 2, center_y - size / 2}, {size, size}},
                 {.fill_color = fill,
                  .corner_radius = round ? size / 2 : 0,
-                 .border_width = open ? alia_px(ctx, anchor_ring_width) : 0,
+                 .border_width = open ? alia_px(ctx, mount_ring_width) : 0,
                  .border_color = color,
                  .fill_end_color = fill,
                  .border_end_color = color});
@@ -1632,18 +1632,18 @@ emit_node(
         // starts a line too, which the dots of its keyed blocks sit on, since
         // its field holds them, not the block that it's in.
         row_lines inner_lines = lines;
-        anchor_dot dot;
+        mount_dot dot;
         if (open)
             inner_lines.guides |= guide_bit(depth);
-        if ((n.anchor || n.begins_block || holds_blocks(n))
+        if ((n.mount_point || n.begins_block || holds_blocks(n))
             && lines.block_count > 0)
         {
             dot.level = std::min(lines.block_count - 1, line_positions - 1);
             dot.color = line_color(lines.block_count, lines.scopes);
             dot.inactive = inactive;
-            dot.shape = holds_blocks(n)             ? mark_shape::square
-                      : n.anchor && !n.begins_block ? mark_shape::ring
-                                                    : mark_shape::dot;
+            dot.shape = holds_blocks(n)                  ? mark_shape::square
+                      : n.mount_point && !n.begins_block ? mark_shape::ring
+                                                         : mark_shape::dot;
         }
         if (n.begins_block || holds_blocks(n))
         {
@@ -1706,7 +1706,7 @@ emit_node(
                                 false,
                                 depth + 1,
                                 inner_lines,
-                                anchor_dot{},
+                                mount_dot{},
                                 s,
                                 s,
                                 [&] {
@@ -1749,7 +1749,8 @@ entry_block(
 {
     alia_kernel_context* kernel = alia_ctx_kernel(ctx);
     alia_substrate_site const site = alia::make_site(location, entry_label);
-    alia_substrate_anchor* anchor = alia_substrate_use_anchor(kernel, site);
+    alia_substrate_mount_point* mount
+        = alia_substrate_use_mount_point(kernel, site);
     // Note that every entry's content shares this one memoized block type
     // slot, even though the content differs from entry to entry (it's
     // dispatched through a function pointer). This is only valid because one
@@ -1757,7 +1758,7 @@ entry_block(
     // entry or a standalone block.
     alia_substrate_begin_block(
         kernel,
-        anchor,
+        mount,
         alia::get_memoized_block_type_slot<struct entry_block_tag>(),
         site);
     // The entry is application code, so its component has no module. Whether

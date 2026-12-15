@@ -158,10 +158,10 @@ alia_test_substrate_fixture_system(alia_test_substrate_fixture* fixture)
     return fixture ? &fixture->system : nullptr;
 }
 
-alia_substrate_anchor*
-alia_test_substrate_fixture_root_anchor(alia_test_substrate_fixture* fixture)
+alia_substrate_mount_point*
+alia_test_substrate_fixture_root_mount(alia_test_substrate_fixture* fixture)
 {
-    return fixture ? &fixture->system.root_anchor : nullptr;
+    return fixture ? &fixture->system.root_mount : nullptr;
 }
 
 alia_instance_id_pool*
@@ -197,10 +197,7 @@ alia_test_substrate_fixture_reset_traversal(
     alia::substrate_traversal_finish(fixture->traversal);
     alia_arena_reset(&fixture->scratch);
     alia::substrate_traversal_init(
-        fixture->traversal,
-        fixture->system,
-        &fixture->scratch,
-        refresh);
+        fixture->traversal, fixture->system, &fixture->scratch, refresh);
 }
 
 void
@@ -220,7 +217,7 @@ alia_test_substrate_fixture_cleanup_root_block(
     if (!fixture)
         return;
 
-    if (fixture->system.root_anchor.block)
+    if (fixture->system.root_mount.block)
         alia::substrate_system_reset(fixture->system);
 }
 

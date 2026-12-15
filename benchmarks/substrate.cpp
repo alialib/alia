@@ -11,7 +11,7 @@
 //
 // - `tree/uniform` - the steady state of a tree of about a thousand blocks,
 //   with a mix of plain fields, fields with cleanup functions, instance IDs
-//   and anchors - This is the main number.
+//   and mount points - This is the main number.
 // - `tree/varied` - the same tree, but each plain field position has its own
 //   field type (with the same layout), so a pass touches hundreds of field
 //   type statics instead of a handful - Comparing it with `tree/uniform` shows
@@ -285,7 +285,7 @@ struct substrate_harness
             alia_grow_callback_none());
 
         alia_substrate_begin_standalone_block(
-            &ctx, &system.root_anchor, &system.root_type, ALIA_SITE("root"));
+            &ctx, &system.root_mount, &system.root_type, ALIA_SITE("root"));
         content(&ctx);
         alia_substrate_end_block(&ctx);
 
@@ -473,21 +473,21 @@ use_id(alia_kernel_context* ctx, use_counter& counter)
     return alia_substrate_use_id_inline(ctx, ALIA_SITE("id"));
 }
 
-inline alia_substrate_anchor*
-use_anchor(alia_kernel_context* ctx, use_counter& counter)
+inline alia_substrate_mount_point*
+use_mount_point(alia_kernel_context* ctx, use_counter& counter)
 {
     ++counter.uses;
-    return alia_substrate_use_anchor(ctx, ALIA_SITE("anchor"));
+    return alia_substrate_use_mount_point(ctx, ALIA_SITE("mount point"));
 }
 
 // SCENARIOS
 
 // `tree_scenario` is a tree of sections, each holding a fixed number of
 // items, inside one block of its own (so that the whole tree can be
-// destroyed by resetting one anchor):
+// destroyed by resetting one mount point):
 //
-//   tree block: an anchor for each section
-//     section block: an instance ID, an int and an anchor for each item
+//   tree block: a mount point for each section
+//     section block: an instance ID, an int and a mount point for each item
 //       item block: an instance ID, plain fields and objects
 //
 // The sections share a site, but each section's items have a site of their
@@ -508,8 +508,8 @@ struct tree_scenario
     // position
     std::unique_ptr<padded_field_type[]> varied_types;
 
-    // anchor of the tree block (in the root block)
-    alia_substrate_anchor* tree_anchor = nullptr;
+    // mount point of the tree block (in the root block)
+    alia_substrate_mount_point* tree_mount = nullptr;
 
     use_counter counter;
 
@@ -574,9 +574,9 @@ struct tree_scenario
         sink += *static_cast<int*>(use_bytes(ctx, counter, &int_type));
         for (int i = 0; i != items_per_section; ++i)
         {
-            alia_substrate_anchor* anchor = use_anchor(ctx, counter);
+            alia_substrate_mount_point* mount = use_mount_point(ctx, counter);
             alia_substrate_begin_block(
-                ctx, anchor, &item_slots[s], ALIA_SITE("item"));
+                ctx, mount, &item_slots[s], ALIA_SITE("item"));
             item(ctx, s);
             alia_substrate_end_block(ctx);
         }
@@ -585,14 +585,14 @@ struct tree_scenario
     void
     operator()(alia_kernel_context* ctx)
     {
-        tree_anchor = use_anchor(ctx, counter);
+        tree_mount = use_mount_point(ctx, counter);
         alia_substrate_begin_block(
-            ctx, tree_anchor, &tree_slot, ALIA_SITE("tree"));
+            ctx, tree_mount, &tree_slot, ALIA_SITE("tree"));
         for (int s = 0; s != section_count; ++s)
         {
-            alia_substrate_anchor* anchor = use_anchor(ctx, counter);
+            alia_substrate_mount_point* mount = use_mount_point(ctx, counter);
             alia_substrate_begin_block(
-                ctx, anchor, &section_slot, ALIA_SITE("section"));
+                ctx, mount, &section_slot, ALIA_SITE("section"));
             section(ctx, s);
             alia_substrate_end_block(ctx);
         }
@@ -612,8 +612,8 @@ struct flat_scenario
     void
     operator()(alia_kernel_context* ctx)
     {
-        alia_substrate_anchor* anchor = use_anchor(ctx, counter);
-        alia_substrate_begin_block(ctx, anchor, &slot, ALIA_SITE("flat"));
+        alia_substrate_mount_point* mount = use_mount_point(ctx, counter);
+        alia_substrate_begin_block(ctx, mount, &slot, ALIA_SITE("flat"));
         for (int i = 0; i != field_count; ++i)
         {
             sink += *static_cast<int*>(use_bytes(ctx, counter, &int_type));
@@ -685,9 +685,9 @@ struct keyed_scenario
 // ways of writing the conditionals of a `branch_scenario`
 enum class branch_style
 {
-    // an anchor for each branch, deactivating the branches that aren't taken
-    // (as `ALIA_IF` used to)
-    anchors,
+    // a mount point for each branch, deactivating the branches that aren't
+    // taken (as `ALIA_IF` used to)
+    mount_points,
     // a substrate conditional, retaining the branches that aren't taken (as
     // `ALIA_IF` does now)
     conditional,
@@ -752,24 +752,24 @@ struct branch_scenario
     }
 
     void
-    with_anchors(alia_kernel_context* ctx, int i)
+    with_mount_points(alia_kernel_context* ctx, int i)
     {
         int const t = taken(i);
         for (int b = 0; b != branch_count; ++b)
         {
-            alia_substrate_anchor* anchor
-                = alia_substrate_use_anchor(ctx, ALIA_SITE("branch"));
+            alia_substrate_mount_point* mount
+                = alia_substrate_use_mount_point(ctx, ALIA_SITE("branch"));
             if (b == t)
             {
                 alia_substrate_begin_block(
-                    ctx, anchor, &branch_slots[b], ALIA_SITE("branch"));
+                    ctx, mount, &branch_slots[b], ALIA_SITE("branch"));
                 branch_content(ctx);
                 alia_substrate_end_block(ctx);
             }
             else
             {
-                alia_substrate_deactivate_anchor(
-                    alia_ctx_substrate_system(ctx), anchor);
+                alia_substrate_deactivate_mount_point(
+                    alia_ctx_substrate_system(ctx), mount);
             }
         }
     }
@@ -841,17 +841,17 @@ struct branch_scenario
     operator()(alia_kernel_context* ctx)
     {
         ++pass;
-        alia_substrate_anchor* anchor
-            = alia_substrate_use_anchor(ctx, ALIA_SITE("conditionals"));
+        alia_substrate_mount_point* mount
+            = alia_substrate_use_mount_point(ctx, ALIA_SITE("conditionals"));
         alia_substrate_begin_block(
-            ctx, anchor, &block_slot, ALIA_SITE("conditionals"));
+            ctx, mount, &block_slot, ALIA_SITE("conditionals"));
         for (int i = 0; i != conditional_count; ++i)
         {
             ++counter.uses;
             switch (style)
             {
-                case branch_style::anchors:
-                    with_anchors(ctx, i);
+                case branch_style::mount_points:
+                    with_mount_points(ctx, i);
                     break;
                 case branch_style::conditional:
                     with_conditional(ctx, i);
@@ -969,7 +969,7 @@ bench_init_destroy(ankerl::nanobench::Bench& bench)
     if (!benchmark_smoke_mode())
         bench.warmup(200);
     bench.batch(uses).unit("use").run(name, [&] {
-        alia_substrate_reset_anchor(&harness.system, scenario.tree_anchor);
+        alia_substrate_reset_mount_point(&harness.system, scenario.tree_mount);
         harness.run_pass(scenario);
         ankerl::nanobench::doNotOptimizeAway(scenario.sink);
     });
@@ -989,7 +989,7 @@ bench_discovery(ankerl::nanobench::Bench& bench)
     size_t const uses = count_uses(harness, scenario);
     // Clear out the tree, so that discovery passes don't also traverse the
     // blocks that exist.
-    alia_substrate_reset_anchor(&harness.system, scenario.tree_anchor);
+    alia_substrate_reset_mount_point(&harness.system, scenario.tree_mount);
     char line[160];
     std::snprintf(line, sizeof(line), "%-20s %8zu uses/pass", name, uses);
     shape_reports.push_back(line);
@@ -1021,13 +1021,13 @@ struct branch_case
 // lone `if`s and three-branch chains, written in each style, keeping or
 // changing their choices
 constexpr branch_case branch_cases[] = {
-    {"if/anchors", 1, branch_style::anchors, false},
+    {"if/mount_points", 1, branch_style::mount_points, false},
     {"if/conditional", 1, branch_style::conditional, false},
-    {"if/anchors/flip", 1, branch_style::anchors, true},
+    {"if/mount_points/flip", 1, branch_style::mount_points, true},
     {"if/conditional/flip", 1, branch_style::conditional, true},
-    {"chain/anchors", 3, branch_style::anchors, false},
+    {"chain/mount_points", 3, branch_style::mount_points, false},
     {"chain/conditional", 3, branch_style::conditional, false},
-    {"chain/anchors/flip", 3, branch_style::anchors, true},
+    {"chain/mount_points/flip", 3, branch_style::mount_points, true},
     {"chain/conditional/flip", 3, branch_style::conditional, true},
     {"chain/switch", 3, branch_style::switch_case, false},
     {"chain/switch/flip", 3, branch_style::switch_case, true},

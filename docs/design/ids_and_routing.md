@@ -54,11 +54,11 @@ and how events are routed to elements. Terms are in
   with the code, so they may only be externalized if the data is never reused
   across versions.
 - **Each block adds one segment to a path, which depends on what holds it**
-  (`alia_substrate_path_for_object`). A block in an anchor field adds the
+  (`alia_substrate_path_for_object`). A block in a mount point field adds the
   field's index. A conditional's branch adds the field's index paired with
   the branch's index, and a switch's case adds it paired with the case's
   key. The pairs keep a path through a branch from ever equaling one
-  through an anchor. A block type records what holds its blocks, and a
+  through a mount point. A block type records what holds its blocks, and a
   branch's type records its index (in every build). Branches are identified
   by their indices rather than their block types, since type indices depend
   on the order of discovery, so they'd differ between runs of the same code.

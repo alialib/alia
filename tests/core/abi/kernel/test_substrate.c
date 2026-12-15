@@ -283,8 +283,8 @@ test_basic_block(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
@@ -352,8 +352,8 @@ test_new_fields_are_zeroed(void)
     t.ctx.kernel.substrate = alia_test_substrate_fixture_traversal(t.fixture);
     alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot = {0};
 
     // Discover the block twice, dirtying its fields each time, so that the
@@ -399,8 +399,8 @@ test_basic_block_discovery(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
@@ -465,13 +465,13 @@ test_basic_block_discovery(void)
 }
 
 static void
-test_substrate_use_anchor(void)
+test_substrate_use_mount_point(void)
 {
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
     alia_substrate_block_type_slot child_slot = layout_slot(1024u, 16u);
 
@@ -480,8 +480,8 @@ test_substrate_use_anchor(void)
 
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
 
-    alia_substrate_anchor* child
-        = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+    alia_substrate_mount_point* child
+        = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
     TEST_ASSERT(child != NULL);
 
     // Allocate inside the child.
@@ -509,8 +509,8 @@ test_substrate_destructors(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
     alia_substrate_block_type_slot child_slot = layout_slot(1024u, 16u);
 
@@ -539,8 +539,8 @@ test_substrate_destructors(void)
     ((test_object*) r2.ptr)->id = 2;
 
     // Child block.
-    alia_substrate_anchor* child
-        = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+    alia_substrate_mount_point* child
+        = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
     TEST_ASSERT(child != NULL);
 
     alia_substrate_begin_block(
@@ -596,13 +596,13 @@ test_substrate_destructors(void)
 }
 
 static void
-test_substrate_deactivate_anchor(void)
+test_substrate_deactivate_mount_point(void)
 {
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
     alia_substrate_block_type_slot child_slot = layout_slot(1024u, 16u);
 
@@ -612,13 +612,13 @@ test_substrate_deactivate_anchor(void)
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
 
-    alia_substrate_anchor* child;
+    alia_substrate_mount_point* child;
     void* child_obj_ptr;
 
     // First traversal: create a child block with cached data.
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
 
-    child = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+    child = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
     TEST_ASSERT(child != NULL);
 
     alia_substrate_begin_block(
@@ -641,7 +641,7 @@ test_substrate_deactivate_anchor(void)
 
     // Deactivate the child block: cached data should be cleared, but the block
     // is retained for possible reactivation.
-    alia_substrate_deactivate_anchor(
+    alia_substrate_deactivate_mount_point(
         alia_test_substrate_fixture_system(t.fixture), child);
     TEST_CHECK(state.clear_cache_count == 1);
     TEST_CHECK(state.clear_cache_ids[0] == 1);
@@ -655,8 +655,8 @@ test_substrate_deactivate_anchor(void)
 
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
 
-    alia_substrate_anchor* child2
-        = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+    alia_substrate_mount_point* child2
+        = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
     TEST_ASSERT(child2 == child);
 
     alia_substrate_begin_block(
@@ -715,8 +715,8 @@ test_substrate_path_for_object_flat(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
@@ -756,8 +756,8 @@ test_substrate_path_for_object_nested(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
     alia_substrate_block_type_slot child_slot = layout_slot(1024u, 16u);
 
@@ -766,8 +766,8 @@ test_substrate_path_for_object_nested(void)
 
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
 
-    alia_substrate_anchor* child
-        = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+    alia_substrate_mount_point* child
+        = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
     TEST_ASSERT(child != NULL);
 
     alia_substrate_begin_block(
@@ -799,8 +799,8 @@ test_substrate_path_for_object_stable_normal_pass(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
@@ -839,8 +839,8 @@ test_substrate_path_for_object_discovery(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
@@ -867,8 +867,8 @@ test_substrate_path_for_object_under_discovery(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot child_slot = layout_slot(1024u, 16u);
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
@@ -880,8 +880,8 @@ test_substrate_path_for_object_under_discovery(void)
     alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), root, &discovery_slot, NO_SITE);
-    alia_substrate_anchor* child
-        = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+    alia_substrate_mount_point* child
+        = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
 
@@ -903,8 +903,8 @@ test_substrate_path_capture_smoke(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
     alia_substrate_block_type_slot child_slot = layout_slot(1024u, 16u);
 
@@ -912,8 +912,8 @@ test_substrate_path_capture_smoke(void)
     alia_stack_reset(&t.stack);
 
     alia_substrate_begin_block(alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
-    alia_substrate_anchor* child
-        = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+    alia_substrate_mount_point* child
+        = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
     alia_substrate_field_use use = use_bytes(alia_ctx_kernel(&t.ctx), 256u);
@@ -946,8 +946,8 @@ test_substrate_generations(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot
         = layout_slot_with_fields(1024u, 16u, 2);
 
@@ -984,8 +984,8 @@ test_substrate_use_consecutive_ids(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot
         = layout_slot_with_fields(1024u, 16u, 5);
 
@@ -1022,8 +1022,8 @@ test_substrate_id_pool_commit(void)
         = alia_test_substrate_fixture_instance_ids(t.fixture);
     alia_instance_id const pool_before = pool->next;
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot
         = layout_slot_with_fields(1024u, 16u, 3);
 
@@ -1062,8 +1062,8 @@ test_substrate_id_ranges_unique_across_blocks(void)
         = alia_test_substrate_fixture_instance_ids(t.fixture);
     alia_instance_id const pool_start = pool->next;
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot root_slot
         = layout_slot_with_fields(2048u, 16u, 2);
     alia_substrate_block_type_slot child_a_slot
@@ -1071,19 +1071,18 @@ test_substrate_id_ranges_unique_across_blocks(void)
     alia_substrate_block_type_slot child_b_slot
         = layout_slot_with_fields(512u, 16u, 1);
 
-    // First pass: create the root block (whose two anchors take the first two
-    // IDs) so the next pass can create sibling children under an existing
-    // root.
-    // (Every pass through the root uses the same anchors.)
+    // First pass: create the root block (whose two mount points take the first
+    // two IDs) so the next pass can create sibling children under an existing
+    // root. (Every pass through the root uses the same mount points.)
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
 
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), root, &root_slot, NO_SITE);
-    alia_substrate_anchor* child_a
-        = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
-    alia_substrate_anchor* child_b
-        = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+    alia_substrate_mount_point* child_a
+        = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
+    alia_substrate_mount_point* child_b
+        = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     TEST_CHECK(alia_instance_id_equal(
         pool->next, alia_instance_id_at(pool_start, 2)));
@@ -1094,10 +1093,10 @@ test_substrate_id_ranges_unique_across_blocks(void)
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), root, &root_slot, NO_SITE);
     TEST_CHECK(
-        alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE)
+        alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE)
         == child_a);
     TEST_CHECK(
-        alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE)
+        alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE)
         == child_b);
 
     alia_substrate_begin_block(
@@ -1135,8 +1134,8 @@ test_substrate_ids_stable_on_normal_pass(void)
     alia_instance_id_pool* pool
         = alia_test_substrate_fixture_instance_ids(t.fixture);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot
         = layout_slot_with_fields(1024u, 16u, 3);
 
@@ -1181,8 +1180,8 @@ test_substrate_ids_discovery_does_not_carve_pool(void)
     alia_instance_id_pool* pool
         = alia_test_substrate_fixture_instance_ids(t.fixture);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot seed_slot
         = layout_slot_with_fields(256u, 16u, 1);
 
@@ -1392,8 +1391,8 @@ test_keyed_block_basic(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot root_block_slot = layout_slot(4096u, 16u);
     keyed_visit_state state;
     memset(&state, 0, sizeof(state));
@@ -1440,8 +1439,8 @@ test_keyed_block_reorder(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot root_block_slot = layout_slot(4096u, 16u);
     keyed_visit_state state;
     memset(&state, 0, sizeof(state));
@@ -1481,8 +1480,8 @@ test_keyed_block_sweep_stale(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot root_block_slot = layout_slot(4096u, 16u);
     keyed_visit_state state;
     memset(&state, 0, sizeof(state));
@@ -1536,7 +1535,7 @@ run_retain_all_pass(
 
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         root_slot,
         NO_SITE);
     alia_instance_id const space = alia_substrate_use_id(kernel, NO_SITE);
@@ -1669,8 +1668,8 @@ test_keyed_block_nested_scopes(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot root_block_slot = layout_slot(4096u, 16u);
     alia_substrate_block_type_slot outer_keyed_slot = layout_slot(512u, 16u);
     keyed_visit_state outer_state;
@@ -1747,7 +1746,7 @@ run_two_scope_pass(
 
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         root_slot,
         NO_SITE);
     alia_instance_id const space = alia_substrate_use_id(kernel, NO_SITE);
@@ -1845,7 +1844,7 @@ test_keyed_block_paths(void)
 // Run a refresh pass with a key space in the root block and a scope of it
 // that visits `keys` in a child block, which is only entered if `enter` is
 // true. Then sweep.
-static alia_substrate_anchor*
+static alia_substrate_mount_point*
 run_child_scope_pass(
     substrate_fixture* t,
     alia_substrate_block_type_slot* root_slot,
@@ -1861,11 +1860,12 @@ run_child_scope_pass(
 
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         root_slot,
         NO_SITE);
     alia_instance_id const space = alia_substrate_use_id(kernel, NO_SITE);
-    alia_substrate_anchor* child = alia_substrate_use_anchor(kernel, NO_SITE);
+    alia_substrate_mount_point* child
+        = alia_substrate_use_mount_point(kernel, NO_SITE);
     if (enter)
     {
         alia_substrate_begin_block(kernel, child, child_slot, NO_SITE);
@@ -1890,13 +1890,13 @@ test_keyed_scope_lifetime_follows_its_block(void)
     memset(&state, 0, sizeof(state));
     uint64_t const keys[] = {1u, 2u};
 
-    alia_substrate_anchor* child = run_child_scope_pass(
+    alia_substrate_mount_point* child = run_child_scope_pass(
         &t, &root_slot, &child_slot, &state, true, keys, 2);
     TEST_CHECK(state.ptr_count == 2);
 
     // Deactivating the scope's block deactivates the blocks that it owns,
     // even though their key space is declared outside it.
-    alia_substrate_deactivate_anchor(system, child);
+    alia_substrate_deactivate_mount_point(system, child);
     TEST_CHECK(state.destroy_state.clear_cache_count == 2);
     TEST_CHECK(state.destroy_state.count == 0);
 
@@ -1911,7 +1911,7 @@ test_keyed_scope_lifetime_follows_its_block(void)
 
     // Destroying the scope's block destroys them, and their keys can be
     // visited again.
-    alia_substrate_reset_anchor(system, child);
+    alia_substrate_reset_mount_point(system, child);
     TEST_CHECK(state.destroy_state.count == 2);
     run_child_scope_pass(&t, &root_slot, &child_slot, &state, true, keys, 2);
     TEST_CHECK(state.ptr_count == 4);
@@ -1945,7 +1945,7 @@ run_nested_scope_pass(
 
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         root_slot,
         NO_SITE);
     alia_instance_id const space = alia_substrate_use_id(kernel, NO_SITE);
@@ -2029,8 +2029,8 @@ test_keyed_block_input_pass(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot root_block_slot = layout_slot(4096u, 16u);
     keyed_visit_state state;
     memset(&state, 0, sizeof(state));
@@ -2082,8 +2082,8 @@ test_keyed_block_input_pass_preserves_order(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot root_block_slot = layout_slot(4096u, 16u);
     keyed_visit_state state;
     memset(&state, 0, sizeof(state));
@@ -2150,8 +2150,8 @@ test_key_scope_cache_clear_on_deactivate(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
     alia_substrate_block_type_slot root_block_slot = layout_slot(4096u, 16u);
@@ -2159,7 +2159,7 @@ test_key_scope_cache_clear_on_deactivate(void)
     keyed_visit_state state;
     memset(&state, 0, sizeof(state));
 
-    alia_substrate_anchor* child = NULL;
+    alia_substrate_mount_point* child = NULL;
     void* keyed_ptrs[2];
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
@@ -2167,7 +2167,7 @@ test_key_scope_cache_clear_on_deactivate(void)
 
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), root, &root_block_slot, NO_SITE);
-    child = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+    child = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
     TEST_ASSERT(child != NULL);
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
@@ -2193,7 +2193,7 @@ test_key_scope_cache_clear_on_deactivate(void)
     TEST_CHECK(state.destroy_state.clear_cache_count == 0);
     TEST_CHECK(state.destroy_state.count == 0);
 
-    alia_substrate_deactivate_anchor(system, child);
+    alia_substrate_deactivate_mount_point(system, child);
 
     TEST_CHECK(state.destroy_state.clear_cache_count == 2);
     TEST_CHECK(
@@ -2211,7 +2211,8 @@ test_key_scope_cache_clear_on_deactivate(void)
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), root, &root_block_slot, NO_SITE);
     TEST_CHECK(
-        alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE) == child);
+        alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE)
+        == child);
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), child, &child_slot, NO_SITE);
 
@@ -2264,8 +2265,8 @@ test_key_scope_cache_clear_preserves_sibling_block(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
     alia_substrate_block_type_slot root_block_slot = layout_slot(4096u, 16u);
@@ -2277,8 +2278,8 @@ test_key_scope_cache_clear_preserves_sibling_block(void)
     keyed_visit_state keyed_state;
     memset(&keyed_state, 0, sizeof(keyed_state));
 
-    alia_substrate_anchor* keyed_child = NULL;
-    alia_substrate_anchor* sibling_child = NULL;
+    alia_substrate_mount_point* keyed_child = NULL;
+    alia_substrate_mount_point* sibling_child = NULL;
     void* sibling_obj_ptr = NULL;
     void* keyed_ptr = NULL;
 
@@ -2288,7 +2289,8 @@ test_key_scope_cache_clear_preserves_sibling_block(void)
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), root, &root_block_slot, NO_SITE);
 
-    keyed_child = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+    keyed_child
+        = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
     TEST_ASSERT(keyed_child != NULL);
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), keyed_child, &child_slot, NO_SITE);
@@ -2304,7 +2306,7 @@ test_key_scope_cache_clear_preserves_sibling_block(void)
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
     sibling_child
-        = alia_substrate_use_anchor(alia_ctx_kernel(&t.ctx), NO_SITE);
+        = alia_substrate_use_mount_point(alia_ctx_kernel(&t.ctx), NO_SITE);
     TEST_ASSERT(sibling_child != NULL);
     alia_substrate_begin_block(
         alia_ctx_kernel(&t.ctx), sibling_child, &sibling_slot, NO_SITE);
@@ -2318,7 +2320,7 @@ test_key_scope_cache_clear_preserves_sibling_block(void)
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
 
-    alia_substrate_deactivate_anchor(system, keyed_child);
+    alia_substrate_deactivate_mount_point(system, keyed_child);
 
     TEST_CHECK(keyed_state.destroy_state.clear_cache_count == 1);
     TEST_CHECK(keyed_state.destroy_state.clear_cache_ids[0] == 1);
@@ -2334,9 +2336,9 @@ test_key_scope_cache_clear_preserves_sibling_block(void)
 }
 
 // Traverse a root block holding a child block (with two ID fields, an object
-// and an anchor) that holds a nested block (with one ID field). Return the
-// child's anchor.
-static alia_substrate_anchor*
+// and a mount point) that holds a nested block (with one ID field). Return the
+// child's mount point.
+static alia_substrate_mount_point*
 traverse_logged_blocks(
     substrate_fixture* t,
     test_state* state,
@@ -2356,10 +2358,11 @@ traverse_logged_blocks(
 
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         &root_slot,
         NO_SITE);
-    alia_substrate_anchor* child = alia_substrate_use_anchor(kernel, NO_SITE);
+    alia_substrate_mount_point* child
+        = alia_substrate_use_mount_point(kernel, NO_SITE);
     alia_substrate_begin_block(kernel, child, &child_slot, NO_SITE);
     *child_ids = alia_substrate_use_id(kernel, NO_SITE);
     (void) alia_substrate_use_id(kernel, NO_SITE);
@@ -2370,7 +2373,8 @@ traverse_logged_blocks(
         ((test_object*) obj.ptr)->state = state;
         ((test_object*) obj.ptr)->id = 1;
     }
-    alia_substrate_anchor* nested = alia_substrate_use_anchor(kernel, NO_SITE);
+    alia_substrate_mount_point* nested
+        = alia_substrate_use_mount_point(kernel, NO_SITE);
     alia_substrate_begin_block(kernel, nested, &nested_slot, NO_SITE);
     *nested_id = alia_substrate_use_id(kernel, NO_SITE);
     alia_substrate_end_block(kernel);
@@ -2437,7 +2441,7 @@ test_substrate_clear_caches(void)
     alia_instance_id nested_id;
 
     uint32_t cursor = alia_substrate_deactivation_log_end(system);
-    alia_substrate_anchor* child
+    alia_substrate_mount_point* child
         = traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
 
     // Clearing caches reaches the object in the child block, but it doesn't
@@ -2448,7 +2452,7 @@ test_substrate_clear_caches(void)
     TEST_CHECK(alia_substrate_deactivation_log_end(system) == cursor);
 
     // The blocks are still active, so deactivating the child still works.
-    alia_substrate_deactivate_anchor(system, child);
+    alia_substrate_deactivate_mount_point(system, child);
     TEST_CHECK(state.clear_cache_count == 2);
     TEST_CHECK(state.last_mode == ALIA_SUBSTRATE_DEACTIVATE);
     check_logged_blocks(system, cursor, child_ids, nested_id, 2);
@@ -2476,17 +2480,17 @@ test_substrate_deactivation_log(void)
     uint32_t count = 0;
 
     uint32_t cursor = alia_substrate_deactivation_log_end(system);
-    alia_substrate_anchor* child
+    alia_substrate_mount_point* child
         = traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
     TEST_CHECK(count_live_entries(system, cursor) == 0);
 
     // Deactivating the child logs it along with the block nested inside it.
-    alia_substrate_deactivate_anchor(system, child);
+    alia_substrate_deactivate_mount_point(system, child);
     check_logged_blocks(system, cursor, child_ids, nested_id, 2);
     TEST_CHECK(state.clear_cache_count == 1);
 
     // Deactivating it again does nothing, not even clearing caches.
-    alia_substrate_deactivate_anchor(system, child);
+    alia_substrate_deactivate_mount_point(system, child);
     (void) alia_substrate_read_deactivations(system, cursor, &count);
     TEST_CHECK(count == 2);
     TEST_CHECK(state.clear_cache_count == 1);
@@ -2499,7 +2503,7 @@ test_substrate_deactivation_log(void)
 
     // They're logged again when they're next deactivated.
     cursor = alia_substrate_deactivation_log_end(system);
-    alia_substrate_deactivate_anchor(system, child);
+    alia_substrate_deactivate_mount_point(system, child);
     check_logged_blocks(system, cursor, child_ids, nested_id, 2);
     TEST_CHECK(state.clear_cache_count == 2);
 
@@ -2516,7 +2520,7 @@ test_substrate_deactivation_log(void)
 
     // Destroying blocks that are already inactive doesn't log them again.
     // (Only the root, which was still active, is logged.)
-    alia_substrate_deactivate_anchor(system, child);
+    alia_substrate_deactivate_mount_point(system, child);
     cursor = alia_substrate_deactivation_log_end(system);
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);
     TEST_CHECK(alia_substrate_deactivation_log_end(system) == cursor + 1);
@@ -2551,9 +2555,9 @@ test_substrate_deactivation_log_capacity(void)
     uint32_t const start = alia_substrate_deactivation_log_end(system);
     for (int i = 0; i != 3; ++i)
     {
-        alia_substrate_anchor* child
+        alia_substrate_mount_point* child
             = traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
-        alia_substrate_deactivate_anchor(system, child);
+        alia_substrate_deactivate_mount_point(system, child);
     }
     uint32_t const end = alia_substrate_deactivation_log_end(system);
     TEST_CHECK(end - start == 6);
@@ -2572,9 +2576,9 @@ test_substrate_deactivation_log_capacity(void)
 
     // A capacity of 0 disables the log.
     alia_substrate_set_deactivation_log_capacity(system, 0);
-    alia_substrate_anchor* child
+    alia_substrate_mount_point* child
         = traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
-    alia_substrate_deactivate_anchor(system, child);
+    alia_substrate_deactivate_mount_point(system, child);
     TEST_CHECK(alia_substrate_deactivation_log_end(system) == end);
     (void) alia_substrate_read_deactivations(system, start, &count);
     TEST_CHECK(count == 0);
@@ -2582,7 +2586,7 @@ test_substrate_deactivation_log_capacity(void)
     // Logging resumes once the log has room again.
     alia_substrate_set_deactivation_log_capacity(system, 8);
     (void) traverse_logged_blocks(&t, &state, &child_ids, &nested_id);
-    alia_substrate_deactivate_anchor(system, child);
+    alia_substrate_deactivate_mount_point(system, child);
     check_logged_blocks(system, end, child_ids, nested_id, 2);
 
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);
@@ -2595,8 +2599,8 @@ test_substrate_discovery_cleanup_is_deferred(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     test_state state;
     memset(&state, 0, sizeof(state));
 
@@ -2644,8 +2648,8 @@ test_substrate_discovery_shadows_known_blocks(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
     alia_instance_id_pool* pool
@@ -2675,12 +2679,13 @@ test_substrate_discovery_shadows_known_blocks(void)
     alia_substrate_begin_block(ctx, root, &slot, NO_SITE);
 
     // a plain child, with a child of its own
-    alia_substrate_anchor* child = alia_substrate_use_anchor(ctx, NO_SITE);
+    alia_substrate_mount_point* child
+        = alia_substrate_use_mount_point(ctx, NO_SITE);
     alia_substrate_begin_block(ctx, child, &child_slot, NO_SITE);
     alia_instance_id const child_id = alia_substrate_use_id(ctx, NO_SITE);
     use_discovered_object(ctx, &state, 1);
-    alia_substrate_anchor* grandchild
-        = alia_substrate_use_anchor(ctx, NO_SITE);
+    alia_substrate_mount_point* grandchild
+        = alia_substrate_use_mount_point(ctx, NO_SITE);
     alia_substrate_begin_block(ctx, grandchild, &grandchild_slot, NO_SITE);
     use_discovered_object(ctx, &state, 2);
     alia_substrate_end_block(ctx);
@@ -2746,8 +2751,8 @@ test_substrate_discovery_ids_are_reserved(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
     alia_stack_reset(&t.stack);
@@ -2774,8 +2779,8 @@ test_substrate_standalone_block(void)
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
     test_state state;
@@ -2832,10 +2837,10 @@ test_substrate_standalone_block(void)
 static alia_substrate_block_type_slot walk_child_slot = {0};
 
 // Run a refresh over the root block (of the type in `slot`) that uses a test
-// object, an instance ID, an anchor with a child block and a key scope (with
-// a key space of its own) that visits `keys` and retains all of its blocks.
-// Then sweep.
-static alia_substrate_anchor*
+// object, an instance ID, a mount point with a child block and a key scope
+// (with a key space of its own) that visits `keys` and retains all of its
+// blocks. Then sweep.
+static alia_substrate_mount_point*
 run_walk_pass(
     substrate_fixture* t,
     alia_substrate_block_type_slot* slot,
@@ -2849,7 +2854,7 @@ run_walk_pass(
 
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         slot,
         NO_SITE);
     alia_substrate_field_use object
@@ -2862,9 +2867,10 @@ run_walk_pass(
         obj->cached_value = 0;
     }
     (void) alia_substrate_use_id(kernel, NO_SITE);
-    alia_substrate_anchor* anchor = alia_substrate_use_anchor(kernel, NO_SITE);
+    alia_substrate_mount_point* mount
+        = alia_substrate_use_mount_point(kernel, NO_SITE);
     ensure_layout_slot(&walk_child_slot, 64u, 16u, LAYOUT_MAX_FIELDS);
-    alia_substrate_begin_block(kernel, anchor, &walk_child_slot, NO_SITE);
+    alia_substrate_begin_block(kernel, mount, &walk_child_slot, NO_SITE);
     use_bytes(kernel, 32u);
     alia_substrate_end_block(kernel);
     run_keyed_pass_with(
@@ -2877,7 +2883,7 @@ run_walk_pass(
     alia_substrate_end_block(kernel);
 
     finish_refresh(t);
-    return anchor;
+    return mount;
 }
 
 // Find the field of type `type` in `block` and return its index.
@@ -2940,7 +2946,8 @@ test_substrate_walk(void)
     run_walk_pass(&t, &slot, &state, pass1, 3);
     // The second pass skips key 2, which the scope retains.
     uint64_t const pass2[] = {3u, 1u};
-    alia_substrate_anchor* anchor = run_walk_pass(&t, &slot, &state, pass2, 2);
+    alia_substrate_mount_point* mount
+        = run_walk_pass(&t, &slot, &state, pass2, 2);
 
     alia_substrate_block const* root = alia_substrate_root_block(system);
     TEST_ASSERT(root != NULL);
@@ -2971,22 +2978,21 @@ test_substrate_walk(void)
         field.id, alia_instance_id_at(info.ids.base, id_index)));
     TEST_CHECK(field.size == 0);
 
-    // The anchor and its child
-    uint32_t const anchor_index
-        = find_named_field(system, root, "substrate_anchor");
-    alia_substrate_get_field_info(system, root, anchor_index, &field);
-    TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_ANCHOR);
+    // The mount point and its child
+    uint32_t const mount_index
+        = find_named_field(system, root, "substrate_mount_point");
+    alia_substrate_get_field_info(system, root, mount_index, &field);
+    TEST_CHECK(field.kind == ALIA_SUBSTRATE_FIELD_MOUNT_POINT);
     TEST_CHECK(field.type->role == ALIA_SUBSTRATE_ROLE_STRUCTURE);
-    TEST_CHECK(field.value == anchor);
+    TEST_CHECK(field.value == mount);
     TEST_CHECK(field.child_count == 1);
     TEST_CHECK(field.retained_count == 0);
     TEST_CHECK(field.header_size == 0);
     alia_substrate_child_info children[4];
     TEST_CHECK(
-        alia_substrate_list_children(
-            system, root, anchor_index, 0, children, 4)
+        alia_substrate_list_children(system, root, mount_index, 0, children, 4)
         == 1);
-    TEST_CHECK(children[0].block == anchor->block);
+    TEST_CHECK(children[0].block == mount->block);
     TEST_CHECK(alia_id_is_null(children[0].key));
     TEST_CHECK(!children[0].retained);
     TEST_CHECK(children[0].entry_size == 0);
@@ -3037,8 +3043,8 @@ test_substrate_walk(void)
         == 0);
 
     // Deactivated blocks are still reached.
-    alia_substrate_deactivate_anchor(system, anchor);
-    alia_substrate_list_children(system, root, anchor_index, 0, children, 4);
+    alia_substrate_deactivate_mount_point(system, mount);
+    alia_substrate_list_children(system, root, mount_index, 0, children, 4);
     alia_substrate_get_block_info(system, children[0].block, &child);
     TEST_CHECK(!child.active);
 
@@ -3064,11 +3070,11 @@ typedef struct discovery_keys
     keyed_visit_state state;
     // the key space of the scopes
     alia_instance_id space;
-    // the anchor of the block that holds the outer scope
-    alia_substrate_anchor* outer_anchor;
-    // the anchor of the block that holds the inner scope - This is only valid
-    // after the pass if the inner block wasn't being discovered.
-    alia_substrate_anchor* inner_scope_anchor;
+    // the mount point of the block that holds the outer scope
+    alia_substrate_mount_point* outer_mount;
+    // the mount point of the block that holds the inner scope - This is only
+    // valid after the pass if the inner block wasn't being discovered.
+    alia_substrate_mount_point* inner_scope_mount;
 } discovery_keys;
 
 static void
@@ -3103,30 +3109,31 @@ run_discovery_key_pass(
 
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         &d->root_slot,
         NO_SITE);
     d->space = alia_substrate_use_id(kernel, NO_SITE);
 
-    d->outer_anchor = alia_substrate_use_anchor(kernel, NO_SITE);
+    d->outer_mount = alia_substrate_use_mount_point(kernel, NO_SITE);
     if (enter_outer)
     {
         alia_substrate_begin_block(
-            kernel, d->outer_anchor, &d->outer_slot, NO_SITE);
+            kernel, d->outer_mount, &d->outer_slot, NO_SITE);
         run_keyed_pass(t, d->space, &d->state, outer_keys, outer_count);
         alia_substrate_end_block(kernel);
     }
 
-    d->inner_scope_anchor = alia_substrate_use_anchor(kernel, NO_SITE);
+    d->inner_scope_mount = alia_substrate_use_mount_point(kernel, NO_SITE);
     if (enter_inner)
     {
         alia_substrate_begin_block(
-            kernel, d->inner_scope_anchor, &d->inner_slot, NO_SITE);
+            kernel, d->inner_scope_mount, &d->inner_slot, NO_SITE);
         if (d->nested_known)
         {
-            d->inner_scope_anchor = alia_substrate_use_anchor(kernel, NO_SITE);
+            d->inner_scope_mount
+                = alia_substrate_use_mount_point(kernel, NO_SITE);
             alia_substrate_begin_block(
-                kernel, d->inner_scope_anchor, &d->known_slot, NO_SITE);
+                kernel, d->inner_scope_mount, &d->known_slot, NO_SITE);
             run_keyed_pass(t, d->space, &d->state, inner_keys, inner_count);
             alia_substrate_end_block(kernel);
         }
@@ -3174,7 +3181,7 @@ check_key_moving_into_discovery(bool nested_known)
     TEST_CHECK(d.state.visited[1] != NULL && d.state.visited[1] != block1);
     TEST_CHECK(d.state.ptr_count == 2);
     TEST_CHECK(d.state.destroy_state.count == 1);
-    check_scope_keys(&t, d.outer_anchor->block, key, 1);
+    check_scope_keys(&t, d.outer_mount->block, key, 1);
 
     // On the next pass, the inner scope is real, and it takes the entry.
     d.state.visited[1] = NULL;
@@ -3183,8 +3190,8 @@ check_key_moving_into_discovery(bool nested_known)
     TEST_CHECK(d.state.visited[1] == block1);
     TEST_CHECK(d.state.ptr_count == 2);
     TEST_CHECK(d.state.destroy_state.count == 1);
-    check_scope_keys(&t, d.outer_anchor->block, NULL, 0);
-    check_scope_keys(&t, d.inner_scope_anchor->block, key, 1);
+    check_scope_keys(&t, d.outer_mount->block, NULL, 0);
+    check_scope_keys(&t, d.inner_scope_mount->block, key, 1);
 
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);
     TEST_CHECK(d.state.destroy_state.count == 2);
@@ -3224,7 +3231,7 @@ test_keyed_block_under_discovery_with_its_owner_skipped(void)
     run_discovery_key_pass(&t, &d, false, NULL, 0, true, key, 1);
     TEST_CHECK(d.state.visited[1] != block1);
     TEST_CHECK(d.state.destroy_state.count == 1);
-    check_scope_keys(&t, d.outer_anchor->block, key, 1);
+    check_scope_keys(&t, d.outer_mount->block, key, 1);
 
     // The inner scope takes it on the next pass, even though its owner isn't
     // traversed.
@@ -3234,8 +3241,8 @@ test_keyed_block_under_discovery_with_its_owner_skipped(void)
     alia_substrate_sweep_system_keys(system);
     TEST_CHECK(d.state.destroy_state.count == 1);
     TEST_CHECK(d.state.ptr_count == 2);
-    check_scope_keys(&t, d.outer_anchor->block, NULL, 0);
-    check_scope_keys(&t, d.inner_scope_anchor->block, key, 1);
+    check_scope_keys(&t, d.outer_mount->block, NULL, 0);
+    check_scope_keys(&t, d.inner_scope_mount->block, key, 1);
 
     // Once the inner scope stops visiting it, the sweep destroys it.
     run_discovery_key_pass(&t, &d, true, NULL, 0, true, NULL, 0);
@@ -3272,7 +3279,7 @@ test_new_key_under_discovery_is_created_again(void)
     TEST_CHECK(d.state.visited[7] == d.state.ptrs[1]);
     alia_substrate_sweep_system_keys(system);
     TEST_CHECK(d.state.destroy_state.count == 1);
-    check_scope_keys(&t, d.inner_scope_anchor->block, key, 1);
+    check_scope_keys(&t, d.inner_scope_mount->block, key, 1);
 
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);
     TEST_CHECK(d.state.destroy_state.count == 2);
@@ -3291,8 +3298,8 @@ test_substrate_incomplete_initialization_is_undone(void)
     substrate_fixture_init(&t);
 
     alia_kernel_context* kernel = alia_ctx_kernel(&t.ctx);
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_type_slot slot = layout_slot(256u, 16u);
     test_state state;
     memset(&state, 0, sizeof(state));
@@ -3407,7 +3414,7 @@ run_sized_pass(substrate_fixture* t, void const* data)
     alia_kernel_context* kernel = alia_ctx_kernel(&t->ctx);
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         pass->slot,
         NO_SITE);
     for (size_t i = 0; i != pass->count; ++i)
@@ -3465,7 +3472,7 @@ run_typed_pass(substrate_fixture* t, void const* data)
     alia_kernel_context* kernel = alia_ctx_kernel(&t->ctx);
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         pass->slot,
         NO_SITE);
     for (size_t i = 0; i != pass->count; ++i)
@@ -3504,7 +3511,7 @@ run_plain_pass(substrate_fixture* t, void const* data)
     alia_kernel_context* kernel = alia_ctx_kernel(&t->ctx);
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         pass->slot,
         NO_SITE);
     alia_substrate_use(kernel, pass->type, NO_SITE);
@@ -3642,7 +3649,7 @@ run_refresh_and_sweep(substrate_fixture* t, void const* data)
     alia_kernel_context* kernel = alia_ctx_kernel(&t->ctx);
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         (alia_substrate_block_type_slot*) data,
         NO_SITE);
     alia_substrate_end_block(kernel);
@@ -3672,13 +3679,13 @@ test_incomplete_refresh_sweep_panics(void)
 #endif
 
 static void
-test_anchor_of_another_type_panics(void)
+test_mount_point_of_another_type_panics(void)
 {
     substrate_fixture t;
     substrate_fixture_init(&t);
 
-    // The root anchor gets a block of the first type, and then a pass begins
-    // a block of the second type there.
+    // The root mount point gets a block of the first type, and then a pass
+    // begins a block of the second type there.
     alia_substrate_block_type_slot first_slot = layout_slot(256u, 16u);
     alia_substrate_block_type_slot second_slot = layout_slot(256u, 16u);
     sized_pass const first = {&first_slot, NULL, 0};
@@ -3686,7 +3693,8 @@ test_anchor_of_another_type_panics(void)
     TEST_CHECK(!panics(&t, run_sized_pass, &first));
     TEST_CHECK(panics(&t, run_sized_pass, &second));
     TEST_CHECK(
-        strstr(panic_message, "An anchor holds a block of a different type")
+        strstr(
+            panic_message, "A mount point holds a block of a different type")
         != NULL);
     TEST_MSG("message: %s", panic_message);
 
@@ -3918,7 +3926,7 @@ run_field_pass(substrate_fixture* t, void const* data)
     alia_kernel_context* kernel = alia_ctx_kernel(&t->ctx);
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         pass->slot,
         NO_SITE);
     alia_substrate_use_sized(kernel, pass->field, pass->size, pass->site);
@@ -4035,13 +4043,13 @@ test_substrate_extra_field_panics(void)
     substrate_fixture_destroy(&t);
 }
 
-// a pass over the root block, which holds an anchor for a child block
+// a pass over the root block, which holds a mount point for a child block
 typedef struct child_pass
 {
     alia_substrate_block_type_slot* root_slot;
     // slot of the child's type, or null to leave the child out
     alia_substrate_block_type_slot* child_slot;
-    // whether the pass deactivates the child's anchor first
+    // whether the pass deactivates the child's mount point first
     bool deactivate;
 } child_pass;
 
@@ -4052,18 +4060,19 @@ run_child_pass(substrate_fixture* t, void const* data)
     alia_kernel_context* kernel = alia_ctx_kernel(&t->ctx);
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         pass->root_slot,
         NO_SITE);
-    alia_substrate_anchor* anchor = alia_substrate_use_anchor(kernel, NO_SITE);
+    alia_substrate_mount_point* mount
+        = alia_substrate_use_mount_point(kernel, NO_SITE);
     if (pass->deactivate)
     {
-        alia_substrate_deactivate_anchor(
-            alia_test_substrate_fixture_system(t->fixture), anchor);
+        alia_substrate_deactivate_mount_point(
+            alia_test_substrate_fixture_system(t->fixture), mount);
     }
     if (pass->child_slot)
     {
-        alia_substrate_begin_block(kernel, anchor, pass->child_slot, NO_SITE);
+        alia_substrate_begin_block(kernel, mount, pass->child_slot, NO_SITE);
         alia_substrate_end_block(kernel);
     }
     alia_substrate_end_block(kernel);
@@ -4154,7 +4163,7 @@ run_component_pass(substrate_fixture* t, void const* data)
     alia_kernel_context* kernel = alia_ctx_kernel(&t->ctx);
     alia_substrate_begin_block(
         kernel,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         &component_slot,
         NO_SITE);
     if (pass == COMPONENT_RENAMED)
@@ -4317,7 +4326,7 @@ typedef struct modified_fixture
     substrate_fixture t;
     alia_substrate_block_type_slot root_slot;
     alia_substrate_block_type_slot child_slot;
-    alia_substrate_anchor* child;
+    alia_substrate_mount_point* child;
     int* plain;
     reporting_object* reporting;
     // bytes of a field whose role is unspecified
@@ -4335,10 +4344,10 @@ run_modified_pass(modified_fixture* m, bool visit_child)
     alia_stack_reset(&m->t.stack);
     alia_substrate_begin_block(
         ctx,
-        alia_test_substrate_fixture_root_anchor(m->t.fixture),
+        alia_test_substrate_fixture_root_mount(m->t.fixture),
         &m->root_slot,
         NO_SITE);
-    m->child = alia_substrate_use_anchor(ctx, NO_SITE);
+    m->child = alia_substrate_use_mount_point(ctx, NO_SITE);
     if (visit_child)
     {
         alia_substrate_begin_block(ctx, m->child, &m->child_slot, NO_SITE);
@@ -4352,22 +4361,20 @@ run_modified_pass(modified_fixture* m, bool visit_child)
     }
     else
     {
-        alia_substrate_deactivate_anchor(
+        alia_substrate_deactivate_mount_point(
             alia_test_substrate_fixture_system(m->t.fixture), m->child);
     }
     alia_substrate_end_block(ctx);
     alia_test_substrate_fixture_finish_traversal(m->t.fixture);
 }
 
-// Get the walk's information about the block in `anchor`.
+// Get the walk's information about the block in `mount`.
 static alia_substrate_block_info
-anchor_block_info(modified_fixture* m, alia_substrate_anchor const* anchor)
+mount_block_info(modified_fixture* m, alia_substrate_mount_point const* mount)
 {
     alia_substrate_block_info info;
     alia_substrate_get_block_info(
-        alia_test_substrate_fixture_system(m->t.fixture),
-        anchor->block,
-        &info);
+        alia_test_substrate_fixture_system(m->t.fixture), mount->block, &info);
     return info;
 }
 
@@ -4381,15 +4388,15 @@ test_substrate_modified_state(void)
     m.child_slot = layout_slot(256u, 16u);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(m.t.fixture);
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(m.t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(m.t.fixture);
 
     // A new block holds nothing but zeros, so it isn't modified. Bytes of a
     // field whose role isn't `STATE` don't count.
     run_modified_pass(&m, true);
     m.untyped[0] = 1;
     run_modified_pass(&m, false);
-    alia_substrate_block_info info = anchor_block_info(&m, m.child);
+    alia_substrate_block_info info = mount_block_info(&m, m.child);
     TEST_CHECK(!info.active);
     TEST_CHECK(!info.modified);
 
@@ -4397,50 +4404,51 @@ test_substrate_modified_state(void)
     run_modified_pass(&m, true);
     *m.plain = 3;
     run_modified_pass(&m, false);
-    TEST_CHECK(anchor_block_info(&m, m.child).modified);
+    TEST_CHECK(mount_block_info(&m, m.child).modified);
 
     // Reactivating the block clears its answer, and setting the state back
     // to zero makes it unmodified again.
     run_modified_pass(&m, true);
-    info = anchor_block_info(&m, m.child);
+    info = mount_block_info(&m, m.child);
     TEST_CHECK(info.active);
     TEST_CHECK(!info.modified);
     *m.plain = 0;
     run_modified_pass(&m, false);
-    TEST_CHECK(!anchor_block_info(&m, m.child).modified);
+    TEST_CHECK(!mount_block_info(&m, m.child).modified);
 
     // A cleanup function's answer counts on deactivation.
     run_modified_pass(&m, true);
     m.reporting->modified = true;
     run_modified_pass(&m, false);
-    TEST_CHECK(anchor_block_info(&m, m.child).modified);
+    TEST_CHECK(mount_block_info(&m, m.child).modified);
 
-    // Deactivating the root reaches the child through its anchor. The child
-    // is already inactive, so it answers from its recorded bit without being
-    // cleaned up again.
+    // Deactivating the root reaches the child through its mount point. The
+    // child is already inactive, so it answers from its recorded bit without
+    // being cleaned up again.
     int const cleanups = m.reporting->cleanups;
-    alia_substrate_deactivate_anchor(system, root);
-    TEST_CHECK(anchor_block_info(&m, root).modified);
+    alia_substrate_deactivate_mount_point(system, root);
+    TEST_CHECK(mount_block_info(&m, root).modified);
     TEST_CHECK(m.reporting->cleanups == cleanups);
 
-    // An active child is walked, and its answer comes up through the anchor.
+    // An active child is walked, and its answer comes up through the mount
+    // point.
     run_modified_pass(&m, true);
-    TEST_CHECK(anchor_block_info(&m, root).active);
-    alia_substrate_deactivate_anchor(system, root);
-    TEST_CHECK(anchor_block_info(&m, root).modified);
-    TEST_CHECK(anchor_block_info(&m, m.child).modified);
+    TEST_CHECK(mount_block_info(&m, root).active);
+    alia_substrate_deactivate_mount_point(system, root);
+    TEST_CHECK(mount_block_info(&m, root).modified);
+    TEST_CHECK(mount_block_info(&m, m.child).modified);
 
     run_modified_pass(&m, true);
     m.reporting->modified = false;
-    alia_substrate_deactivate_anchor(system, root);
-    TEST_CHECK(!anchor_block_info(&m, root).modified);
-    TEST_CHECK(!anchor_block_info(&m, m.child).modified);
+    alia_substrate_deactivate_mount_point(system, root);
+    TEST_CHECK(!mount_block_info(&m, root).modified);
+    TEST_CHECK(!mount_block_info(&m, m.child).modified);
 
     // Other levels of cleanup ignore the answer.
     run_modified_pass(&m, true);
     m.reporting->modified = true;
     alia_substrate_clear_caches(system);
-    TEST_CHECK(!anchor_block_info(&m, root).modified);
+    TEST_CHECK(!mount_block_info(&m, root).modified);
 
     alia_test_substrate_fixture_cleanup_root_block(m.t.fixture);
     substrate_fixture_destroy(&m.t);
@@ -4464,7 +4472,7 @@ run_transient_pass(
     substrate_fixture* t,
     alia_substrate_block_type_slot* root_slot,
     alia_substrate_block_type_slot* child_slot,
-    alia_substrate_anchor** child,
+    alia_substrate_mount_point** child,
     bool visit_child)
 {
     alia_kernel_context* ctx = alia_ctx_kernel(&t->ctx);
@@ -4472,10 +4480,10 @@ run_transient_pass(
     alia_stack_reset(&t->stack);
     alia_substrate_begin_block(
         ctx,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         root_slot,
         NO_SITE);
-    *child = alia_substrate_use_anchor(ctx, NO_SITE);
+    *child = alia_substrate_use_mount_point(ctx, NO_SITE);
     int* transient = NULL;
     if (visit_child)
     {
@@ -4487,7 +4495,7 @@ run_transient_pass(
     }
     else
     {
-        alia_substrate_deactivate_anchor(
+        alia_substrate_deactivate_mount_point(
             alia_test_substrate_fixture_system(t->fixture), *child);
     }
     alia_substrate_end_block(ctx);
@@ -4502,7 +4510,7 @@ test_substrate_transient_state(void)
     substrate_fixture_init(&t);
     alia_substrate_block_type_slot root_slot = layout_slot(256u, 16u);
     alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
-    alia_substrate_anchor* child = NULL;
+    alia_substrate_mount_point* child = NULL;
 
     int* transient
         = run_transient_pass(&t, &root_slot, &child_slot, &child, true);
@@ -4547,7 +4555,7 @@ run_modified_keyed_pass(
     alia_stack_reset(&t->stack);
     alia_substrate_begin_block(
         ctx,
-        alia_test_substrate_fixture_root_anchor(t->fixture),
+        alia_test_substrate_fixture_root_mount(t->fixture),
         root_slot,
         NO_SITE);
     alia_instance_id const space = alia_substrate_use_id(ctx, NO_SITE);
@@ -4575,20 +4583,20 @@ test_substrate_modified_state_in_key_scope(void)
     alia_substrate_block_type_slot root_slot = layout_slot(256u, 16u);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(t.fixture);
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
     alia_substrate_block_info info;
 
     // A scope whose keyed blocks hold no modified state isn't modified.
     run_modified_keyed_pass(&t, &root_slot);
-    alia_substrate_deactivate_anchor(system, root);
+    alia_substrate_deactivate_mount_point(system, root);
     alia_substrate_get_block_info(system, root->block, &info);
     TEST_CHECK(!info.modified);
 
     // A modified keyed block makes its scope's block modified.
     int* state = run_modified_keyed_pass(&t, &root_slot);
     *state = 5;
-    alia_substrate_deactivate_anchor(system, root);
+    alia_substrate_deactivate_mount_point(system, root);
     alia_substrate_get_block_info(system, root->block, &info);
     TEST_CHECK(info.modified);
 
@@ -4657,7 +4665,7 @@ traverse_conditional(conditional_fixture* s, int index, int slot_index)
     alia_kernel_context* ctx = alia_ctx_kernel(&s->t.ctx);
     alia_substrate_begin_block(
         ctx,
-        alia_test_substrate_fixture_root_anchor(s->t.fixture),
+        alia_test_substrate_fixture_root_mount(s->t.fixture),
         &s->root_slot,
         NO_SITE);
     alia_substrate_conditional cond;
@@ -4867,15 +4875,15 @@ test_conditional_deactivation(void)
     conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(s.t.fixture);
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(s.t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(s.t.fixture);
     alia_substrate_block_info info;
 
     // Deactivating the conditional's block deactivates its current branch.
     // Neither branch is modified, so neither is the block.
     run_conditional_pass(&s, 0);
     run_conditional_pass(&s, 1);
-    alia_substrate_deactivate_anchor(system, root);
+    alia_substrate_deactivate_mount_point(system, root);
     alia_substrate_get_block_info(system, root->block, &info);
     TEST_CHECK(!info.modified);
     alia_substrate_child_info children[4];
@@ -4887,7 +4895,7 @@ test_conditional_deactivation(void)
     run_conditional_pass(&s, 0);
     *s.state = 10;
     run_conditional_pass(&s, 1);
-    alia_substrate_deactivate_anchor(system, root);
+    alia_substrate_deactivate_mount_point(system, root);
     alia_substrate_get_block_info(system, root->block, &info);
     TEST_CHECK(info.modified);
 
@@ -4896,7 +4904,7 @@ test_conditional_deactivation(void)
     *s.state = 0;
     run_conditional_pass(&s, 1);
     *s.state = 10;
-    alia_substrate_deactivate_anchor(system, root);
+    alia_substrate_deactivate_mount_point(system, root);
     alia_substrate_get_block_info(system, root->block, &info);
     TEST_CHECK(info.modified);
 
@@ -4981,7 +4989,7 @@ traverse_switch(switch_fixture* s, switch_case const* c)
     alia_kernel_context* ctx = alia_ctx_kernel(&s->t.ctx);
     alia_substrate_begin_block(
         ctx,
-        alia_test_substrate_fixture_root_anchor(s->t.fixture),
+        alia_test_substrate_fixture_root_mount(s->t.fixture),
         &s->root_slot,
         NO_SITE);
     alia_substrate_switch sw;
@@ -5196,8 +5204,8 @@ test_switch_deactivation(void)
     switch_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     alia_substrate_system* system
         = alia_test_substrate_fixture_system(s.t.fixture);
-    alia_substrate_anchor* root
-        = alia_test_substrate_fixture_root_anchor(s.t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(s.t.fixture);
     alia_substrate_block_info info;
 
     switch_case const one = {alia_id_make_i32(1), 0};
@@ -5208,7 +5216,7 @@ test_switch_deactivation(void)
     run_switch_pass(&s, &one);
     *s.state = 10;
     run_switch_pass(&s, &two);
-    alia_substrate_deactivate_anchor(system, root);
+    alia_substrate_deactivate_mount_point(system, root);
     alia_substrate_get_block_info(system, root->block, &info);
     TEST_CHECK(info.modified);
     alia_substrate_field_info field;
@@ -5326,7 +5334,7 @@ take_two_branches(substrate_fixture* t, void const* data)
     alia_kernel_context* ctx = alia_ctx_kernel(&s->t.ctx);
     alia_substrate_begin_block(
         ctx,
-        alia_test_substrate_fixture_root_anchor(s->t.fixture),
+        alia_test_substrate_fixture_root_mount(s->t.fixture),
         &s->root_slot,
         NO_SITE);
     alia_substrate_conditional cond;
@@ -5371,7 +5379,7 @@ enter_two_cases(substrate_fixture* t, void const* data)
     alia_kernel_context* ctx = alia_ctx_kernel(&s->t.ctx);
     alia_substrate_begin_block(
         ctx,
-        alia_test_substrate_fixture_root_anchor(s->t.fixture),
+        alia_test_substrate_fixture_root_mount(s->t.fixture),
         &s->root_slot,
         NO_SITE);
     alia_substrate_switch sw;
@@ -5426,9 +5434,9 @@ substrate_tests(void)
     test_basic_block();
     test_basic_block_discovery();
     test_new_fields_are_zeroed();
-    test_substrate_use_anchor();
+    test_substrate_use_mount_point();
     test_substrate_destructors();
-    test_substrate_deactivate_anchor();
+    test_substrate_deactivate_mount_point();
     test_substrate_modified_state();
     test_substrate_modified_state_in_key_scope();
     test_substrate_transient_state();
@@ -5491,7 +5499,7 @@ substrate_tests(void)
     test_substrate_overflow_panics();
     test_substrate_field_size_mismatch_panics();
     test_key_visited_twice_panics();
-    test_anchor_of_another_type_panics();
+    test_mount_point_of_another_type_panics();
 #endif
 #if ALIA_DEVELOPMENT
     test_substrate_identity_validation();

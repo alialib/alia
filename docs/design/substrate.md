@@ -1,14 +1,13 @@
 # The Substrate
 
-Status: partially implemented. Blocks, anchors, block types, fields and sites,
-standalone blocks, identity validation, discovery (with most of its guarantee),
-deactivation, the deactivation log, key scopes on key spaces (swept after
-complete refreshes), modified state, the block store, retention policies,
-conditionals and switches, the C++ macros on them (`ALIA_IF` and
-`ALIA_SWITCH`) and the checking of branch decisions outside refresh exist.
-Precompiled block types, inline blocks, merging deactivation log entries,
-resets and events, mount points, dynamic block types and the work tracked in
-the roadmap don't.
+Status: partially implemented. Blocks, mount points, block types, fields and
+sites, standalone blocks, identity validation, discovery (with most of its
+guarantee), deactivation, the deactivation log, key scopes on key spaces (swept
+after complete refreshes), modified state, the block store, retention policies,
+conditionals and switches, the C++ macros on them (`ALIA_IF` and `ALIA_SWITCH`)
+and the checking of branch decisions outside refresh exist. Precompiled block
+types, inline blocks, merging deactivation log entries, resets and events,
+dynamic block types and the work tracked in the roadmap don't.
 
 The substrate holds the persistent data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -23,8 +22,8 @@ Terms are in [glossary.md](glossary.md).
 - **Component code annotates its control flow, and the substrate traces each
   traversal**, building blocks for regions of code that run (or don't) as a
   unit. Within a block, components use fields (memory, objects with cleanup
-  functions, anchors, key scopes and conditionals, each with an instance ID)
-  in the same order on every traversal.
+  functions, mount points, key scopes and conditionals, each with an instance
+  ID) in the same order on every traversal.
 - **Each block's fields are recorded on its site's first traversal
   (discovery)** in a block type, which the site's slot memoizes, so later
   instances are allocated at exactly the right size. A refresh pass that
@@ -36,6 +35,33 @@ Terms are in [glossary.md](glossary.md).
   the entries that it destroys through their own links rather than
   collecting them in a container. (In the benchmarks, collecting them in a
   `std::vector` cost a key change about 70 ns, a quarter of its time.)
+
+### Mount points
+
+- **Blocks are mounted at mount points** (`alia_substrate_mount_point`, with
+  variables named `mount`). As in file systems, a mount point is a fixed
+  place where one thing is mounted at a time, and the thing can be swapped.
+  Every block but the root's is mounted at one. The vocabulary stays narrow:
+  blocks mount at mount points, and a conditional detaches its old branch's
+  block and retains it. Components don't mount or unmount. (Mount points
+  were called anchors.)
+  - *Rejected:* "anchor", which UI work already uses for HTML's `<a>`, URL
+    fragments, CSS anchor positioning and scroll anchoring, and Alia's own
+    scroll anchors and the anchors that overlays follow.
+  - *Rejected:* "slot", which block type slots and layout already use.
+- **A plain mount point is the low-level primitive.** Conditionals,
+  switches and key scopes hold mount points in their records, and so does
+  the substrate system for the root. A caller's own mount point
+  (`alia_substrate_use_mount_point`) has two uses:
+  - resetting or deactivating part of the UI directly (e.g., a "start over"
+    for a form), without inventing a key that changes or deleting one, and
+  - building constructs that the kernel doesn't provide.
+- *Rejected:* mount points as a way to give code that always runs a block of
+  its own, so that every call shares one type rather than each caller's type
+  holding a copy of the fields. That only saves entries in the table of
+  types, which is per type and lasts for the process, while each instance
+  pays for a header, a mount point and an allocation, and loses locality with
+  its parent's fields.
 
 ### Block types
 
@@ -87,8 +113,8 @@ Terms are in [glossary.md](glossary.md).
   `id_base`, the type index (with the inactive flag in its high bit) and
   `log_entry`. The size, alignment, ID count and cleanups come from the type.
 - **Cleanup comes from the type, not from records in the block.** Every object,
-  anchor, key scope and conditional in the block is cleaned up, since nothing
-  registers itself. That makes the block invariant (a traversal that
+  mount point, key scope and conditional in the block is cleaned up, since
+  nothing registers itself. That makes the block invariant (a traversal that
   initializes a block always runs it to its end) a matter of memory safety, not
   just correctness. Blocks pay nothing for each object, and only their types
   do.
@@ -98,11 +124,11 @@ Terms are in [glossary.md](glossary.md).
   initializing the block has only initialized the fields that it reached, so
   the block is destroyed (cleaning up only those) and a later pass recreates
   it.
-- **`alia_substrate_begin_block` takes the anchor, the site's slot and the
+- **`alia_substrate_begin_block` takes the mount point, the site's slot and the
   site**, and the substrate updates the slot itself (in
   `alia_substrate_end_block`, at the end of discovery, once the type is
-  complete), so the caller never handles a type. Beginning a block on an
-  anchor that holds a block of a different type panics with
+  complete), so the caller never handles a type. Beginning a block on a
+  mount point that holds a block of a different type panics with
   `ALIA_HARDENED`, since it would otherwise corrupt memory.
 - **Beginning a block copies the parent's traversal state onto the context's
   stack, and ending it copies the state back**, so the state is kept small
@@ -169,11 +195,11 @@ Terms are in [glossary.md](glossary.md).
     type, only represented at run time.
   - `alia_substrate_use` replaces `alia_substrate_use_memory` and
     `alia_substrate_use_object`. An object is a field type with a cleanup
-    function. Anchors, key scopes and conditionals are built-in field types,
-    and they're the fields that hold child blocks. The walk reports each
-    field's kind, since a tool outside the core can't compare a field's type
-    with the core's field type statics, and a field that holds no children
-    (e.g., an empty key scope) would otherwise look like any other.
+    function. Mount points, key scopes and conditionals are built-in field
+    types, and they're the fields that hold child blocks. The walk reports
+    each field's kind, since a tool outside the core can't compare a field's
+    type with the core's field type statics, and a field that holds no
+    children (e.g., an empty key scope) would otherwise look like any other.
   - **A field type fixes the size of its fields**, and
     `alia_substrate_use` takes no size. A type whose fields' sizes depend on
     the caller (e.g., a text buffer's capacity or a color program's step
@@ -248,7 +274,7 @@ Terms are in [glossary.md](glossary.md).
       a transient flag that deactivation zeroes). ("Resets and events" in
       "Proposals" reports it without that problem, since a field's role
       decides whether reactivation resets it.)
-    - Fields that nothing identifies (e.g., anchors and caches) take IDs
+    - Fields that nothing identifies (e.g., mount points and caches) take IDs
       too. IDs are 64 bits and only have to be unique, and a block's range is
       still one allocation and one entry in the deactivation log.
     - *Rejected:* a flag in the block type for blocks whose fields don't
@@ -363,15 +389,15 @@ dynamic types.
   block** (`alia_substrate_begin_standalone_block`), whose owner holds its
   type. The root block is one, since its contents are whatever the controller
   does, and a site that dispatches to many things (e.g., in an interpreter) is
-  another. The owner keeps the type next to the anchor and discovers it once.
-  It survives resets of the anchor, so the next instance is created without
-  discovery. The owner releases it (`alia_substrate_release_block_type`)
-  after destroying the block.
+  another. The owner keeps the type next to the mount point and discovers it
+  once. It survives resets of the mount point, so the next instance is created
+  without discovery. The owner releases it
+  (`alia_substrate_release_block_type`) after destroying the block.
 - **A standalone block carries a pointer to its type, just before its
   header**, and the type index in the header holds a reserved value that says
   so. Ordinary headers stay at 16 bytes, and finding a block's type costs a
   branch. The type can be found from the block itself, so a standalone block
-  can sit behind another block's anchor.
+  can sit behind another block's mount point.
 - **Only the outermost block is standalone.** The blocks within it have
   ordinary types, from their own sites.
 - **An owner that has a slot (e.g., a precompiled one) passes it instead**,
@@ -425,19 +451,19 @@ dynamic types.
 - **A static in an inline function can be duplicated across DLLs**, so one
   field type can arrive through two pointers. Field types whose contents are
   equal match.
-- **Hardened builds check the type and size of every field**
-  (`ALIA_HARDENED`, which is on by default in every build), and a failure
-  panics. Each use must pass the field type at its position (or a copy of
-  it) with the same size, and a block can't use more fields than its type
-  has. That keeps a value from being read as the wrong type and a cleanup
-  from running on memory that holds something else, and it's what a binding
-  for a memory-safe language needs in release builds (see "One checked mode"
-  in [memory_safety.md](memory_safety.md)). Hardened builds also check that
-  an anchor's block has the type that the traversal expects, and that a block
-  whose type only has its layout stays within its size and its declared
-  number of fields while its fields are recorded, and that a use of a type
-  that fixes its size passes that size. Using just an instance ID
-  is using a field, so an extra one is caught like any other.
+- **Hardened builds check the type and size of every field** (`ALIA_HARDENED`,
+  which is on by default in every build), and a failure panics. Each use must
+  pass the field type at its position (or a copy of it) with the same size, and
+  a block can't use more fields than its type has. That keeps a value from
+  being read as the wrong type and a cleanup from running on memory that holds
+  something else, and it's what a binding for a memory-safe language needs in
+  release builds (see "One checked mode" in
+  [memory_safety.md](memory_safety.md)). Hardened builds also check that a
+  mount point's block has the type that the traversal expects, and that a block
+  whose type only has its layout stays within its size and its declared number
+  of fields while its fields are recorded, and that a use of a type that fixes
+  its size passes that size. Using just an instance ID is using a field, so an
+  extra one is caught like any other.
 - **Hardened builds don't check sites.** Two fields with the same type and
   size can still be swapped by misannotated control flow (e.g., two pieces
   of `int` state), which attaches state to the wrong component without
@@ -465,7 +491,7 @@ dynamic types.
 - **The cleanup of discovered fields is deferred to the end of the pass**
   (`substrate_traversal_finish`, which the dispatcher calls after running
   effects), since other code may refer to them until then (e.g., layout nodes
-  that borrow an `alia_text` block). That includes the anchors in a
+  that borrow an `alia_text` block). That includes the mount points in a
   discovering block, which clean up the blocks nested in it.
 - **Blocks of known types that are nested in a discovering block are shadow
   blocks.** Their fields are fresh (zeroed), as a new block's are, but
@@ -522,14 +548,14 @@ dynamic types.
     data and resets its transient state, including in nested blocks. Objects
     get `ALIA_SUBSTRATE_DEACTIVATE`, and the deactivation is logged. A
     conditional block is deactivated explicitly
-    (`alia_substrate_deactivate_anchor`), and a key scope's blocks are
+    (`alia_substrate_deactivate_mount_point`), and a key scope's blocks are
     deactivated with the scope's own block.
   - **Reactivation** is implicit on the next traversal, and it retracts the
     log entry.
   - **Destruction** releases the block and everything in it. Objects get
     `ALIA_SUBSTRATE_DESTROY`. It happens when the parent is destroyed, the
-    anchor is reset, a retained key is deleted or a retention policy doesn't
-    retain a block that its owner stopped visiting.
+    mount point is reset, a retained key is deleted or a retention policy
+    doesn't retain a block that its owner stopped visiting.
 - **Cleanup has three levels, each including the ones before it.**
   `ALIA_SUBSTRATE_CLEAR_CACHE` drops regenerable data,
   `ALIA_SUBSTRATE_DEACTIVATE` also resets transient state and
@@ -555,7 +581,7 @@ dynamic types.
   reactivated outside a refresh pass**, naming the block's site. It means that
   the UI's structure changed without a refresh (e.g., state that changed in
   place during a pass). `if_block` only deactivates on refresh passes, so its
-  anchor holds the last refresh's decision.
+  mount point holds the last refresh's decision.
 - **Within a refresh, only memoization skips content.** That's safe because
   conditional blocks are deactivated explicitly, and key scopes inside a
   skipped component aren't swept, since the sweep only looks at the scopes
@@ -580,17 +606,17 @@ dynamic types.
 
 ### Keyed blocks
 
-- **A key scope owns the lifetime of what it visits, and a key space
-  qualifies the keys.** A scope is a field of the block that uses it
-  (`alia_substrate_begin_key_scope`), and its keys are in a key space, which
-  is an instance ID (see "The block store and key spaces"). A scope can have a
+- **A key scope owns the lifetime of what it visits, and a key space qualifies
+  the keys.** A scope is a field of the block that uses it
+  (`alia_substrate_begin_key_scope`), and its keys are in a key space, which is
+  an instance ID (see "The block store and key spaces"). A scope can have a
   space of its own (passing `ALIA_INSTANCE_ID_NONE` makes its own field's ID
-  its space), or several scopes can share a space that the code declares
-  (e.g., with `alia_substrate_use_id`), and then keys can move between them.
-  Each key's entry is in the block store, which indexes it by its space and
-  key. An entry holds the anchor for its keyed block, a captured copy of its
-  key, the scope that owns it (or, if it's retained, the owner that retains
-  it), the serial number of the last pass that visited it and a deletion flag.
+  its space), or several scopes can share a space that the code declares (e.g.,
+  with `alia_substrate_use_id`), and then keys can move between them. Each
+  key's entry is in the block store, which indexes it by its space and key. An
+  entry holds the mount point for its keyed block, a captured copy of its key,
+  the scope that owns it (or, if it's retained, the owner that retains it), the
+  serial number of the last pass that visited it and a deletion flag.
 - **Keyed blocks are visited within a key scope**
   (`alia_substrate_begin_key_scope`/`end_key_scope`), and each is bracketed
   by `alia_substrate_begin_keyed_block`/`end_keyed_block`. The C++
@@ -670,10 +696,9 @@ dynamic types.
   scope that doesn't run (because its block is inactive, or because a
   memoized component skipped it) isn't on the list, so its entries live.
   - The list's order doesn't matter. A scope on the list can't be in a block
-    that another scope's sweep destroys or deactivates, since that block
-    wasn't visited, so the scope in it wasn't traversed. A scope that's
-    destroyed some other way (e.g., by a reset anchor) takes itself off the
-    list.
+    that another scope's sweep destroys or deactivates, since that block wasn't
+    visited, so the scope in it wasn't traversed. A scope that's destroyed some
+    other way (e.g., by a reset mount point) takes itself off the list.
   - *Rejected:* staleness stamps (an entry stamped with a refresh counter when
     it's seen and a scope when it begins, with an entry stale if its scope ran
     more recently). They were recorded on every pass, and the passes of one
@@ -817,24 +842,23 @@ the widgets sandbox and the pass log overlay.
   layout (and its type) is the same with or without them. Each instance
   decides when it's allocated, from the child types that are known by then,
   so later instances benefit once a child is discovered, without new types.
-  The anchor keeps its pointer, which points into the parent's memory, so
+  The mount point keeps its pointer, which points into the parent's memory, so
   traversal and introspection are unaffected. The child's header needs a flag
   saying that its memory isn't its own.
 - **An inline child is allocated with its parent but initialized on its own.**
-  The parent's initializing traversal points the anchor at the child's memory
-  and writes an unborn header there. The child's first
-  `alia_substrate_begin_block` initializes it in place and assigns its
-  instance IDs, as it does now for a new block. So a branch that never runs
-  costs memory but no IDs, and the deactivation log is unaffected. Destroying
-  or resetting an inline child cleans up its contents and returns it to
-  unborn, and the parent's memory is released once, after all of its fields
-  are cleaned up.
+  The parent's initializing traversal points the mount point at the child's
+  memory and writes an unborn header there. The child's first
+  `alia_substrate_begin_block` initializes it in place and assigns its instance
+  IDs, as it does now for a new block. So a branch that never runs costs memory
+  but no IDs, and the deactivation log is unaffected. Destroying or resetting
+  an inline child cleans up its contents and returns it to unborn, and the
+  parent's memory is released once, after all of its fields are cleaned up.
 - **A type that includes itself, directly or not, would be infinitely large**
   (e.g., a tree view whose nodes hold nodes), so planning an allocation needs
   cycle detection or a size limit.
-- **Storing a child at its anchor's position is the alternative, if the
-  anchor's pointer turns out to matter.** Uses align a running offset and
-  advance it past each field, so an inline anchor would advance past its
+- **Storing a child at its mount point's position is the alternative, if the
+  mount point's pointer turns out to matter.** Uses align a running offset and
+  advance it past each field, so an inline mount point would advance past its
   child too. That shifts every later field, so inlining would have to be fixed
   in the parent's type, whose recorded fields would include the shift (which
   keeps introspection working). It drops the pointer and the flag, but a child
@@ -843,7 +867,7 @@ the widgets sandbox and the pass log overlay.
   a new version and pointing the slot at it. That needs
   `alia_substrate_begin_block` to take an existing block's type from its
   header, a link from each version to the one it replaced (so that the check
-  for an anchor holding a block of a different type accepts it), and more
+  for a mount point holding a block of a different type accepts it), and more
   entries in the type table.
 - *Rejected:* inferring which children to inline. With no unconditional
   children, a heuristic would have to guess how often each branch is active
@@ -856,7 +880,7 @@ the widgets sandbox and the pass log overlay.
   only changes need.** A pass in which nothing changes should cost what it
   costs now, so the hot paths stay in the fields of the blocks that use them.
   A key scope's record keeps its active entries in visit order (its
-  prediction), and a conditional's anchor keeps its current branch (see
+  prediction), and a conditional's mount point keeps its current branch (see
   "Conditionals").
   Everything else is in one block store for the whole system:
   - the index from a key space and a key to an entry, which only misses
@@ -869,8 +893,8 @@ the widgets sandbox and the pass log overlay.
   A pass in which nothing changes doesn't touch the store. Destroying an
   owner looks up its header, which is off the hot path.
   - *Rejected:* a bit in the owner's field that says whether it has a header.
-    It would save that lookup, but a conditional would have to mask its
-    anchor's pointer on every hit, and the lookup leaves the frame anyway once
+    It would save that lookup, but a conditional would have to mask its mount
+    point's pointer on every hit, and the lookup leaves the frame anyway once
     cleanup is deferred (see "Add offline cleanup" in
     [roadmap.md](roadmap.md)).
 - **The store handles every transition.** Retaining a block that its owner
@@ -952,10 +976,10 @@ the widgets sandbox and the pass log overlay.
     state") and destroys the rest. It's for content that may come back but
     isn't worth retaining just for its initial state (e.g., the rows of a
     virtual list).
-  - `RETAIN_ALL` retains them all as long as their owner lives. It's for content
-    whose extent the code bounds (e.g., the branches of an if/else chain, or
-    tabs). A plain anchor never destroys its block either, but the block
-    stays in the anchor, so it isn't retained.
+  - `RETAIN_ALL` retains them all as long as their owner lives. It's for
+    content whose extent the code bounds (e.g., the branches of an if/else
+    chain, or tabs). A plain mount point never destroys its block either, but
+    the block stays in the mount point, so it isn't retained.
 - **The policies are only about state.** A block that's retained is deactivated,
   so its cached data is dropped and its transient state is reset either way.
   Retaining a block that holds no modified state only saves an allocation and
@@ -1031,10 +1055,10 @@ the widgets sandbox and the pass log overlay.
   whose initial value is all zeros needs no initialization. It costs a
   `memset` for each block that's created (and for each block that's
   discovered, on each pass that discovers it).
-- **The answer comes up through the structure.** An anchor's cleanup returns
-  its block's answer, and a scope's or conditional's cleanup returns its active
-  entries' answers combined with the count in its header. So the walk that
-  deactivation already does is the whole check.
+- **The answer comes up through the structure.** A mount point's cleanup
+  returns its block's answer, and a scope's or conditional's cleanup returns
+  its active entries' answers combined with the count in its header. So the
+  walk that deactivation already does is the whole check.
 - **The answer is recorded in the block.** Deactivating a block stores its
   answer in a bit next to the inactive bit. Deactivating a block that's
   already inactive returns that bit instead of walking the block again, since
@@ -1071,21 +1095,21 @@ the widgets sandbox and the pass log overlay.
   if/else chain and the pages of a tab view are the branches of
   conditionals. (The keyed form is a switch, whose branches are cases. See
   "Switches".)
-- **The current branch stays in the conditional's anchor**, which points at
-  the current branch's block. While the choice doesn't change, a pass doesn't
-  touch the store.
+- **The current branch stays in the conditional's mount point**, which points
+  at the current branch's block. While the choice doesn't change, a pass
+  doesn't touch the store.
 - **A conditional identifies its branches by their block types.**
   Each index has a site of its own, so the block type that the current
   branch's header records stands in for its index, and the record is only the
-  anchor. The branches that it retains are in the store under their block
+  mount point. The branches that it retains are in the store under their block
   types' indices (as `u32` keys) too, so the index itself is only used by a
   check: development builds record each branch's index with its block type
   and report two indices that share a site. Storing the index would cost 4
   bytes, which alignment turns into 8.
-- **A lone `if` is a conditional with one branch.** It costs one
-  anchor (8 bytes), as `ALIA_IF` did with anchors. A pass in which it doesn't
-  change never touches the store, and one in which it does goes through the
-  store like any other change.
+- **A lone `if` is a conditional with one branch.** It costs one mount point (8
+  bytes), as `ALIA_IF` did with mount points. A pass in which it doesn't change
+  never touches the store, and one in which it does goes through the store like
+  any other change.
 - **Inactive branches are in the store.** When a refresh takes a different
   branch or none, the current one is handled under the conditional's policy
   (see "Retention policies"). A branch that's retained goes to the store, under
@@ -1093,18 +1117,18 @@ the widgets sandbox and the pass log overlay.
   header. A branch that's newly taken comes from the store if it's there, and
   it's created otherwise. Deactivating the conditional deactivates its
   current branch.
-- **A conditional differs from a plain anchor in its contract, not its
-  representation.** A plain anchor holds one site's block, so a block of
+- **A conditional differs from a plain mount point in its contract, not its
+  representation.** A plain mount point holds one site's block, so a block of
   another type there is misuse, which identity validation reports. A
   conditional's block can come from any of its branches, so another type
-  means another branch. Plain anchors stay for structures built on top of
+  means another branch. Plain mount points stay for structures built on top of
   them, and their strictness catches two sites that share one by mistake.
 - **Only refresh passes change branches.** Other passes follow the last
   refresh, and development builds report a pass that takes a branch other
   than the current one, or that ends the conditional without taking the
   branch that the refresh took. That's both halves of the branch check (see
   "Checking branch decisions outside refresh"), with no extra fields. Other
-  builds still change to a branch that such a pass takes, since the anchor
+  builds still change to a branch that such a pass takes, since the mount point
   has to hold a block of the branch's type, but a pass that ends the
   conditional without its branch leaves the branch alone.
 - **The calls mirror key scopes, except that a branch has no end.**
@@ -1146,11 +1170,11 @@ the widgets sandbox and the pass log overlay.
   traversal's layout is public for them. Taking a branch isn't inline, since it
   begins a block.
   - In the Release benchmarks (1,024 conditionals in a block, in ns per
-    conditional), a steady lone `if` costs 10.9 against 10.7 for the old
-    anchors, and a steady three-branch chain costs 19.1 against 23.9. Before
-    the fast paths and the caller-held traversal (and with the stack's push
-    and pop out of line), they cost 29.4 and 38.9, against 12.5 and 29.0.
-  - A branch that changes on every pass costs much more than an anchor
+    conditional), a steady lone `if` costs 10.9 against 10.7 for the old mount
+    points, and a steady three-branch chain costs 19.1 against 23.9. Before the
+    fast paths and the caller-held traversal (and with the stack's push and pop
+    out of line), they cost 29.4 and 38.9, against 12.5 and 29.0.
+  - A branch that changes on every pass costs much more than a mount point
     that's deactivated and reactivated (135 against 18 ns for a lone `if`,
     and 189 against 38 for a chain), since each change goes through the
     store. That cost is per change, so it only matters for conditionals that
@@ -1184,41 +1208,40 @@ the widgets sandbox and the pass log overlay.
     `ALIA_ELSE_IF_` or `ALIA_ELSE_` forms.
 - **Inline branches are the exception.** With inline blocks (see "Inline
   blocks"), each branch of a conditional can have its own room after the
-  parent's fields, and the anchor points at whichever is current. An inactive
-  inline branch stays where it is and never goes to the store, since blocks
-  can't move (objects in them can be registered by address). One that isn't
-  retained is destroyed in place and returns to unborn. So a few conditional
-  widgets on a line can live entirely inside the line's block.
+  parent's fields, and the mount point points at whichever is current. An
+  inactive inline branch stays where it is and never goes to the store, since
+  blocks can't move (objects in them can be registered by address). One that
+  isn't retained is destroyed in place and returns to unborn. So a few
+  conditional widgets on a line can live entirely inside the line's block.
 - **Tools show the branches under the conditional.** The walk lists the current
   branch and then the inactive ones (from the conditional's header) under the
   conditional's field, each labelled as a branch with its site (e.g., `branch
-  else if (x > 0)`). The branches of a chain used to appear at their own
-  anchors, which were consecutive fields, so they appear in the same place,
-  grouped. A branch's path is the path to the conditional's field followed
-  by its index (see "Path IDs" in [ids_and_routing.md](ids_and_routing.md)).
+  else if (x > 0)`). The branches of a chain used to appear at their own mount
+  points, which were consecutive fields, so they appear in the same place,
+  grouped. A branch's path is the path to the conditional's field followed by
+  its index (see "Path IDs" in [ids_and_routing.md](ids_and_routing.md)).
 - **A transition is a general scope with data keys.** It visits the current
   key along with the keys whose exits haven't finished, and it stops visiting
   a key when its exit ends, so its policy then applies. The transition keeps
   the leaving keys and their progress in its own state. It needs a way to run
   any branch's code by key (e.g., `transition(ctx, current, [&](auto key) {
   ... })`), since a chain of conditions only runs the branch that's taken.
-- *Rejected:* an anchor for each branch of a chain, as `ALIA_IF` has now. The
-  branches after the one that's taken still have to use their anchors, so the
-  chain can't use native `else`, and it needs `ALIA_END`. It also costs an
-  anchor for each branch.
-- *Rejected:* retaining a branch that a refresh didn't take in its anchor, so
-  that an `if` that turns false doesn't go through the store. A conditional
+- *Rejected:* a mount point for each branch of a chain, as `ALIA_IF` has now.
+  The branches after the one that's taken still have to use their mount points,
+  so the chain can't use native `else`, and it needs `ALIA_END`. It also costs
+  a mount point for each branch.
+- *Rejected:* retaining a branch that a refresh didn't take in its mount point,
+  so that an `if` that turns false doesn't go through the store. A conditional
   changing its branch is a change, so going through the store is within the
-  rule, and a pass in which nothing changes doesn't touch the store either
-  way.
+  rule, and a pass in which nothing changes doesn't touch the store either way.
 - *Rejected:* other names. "Switch" (with "case" for its arms, as it was first)
   suits dispatching on a value, so it names the keyed form instead (see
   "Switches"), but the most common conditional is an if/else chain, whose arms
-  are branches. "Variant" fits the representation (an anchor that holds one of
-  several block types), but it means a component variant in UI design. "Choice"
-  names the decision rather than the structure, a "selector" is usually a query
-  function (as in CSS), "fork" suggests that both paths run and "junction"
-  isn't familiar.
+  are branches. "Variant" fits the representation (a mount point that holds one
+  of several block types), but it means a component variant in UI design.
+  "Choice" names the decision rather than the structure, a "selector" is
+  usually a query function (as in CSS), "fork" suggests that both paths run and
+  "junction" isn't familiar.
 
 ### Switches
 
@@ -1227,7 +1250,7 @@ the widgets sandbox and the pass log overlay.
   enum value, a string or a route), and cases can share a site (e.g., a
   router that runs each page's code through one call), but each key must
   always use the same site. Otherwise, it's a conditional. It enters at most
-  one case per pass, the current case's block is in its anchor, and the
+  one case per pass, the current case's block is in its mount point, and the
   cases that it retains are in the store under the switch's own key space and
   their keys.
 - **A switch's record also holds the current case's key**, so it's a field
@@ -1236,7 +1259,7 @@ the widgets sandbox and the pass log overlay.
   slot and a site) and `alia_substrate_end_switch`, with inline fast paths for
   beginning and ending it, as for conditionals. As with a branch, a case has
   no end of its own, since it's the last thing in the switch.
-  - The record is the anchor and an `alia_captured_id` (24 bytes on 64-bit
+  - The record is the mount point and an `alia_captured_id` (24 bytes on 64-bit
     platforms and 20 on the web). A key with out-of-line data (e.g., a long
     string) owns an allocation for it (see "Capture" in
     [ids_and_routing.md](ids_and_routing.md)). The key is released when its
@@ -1249,17 +1272,17 @@ the widgets sandbox and the pass log overlay.
   page), and tools need no key type of its own for it. (Legacy used a magic
   string.)
   - A default case is a different state from no case. A switch that enters no
-    case has an empty anchor, whatever key its record holds.
+    case has an empty mount point, whatever key its record holds.
   - *Rejected:* the unit ID as the default's key - It's a real value that
     other code may use as a key.
-  - *Rejected:* null meaning no case, with the default under another key -
-    The empty anchor already says that there's no case, and the default would
+  - *Rejected:* null meaning no case, with the default under another key - The
+    empty mount point already says that there's no case, and the default would
     still need a reserved key.
 - **A switch enters at most one case per pass.** Development builds report a
   second one, naming its site, and so do conditionals for a second branch.
   Other builds assert.
 - **It's cheaper than a key scope that visits one key.** The current case's
-  anchor and key are in the record, so a pass goes from the record to the
+  mount point and key are in the record, so a pass goes from the record to the
   block, without a hop to a separately allocated store entry, and there's no
   list, pass stamp or sweep. A case that stops being entered is handled under
   the switch's policy when the switch ends, since a case can't move to
@@ -1367,7 +1390,7 @@ the `role` member of field types.
   | `TRANSIENT` | `RESET_TRANSIENT` | creation and deactivation                 |
   | `CACHE`     | `RESET_CACHE`     | creation, deactivation and cache clears   |
 
-  The substrate's own fields (anchors, key scopes and conditionals) are a
+  The substrate's own fields (mount points, key scopes and conditionals) are a
   role with `RESET_STATE` and a tag of their own, and instance IDs are one
   with no reset bit.
 - **A use reports the block's bits masked by its type's flags.** That gives
@@ -1400,32 +1423,6 @@ the `role` member of field types.
   appearance from a reappearance (e.g., for an entrance animation).
 - *Open:* the names of the bits, and whether MSVC folds the flags of a
   `static const` field type in C into a constant, as the one-bit test needs.
-
-### Mount points
-
-- **An anchor becomes a mount point** (`alia_substrate_mount_point`), with
-  variables named `mount`. As in file systems, it's a fixed place where one
-  thing is mounted at a time, and the thing can be swapped. Every block but
-  the root's is mounted at one. The vocabulary stays narrow: blocks mount at
-  mount points, and a conditional detaches its old branch's block and
-  retains it. Components don't mount or unmount.
-  - *Rejected:* keeping "anchor", which UI work already uses for HTML's
-    `<a>`, URL fragments, CSS anchor positioning and scroll anchoring, and
-    Alia's own scroll anchors and the anchors that overlays follow.
-  - *Rejected:* "slot", which block type slots and layout already use.
-- **A plain mount point is the low-level primitive.** Conditionals,
-  switches and key scopes hold mount points in their records, and so does
-  the substrate system for the root. A caller's own mount point
-  (`use_mount_point`) has two uses:
-  - resetting or deactivating part of the UI directly (e.g., a "start over"
-    for a form), without inventing a key that changes or deleting one, and
-  - building constructs that the kernel doesn't provide.
-- *Rejected:* mount points as a way to give code that always runs a block of
-  its own, so that every call shares one type rather than each caller's type
-  holding a copy of the fields. That only saves entries in the table of
-  types, which is per type and lasts for the process, while each instance
-  pays for a header, a mount point and an allocation, and loses locality with
-  its parent's fields.
 
 ### Dynamic block types
 

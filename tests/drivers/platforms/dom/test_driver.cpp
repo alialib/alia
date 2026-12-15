@@ -67,13 +67,13 @@ TEST_CASE(
         alia_button_end(ctx);
 
         static alia_substrate_block_type_slot cond_slot = {};
-        alia_substrate_anchor* anchor = alia_substrate_use_anchor(
+        alia_substrate_mount_point* mount = alia_substrate_use_mount_point(
             alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
         if (show_extra)
         {
             alia_substrate_begin_block(
                 alia_ctx_kernel(ctx),
-                anchor,
+                mount,
                 &cond_slot,
                 alia_substrate_site{});
             alia_instance_id const box_id = alia_substrate_use_id(
@@ -549,27 +549,24 @@ TEST_CASE("DOM driver discards content from deactivated blocks incrementally")
 
         box(ctx, alia_substrate_use_id(kernel, ALIA_SITE(nullptr)));
 
-        alia_substrate_anchor* const inserted_anchor
-            = alia_substrate_use_anchor(kernel, ALIA_SITE(nullptr));
+        alia_substrate_mount_point* const inserted_mount
+            = alia_substrate_use_mount_point(kernel, ALIA_SITE(nullptr));
         static alia_substrate_block_type_slot inserted_slot = {};
         if (insert_box)
         {
             alia_substrate_begin_block(
-                kernel,
-                inserted_anchor,
-                &inserted_slot,
-                alia_substrate_site{});
+                kernel, inserted_mount, &inserted_slot, alia_substrate_site{});
             box(ctx, alia_substrate_use_id(kernel, ALIA_SITE(nullptr)));
             alia_substrate_end_block(kernel);
         }
 
         // The block holds two boxes of its own and one in a nested block.
-        alia_substrate_anchor* const outer
-            = alia_substrate_use_anchor(kernel, ALIA_SITE(nullptr));
+        alia_substrate_mount_point* const outer
+            = alia_substrate_use_mount_point(kernel, ALIA_SITE(nullptr));
         // As with `if_block`, only refresh passes deactivate.
         if ((!show_block || reactivate_block) && alia::is_refresh_event(*ctx))
         {
-            alia_substrate_deactivate_anchor(
+            alia_substrate_deactivate_mount_point(
                 alia_ctx_substrate_system(kernel), outer);
         }
         if (show_block)
@@ -578,8 +575,8 @@ TEST_CASE("DOM driver discards content from deactivated blocks incrementally")
                 kernel, outer, &outer_slot, alia_substrate_site{});
             box(ctx, alia_substrate_use_id(kernel, ALIA_SITE(nullptr)));
             box(ctx, alia_substrate_use_id(kernel, ALIA_SITE(nullptr)));
-            alia_substrate_anchor* const inner
-                = alia_substrate_use_anchor(kernel, ALIA_SITE(nullptr));
+            alia_substrate_mount_point* const inner
+                = alia_substrate_use_mount_point(kernel, ALIA_SITE(nullptr));
             alia_substrate_begin_block(
                 kernel, inner, &inner_slot, alia_substrate_site{});
             box(ctx, alia_substrate_use_id(kernel, ALIA_SITE(nullptr)));

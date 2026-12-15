@@ -308,7 +308,7 @@ rules are:
   but only conditionally insert their content into the tree. That suggests
   `alia_X_use` returning the container's state, followed by `alia_X_begin` and
   `alia_X_end`, following the substrate's own split between
-  `alia_substrate_use_anchor` and `alia_substrate_begin_block`. Deferred
+  `alia_substrate_use_mount_point` and `alia_substrate_begin_block`. Deferred
   beginning of a scope object is then just "use now, begin later."
 
 #### Layout options and scope objects

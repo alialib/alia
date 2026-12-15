@@ -76,7 +76,7 @@ alia_substrate_field_type const nested_owner_type
        .describe = nullptr};
 
 // a child block that was created in a pass, deactivated and taken out of its
-// anchor, as a conditional does with a branch that it retains
+// mount point, as a conditional does with a branch that it retains
 struct loose_block
 {
     alia_substrate_block* block;
@@ -87,14 +87,14 @@ struct loose_block
     alia_instance_id space;
 };
 
-// Run a refresh pass that creates `count` child blocks, each in an anchor of
-// the root block, with modified state in the ones that `modified` selects.
-// Then deactivate them and take them out of their anchors.
+// Run a refresh pass that creates `count` child blocks, each in a mount point
+// of the root block, with modified state in the ones that `modified` selects.
+// Then deactivate them and take them out of their mount points.
 template<class Modified>
 std::vector<loose_block>
 make_loose_blocks(substrate_fixture& t, int count, Modified&& modified)
 {
-    // Each call has a root type of its own, since the number of anchors
+    // Each call has a root type of its own, since the number of mount points
     // varies.
     alia_substrate_block_type_slot root_slot = layout_slot(4096u, 16u);
     static alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
@@ -104,15 +104,15 @@ make_loose_blocks(substrate_fixture& t, int count, Modified&& modified)
 
     t.reset_traversal();
     alia_substrate_begin_block(
-        ctx, t.root_anchor(), &root_slot, alia_substrate_site{});
-    std::vector<alia_substrate_anchor*> anchors;
+        ctx, t.root_mount(), &root_slot, alia_substrate_site{});
+    std::vector<alia_substrate_mount_point*> mounts;
     std::vector<loose_block> blocks;
     for (int i = 0; i != count; ++i)
     {
-        alia_substrate_anchor* anchor
-            = alia_substrate_use_anchor(ctx, alia_substrate_site{});
+        alia_substrate_mount_point* mount
+            = alia_substrate_use_mount_point(ctx, alia_substrate_site{});
         alia_substrate_begin_block(
-            ctx, anchor, &child_slot, alia_substrate_site{});
+            ctx, mount, &child_slot, alia_substrate_site{});
         alia_substrate_use(ctx, &counter_type, alia_substrate_site{});
         auto* state = static_cast<int*>(
             alia_substrate_use(ctx, &state_type, alia_substrate_site{}).ptr);
@@ -121,16 +121,16 @@ make_loose_blocks(substrate_fixture& t, int count, Modified&& modified)
         alia_substrate_end_block(ctx);
         if (modified(i))
             *state = 1;
-        anchors.push_back(anchor);
-        blocks.push_back({anchor->block, state, owner.ptr, owner.id});
+        mounts.push_back(mount);
+        blocks.push_back({mount->block, state, owner.ptr, owner.id});
     }
     alia_substrate_end_block(ctx);
     alia_test_substrate_fixture_finish_traversal(t.fixture);
 
-    for (alia_substrate_anchor* anchor : anchors)
+    for (alia_substrate_mount_point* mount : mounts)
     {
-        alia_substrate_deactivate_anchor(system, anchor);
-        anchor->block = nullptr;
+        alia_substrate_deactivate_mount_point(system, mount);
+        mount->block = nullptr;
     }
     return blocks;
 }

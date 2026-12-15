@@ -36,7 +36,7 @@ struct format_fixture
         t.reset_traversal(refresh);
         alia_substrate_begin_block(
             alia_ctx_kernel(t.ctx),
-            t.root_anchor(),
+            t.root_mount(),
             &slot,
             alia_substrate_site{});
         content(t.ctx);

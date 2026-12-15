@@ -106,7 +106,7 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
 - **The substrate's structure can be read without tracing**, by walking
   blocks through their types (see "Block types" in
   [substrate.md](substrate.md)). A block's type lists its fields in the order
-  of the code, so the walk finds child blocks at its anchors, key scopes,
+  of the code, so the walk finds child blocks at its mount points, key scopes,
   conditionals and switches.
   It also reaches inactive blocks, which a trace of a pass can't.
 - **The walk is a set of read calls that tools pull from**, not a traversal
@@ -117,11 +117,11 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   (`alia_substrate_list_children`). Every call takes the substrate system,
   which tools reach through `alia_ui_kernel` and `alia_kernel_substrate`.
 - **The walk says which fields hold child blocks.** A field's kind says whether
-  it's an anchor, a key scope, a conditional or a switch, and the field reports
-  how many child blocks it holds. A tool outside the core can't compare field
-  type pointers with the core's, so without the kind, a field that holds no
-  children (e.g., an empty key scope or an anchor with no block) would look
-  like any other. Inline blocks or external retention would add kinds.
+  it's a mount point, a key scope, a conditional or a switch, and the field
+  reports how many child blocks it holds. A tool outside the core can't compare
+  field type pointers with the core's, so without the kind, a field that holds
+  no children (e.g., an empty key scope or a mount point with no block) would
+  look like any other. Inline blocks or external retention would add kinds.
   - A key scope, a conditional or a switch also reports how many of its
     children it retains (inactive, in the block store), how many of those held
     modified state when they were deactivated, and the size of the header that
@@ -136,7 +136,7 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   - Whether a retained block is modified is in its block's info rather than its
     child info, since it's a property of the block.
   - *Rejected:* a flag that says a field holds children - The view treats
-    each kind differently (e.g., an anchor shares a row with its block), so
+    each kind differently (e.g., a mount point shares a row with its block), so
     it needs the kind anyway.
 - **In development builds, every field has a site and a field type with a
   name and (optionally) a describe function**, so the walk can label each
@@ -331,7 +331,7 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     each field's address and size.
 - **A resolver turns the walk into a tree for presentation**, with nodes for
   control flow, marked components, inferred components (which nothing emits
-  yet) and fields. An anchor and the block that it holds share a node. The
+  yet) and fields. A mount point and the block that it holds share a node. The
   resolver's output types live in the blog's view
   (`sandboxes/blog/substrate_view.hpp`) until tools have a home of their own.
 - **The blog's view looks like a debugger's locals window**, in a monospace
@@ -366,9 +366,9 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     line, so nested blocks stand out even when they're collapsed. Sizes are
     right-aligned at the column's right edge, since they don't depend on
     the block.
-  - Every anchor has a dot, since an anchor is a place to attach a block,
-    whether or not one is attached. An anchor that holds no block has a
-    ring instead of a filled dot. The line breaks around a dot, so a ring
+  - Every mount point has a dot, since a mount point is a place to mount a
+    block, whether or not one is mounted. A mount point that holds no block
+    has a ring instead of a filled dot. The line breaks around a dot, so a ring
     reads as empty.
   - An inactive block fades: its rows and its line. The value still says
     "inactive", for anyone who wonders why. A block that held modified state
@@ -482,8 +482,8 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     same type, and nothing needs a placeholder.
   - Instance IDs show as `instance_id` with a value like `#5` in the identity
     tint, and no offset, since they take no bytes.
-  - Anchors, key scopes and conditionals are places where blocks attach, so
-    they're shown as control flow rather than as fields with types. A key
+  - Mount points, key scopes and conditionals are places where blocks mount,
+    so they're shown as control flow rather than as fields with types. A key
     scope's keyword is `keys`, and its name, if its code gives it one, takes
     the place of a condition (e.g., `keys left`). The C++ `key_scope` gives its
     scope no name, so that shows as `keys` alone, all muted, like `else`. A

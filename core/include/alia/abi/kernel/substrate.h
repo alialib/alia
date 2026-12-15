@@ -195,7 +195,8 @@ typedef enum alia_substrate_field_role
     ALIA_SUBSTRATE_ROLE_CACHE,
     // identity (instance IDs)
     ALIA_SUBSTRATE_ROLE_IDENTITY,
-    // the substrate's own structure (anchors, key scopes and conditionals)
+    // the substrate's own structure (mount points, key scopes and
+    // conditionals)
     ALIA_SUBSTRATE_ROLE_STRUCTURE
 } alia_substrate_field_role;
 
@@ -504,31 +505,33 @@ alia_substrate_use_id_inline(
     return alia_substrate_use_id(ctx, site);
 }
 
-// An anchor is a point of attachment for a substrate block. - Technically it's
-// just a pointer to a block, but it tends to act as a slot where blocks
-// (especially conditional blocks) can attach to the substrate.
-typedef struct alia_substrate_anchor
+// A mount point is a place where a nested substrate block can be mounted.
+// Every block but the root's is mounted at one, and the block can be swapped
+// (e.g., as a conditional changes branches). Technically, it's just a pointer
+// to the block.
+typedef struct alia_substrate_mount_point
 {
     alia_substrate_block* block;
-} alia_substrate_anchor;
+} alia_substrate_mount_point;
 
-// Use an anchor in the current substrate block.
-alia_substrate_anchor*
-alia_substrate_use_anchor(alia_kernel_context* ctx, alia_substrate_site site);
+// Use a mount point in the current substrate block.
+alia_substrate_mount_point*
+alia_substrate_use_mount_point(
+    alia_kernel_context* ctx, alia_substrate_site site);
 
-// Reset an anchor, detaching any block that was attached to it.
+// Reset `mount`, destroying the block that's mounted at it (if any).
 void
-alia_substrate_reset_anchor(
-    alia_substrate_system* system, alia_substrate_anchor* anchor);
+alia_substrate_reset_mount_point(
+    alia_substrate_system* system, alia_substrate_mount_point* mount);
 
-// Deactivate an anchor. If a block is attached to the anchor, any cached data
-// will be cleared from it (and from the blocks nested within it), but the
-// block itself will be retained for possible reactivation. Deactivating a
-// block that's already inactive does nothing. The block becomes active again
-// when it's next traversed. (See the deactivation log below.)
+// Deactivate `mount`. If a block is mounted at it, any transient or cached
+// data will be cleared from the block (and from the blocks nested within it),
+// but the block itself will stay mounted for possible reactivation.
+// Deactivating a block that's already inactive does nothing. The block becomes
+// active again when it's next traversed. (See the deactivation log below.)
 void
-alia_substrate_deactivate_anchor(
-    alia_substrate_system* system, alia_substrate_anchor* anchor);
+alia_substrate_deactivate_mount_point(
+    alia_substrate_system* system, alia_substrate_mount_point* mount);
 
 // Clear the cached data in every active block of `system`. Objects get
 // `ALIA_SUBSTRATE_CLEAR_CACHE`. Unlike deactivation, this doesn't change which
@@ -626,7 +629,7 @@ alia_substrate_block_needs_discovery(
     return slot->index == 0;
 }
 
-// Begin the scope of a child substrate block attached to `anchor`.
+// Begin the scope of a child substrate block mounted at `mount`.
 // `slot` holds the index of the block's type (and is updated by discovery),
 // and `site` is where the block begins. If the slot hasn't been discovered,
 // the traversal enters discovery mode for the block. (That's only allowed on
@@ -635,11 +638,11 @@ alia_substrate_block_needs_discovery(
 void
 alia_substrate_begin_block(
     alia_kernel_context* ctx,
-    alia_substrate_anchor* anchor,
+    alia_substrate_mount_point* mount,
     alia_substrate_block_type_slot* slot,
     alia_substrate_site site);
 
-// Begin a standalone block attached to `anchor`. A standalone block's type
+// Begin a standalone block mounted at `mount`. A standalone block's type
 // belongs to its owner rather than to a site, so it suits content that's
 // dispatched dynamically through one place in the code (e.g., the root
 // block). `*type` holds the type. It's null until the block is discovered,
@@ -648,7 +651,7 @@ alia_substrate_begin_block(
 void
 alia_substrate_begin_standalone_block(
     alia_kernel_context* ctx,
-    alia_substrate_anchor* anchor,
+    alia_substrate_mount_point* mount,
     alia_substrate_block_type** type,
     alia_substrate_site site);
 
@@ -815,8 +818,8 @@ alia_substrate_delete_key(
 // branches of an if/else chain or the pages of a tab view (see
 // "Conditionals" in `docs/design/substrate.md`). It takes at most one branch
 // per pass, and its current branch is the one that the most recent refresh
-// took. Its record is a field of the current block, which is the size of an
-// anchor.
+// took. Its record is a field of the current block, which is the size of a
+// mount point.
 //
 // - Each branch is identified by its index, and it has a site of its own
 //   (and so a block type of its own).
@@ -845,7 +848,7 @@ typedef struct alia_substrate_conditional
 {
     // the conditional's record, which holds its current branch - Its address
     // identifies the conditional as an owner in the block store.
-    alia_substrate_anchor* anchor;
+    alia_substrate_mount_point* mount;
     // the conditional's instance ID, which is the key space of its branches
     alia_instance_id id;
     // the conditional's retention policy (an
@@ -889,13 +892,14 @@ alia_substrate_begin_conditional_inline(
     if (alia_substrate_cursor_accepts(
             cursor, &alia_substrate_conditional_field_type, 0, false))
     {
-        alia_substrate_anchor* anchor
-            = (alia_substrate_anchor*) alia_substrate_cursor_field(cursor);
+        alia_substrate_mount_point* mount
+            = (alia_substrate_mount_point*) alia_substrate_cursor_field(
+                cursor);
         cond->id = alia_instance_id_at(cursor->id_base, cursor->field_index);
         ++cursor->field_index;
         if (cursor->kind != ALIA_SUBSTRATE_SUBSEQUENT_USE)
-            anchor->block = NULL;
-        cond->anchor = anchor;
+            mount->block = NULL;
+        cond->mount = mount;
         cond->policy = (uint8_t) policy;
         cond->branch_taken = false;
     }
@@ -915,7 +919,7 @@ alia_substrate_end_conditional_inline(
 {
     if (cond->branch_taken)
         alia_substrate_end_block(ctx);
-    else if (cond->anchor->block)
+    else if (cond->mount->block)
         alia_substrate_end_conditional(ctx, cond);
 }
 
@@ -946,7 +950,7 @@ alia_substrate_take_branch(
 // - The switch gives the null key (`alia_id_null()`) no meaning of its
 //   own. By convention, it's the default case's key (`ALIA_DEFAULT` uses it,
 //   and tools label it `default`), since no case value can equal it. A switch
-//   that doesn't enter any case has an empty anchor, whatever its key.
+//   that doesn't enter any case has an empty mount point, whatever its key.
 // - The switch's record holds the current case's block and its captured key.
 //   A key with out-of-line data (e.g., a long string) owns an allocation for
 //   it. A switch under discovery doesn't capture its key, since it's
@@ -957,7 +961,7 @@ alia_substrate_take_branch(
 typedef struct alia_substrate_switch_record
 {
     // the current case's block
-    alia_substrate_anchor anchor;
+    alia_substrate_mount_point mount;
     // the current case's key
     alia_captured_id key;
 } alia_substrate_switch_record;
@@ -1017,7 +1021,7 @@ alia_substrate_begin_switch_inline(
         ++cursor->field_index;
         if (cursor->kind != ALIA_SUBSTRATE_SUBSEQUENT_USE)
         {
-            record->anchor.block = NULL;
+            record->mount.block = NULL;
             record->key = alia_captured_id_null();
         }
         sw->record = record;
@@ -1038,7 +1042,7 @@ alia_substrate_end_switch_inline(
 {
     if (sw->case_entered)
         alia_substrate_end_block(ctx);
-    else if (sw->record->anchor.block)
+    else if (sw->record->mount.block)
         alia_substrate_end_switch(ctx, sw);
 }
 
@@ -1061,7 +1065,7 @@ alia_substrate_enter_case(
 // Tools can read the structure of a substrate by walking its blocks (see
 // "Walking the substrate" in `docs/design/inspection.md`). The walk starts at
 // the root block, lists the fields of each block and follows the fields that
-// hold child blocks (anchors, key scopes, conditionals and switches). It
+// hold child blocks (mount points, key scopes, conditionals and switches). It
 // reaches inactive blocks too.
 //
 // The walk must happen between passes, on the thread that runs them. Every
@@ -1102,8 +1106,8 @@ typedef enum alia_substrate_field_kind
     // a field that only holds its instance ID (which takes up no bytes in the
     // block)
     ALIA_SUBSTRATE_FIELD_INSTANCE_ID,
-    // an anchor, which holds at most one child block
-    ALIA_SUBSTRATE_FIELD_ANCHOR,
+    // a mount point, which holds at most one child block
+    ALIA_SUBSTRATE_FIELD_MOUNT_POINT,
     // a key scope, which holds the blocks of its keys
     ALIA_SUBSTRATE_FIELD_KEY_SCOPE,
     // a conditional, which holds its current branch and the branches that it
@@ -1129,7 +1133,7 @@ typedef struct alia_substrate_field_info
     // the field's instance ID
     alia_instance_id id;
     // number of child blocks that the field holds - This is at most one for
-    // an anchor, one per entry that a key scope owns (active or retained),
+    // a mount point, one per entry that a key scope owns (active or retained),
     // one per branch that a conditional holds (its current branch and the
     // ones that it retains), one per case that a switch holds (likewise) and
     // 0 for other fields.
@@ -1180,14 +1184,14 @@ typedef struct alia_substrate_child_info
 {
     // the child block, or null if a key's entry has none
     alia_substrate_block const* block;
-    // the child's key (null for the child of an anchor or the branch of a
+    // the child's key (null for the child of a mount point or the branch of a
     // conditional, whose site identifies it, and for a switch's default case)
     alia_id_view key;
     // whether the field retains the child (inactive, in the block store)
     bool retained;
     // size in bytes of the block store entry that holds the child (including
-    // its captured key), or 0 if it has none (as for the child of an anchor
-    // or the current branch of a conditional or switch)
+    // its captured key), or 0 if it has none (as for the child of a mount
+    // point or the current branch of a conditional or switch)
     uint32_t entry_size;
 } alia_substrate_child_info;
 

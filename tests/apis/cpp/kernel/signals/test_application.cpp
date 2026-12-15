@@ -25,7 +25,7 @@ begin_refresh_block(substrate_fixture& t, alia_substrate_block_type_slot& slot)
     alia_test_substrate_fixture_prepare_refresh_event(t.fixture, t.ctx);
     t.reset_traversal();
     alia_substrate_begin_block(
-        alia_ctx_kernel(t.ctx), t.root_anchor(), &slot, alia_substrate_site{});
+        alia_ctx_kernel(t.ctx), t.root_mount(), &slot, alia_substrate_site{});
 }
 
 struct counting_int_view
