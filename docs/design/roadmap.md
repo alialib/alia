@@ -392,10 +392,10 @@ The design is described in [assets.md](assets.md).
   the reporter also gives a revision (see "Memory" and "What a tool shows
   must be maintainable incrementally" in [inspection.md](inspection.md)).
   [demo:inspector] {discuss}
-- Give the core's field types roles and describe functions where their values
-  are worth showing (e.g., a checkbox's state), so that the substrate view
-  shows more than their names. Most of them have neither yet (see "Presenting
-  the substrate" in [inspection.md](inspection.md)).
+- Give the core's field types describe functions where their values are
+  worth showing (e.g., a checkbox's state), so that the substrate view shows
+  more than their names and roles. Most of them have none yet (see
+  "Presenting the substrate" in [inspection.md](inspection.md)).
   [cleanup, demo:inspector]
 - Take instance IDs from the uses that components already make. Every field
   has an ID now, so a component that uses an ID and then its state (e.g.,

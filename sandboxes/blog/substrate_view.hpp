@@ -144,6 +144,39 @@ struct detail_line
     operator==(detail_line const&) const = default;
 };
 
+// how the type of a field is tinted, which follows the field's role, with a
+// tint of its own for state with the activation lifetime (transient state) -
+// Structure fields (mount points and key scopes) are shown as control flow, so
+// they aren't tinted, and neither are fields without a role.
+enum class tint
+{
+    none,
+    state,
+    transient,
+    cache,
+    identity,
+    count
+};
+
+// Get the tint of the types of fields whose types have the flags `flags`.
+inline tint
+tint_of(alia_substrate_field_flags_t flags)
+{
+    switch (alia_substrate_role_of(flags))
+    {
+        case ALIA_SUBSTRATE_ROLE_STATE:
+            return (flags & ALIA_SUBSTRATE_LIFETIME_ACTIVATION)
+                     ? tint::transient
+                     : tint::state;
+        case ALIA_SUBSTRATE_ROLE_CACHE:
+            return tint::cache;
+        case ALIA_SUBSTRATE_ROLE_IDENTITY:
+            return tint::identity;
+        default:
+            return tint::none;
+    }
+}
+
 // what a node's row shows, formatted
 struct view_row
 {
@@ -159,8 +192,8 @@ struct view_row
     std::string label;
     // a field's name (if it has one), which is shown below its type
     std::string caption;
-    // role of a field, which tints its type
-    alia_substrate_field_role role = ALIA_SUBSTRATE_ROLE_UNSPECIFIED;
+    // tint of a field's type, which follows its role
+    tint type_tint = tint::none;
     std::string size;
     std::string unit;
     value_style style = value_style::none;
@@ -230,7 +263,7 @@ struct node
 
     // field type name, as the view shows it
     std::string type;
-    alia_substrate_field_role role = ALIA_SUBSTRATE_ROLE_UNSPECIFIED;
+    tint type_tint = tint::none;
     // whether the field has an offset - Instance IDs and component markers
     // take no bytes, so they don't.
     bool has_offset = false;
@@ -679,7 +712,7 @@ resolve_block(
         n.kind = node_kind::field;
         n.name = field.site.label ? field.site.label : "";
         n.type = format_type_name(field.type->name);
-        n.role = field.type->role;
+        n.type_tint = tint_of(field.type->flags);
         n.size = field.size;
         if (field.kind == ALIA_SUBSTRATE_FIELD_INSTANCE_ID)
         {
@@ -881,7 +914,7 @@ present(node& n)
             r.label = name.substr(5);
         }
     }
-    r.role = n.role;
+    r.type_tint = n.type_tint;
     r.style = n.style;
     r.value = n.value;
 
@@ -1046,9 +1079,6 @@ inline constexpr float triangle_opacity = 0.65f;
 // space above and below the text in a row, in logical pixels
 inline constexpr float row_padding = 2.f;
 
-// the number of field roles
-inline constexpr int role_count = 6;
-
 // styles that the view uses
 struct styles
 {
@@ -1056,8 +1086,8 @@ struct styles
     alia_text_style secondary;
     // style for the names of details
     alia_text_style tag;
-    // styles for field types, by role
-    alia_text_style roles[role_count];
+    // styles for field types, by tint
+    alia_text_style tints[int(tint::count)];
     // color of the indentation guides in the tree
     alia_srgba8 guide;
     // colors of the block lines (and of the dots that mark them), by level,
@@ -1071,17 +1101,17 @@ struct styles
     alia_node_expander_resolved_style expander;
 };
 
-// Get the palette slot whose color tints the types of fields with `role`.
+// Get the palette slot whose color tints the types of fields with `t`.
 inline alia_style_color_slot
-role_slot(alia_substrate_field_role role)
+tint_slot(tint t)
 {
-    switch (role)
+    switch (t)
     {
-        case ALIA_SUBSTRATE_ROLE_STATE:
+        case tint::state:
             return ALIA_STYLE_COLOR_PRIMARY;
-        case ALIA_SUBSTRATE_ROLE_CACHE:
+        case tint::cache:
             return ALIA_STYLE_COLOR_SECONDARY;
-        case ALIA_SUBSTRATE_ROLE_IDENTITY:
+        case tint::identity:
             return ALIA_STYLE_COLOR_TERTIARY;
         default:
             return ALIA_STYLE_COLOR_NEUTRAL;
@@ -1113,16 +1143,13 @@ make_styles(alia::ui_context ctx)
     s.tag = s.normal;
     s.tag.color = alia_srgba8_with_alpha(s.normal.color, tag_alpha);
     alia_palette const* palette = alia_palette_active(ctx);
-    // Structure fields (mount points and key scopes) are shown as control
-    // flow, so their types aren't tinted.
-    for (int i = 0; i != role_count; ++i)
+    for (int i = 0; i != int(tint::count); ++i)
     {
-        s.roles[i] = s.normal;
-        if (i != ALIA_SUBSTRATE_ROLE_UNSPECIFIED
-            && i != ALIA_SUBSTRATE_ROLE_STRUCTURE)
+        s.tints[i] = s.normal;
+        if (tint(i) != tint::none)
         {
-            s.roles[i].color = alia_palette_color_srgba(
-                palette, role_slot(alia_substrate_field_role(i)));
+            s.tints[i].color
+                = alia_palette_color_srgba(palette, tint_slot(tint(i)));
         }
     }
     s.guide = alia_srgba8_with_alpha(s.normal.color, guide_alpha);
@@ -1193,8 +1220,8 @@ make_inactive_styles(styles s)
     fade(s.normal.color);
     fade(s.secondary.color);
     fade(s.tag.color);
-    for (alia_text_style& role : s.roles)
-        fade(role.color);
+    for (alia_text_style& t : s.tints)
+        fade(t.color);
     fade(s.expander.triangle.rest);
     fade(s.expander.triangle.hovered);
     fade(s.expander.triangle.active);
@@ -1340,15 +1367,13 @@ emit_row(
     alia_text_style const* const label_style
         = r.detail                                ? &s.tag
         : r.kind == node_kind::inferred_component ? &s.secondary
-        : r.kind == node_kind::field
-            ? &s.roles[r.role < role_count ? r.role : 0]
-            : &s.normal;
+        : r.kind == node_kind::field              ? &s.tints[int(r.type_tint)]
+                                                  : &s.normal;
     alia_text_style const* const value_text_style
-        = is_component                  ? &s.secondary
-        : r.style == value_style::plain ? &s.normal
-        : r.style == value_style::identity
-            ? &s.roles[ALIA_SUBSTRATE_ROLE_IDENTITY]
-            : &s.secondary;
+        = is_component                     ? &s.secondary
+        : r.style == value_style::plain    ? &s.normal
+        : r.style == value_style::identity ? &s.tints[int(tint::identity)]
+                                           : &s.secondary;
 
     // Each cell is flush, with explicit margins, so that rows are compact and
     // the lines run unbroken from row to row.
