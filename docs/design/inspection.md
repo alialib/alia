@@ -123,17 +123,17 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   children (e.g., an empty key scope or an anchor with no block) would look
   like any other. Inline blocks or external retention would add kinds.
   - A key scope, a conditional or a switch also reports how many of its
-    children it keeps (inactive, in the block store), how many of those held
+    children it retains (inactive, in the block store), how many of those held
     modified state when they were deactivated, and the size of the header that
     the store holds for them. These come from the header, so a tool reads them
     without listing the children.
-  - Each child says whether it's kept and how big its store entry is
+  - Each child says whether it's retained and how big its store entry is
     (including its captured key), so a tool can total what a block costs
     outside of its own memory. The store's index (a hash table of pointers)
     isn't attributed to anything, since every owner shares it.
   - A key scope reports its key space, which is the scope's own ID unless the
     scope shares one.
-  - Whether a kept block is modified is in its block's info rather than its
+  - Whether a retained block is modified is in its block's info rather than its
     child info, since it's a property of the block.
   - *Rejected:* a flag that says a field holds children - The view treats
     each kind differently (e.g., an anchor shares a row with its block), so
@@ -157,10 +157,10 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   markers are only recorded in development builds, but they aren't fields,
   so every build lists the same fields.
 - **A key scope lists its active entries in the order of the last refresh**,
-  followed by the ones that it keeps. Until the sweep after a refresh, its
+  followed by the ones that it retains. Until the sweep after a refresh, its
   active entries also include the ones that the refresh didn't visit, after
   the ones that it did (see "Keyed blocks" in [substrate.md](substrate.md)).
-  Each child says whether its field keeps it (`kept`). Keyed blocks are
+  Each child says whether its field retains it (`retained`). Keyed blocks are
   listed under the scope that owns them, so they appear where the scope is in
   the code, not where the table is. Each child has its key, which tools can
   show with `alia_id_format`. With `ALIA_FORMAT_ID_TYPES`, it prefixes
@@ -190,7 +190,7 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   calls for.
 - **Snapshots are retaken every frame, with no versioning.** A tool should only
   copy what it shows (the expanded blocks), plus totals for collapsed ones,
-  which need a full walk. That's proportional to the retained UI, which
+  which need a full walk. That's proportional to the UI's persistent data, which
   virtualization keeps small. The blog's view doesn't do this yet. It copies
   the whole tree under its entry on every frame and only limits raw bytes to
   expanded rows (tracked in the roadmap). If a full walk turns out to be too
@@ -234,7 +234,7 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   effects that memoization never skips (though it can't enter content that
   can't run, such as inactive blocks), possibly targeted at one subtree once
   routing exists, with hooks that compile out of release builds. The walk
-  covers what's retained, including inactive blocks, and query passes cover
+  covers what's persistent, including inactive blocks, and query passes cover
   what's computed.
 - **Rejected:**
   - a visitor (callbacks that the core calls as it recurses) - It forces the
@@ -373,10 +373,10 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   - An inactive block fades: its rows and its line. The value still says
     "inactive", for anyone who wonders why. A block that held modified state
     when it was deactivated says ", modified". The viewer says "inactive"
-    rather than "kept", since that's what someone reading the tree cares about.
-    "Kept" is the mechanism, and the walk keeps that name. The field that holds
-    the block is still there, so its offset, size and dot fade with its own
-    block, not with the one it holds.
+    rather than "retained", since that's what someone reading the tree cares
+    about. "Retained" is the mechanism, and the walk keeps that name. The
+    field that holds the block is still there, so its offset, size and dot
+    fade with its own block, not with the one it holds.
   - Block lines cycle through the primary, secondary and tertiary colors by
     level, since lines that are 10 pixels apart are easier to tell apart by
     hue than by strength. Reusing the role colors (which also tint field
@@ -395,15 +395,15 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     that comes after their scope's block, and the square has that color too. A
     scope's value reads "N keys, K inactive, M modified", where N counts every
     entry that the scope owns (including ones without blocks), K counts the
-    blocks that it keeps and M counts the kept blocks that are modified. Counts
-    of zero are left out. A scope that shares its key space adds ", space #S",
-    with the space's ID.
+    blocks that it retains and M counts the retained blocks that are modified.
+    Counts of zero are left out. A scope that shares its key space adds
+    ", space #S", with the space's ID.
   - A conditional is drawn like a key scope, with `branches` as its keyword and
     no name, since its label is its first branch's, which the branches show
     (e.g., `if (n > 0)` and `else`). Its value reads "1 taken" or "none taken",
     followed by its inactive and modified counts. (When a conditional is inside
     an inactive block, its current branch is inactive too, but it isn't in the
-    inactive count, which only counts kept blocks.)
+    inactive count, which only counts retained blocks.)
   - A switch is drawn like a conditional, but under its own label (e.g.,
     `switch mode`), since its cases are labeled by their keys rather than by
     their sites: `case 2`, `case "settings"` or `default`, with `case` muted
@@ -937,7 +937,7 @@ Notes on how it would work:
 - **The inspector should be introduced with a small example where every node
   is something the audience can read**, e.g., a settings panel with a
   collapsible section, a few toggles and a short list. That's enough to show
-  function calls, conditionals with retained state and a loop in a dozen lines
+  function calls, conditionals with persistent state and a loop in a dozen lines
   of code.
 - **Scale should be a separate example**: the same view applied to an
   application with a million entries, showing that only the few dozen visible

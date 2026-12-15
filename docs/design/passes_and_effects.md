@@ -131,7 +131,7 @@ and "what reruns when". Terms are in [glossary.md](glossary.md).
 ## Contracts
 
 - No mutation of observable state during a pass. Effects run after it. (The
-  built-ins write other retained data during passes. See "What a pass may
+  built-ins write other persistent data during passes. See "What a pass may
   write" under "Proposals".)
 - Queries post no effects.
 - Changing internal state during refresh is discouraged. If code in the pass
@@ -198,7 +198,7 @@ section of the spec.
   args...)`), and the call is skipped unless something it depends on changed.
 - **A memoized component has no undeclared inputs.** It may only read its
   arguments (as signals or comparable values, compared by value ID), its own
-  retained state (so it can be stateful), and ambient context (covered by the
+  persistent state (so it can be stateful), and ambient context (covered by the
   metrics and paint IDs in `alia_context_ids`). It must not read application
   data through pointers, globals or captured references, since Alia can't see
   when that data changes. Posting effects is fine, since effects are outputs of
@@ -236,7 +236,7 @@ section of the spec.
   layout specification and effects that it produces with what was kept. A
   difference means an undeclared input.
 - **"Memoized" replaced "pure components".** "Pure" was only accurate under a
-  model where retained state and context count as inputs and effects as
+  model where persistent state and context count as inputs and effects as
   outputs, and it suggested statelessness.
 
 #### Dirty tracking
@@ -289,10 +289,10 @@ whenever state changes or effects run, which causes a full refresh.
 Direction agreed. The names are placeholders.
 
 "No state mutation during a pass" is too broad as stated. The built-ins write
-retained data during passes: a checkbox fires its click flare during an input
+persistent data during passes: a checkbox fires its click flare during an input
 pass, and a scroll region updates its scroll state (viewport, content size
 and gutters) on every pass other than refresh. There are three classes of
-retained data, with different rules:
+persistent data, with different rules:
 
 - **observable state** - state that other components, or earlier code in the
   same pass, can read (e.g., `use_state`, application data) - It's only

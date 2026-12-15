@@ -21,6 +21,10 @@ top of the C ABI (in `apis/cpp/`). None of it is final. Terms are in
   not from private hooks (see "No privileged access" in
   [principles.md](principles.md)), since it's a model for what idiomatic APIs
   in other languages should provide.
+- **C++26 features can be used as optional extras.** The build uses C++23,
+  and no baseline has been chosen, but supporting older standards isn't a
+  goal. A feature that needs C++26 (or a compiler extension) is gated on its
+  feature-test macro, and the API still has a form that works without it.
 
 ### Contexts
 
@@ -205,9 +209,23 @@ extended and versioned is still an open topic.
     (e.g., `field(p, &point::x)`, or `field_of` if `field` reads too much like
     a form field widget).
   - `p->x`, where `->` returns a proxy that mirrors the struct but whose
-    members are signals - This needs C++26 reflection or macro annotations on
-    the type, but it's the form that people would actually want to use. The
-    function and macro forms would then be fallbacks.
+    members are signals - It's the form that people would actually want to
+    use, and the function and macro forms would then be fallbacks.
+    - It's consistent with the pointer analogy. `p->*&point::x` already
+      gives a signal of the member, and in plain C++, `p->x` gives the same
+      thing as `p->*&point::x`: the member, as something to read and assign
+      through, which for a signal is a signal. That only holds as long as
+      unary `*` doesn't read a signal's value, since `(*p).x` would then be
+      a value while `p->x` is a signal.
+    - There are three ways to build the proxy, and they cover different
+      compilers. C++26 reflection (P2996) generates it with no annotations
+      (only GCC 16 implements it, experimentally, and it's only in a fork of
+      Clang). Properties (`__declspec(property)`, in MSVC and in Clang with
+      Microsoft extensions, but not GCC) let a macro annotation on the type
+      give each member a getter, so a member's signal is only built when it's
+      used. A plain macro annotation works everywhere, but its proxy builds
+      every member's signal (each with a copy of the parent signal) on each
+      `->`, which relies on the optimizer to drop the unused ones.
 - **Coroutines** - `co_signal` would create a signal driven by a coroutine
   that yields time-varying values. The coroutine could `co_await` things like
   `next_frame` and `delay`, and it could poll signals and events like normal

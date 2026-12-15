@@ -23,7 +23,7 @@ for how other code's contexts are passed alongside Alia's.
 
 **declared inputs** (proposed) - everything that a component is allowed to
 depend on if it's to be memoized: its arguments (as signals or comparable
-values), its own retained state, and ambient context (covered by the context's
+values), its own persistent state, and ambient context (covered by the context's
 metrics and paint IDs) - A component with no undeclared inputs doesn't read
 application data through pointers, globals or captured references.
 
@@ -131,7 +131,7 @@ way that breaks the assumption, another refresh is issued. Reads that a
 downstream component makes of upstream state aren't assumptions, since that
 state is already final when it runs.
 
-**stage result** (provisional, proposed) - retained data that a later point
+**stage result** (provisional, proposed) - persistent data that a later point
 in the frame pipeline writes and earlier code reads (e.g., a scroll state
 that's declared ahead of its scroll region) - Reading one is a backward
 dependency. See "What a pass may write" in
@@ -159,7 +159,7 @@ signals is proposed in "Loose signal concepts" in [cpp_api.md](cpp_api.md).)
 
 **substrate** - the persistent, memory-resident structure that Alia builds by
 observing component traversals - It's made of blocks that correspond to
-regions of component control flow, and it holds the retained data (state and
+regions of component control flow, and it holds the persistent data (state and
 cached data) of components. (This was called the "data graph" in previous
 generations of Alia.)
 
@@ -167,7 +167,12 @@ generations of Alia.)
 section of component code that is executed (or not executed) as a unit
 
 **anchor** - a field within a block where a child block (typically a
-conditional one) attaches
+conditional one) attaches - It's proposed to become a mount point.
+
+**mount point** (proposed) - a field (or a place in a substrate system) where
+one block is mounted at a time - Every block but the root's is mounted at one.
+Blocks mount at mount points, but components don't mount. See "Mount points"
+in [substrate.md](substrate.md).
 
 **keyed block** - a block whose identity comes from an application-supplied
 key rather than its position in the traversal - Keyed blocks are visited in
@@ -196,14 +201,25 @@ process, and each block stores the index of its type. See "Block types" in
 [substrate.md](substrate.md).
 
 **field** - a position in a block type (an offset, a size, a field type and a
-site), for which each block has a value - Each traversal of a block reaches
-the value through a **use**. Each field has an instance ID, and a field with no
-bytes is used for just its ID.
+site) - As with the fields of a struct, the word also means each block's own
+copy, and context says which (e.g., "the field" against "the block's field").
+Each traversal of a block reaches its fields through **uses**. Each of a
+block's fields has an instance ID, and a field with no bytes is used for just
+its ID. One site can define several fields (e.g., a helper that a block calls
+twice).
+
+**use** - one traversal's access to one of a block's fields
+(`alia_substrate_use`, which returns an `alia_substrate_field_use`) - A use
+happens at run time, once per traversal, whereas a site is a place in the
+code. Each use has a **kind**: a **subsequent use** if the block's field was
+used before, an **initial use** if it's new and stays, or a **discovery use**
+if it's new and the pass discards it. See "Fields and sites" in
+[substrate.md](substrate.md).
 
 **cursor** - the public part of a substrate traversal's state, which inline
 uses read and advance: the current block, its field table, its first field's
-instance ID, the next field's index, the traversal mode and whether the block
-is under discovery - See "Inline uses" in [substrate.md](substrate.md).
+instance ID, the next field's index and the kind of use that its fields get -
+See "Inline uses" in [substrate.md](substrate.md).
 
 **field type** - the type of a field, as a static description of the stored
 type at run time: its alignment, its size, its cleanup function, and
@@ -216,16 +232,23 @@ passed with each use of the substrate and each block in development builds -
 See "Sites" in [inspection.md](inspection.md).
 
 **standalone block** - a block whose type belongs to its owner rather than to a
-site, for content that's dispatched dynamically (e.g., the root block)
+site, for content that's dispatched dynamically (e.g., the root block) - It's
+proposed to become a block of a dynamic type.
+
+**dynamic block type** (proposed) - a block type that's created and destroyed
+at run time, held by a dynamic slot rather than kept in the table for the
+whole process - Its shape is fixed for its whole life, as a static type's is.
+See "Dynamic block types" in [substrate.md](substrate.md).
 
 **inline block** (proposed, parked) - a conditional block that's stored in
 its parent's memory rather than allocated on its own - See
 "Inline blocks" in [substrate.md](substrate.md).
 
-**instance ID** - a 64-bit ID that identifies one incarnation of a component
-instance (or one field of a block, since each field has one) - Instance IDs are
-minted from a pool and never reused, so an instance that's destroyed and
-recreated gets a new ID.
+**instance ID** - a 64-bit ID that identifies one of a block's fields, the way
+an address identifies one object's field, and through that, one incarnation
+of a component instance (which takes the ID of a field that it uses) -
+Instance IDs are minted from a pool and never reused, so an instance that's
+destroyed and recreated gets a new ID.
 
 **element ID** - the identity of an interactive element: an instance ID, a
 part number and a route ID - The route ID is always 0 for now. See
@@ -243,7 +266,7 @@ recovered by following parent links. A route ID is only meaningful together with
 the instance ID that it's bundled with.
 
 **draw ID** - the identity of something that a component draws: an instance
-ID and a part number - Retained renderers key their nodes by draw ID. See
+ID and a part number - Retained-mode renderers key their nodes by draw ID. See
 [ids_and_routing.md](ids_and_routing.md).
 
 **structured ID** - a variable-size, comparable identity value built from typed
@@ -306,45 +329,56 @@ called with `ALIA_SUBSTRATE_DESTROY`.
 
 **retention policy** - what the owner of a block (a key scope, a conditional or
 a switch) does with the block when it stops using it (i.e., when a refresh
-doesn't visit its key, take its branch or enter its case) - The owner keeps none
-of these blocks, only the modified ones or all of them (`KEEP_NONE`,
-`KEEP_MODIFIED` or `KEEP_ALL`), and it destroys the rest. Deactivation doesn't
-apply the policy. See "Retention policies" in [substrate.md](substrate.md).
+doesn't visit its key, take its branch or enter its case) - The owner retains
+none of these blocks, only the modified ones or all of them (`RETAIN_NONE`,
+`RETAIN_MODIFIED` or `RETAIN_ALL`), and it destroys the rest. Deactivation
+doesn't apply the policy. See "Retention policies" in
+[substrate.md](substrate.md).
 
-**kept** - inactive and held in the block store by the owner that stopped using
-it, under its retention policy, so that it can come back with its state - A
-block is kept when its owner stops using it, not when it's deactivated. A block
-whose parent is deactivated is inactive too, but it stays where it is, and
-nothing keeps it. Tools show kept blocks as inactive.
+**retained** - inactive and held in the block store by the owner that
+stopped using it, under its retention policy, so that it can come back with
+its state - A block is retained when its owner stops using it, not when it's
+deactivated. A block whose parent is deactivated is inactive too, but it
+stays where it is, and nothing retains it. Tools show retained blocks as
+inactive. (This is the only meaning of "retain" as a term. In
+"retained-mode rendering", it's the graphics term, and elsewhere it's plain
+English.)
 
-Data that components can access is either ephemeral or retained:
+Data that components can access is either ephemeral or persistent:
 
 - **ephemeral** - limited to a single pass (i.e., it lives for less than a
   frame) - This is pass-local data, such as scratch memory, the current event
   and the effect log.
-- **retained** - kept across frames in the substrate, tied to a block
+- **persistent** - kept across passes in the substrate, tied to a block -
+  Note that this doesn't mean that it survives the application (see
+  "durable").
 
 **ephemeral context** - a context without access to the substrate, so it can
 only use ephemeral data - In C++, this is a `context` whose `HasSubstrate`
 parameter is false. (This was called a "dataless" context in previous
 generations of Alia.)
 
-**cached data** - retained data that can be recomputed - Cached data is
+**cached data** - persistent data that can be recomputed - Cached data is
 dropped when its block is deactivated, and it may be dropped at other times
 too (e.g., under memory pressure).
 
-**state** - retained data that can't be recomputed (e.g., whether a panel is
+**state** - persistent data that can't be recomputed (e.g., whether a panel is
 expanded) - State has one of the following **lifetimes**, each defined by
 the first transition that it doesn't survive:
 
 - **transient** (proposed) - reset when its block is deactivated, so that hidden
   content starts over when it's shown again
 - **instance lifetime** - kept for as long as its block exists, including
-  while the block is inactive - This is the default (and what `use_state`
-  provides now).
-- **persistent** (proposed) - saved when its block is destroyed and restored
-  when a block is created at the same path - It's kept in memory or, through an
-  application-supplied backend, beyond the lifetime of the application.
+  while the block is inactive (and retained) - This is the default (and what
+  `use_state` provides now).
+
+**external state** (proposed) - state that's stored outside the substrate, in
+a backend that the application supplies - Where state is stored is separate
+from its lifetime.
+
+**durable** - able to survive the application (e.g., because it's saved to a
+file or a server) - This is a property of an external store, not a lifetime
+that the substrate knows about.
 
 See [state.md](state.md).
 

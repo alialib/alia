@@ -48,9 +48,8 @@ separate matter (see "Asynchronous work within a frame" in
   [ids_and_routing.md](ids_and_routing.md)). Counts start over when a source
   is recreated, so a recreated requester could match an entry for different
   inputs. Minted revisions, or counts paired with instance IDs, don't.
-- **The store is bounded**, with the same shape and the same oldest-first
-  policy as the persistence store in [state.md](state.md). Results for paths
-  that never return would otherwise pile up.
+- **The store is bounded**, dropping its oldest results first. Results for
+  paths that never return would otherwise pile up.
 - **Completions arrive on the UI thread through the event queue**, like other
   background work (see "Frames" in
   [passes_and_effects.md](passes_and_effects.md)).
@@ -87,8 +86,6 @@ separate matter (see "Asynchronous work within a frame" in
 - **The cost of capturing a path.** Paths are built lazily and vary in size,
   so each request allocates one. That's probably fine at the rate requests are
   made.
-- **Is the result store the persistence store?** They're keyed and bounded
-  the same way.
 - **The C ABI.** What does a request look like, and how does a completion from
   another thread reach the queue (see "The platform and the web" in
   [roadmap.md](roadmap.md))?

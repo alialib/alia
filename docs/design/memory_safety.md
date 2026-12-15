@@ -12,7 +12,7 @@ Status: partially implemented. The first checks exist, all in the substrate
 The rest of the proposals here aren't implemented.
 
 This covers what memory safety means for a library built on positional
-retained data and pooled memory, which parts of it the design already
+persistent data and pooled memory, which parts of it the design already
 provides, where safety depends on the caller, and how to close those gaps
 without changing the architecture. Terms are in [glossary.md](glossary.md).
 
@@ -257,11 +257,11 @@ the proposals below have to cover.
   that exist. It runs in checked builds before a list is handed to a renderer
   or a platform, which also documents what a driver may assume. The DOM
   driver is fuzzed against its fake DOM with lists that pass it.
-- **Persistent state is checked against the block that's loading it**, since
+- **Saved state is checked against the block that's loading it**, since
   the stored bytes come from another run (or another build) and are copied
   into a block whose layout is fixed. A stored value needs at least a size
-  and a type signature (see [state.md](state.md)). Hot reloading has the same
-  problem for every block at once.
+  and a type signature (see "Open questions" in [state.md](state.md)). Hot
+  reloading has the same problem for every block at once.
 - **Text, fonts, images and atlases are untrusted wherever an application
   loads them at run time.** The atlas RLE decoder already checks its bounds.
   UTF-8 decoding and the font tables need the same review.
@@ -329,4 +329,4 @@ the proposals below have to cover.
   with the failed component's scopes closed for it, or to treat it as fatal.
 - **Should inactive blocks be poisoned?** Nothing should read one until it's
   reactivated, but its header is read to find that out, and tools that show
-  retained state would have to unpoison it.
+  persistent state would have to unpoison it.

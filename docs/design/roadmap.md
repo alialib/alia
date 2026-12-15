@@ -470,20 +470,33 @@ The design is described in [assets.md](assets.md).
     rejected because it reads almost the same as `switch_(ctx, route)`, which
     begins a chain of cases.) The C API already supports cases that share a
     site. Build two forms on it: one that resets its content's state when the
-    key changes (`KEEP_NONE`, like Svelte's `{#key}` block or React's `key`
-    prop) and one that keeps state for each key (`KEEP_ALL`). Those two still
+    key changes (`RETAIN_NONE`, like Svelte's `{#key}` block or React's `key`
+    prop) and one that keeps state for each key (`RETAIN_ALL`). Those two still
     need names. (Separate calls that each match one value were rejected. Each
     would be a conditional of its own, so they'd have no default case and no
     check that at most one matched, and tools would show them as separate
     conditionals rather than as one switch.) {discuss}
 - Report memoization directly within a key scope in development builds.
   [demo:memoization] {atomic}
+- Implement resets and events (see "Resets and events" in
+  [substrate.md](substrate.md)): reset and event bits on blocks, roles as
+  flags on field types (with the role required by `ALIA_FIELD_TYPE`),
+  zeroing reset fields, and the C++ mapping (see "Lifetimes are roles" in
+  [state.md](state.md)), which makes `use_cache` an ordinary object and
+  gives `use_transient_state`. [cleanup] {discuss}
+- Rename anchors to mount points, and replace standalone blocks with dynamic
+  block types (see "Mount points" and "Dynamic block types" in
+  [substrate.md](substrate.md)): static and dynamic slots taken by every
+  construct, reference-counted dynamic types, and the root as a mount point
+  and a dynamic slot. Whether the C++ API exposes plain mount points at all
+  is still open. [cleanup] {discuss}
 - Audit the field types that do real work (text buffers, text blocks,
   timers, GPU resources, and anything that allocates for itself) so that each
   skips that work under discovery, leaving only a valid field (see
   "Discovery" in [substrate.md](substrate.md)). Text buffers currently
   format and allocate, and text blocks prepare and shape their text, all of
-  which the pass discards. [cleanup]
+  which the pass discards. (With resets and events, these types would opt
+  into the discovery event.) [cleanup]
 - Add the remaining substrate features in [substrate.md](substrate.md).
   [probe]
   - Merge contiguous deactivation log entries (see "Merging deactivation log
@@ -513,8 +526,8 @@ The design is described in [assets.md](assets.md).
     inline blocks would (see "Inline blocks" in
     [substrate.md](substrate.md)). The block's type is usually known when the
     entry is created, and a block whose type changes (which release builds
-    allow) falls back to an allocation of its own. A conditional's kept
-    branches can't do this, since their blocks exist before they're kept,
+    allow) falls back to an allocation of its own. A conditional's retained
+    branches can't do this, since their blocks exist before they're retained,
     and blocks can't move. Parked behind the small-object allocator below.
     In the benchmark, a key change (`chain/key-scope/churn`, which creates
     one keyed block and destroys another) costs about 255 ns (the median
@@ -547,7 +560,7 @@ The design is described in [assets.md](assets.md).
 - Measure the substrate's allocations in real applications, once there are
   some: a histogram of sizes (live, and allocated and freed per frame) from
   the memory system's general pools in development builds, with each
-  allocation tagged by what it is (a keyed entry, a keyed block, a kept
+  allocation tagged by what it is (a keyed entry, a keyed block, a retained
   branch or a child block). It would decide the small-object allocator above
   and whether the parked inline block proposal is worth building (see
   "Inline blocks" in [substrate.md](substrate.md)). The widgets sandbox
@@ -652,9 +665,9 @@ The design is described in [assets.md](assets.md).
   member function. The previous generation had `ALIA_LAMBDIFY` and
   `ALIA_AGGREGATOR`, and `ALIA_MEM_FN` is still in
   `legacy/src/alia/core/signals/application.hpp`. [cleanup]
-- Add an API for choosing the lifetime of state (transient, instance lifetime
-  or persistent). See [state.md](state.md) and [validation.md](validation.md).
-  [probe] {discuss}
+- Add an API for choosing the lifetime of state (transient or instance
+  lifetime) and for keeping state in external storage. See
+  [state.md](state.md) and [validation.md](validation.md). [probe] {discuss}
 - Include asynchronous results in frames, within a deadline (see "Asynchronous
   work within a frame" in [passes_and_effects.md](passes_and_effects.md)).
   [probe]
@@ -668,7 +681,7 @@ The design is described in [assets.md](assets.md).
   `alia_element_id` now) and whether animation belongs in the kernel (see
   "Open questions" in [ids_and_routing.md](ids_and_routing.md)). [cleanup]
   {discuss}
-- Name the classes of retained data (observable state, private data and stage
+- Name the classes of persistent data (observable state, private data and stage
   results) and state what a pass may write to each (see "What a pass may
   write" in [passes_and_effects.md](passes_and_effects.md)).
   [demo:memoization] {discuss}
@@ -1494,7 +1507,7 @@ The inspector is described in [inspection.md](inspection.md).
     totals on collapsed nodes.
   - Show loops as nodes with iteration counts, with paged iterations.
   - Show inactive content, dimmed, with its retained bytes, its store bytes,
-    which key space each key scope uses and which kept blocks are modified,
+    which key space each key scope uses and which retained blocks are modified,
     as the blog's substrate view already does for blocks. [demo:inspector,
     demo:retention]
   - Add drilling into a single instance.
@@ -1680,7 +1693,7 @@ The inspector is described in [inspection.md](inspection.md).
   implementation space from declarative code down to memory layouts and
   cycles). That framing is in the Git history if it's useful. Candidate points
   are the programming model (declarative code that re-executes with stable
-  identity, annotated control flow and state retained in a substrate that
+  identity, annotated control flow and persistent state in a substrate that
   follows the shape of the code), inspection as the main argument for the
   approach, data-oriented design in the core, one display list driving
   multiple renderers, and deferring to the browser or the OS where it does

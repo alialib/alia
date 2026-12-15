@@ -123,21 +123,21 @@ layout assumptions (see "Layout assumptions" in [layout.md](layout.md)):
 
 ### Retention
 
-- **Items that scroll out of view keep their blocks only if their state was
-  modified.** Virtual containers use key scopes under `KEEP_MODIFIED` (see
+- **Items that scroll out of view are retained only if their state was
+  modified.** Virtual containers use key scopes under `RETAIN_MODIFIED` (see
   "Retention policies" and "Modified state" under "Proposals" in
   [substrate.md](substrate.md)). An item that holds nothing but its initial
   state is destroyed, since recreating it restores the same thing, and an
-  item that the user changed is deactivated and kept. So what's kept grows
-  with what the user changed, not with what they scrolled past (a
+  item that the user changed is deactivated and retained. So what's retained
+  grows with what the user changed, not with what they scrolled past (a
   million-item list doesn't leave a million inactive blocks).
 - **An item that's removed from the data needs `alia_substrate_delete_key`**
-  if it might have been modified. A missed deletion keeps one modified item,
+  if it might have been modified. A missed deletion retains one modified item,
   which tools show under its owner.
 - **Per-item state in very large collections** (e.g., selection, expansion)
   often belongs in the application's data model anyway. State that must
-  survive its item's destruction should be persistent (see
-  [state.md](state.md)).
+  survive its item's destruction should be external state (see "External
+  state" in [state.md](state.md)).
 - **The size cache is separate from item blocks**, so it survives their
   destruction. It needs its own bound, but it's much smaller.
 

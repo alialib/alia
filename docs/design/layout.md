@@ -199,7 +199,7 @@ Implemented.
   belong to the animation system and its users.
 - **Visual-only movement:** layout places everything at the final position at
   once, and only the drawing is interpolated. The component keeps its previous
-  box (retained state or an animation side table), compares it with its
+  box (persistent state or an animation side table), compares it with its
   assigned box in the output pass and draws with an offset or scale. This is
   the usual model (see [animation.md](animation.md)), and it maps onto CSS
   transforms on the DOM.
@@ -338,7 +338,7 @@ content is visible (see [virtualization.md](virtualization.md)).
   but that can use its cached specification without reinvoking it. If the
   assumption then fails, the node marks the component dirty, which reruns it
   (see "Dirty tracking" in [passes_and_effects.md](passes_and_effects.md)). The
-  observed value is part of the component's own retained state.
+  observed value is part of the component's own persistent state.
 
 Iteration can fail to converge. The classic case is the container query
 cycle: a panel that assumes it's narrow switches to a compact layout, which

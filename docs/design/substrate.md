@@ -6,10 +6,11 @@ deactivation, the deactivation log, key scopes on key spaces (swept after
 complete refreshes), modified state, the block store, retention policies,
 conditionals and switches, the C++ macros on them (`ALIA_IF` and
 `ALIA_SWITCH`) and the checking of branch decisions outside refresh exist.
-Precompiled block types, inline blocks, merging deactivation log entries and
-the work tracked in the roadmap don't.
+Precompiled block types, inline blocks, merging deactivation log entries,
+resets and events, mount points, dynamic block types and the work tracked in
+the roadmap don't.
 
-The substrate holds the retained data (state and cached data) of component
+The substrate holds the persistent data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
 in `alia/abi/kernel/substrate.h`, whose header comment explains the model
 (tracing evaluations through the control flow graph of component code).
@@ -208,18 +209,45 @@ Terms are in [glossary.md](glossary.md).
       C++ API), and a C API layer could add one without changing the ABI.
   - **Every field has an instance ID.** Field `i` of a block has the ID at
     `i` in the block's range, and every use returns it (in
-    `alia_substrate_use_result`), so a component that needs state and an
+    `alia_substrate_field_use`), so a component that needs state and an
     identity needs one use. Using just an ID is using a field with no bytes
     (`alia_substrate_use_id`). That keeps one sequence of fields for each
     block type, which identity validation checks, and tools and anything
     numbered by field index get IDs without counting.
-    - The result puts the mode before the ID. MSVC callers of the exported
-      function copy the last 8 bytes of the 24-byte result with one load, and
-      with the 4-byte mode there, that load misses the store that wrote it
+    - The result puts the kind of the use before the ID. MSVC callers of the
+      exported function copy the last 8 bytes of the 24-byte result with one
+      load, and with the 4-byte kind there, that load misses the store that
+      wrote it
       and stalls, which doubled the cost of a use in
       `alia_substrate_benchmarks`. Inline uses (see below) don't return the
       result through memory, and they don't compute the ID unless the caller
       reads it.
+  - **Every use reports its kind** (`alia_substrate_field_use_kind`), which
+    says whether the field's memory is new: a subsequent use (0), the
+    initial use of a field that's kept, or a discovery use of a field that
+    the pass discards (see "Discovery"). Initial and discovery uses both have
+    new memory, which is zeroed, so a field initializes itself exactly when
+    the kind is nonzero.
+    - Code tests that with `alia_substrate_field_is_new` rather than
+      comparing the kind with `ALIA_SUBSTRATE_SUBSEQUENT_USE`, which made
+      the common line read as a negative test of the ordinary case.
+    - The names describe the use rather than the traversal. *Rejected:*
+      naming the value as the block's traversal mode (`NORMAL`, `INIT` and
+      `DISCOVERY`). `INIT` read as an instruction, although a discovery use
+      also has new memory, and it led field code to test for it and leave
+      shadow blocks' fields uninitialized.
+    - "Subsequent" claims only that the field was used before. *Rejected:*
+      "routine" and "steady", which suggest that nothing happened since the
+      last use, although the field may have been cleaned up in between
+      (e.g., when its block was deactivated or its caches were cleared).
+      (Under "Resets and events" in "Proposals", which reports those
+      cleanups, the case needs no name, since it's a use with no flags set.)
+    - *Rejected:* reporting reactivation as another kind. Code that tests
+      for new memory would then reset state that deactivation kept on
+      purpose. A field that cares can tell from what its cleanup left (e.g.,
+      a transient flag that deactivation zeroes). ("Resets and events" in
+      "Proposals" reports it without that problem, since a field's role
+      decides whether reactivation resets it.)
     - Fields that nothing identifies (e.g., anchors and caches) take IDs
       too. IDs are 64 bits and only have to be unique, and a block's range is
       still one allocation and one entry in the deactivation log.
@@ -289,22 +317,23 @@ Terms are in [glossary.md](glossary.md).
     bindings would never see the plain names.
 - **The cursor is the public part of the traversal state**
   (`alia_substrate_cursor`): the current block, its type's field table, the
-  instance ID of its first field, the index of the next field and the
-  traversal mode. It's at the start of the traversal's state (which the core
-  asserts), so `alia_ctx_substrate_cursor` converts the context's traversal
-  pointer. The field table's entry (`alia_substrate_field`) is public too.
-  Everything else stays private.
+  instance ID of its first field, the index of the next field and the kind
+  of use that its fields get. It's at the start of the traversal's state
+  (which the core asserts), so `alia_ctx_substrate_cursor` converts the
+  context's traversal pointer. The field table's entry
+  (`alia_substrate_field`) is public too. Everything else stays private.
   - The cursor caches the block's `id_base`, which keeps the block header
     private and saves a load when the ID is read. It costs 8 bytes in the
     state that beginning a block copies.
-  - Whether a block is under discovery is its mode (see "Discovery").
-    *Rejected:* an `under_discovery` flag in the cursor, which a
-    discovering block's descendants inherited. Once known blocks under
-    discovery became shadow blocks, it always matched the mode.
+  - Whether a block is under discovery is its kind of use (see
+    "Discovery"). *Rejected:* an `under_discovery` flag in the cursor, which
+    a discovering block's descendants inherited. Once known blocks under
+    discovery became shadow blocks, it always matched the kind.
   - *Rejected:* making "a block starts with its `id_base`" part of the ABI
     instead of caching it.
 - **An inline use builds its result from the cursor after either path**,
-  since the mode is the block's and the ID follows from the field index.
+  since the kind of use is the block's and the ID follows from the field
+  index.
   When the slow path returned the exported function's result instead, MSVC
   kept the result in memory on the fast path too, and copying it stalled.
   That relies on the core keeping the cursor consistent (see "Contracts").
@@ -326,6 +355,9 @@ Terms are in [glossary.md](glossary.md).
     table has a null type, so an ID use past the last field would match it.
 
 ### Standalone blocks
+
+"Dynamic block types" in "Proposals" would replace these with blocks of
+dynamic types.
 
 - **Content that's dispatched dynamically through one site gets a standalone
   block** (`alia_substrate_begin_standalone_block`), whose owner holds its
@@ -448,11 +480,12 @@ Terms are in [glossary.md](glossary.md).
     take a bit from the type index.
 - **Everything that a discovery pass discards is traversed in discovery
   mode**, both discovering blocks and shadow blocks (which the substrate
-  tells apart by whether the block has a type). So the mode on a use's
-  result says whether the pass will discard the field, and `INIT` only
-  means a new block that's kept.
-  - Field code initializes a fresh field on any mode other than `NORMAL`.
-    Testing for `INIT` would leave the fields of shadow blocks as zeros.
+  tells apart by whether the block has a type). Their fields all get
+  discovery uses, so the kind of a use says whether the pass will discard
+  the field, and an initial use is always of a field that's kept.
+  - Field code initializes a field whenever it's new, on an initial or a
+    discovery use. Testing for an initial use alone would leave the fields of
+    shadow blocks as zeros.
   - Under discovery, a field only has to stay valid until the pass ends.
     The only results that matter are the block layouts that the pass
     records (and the nested blocks that it reaches, which would otherwise
@@ -495,8 +528,8 @@ Terms are in [glossary.md](glossary.md).
     log entry.
   - **Destruction** releases the block and everything in it. Objects get
     `ALIA_SUBSTRATE_DESTROY`. It happens when the parent is destroyed, the
-    anchor is reset, a kept key is deleted or a retention policy doesn't keep
-    a block that its owner stopped visiting.
+    anchor is reset, a retained key is deleted or a retention policy doesn't
+    retain a block that its owner stopped visiting.
 - **Cleanup has three levels, each including the ones before it.**
   `ALIA_SUBSTRATE_CLEAR_CACHE` drops regenerable data,
   `ALIA_SUBSTRATE_DEACTIVATE` also resets transient state and
@@ -556,14 +589,14 @@ Terms are in [glossary.md](glossary.md).
   (e.g., with `alia_substrate_use_id`), and then keys can move between them.
   Each key's entry is in the block store, which indexes it by its space and
   key. An entry holds the anchor for its keyed block, a captured copy of its
-  key, the scope that owns it (or, if it's kept, the owner that keeps it), the
-  serial number of the last pass that visited it and a deletion flag.
+  key, the scope that owns it (or, if it's retained, the owner that retains
+  it), the serial number of the last pass that visited it and a deletion flag.
 - **Keyed blocks are visited within a key scope**
   (`alia_substrate_begin_key_scope`/`end_key_scope`), and each is bracketed
   by `alia_substrate_begin_keyed_block`/`end_keyed_block`. The C++
-  `key_scope` has a form that uses a space of its own and `KEEP_NONE`, for
+  `key_scope` has a form that uses a space of its own and `RETAIN_NONE`, for
   the common case.
-- **A scope's traversal is separate from its retained record.** Beginning a
+- **A scope's traversal is separate from its persistent record.** Beginning a
   scope pushes its traversal onto the context's stack and returns a pointer
   to it (`alia_substrate_key_scope`), which the caller passes to its keyed
   blocks and the scope's end (which pops it). The traversal holds the record
@@ -595,7 +628,7 @@ Terms are in [glossary.md](glossary.md).
 - **A scope owns the active entries that it visited most recently, in
   last-visited order.** On a refresh pass, visiting a key moves its entry
   after the one that the scope visited before it, taking it from another
-  scope of the same space (or from the store, if it was kept) if it was
+  scope of the same space (or from the store, if it was retained) if it was
   there. So the entries that the most recent refresh visited come first, in
   order, followed by the ones that it didn't visit, until the sweep moves
   those out of the list. Partial passes don't change which scope owns an
@@ -661,7 +694,7 @@ Terms are in [glossary.md](glossary.md).
   a refresh after 100 passes, and then it doesn't sweep.)
 - **A scope's lifecycle reaches its entries.** Deactivating the scope's block
   (or clearing its caches) does the same to the blocks that the scope owns,
-  and destroying the scope destroys them, along with the ones that it keeps.
+  and destroying the scope destroys them, along with the ones that it retains.
   An entry that moved to another scope isn't affected.
 - **A scope must be in the block of the field whose ID is its space, or in a
   block nested in it.** Otherwise, the space's ID could be reused while
@@ -672,8 +705,8 @@ Terms are in [glossary.md](glossary.md).
   scopes and the store's index, and then freed.
 - **The walk lists keyed blocks under the scopes that own them**, where the
   scopes are in the code. A scope's active entries come first, in its order,
-  followed by the ones that it keeps. An active entry was visited if the last
-  pass that traversed its scope visited it, and a kept one wasn't.
+  followed by the ones that it retains. An active entry was visited if the last
+  pass that traversed its scope visited it, and a retained one wasn't.
 - *Rejected:* transient scopes, with the table (now the key space) deciding
   lifetimes from its own stamp. A keyed block lived and died with its table's
   block, so keyed blocks visited inside an `ALIA_IF` whose table was outside
@@ -828,8 +861,8 @@ the widgets sandbox and the pass log overlay.
   Everything else is in one block store for the whole system:
   - the index from a key space and a key to an entry, which only misses
     consult;
-  - every inactive block that's kept;
-  - a header for each owner (a scope or a conditional) that keeps inactive
+  - every inactive block that's retained;
+  - a header for each owner (a scope or a conditional) that retains inactive
     blocks, which lists them and counts the modified ones (see "Modified
     state").
 
@@ -840,7 +873,7 @@ the widgets sandbox and the pass log overlay.
     anchor's pointer on every hit, and the lookup leaves the frame anyway once
     cleanup is deferred (see "Add offline cleanup" in
     [roadmap.md](roadmap.md)).
-- **The store handles every transition.** Keeping a block that its owner
+- **The store handles every transition.** Retaining a block that its owner
   stopped visiting, bringing it back when it's visited again, sweeping,
   deleting a key and destroying an owner's inactive blocks all go through it.
   Lookups only happen when something changes, once each time, so one map for
@@ -852,7 +885,7 @@ the widgets sandbox and the pass log overlay.
   when it holds the keys that the pass added as well as the ones that the
   sweep will remove. Growing at half full gave long runs then. Compared
   across code and data layouts, a quarter made a key change, a shuffled key
-  scope and a branch change 4-6% faster (since a kept branch has an entry in
+  scope and a branch change 4-6% faster (since a retained branch has an entry in
   the store). It costs 32-64 bytes of table for each entry rather than
   16-32.
   - *Alternative:* keeping runs short at a higher load (e.g., with Robin Hood
@@ -894,7 +927,7 @@ the widgets sandbox and the pass log overlay.
   find an entry further down its list (e.g., when items are reordered) without
   the index, so the store indexes all of a scope's entries. A keyed block's
   entry stays in the store for as long as the block lives, whether it's
-  active or kept, so keeping it and bringing it back only move it between
+  active or retained, so retaining it and bringing it back only move it between
   lists. A conditional always knows where its current branch is, so only its
   inactive branches are in the store.
 - **A key scope's list only holds what it visited.** The sweep moves the
@@ -913,59 +946,62 @@ the widgets sandbox and the pass log overlay.
 
 - **Each scope and conditional says what happens to the blocks that it stops
   visiting**, with one of three policies:
-  - `KEEP_NONE` destroys them. It's for structures whose content is gone when
+  - `RETAIN_NONE` destroys them. It's for structures whose content is gone when
     it isn't visited (e.g., a list that isn't virtual).
-  - `KEEP_MODIFIED` keeps the ones that hold modified state (see "Modified
+  - `RETAIN_MODIFIED` retains the ones that hold modified state (see "Modified
     state") and destroys the rest. It's for content that may come back but
-    isn't worth keeping just for its initial state (e.g., the rows of a
+    isn't worth retaining just for its initial state (e.g., the rows of a
     virtual list).
-  - `KEEP_ALL` keeps them all as long as their owner lives. It's for content
+  - `RETAIN_ALL` retains them all as long as their owner lives. It's for content
     whose extent the code bounds (e.g., the branches of an if/else chain, or
-    tabs). A plain anchor's block is kept in the same way.
-- **The policies are only about state.** A block that's kept is deactivated,
+    tabs). A plain anchor never destroys its block either, but the block
+    stays in the anchor, so it isn't retained.
+- **The policies are only about state.** A block that's retained is deactivated,
   so its cached data is dropped and its transient state is reset either way.
-  Keeping a block that holds no modified state only saves an allocation and
+  Retaining a block that holds no modified state only saves an allocation and
   its construction when it comes back, and it keeps the block's instance IDs.
   (Focus and other targets that must survive a block's destruction use path
-  IDs, so they don't need it.) `KEEP_ALL` also keeps state that isn't
+  IDs, so they don't need it.) `RETAIN_ALL` also keeps state that isn't
   declared, which matters while code keeps state in fields that don't report
   it.
 - **A policy is applied when its owner stops visiting a block**: at the sweep
   for a key scope, and when a conditional takes another branch or none.
-  `KEEP_NONE` destroys the block. `KEEP_MODIFIED` deactivates it, which gives
-  the answer (see "Modified state"), and destroys it if the answer is no.
+  `RETAIN_NONE` destroys the block. `RETAIN_MODIFIED` deactivates it, which
+  gives the answer (see "Modified state"), and destroys it if the answer is
+  no.
   Nothing is decided later, so nothing has to find an inactive block again to
   dispose of it.
 - **The policy belongs to the owner**, and an entry that moves to another
   owner follows its new owner's policy. The ABI has no default. The C++
-  wrappers keep what each structure does now: key scopes use `KEEP_NONE`, and
-  conditionals use `KEEP_ALL` (as the untaken branches of `ALIA_IF` do).
-- **`alia_substrate_delete_key` depends on the policy.** It destroys a kept
+  wrappers keep what each structure does now: key scopes use `RETAIN_NONE`, and
+  conditionals use `RETAIN_ALL` (as the untaken branches of `ALIA_IF` do).
+- **`alia_substrate_delete_key` depends on the policy.** It destroys a retained
   entry right away, and it marks an active one, which is destroyed whenever
   its scope stops visiting it, whatever the scope's policy. Under
-  `KEEP_MODIFIED` and `KEEP_ALL`, it's how an entry whose item is gone (e.g.,
-  a row that was deleted from the data) is destroyed before its owner. Under
-  `KEEP_NONE`, it changes nothing. A virtual list that misses a deletion only
-  keeps the item if it was modified, and tools show what each owner keeps.
+  `RETAIN_MODIFIED` and `RETAIN_ALL`, it's how an entry whose item is gone
+  (e.g., a row that was deleted from the data) is destroyed before its owner.
+  Under `RETAIN_NONE`, it changes nothing. A virtual list that misses a
+  deletion only retains the item if it was modified, and tools show what each
+  owner retains.
 - *Rejected:* collecting inactive blocks under a memory budget, oldest first,
   through the deactivation log. Once deactivation has dropped a block's cached
   data, a block without modified state holds nothing that recreating it
   wouldn't restore, so it can be destroyed right away. A block with modified
   state holds the user's work, which a budget would quietly lose. So what's
-  kept grows with what the user changed, not with what they scrolled past.
+  retained grows with what the user changed, not with what they scrolled past.
   Collection also needed an owner reference in each log entry.
 - *Rejected:* a policy that keeps cached data in inactive blocks. Caches that
   should outlive a block (e.g., decoded images) belong at a level that's keyed
   by their content.
 - *Rejected:* explicit deletion as the way that virtual lists bound their
   memory (what a key table's `REQUIRES_EXPLICIT_DELETE` flag did, without even
-  deactivating entries). Keeping every item ever scrolled past doesn't scale,
+  deactivating entries). Retaining every item ever scrolled past doesn't scale,
   and reporting every deletion is easy to get wrong.
 
 ### Modified state
 
 - **A block holds modified state if any of its fields does**, including the
-  fields of blocks nested in it. That's what `KEEP_MODIFIED` keeps, and it's
+  fields of blocks nested in it. That's what `RETAIN_MODIFIED` retains, and it's
   only asked when a block is deactivated.
 - **Cleanup gives the answer.** A field's cleanup function returns whether the
   field still holds modified state after `ALIA_SUBSTRATE_DEACTIVATE` (and the
@@ -984,9 +1020,10 @@ the widgets sandbox and the pass log overlay.
   cleanup function is zeroed on deactivation, which returns it to the value
   that a new field has. Like the rule for `STATE` fields, that only works for
   state whose initial value is all zeros, since the block's next traversal
-  reports `NORMAL` rather than `INIT`. A type that needs another initial value
-  has a cleanup function. The role also lets tools show what survives
-  deactivation.
+  reports a subsequent use rather than an initial one. A type that needs
+  another initial value has a cleanup function. (See "Resets and events" in
+  "Proposals" for a way to lift that limit.) The role also lets tools show
+  what survives deactivation.
   - A `CACHE` field without a cleanup function could be zeroed on
     `ALIA_SUBSTRATE_CLEAR_CACHE` in the same way. That's left out until a
     caller wants it, since every cache so far has a cleanup function.
@@ -1004,9 +1041,9 @@ the widgets sandbox and the pass log overlay.
   an inactive block's state can't change. Reactivating a block clears the
   bit.
 - **Each owner counts its modified inactive blocks** in its header. A block
-  that's kept with its bit set adds one, and one that's reactivated, deleted
+  that's retained with its bit set adds one, and one that's reactivated, deleted
   or destroyed takes one away. So an owner's answer never walks its inactive
-  blocks, which matters for a `KEEP_ALL` owner that keeps many of them, and
+  blocks, which matters for a `RETAIN_ALL` owner that retains many of them, and
   the counts are what tools show.
 - **`state_storage` answers from its revision.** Its revision currently counts
   its initialization along with its changes, so it needs to tell them apart
@@ -1040,7 +1077,7 @@ the widgets sandbox and the pass log overlay.
 - **A conditional identifies its branches by their block types.**
   Each index has a site of its own, so the block type that the current
   branch's header records stands in for its index, and the record is only the
-  anchor. The branches that it keeps are in the store under their block
+  anchor. The branches that it retains are in the store under their block
   types' indices (as `u32` keys) too, so the index itself is only used by a
   check: development builds record each branch's index with its block type
   and report two indices that share a site. Storing the index would cost 4
@@ -1051,7 +1088,7 @@ the widgets sandbox and the pass log overlay.
   store like any other change.
 - **Inactive branches are in the store.** When a refresh takes a different
   branch or none, the current one is handled under the conditional's policy
-  (see "Retention policies"). A branch that's kept goes to the store, under
+  (see "Retention policies"). A branch that's retained goes to the store, under
   the conditional's space and its key, and it's listed in the conditional's
   header. A branch that's newly taken comes from the store if it's there, and
   it's created otherwise. Deactivating the conditional deactivates its
@@ -1130,7 +1167,7 @@ the widgets sandbox and the pass log overlay.
   and the guard takes the branch if so. Each branch counts itself as it's
   reached. None of the chain's own `if` statements has an `else` of its own,
   so a following branch binds to the previous one, and `break` and
-  `continue` still reach an enclosing loop. The chains use `KEEP_ALL`, as the
+  `continue` still reach an enclosing loop. The chains use `RETAIN_ALL`, as the
   untaken branches of `ALIA_IF` always did.
   - The chain follows C++ rules. A condition is only evaluated if the
     branches before it weren't taken, so conditions after the first can't use
@@ -1150,7 +1187,7 @@ the widgets sandbox and the pass log overlay.
   parent's fields, and the anchor points at whichever is current. An inactive
   inline branch stays where it is and never goes to the store, since blocks
   can't move (objects in them can be registered by address). One that isn't
-  kept is destroyed in place and returns to unborn. So a few conditional
+  retained is destroyed in place and returns to unborn. So a few conditional
   widgets on a line can live entirely inside the line's block.
 - **Tools show the branches under the conditional.** The walk lists the current
   branch and then the inactive ones (from the conditional's header) under the
@@ -1169,7 +1206,7 @@ the widgets sandbox and the pass log overlay.
   branches after the one that's taken still have to use their anchors, so the
   chain can't use native `else`, and it needs `ALIA_END`. It also costs an
   anchor for each branch.
-- *Rejected:* keeping a branch that a refresh didn't take in its anchor, so
+- *Rejected:* retaining a branch that a refresh didn't take in its anchor, so
   that an `if` that turns false doesn't go through the store. A conditional
   changing its branch is a change, so going through the store is within the
   rule, and a pass in which nothing changes doesn't touch the store either
@@ -1191,7 +1228,7 @@ the widgets sandbox and the pass log overlay.
   router that runs each page's code through one call), but each key must
   always use the same site. Otherwise, it's a conditional. It enters at most
   one case per pass, the current case's block is in its anchor, and the
-  cases that it keeps are in the store under the switch's own key space and
+  cases that it retains are in the store under the switch's own key space and
   their keys.
 - **A switch's record also holds the current case's key**, so it's a field
   type of its own (`alia_substrate_switch_field_type`), with calls of its own:
@@ -1204,7 +1241,7 @@ the widgets sandbox and the pass log overlay.
     string) owns an allocation for it (see "Capture" in
     [ids_and_routing.md](ids_and_routing.md)). The key is released when its
     case is retired, since the store captures its own copy of the key for a
-    case that's kept.
+    case that's retained.
 - **By convention, the default case's key is the null ID**, since no case
   value can equal it. The switch gives the null key no meaning of its own, so
   this is an agreement between `ALIA_DEFAULT` and the tools, which label it
@@ -1241,7 +1278,7 @@ the widgets sandbox and the pass log overlay.
   must be integers or enum values, and they're keyed as 64-bit integers
   (signed or unsigned, as their types are). Each label is written with a
   colon after it, and `break` works as it does in C++. The switch uses
-  `KEEP_ALL`, as `ALIA_IF` does, and a signal without a value enters no case,
+  `RETAIN_ALL`, as `ALIA_IF` does, and a signal without a value enters no case,
   not even the default.
   - `ALIA_SWITCH` declares the switch's guard (`switch_guard`) in the init
     statement of `if (...; false) {} else`, followed by an `if` that takes no
@@ -1272,7 +1309,7 @@ the widgets sandbox and the pass log overlay.
     keys are for the C API or a function form of the C++ API.
 - **Tools label cases with their keys** (e.g., `case 3`, `case "settings"`
   or `default`), under the switch's field, with the current case first and
-  then the ones that it keeps. The walk reports a switch as a field of its
+  then the ones that it retains. The walk reports a switch as a field of its
   own kind (`ALIA_SUBSTRATE_FIELD_SWITCH`), and it lists each case with its
   key, including the current one, whose key is in the record.
 - **"Switch" is also the name of a toggle widget**, which the library has.
@@ -1288,6 +1325,218 @@ the widgets sandbox and the pass log overlay.
   entries. (Leaving a merged entry unretracted would break the guarantee that
   non-empty entries refer to genuinely inactive blocks.)
 
+### Resets and events
+
+This would replace the kind of a use (see "Every use reports its kind") and
+the `role` member of field types.
+
+- **A use reports what happened to its field since the field's last use.**
+  The block records it as bits when its traversal begins, and each use masks
+  them with its field type's flags. On nearly every pass, a use has no flags
+  set. Unlike a subsequent use, that promises that nothing happened to the
+  field, since every cleanup that could have reset it is reported.
+  - The case has no name and no constant. Code tests whether a field is new
+    (`alia_substrate_field_is_new`) or tests a particular bit, and the docs
+    say "a use with no flags set". *Rejected:* "routine use", which isn't
+    technical enough, and "clean use", which collides with cleanups and
+    the dirty tree.
+- **A block's bits are reset bits and event bits.**
+  - The reset bits are cumulative, following the cleanup levels: a cache
+    clear sets `RESET_CACHE`, a deactivation also sets `RESET_TRANSIENT`, and
+    creation sets every reset bit, including `RESET_STATE`.
+  - The event bits tell the story: `CREATED`, `REACTIVATED`,
+    `CACHES_CLEARED` and `DISCOVERY` (the pass discards the block), each set
+    only if it happened. Several can be set at once (e.g., if the block's
+    caches were cleared and then it was deactivated).
+  - `begin_block` sets them. A new block gets creation (and discovery, under
+    discovery), an inactive block gets reactivation as it's reactivated, and
+    a block whose caches were cleared gets that. Cache clears run between
+    passes, so `alia_substrate_clear_caches` marks each block that it clears,
+    with a bit taken from the type index in `type_bits` (leaving it 29 bits).
+- **A field type has one set of flags: its role and the events that it opts
+  into.** A role is a constant made of the reset bit that resets fields of
+  the role and tag bits that tell apart roles with the same resets, so
+  masking a type's flags with the role bits gives exactly one role. Roles
+  are lifetimes (see "Lifetimes are roles" under "Proposals" in
+  [state.md](state.md)):
+
+  | Role        | Reset bit         | Reset by                                  |
+  | ----------- | ----------------- | ----------------------------------------- |
+  | `PLAIN`     | (none)            | nothing (only zeroed when it's created)   |
+  | `STATE`     | `RESET_STATE`     | creation                                  |
+  | `TRANSIENT` | `RESET_TRANSIENT` | creation and deactivation                 |
+  | `CACHE`     | `RESET_CACHE`     | creation, deactivation and cache clears   |
+
+  The substrate's own fields (anchors, key scopes and conditionals) are a
+  role with `RESET_STATE` and a tag of their own, and instance IDs are one
+  with no reset bit.
+- **A use reports the block's bits masked by its type's flags.** That gives
+  the field's reset bit if the field was reset, and the events that the type
+  opted into. `alia_substrate_field_is_new` tests the reset bits. In an
+  inline use, the type's flags are a constant, so testing whether a field is
+  new is one bit test on the cursor, as testing the kind is now. The result
+  holds the bits in a member named `flags`, where the kind is now, before the
+  ID.
+- **A reset field is zeroed.** When a reset reaches a field, the substrate
+  runs its cleanup (if it has one) and then zeroes it, so the field is in the
+  state of a new one, and its next use says so. Cleanups then only release
+  resources, and they never restore an initial value. (Now, only `TRANSIENT`
+  fields without cleanups are zeroed, on deactivation.) Cache fields get
+  entries in their types' lists of cleanups, as transient ones have.
+- **Fields aren't told anything by default.** A type's flags default to
+  zero, which is `PLAIN`: data that's valid as zeros, is never reset after it's
+  created, and is never told that it's new. `ALIA_FIELD_TYPE` takes the role
+  as a required argument, so the usual way to make a type can't reach that
+  default by accident. A type that's written out and leaves its flags out
+  gets `PLAIN`, as one that leaves its cleanup function out gets none.
+- **Discovery is an event that a type opts into.** A discovery use also
+  creates the field, so a type that ignores discovery initializes as if the
+  field were new, which is correct and only wasteful. Types that do
+  expensive work (e.g., text or GPU resources) opt in to skip it.
+- **A type can be told about events that don't reset it.** For example, a
+  `STATE` type that opts into `REACTIVATED` learns that its block
+  reappeared, without being reset, and it isn't new. A `TRANSIENT` type that
+  opts into `CREATED` and `REACTIVATED` can tell its block's first
+  appearance from a reappearance (e.g., for an entrance animation).
+- *Open:* the names of the bits, and whether MSVC folds the flags of a
+  `static const` field type in C into a constant, as the one-bit test needs.
+
+### Mount points
+
+- **An anchor becomes a mount point** (`alia_substrate_mount_point`), with
+  variables named `mount`. As in file systems, it's a fixed place where one
+  thing is mounted at a time, and the thing can be swapped. Every block but
+  the root's is mounted at one. The vocabulary stays narrow: blocks mount at
+  mount points, and a conditional detaches its old branch's block and
+  retains it. Components don't mount or unmount.
+  - *Rejected:* keeping "anchor", which UI work already uses for HTML's
+    `<a>`, URL fragments, CSS anchor positioning and scroll anchoring, and
+    Alia's own scroll anchors and the anchors that overlays follow.
+  - *Rejected:* "slot", which block type slots and layout already use.
+- **A plain mount point is the low-level primitive.** Conditionals,
+  switches and key scopes hold mount points in their records, and so does
+  the substrate system for the root. A caller's own mount point
+  (`use_mount_point`) has two uses:
+  - resetting or deactivating part of the UI directly (e.g., a "start over"
+    for a form), without inventing a key that changes or deleting one, and
+  - building constructs that the kernel doesn't provide.
+- *Rejected:* mount points as a way to give code that always runs a block of
+  its own, so that every call shares one type rather than each caller's type
+  holding a copy of the fields. That only saves entries in the table of
+  types, which is per type and lasts for the process, while each instance
+  pays for a header, a mount point and an allocation, and loses locality with
+  its parent's fields.
+
+### Dynamic block types
+
+This would replace standalone blocks (see "Standalone blocks").
+
+- **A block type's lifetime is static or dynamic, as in C's storage
+  durations.** A static type lives for the process, in the table of types.
+  A dynamic type is created and destroyed at run time, and it lives until
+  the slot that holds it is destroyed and every block of it is gone. Either
+  way, a type's shape is fixed for its whole life, as a C++ object's dynamic
+  type is. The site that begins blocks of dynamic types can host many shapes,
+  but each block has one.
+  - Prose says "a block of a dynamic type", since "dynamic block" suggests a
+    block that changes shape.
+  - *Rejected:* "standalone", which names the mechanism (the type isn't the
+    site's) rather than what it's for, and "releasable".
+- **A slot is static or dynamic, and every construct takes either.** A
+  zero-initialized slot (normally a static) is static, and it publishes a
+  static type, as now. `alia_substrate_init_dynamic_slot` makes a dynamic
+  one, whose discovery creates a dynamic type, and
+  `alia_substrate_destroy_dynamic_slot` releases it. `begin_block`,
+  `begin_keyed_block` and the constructs on them keep one slot parameter,
+  and the difference stays in the type. In C++, a `dynamic_block_type`
+  class wraps the slot, and its destructor destroys it.
+  - *Rejected:* separate functions for beginning blocks of dynamic types.
+    Every construct (plain, keyed, conditional, switch) would need two.
+- **Dynamic types are reference counted.** A block of a dynamic type already
+  holds a pointer to its type, just before its header, behind a reserved type
+  index (`ALIA_SUBSTRATE_DYNAMIC_TYPE_INDEX`). That pointer holds a
+  reference, and so does the slot. Blocks of static types pay nothing, since
+  the branch on the reserved index already exists. This replaces the rule
+  that an owner must destroy every block before releasing the type.
+- **A key and a slot are independent.** A key says whose state a block holds
+  (an instance), and a slot says what shape it has (a type). Every
+  combination is useful. A static slot stands for a place in the code, and a
+  dynamic slot stands for something that only exists at run time (a template,
+  a node kind or a controller).
+  A keyed block that moves to another scope of its key space must be begun
+  with the same slot there.
+- **Whatever dispatches content holds its dynamic slots.** Content whose
+  structure comes from data (an interpreter, or a UI built from a
+  description) usually has an object for each template, which holds the
+  slot, or a registry that numbers templates, which holds a slot for each
+  number. Every block of a template shares its slot, so a list of a thousand
+  rows of one template discovers it once.
+- **A one-off block of a dynamic type is a mount point and a dynamic slot,
+  as two fields** (`use_mount_point` and `use_dynamic_slot`). The slot field
+  initializes itself when it's new, and its cleanup destroys it. Since types
+  are reference counted, the two fields can be cleaned up in either order.
+  This is for content that's unique to its instance (e.g., a panel that runs
+  a script that the user is editing). The root is one too, except that the
+  substrate system holds its two parts.
+  - It has two resets. Resetting the mount point discards the state and
+    keeps the type, so the next instance skips discovery. Resetting the slot
+    discards the type, for when the structure changed. A helper resets the
+    content (the mount point, then the slot), so callers don't depend on how
+    a block whose type no longer matches its slot is handled (see below).
+  - Each new instance owns its type, so it costs a discovery refresh the
+    first time it appears, even when its parent's type is known, since its
+    slot field starts out empty. Content that repeats (e.g., the rows of a
+    template) should share a slot instead.
+- **Content that changes gets a new slot.** Destroying a dynamic slot and
+  initializing it again drops its type, so the next refresh discovers a new
+  one. The caller has to know that the content changed, as it would have to
+  change a key.
+- **Code whose dispatch the caller controls doesn't need dynamic types.** A
+  polymorphic C++ object can begin its own blocks with its own static slot,
+  and a key scope's keys don't have to share a slot, since each block's type
+  is checked on its own. Dynamic types are for the root, for content whose
+  structure comes from data, and for code that comes and goes (plugins and
+  hot reloading), whose static types would stay in the table after it's
+  unloaded. (Field types still point into that code, so its blocks have to
+  be destroyed before it's unloaded either way.)
+- **The root is a mount point and a dynamic slot**, both held by the
+  substrate system, which destroys the block and then the slot when it's
+  reset. This is what the system does now, with the general API in place of
+  `begin_standalone_block` and `release_block_type`.
+- *Rejected:* a type for each key, held in the key's entry in the block
+  store. It ties the type to the instance, so every key of the same shape is
+  discovered on its own. That also costs a refresh for each new key.
+- *Rejected:* identifying content by a pointer (e.g., to the object that it
+  shows). An address can be reused by a new object, which would then
+  silently take over the old one's block. A key is the honest form of that
+  identity.
+- *Rejected:* blocks that the application allocates and owns. Only the
+  substrate can destroy a block correctly (its cleanups, its instance IDs and
+  the deactivation log), a block mustn't outlive its system, and key scopes
+  already guarantee that each block is visited at most once per pass.
+- *Rejected:* making the root a keyed block of a key scope. A key scope is
+  a field of a block, so the root would still need a block to hold the
+  scope.
+- *Open:* how a slot is represented. A dynamic slot holds a pointer, and an
+  empty dynamic slot must be distinguishable from an empty static one (e.g.,
+  by a tag in the pointer's low bit, or a flag). If static slots also held a
+  pointer to their type, a use would skip the lookup in the table.
+- *Open:* the allocator for dynamic types. One template's slot can serve
+  several UI systems, so dynamic types should come from the process-wide
+  allocator that static types use, not the system's (as standalone types do
+  now). (See "Where should block types be allocated?" in "Open questions".)
+- *Open:* threads. If systems on different threads share a dynamic slot,
+  its type's reference count has to be atomic with `ALIA_THREADSAFE`, and
+  the slot has to be published the way static slots are.
+- *Open:* a block whose type no longer matches its dynamic slot (because the
+  slot was reset). The next refresh could reset the block, or it could be
+  misuse, as it is for static slots. Resetting is convenient, but it could
+  hide a slot that was reset by accident, and the helper that resets the
+  content makes it less necessary.
+- *Open:* a dynamic slot that's a field of a block that's being discovered.
+  It's in scratch memory, so the type that it learns is thrown away, and the
+  next refresh has to discover it again.
+
 ## Planned work
 
 The planned work on the substrate is tracked under "Kernel" in
@@ -1300,13 +1549,13 @@ parent.
 
 | Structure | Paths | Inactive paths |
 | --------- | ----- | -------------- |
-| if/else chain | one for each branch, at most one active | keep state, lose cached data (a conditional under `KEEP_ALL`; see "Conditionals") |
+| if/else chain | one for each branch, at most one active | keep state, lose cached data (a conditional under `RETAIN_ALL`; see "Conditionals") |
 | collapsible | like a single `if` block | keep state, lose cached data |
 | binary transition | two, one properly active, the other briefly active during a transition | keep state, lose cached data |
 | n-ary transition | any number, one properly active, one or more others briefly active during a transition | keep state, lose cached data |
-| switch | unknown number, at most one active | keep state, lose cached data (a switch under `KEEP_ALL` or `KEEP_MODIFIED`; see "Switches") |
-| non-virtual list | any number active | can be discarded (`KEEP_NONE`) |
-| virtual list | any number active | lose cached data (e.g., when scrolled offscreen), kept only if their state was modified (`KEEP_MODIFIED`; see "Retention policies" and [virtualization.md](virtualization.md)) |
+| switch | unknown number, at most one active | keep state, lose cached data (a switch under `RETAIN_ALL` or `RETAIN_MODIFIED`; see "Switches") |
+| non-virtual list | any number active | can be discarded (`RETAIN_NONE`) |
+| virtual list | any number active | lose cached data (e.g., when scrolled offscreen), retained only if their state was modified (`RETAIN_MODIFIED`; see "Retention policies" and [virtualization.md](virtualization.md)) |
 
 Nothing in the widget library uses keyed blocks yet. The kernel tests and the
 DOM driver tests exercise them.

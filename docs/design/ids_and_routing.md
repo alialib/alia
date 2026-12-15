@@ -43,11 +43,11 @@ and how events are routed to elements. Terms are in
   keyed blocks). Paths are
   built lazily, can be arbitrarily long and cost more than instance IDs, but
   they survive destruction and recreation. That makes them the tool for focus
-  (which must persist while its element is temporarily gone), state
-  persistence (see [state.md](state.md)), externalization (e.g., saving to
+  (which must persist while its element is temporarily gone), keys for
+  external state (see [state.md](state.md)), externalization (e.g., saving to
   disk, URLs) and durable event targets.
 - **There are two kinds of stable path.** Explicit key paths use
-  application-provided keys at key scopes, keyed blocks, persistent data sites
+  application-provided keys at key scopes, keyed blocks, sites of external state
   and wherever else the application wants them. They stay stable across
   application versions as long as the key structure does. Implicit traversal
   paths are made of block offsets. They're stable within one run but can change
@@ -84,7 +84,7 @@ and how events are routed to elements. Terms are in
   and parts like a slider's thumb, chart points or text links share the
   instance ID) and a route ID (see "Routing").
 - **A draw ID (`alia_draw_id`)** identifies something a component draws.
-  Retained renderers (like the DOM) key their nodes by draw ID, so part
+  Retained-mode renderers (like the DOM) key their nodes by draw ID, so part
   numbers should be stable from frame to frame.
 - **Each component manages its own draw part numbers.** Primitives take the
   exact draw ID of their one command. Utilities that may emit several take the
