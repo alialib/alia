@@ -370,13 +370,24 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     block, whether or not one is mounted. A mount point that holds no block
     has a ring instead of a filled dot. The line breaks around a dot, so a ring
     reads as empty.
-  - An inactive block fades: its rows and its line. The value still says
-    "inactive", for anyone who wonders why. A block that held modified state
-    when it was deactivated says ", modified". The viewer says "inactive"
-    rather than "retained", since that's what someone reading the tree cares
-    about. "Retained" is the mechanism, and the walk keeps that name. The
-    field that holds the block is still there, so its offset, size and dot
-    fade with its own block, not with the one it holds.
+  - An inactive block fades: its rows and its line. The fade says
+    "inactive", so the value only names the cause, and only at the root of an
+    inactive subtree: ", retained" for a block that a key scope, a conditional
+    or a switch holds in the block store, and ", deactivated" for a block that
+    was deactivated where it's mounted. A block nested in an inactive one has
+    no cause of its own, so it only fades. Any inactive block that held
+    modified state when it was deactivated says ", modified", which shows
+    where the user's changes are. The field that holds the block is still
+    there, so its offset, size and dot fade with its own block, not with the
+    one it holds.
+    - The walk tells the causes apart without help: a retained child says so,
+      and an inactive block that isn't retained is a root if the block that
+      holds it is active.
+    - *Rejected:* "inactive" on every inactive block, which repeated the fade
+      down the whole subtree and didn't say why the block was still there.
+      (It was chosen when "retained" was looser, and "inactive" seemed to be
+      what a reader cares about. Now "retained" only means what a retention
+      policy does, and the fade carries "inactive".)
   - Block lines cycle through the primary, secondary and tertiary colors by
     level, since lines that are 10 pixels apart are easier to tell apart by
     hue than by strength. Reusing the role colors (which also tint field
@@ -393,7 +404,7 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     guides. Each keyed block has a dot on the scope's line and a line of its
     own. Scopes' lines don't take a color, so the keyed blocks take the color
     that comes after their scope's block, and the square has that color too. A
-    scope's value reads "N keys, K inactive, M modified", where N counts every
+    scope's value reads "N keys, K retained, M modified", where N counts every
     entry that the scope owns (including ones without blocks), K counts the
     blocks that it retains and M counts the retained blocks that are modified.
     Counts of zero are left out. A scope that shares its key space adds
@@ -401,9 +412,7 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   - A conditional is drawn like a key scope, with `branches` as its keyword and
     no name, since its label is its first branch's, which the branches show
     (e.g., `if (n > 0)` and `else`). Its value reads "1 taken" or "none taken",
-    followed by its inactive and modified counts. (When a conditional is inside
-    an inactive block, its current branch is inactive too, but it isn't in the
-    inactive count, which only counts retained blocks.)
+    followed by its retained and modified counts.
   - A switch is drawn like a conditional, but under its own label (e.g.,
     `switch mode`), since its cases are labeled by their keys rather than by
     their sites: `case 2`, `case "settings"` or `default`, with `case` muted
@@ -620,9 +629,10 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   keyed loops. Aggregation by site is useful here: a loop's body is one site
   with many instances, so the inspector can say "this row body: 40 instances,
   52 bytes each".
-- **Inactive content still appears, dimmed**, along with what it retains
-  (e.g., "inactive, 212 bytes retained"). This makes the retention of inactive
-  blocks visible, which is otherwise hard to explain (see
+- **Inactive content still appears, dimmed**, along with why it's still
+  there and what it costs (e.g., a retained block and its store entry's
+  bytes). This makes the retention of inactive blocks visible, which is
+  otherwise hard to explain (see
   [substrate.md](substrate.md) and [state.md](state.md)).
 - **A virtual container only invokes the items that are visible** (see
   [virtualization.md](virtualization.md)), so the code tree only shows those

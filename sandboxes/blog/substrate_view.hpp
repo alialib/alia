@@ -174,6 +174,19 @@ struct view_row
     operator==(view_row const&) const = default;
 };
 
+// why an inactive block is inactive, as the view labels it
+enum class inactivity
+{
+    // no cause of its own - The block is active, or it's nested in an
+    // inactive block.
+    none,
+    // retention by a key scope, a conditional or a switch, which holds the
+    // block in the block store
+    retained,
+    // deactivation where the block is mounted
+    deactivated
+};
+
 // one node of a resolved substrate tree
 struct node
 {
@@ -200,6 +213,10 @@ struct node
     uint32_t block_ids = 0;
     // whether the block is inactive
     bool inactive = false;
+    // why the block is inactive, if it's the root of an inactive subtree -
+    // Everything nested in that root is inactive because the root is, so
+    // nothing else has a cause.
+    inactivity cause = inactivity::none;
     // whether the block held modified state when it was deactivated
     bool modified = false;
     // whether the node is a mount point (whether or not it holds a block)
@@ -476,11 +493,13 @@ format_case_name(alia_id_view key)
 }
 
 // Resolve the blocks held by the field at `field_index` in `block` (whose
-// kind is `kind`) as children of `field_node`.
+// kind is `kind`) as children of `field_node`. `block_active` says whether
+// `block` is active.
 inline void
 resolve_children(
     alia_substrate_system const* system,
     alia_substrate_block const* block,
+    bool block_active,
     uint32_t field_index,
     alia_substrate_field_kind kind,
     node& field_node)
@@ -519,6 +538,12 @@ resolve_children(
             }
             n.begins_block = true;
             n.inactive = !info.active;
+            // A block that's inactive inside an active one is the root of an
+            // inactive subtree, and so is a retained block, wherever it is.
+            if (child.retained)
+                n.cause = inactivity::retained;
+            else if (n.inactive && block_active)
+                n.cause = inactivity::deactivated;
             n.modified = !info.active && info.modified;
             n.store_bytes = child.entry_size;
             resolve_block(system, child.block, n);
@@ -558,14 +583,14 @@ holds_blocks(node const& n)
 }
 
 // Format how many of the blocks of a key scope, a conditional or a switch
-// (`field`) are inactive (i.e., retained), and how many of those are modified,
-// as a suffix of its value.
+// (`field`) it retains, and how many of those are modified, as a suffix of its
+// value.
 inline std::string
-format_inactive_count(alia_substrate_field_info const& field)
+format_retained_count(alia_substrate_field_info const& field)
 {
     std::string result;
     if (field.retained_count != 0)
-        result += ", " + std::to_string(field.retained_count) + " inactive";
+        result += ", " + std::to_string(field.retained_count) + " retained";
     if (field.modified_count != 0)
         result += ", " + std::to_string(field.modified_count) + " modified";
     return result;
@@ -579,7 +604,7 @@ format_key_scope(alia_substrate_field_info const& field)
 {
     uint32_t const keys = field.child_count;
     std::string result = std::to_string(keys) + (keys == 1 ? " key" : " keys");
-    result += format_inactive_count(field);
+    result += format_retained_count(field);
     if (!alia_instance_id_equal(field.space, field.id))
         result += ", space #" + std::to_string(field.space.value);
     return result;
@@ -592,7 +617,7 @@ format_conditional(alia_substrate_field_info const& field, char const* verb)
 {
     bool const current = field.child_count != field.retained_count;
     return (current ? "1 " : "none ") + std::string(verb)
-         + format_inactive_count(field);
+         + format_retained_count(field);
 }
 
 // Resolve the fields of `block` as children of `block_node`, and total the
@@ -677,7 +702,7 @@ resolve_block(
                 add_byte_lines(n.details, field.value, field.size);
         }
         if (field.child_count != 0)
-            resolve_children(system, block, i, field.kind, n);
+            resolve_children(system, block, info.active, i, field.kind, n);
 
         // A mount point and the block that it holds are one piece of control
         // flow, so they share a row.
@@ -695,6 +720,8 @@ resolve_block(
                 n.children = std::move(block_child.children);
                 n.begins_block = true;
                 n.inactive = block_child.inactive;
+                n.cause = block_child.cause;
+                n.modified = block_child.modified;
                 n.block_bytes = block_child.block_bytes;
                 n.block_ids = block_child.block_ids;
                 n.store_bytes = block_child.store_bytes;
@@ -878,8 +905,10 @@ present(node& n)
             {.bytes = n.block_bytes,
              .store_bytes = n.store_bytes,
              .ids = n.block_ids});
-        if (n.inactive)
-            r.value += ", inactive";
+        if (n.cause == inactivity::retained)
+            r.value += ", retained";
+        else if (n.cause == inactivity::deactivated)
+            r.value += ", deactivated";
         if (n.modified)
             r.value += ", modified";
     }
