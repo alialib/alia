@@ -397,11 +397,6 @@ The design is described in [assets.md](assets.md).
   more than their names and roles. Most of them have none yet (see
   "Presenting the substrate" in [inspection.md](inspection.md)).
   [cleanup, demo:inspector]
-- Finish adopting the presentation role and the bit that says that a field's ID
-  is used (see "Lifetimes, lifecycle bits and roles" in
-  [substrate.md](substrate.md)). [cleanup, demo:inspector]
-  - Show IDs quietly in the substrate view, and only where they're used, and
-    tint fields by the new roles.
 - Warn in development builds when the table of block types grows past a
   threshold. The core needs a way to report warnings first. [cleanup]
 - Decide where block types are allocated (see "Open questions" in

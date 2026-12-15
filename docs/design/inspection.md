@@ -300,8 +300,8 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   hook isn't in the ABI yet.
 - **Field types have a role and a lifetime** (in their flags). The role is
   state, presentation, cache, structure or none, and tools tint and group
-  fields by it. State with the activation lifetime (transient state) has a tint
-  of its own. A field type can also carry a `doc` string that says what its
+  fields by it. (Transient state is tinted like any other state, since its role
+  is the same.) A field type can also carry a `doc` string that says what its
   fields are for, for tools to show on hover.
 - **Field type names are the names in the code without their modules'
   prefixes** (e.g., `text_buffer` for `alia_text_buffer`, or
@@ -338,13 +338,13 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
 - **The blog's view looks like a debugger's locals window**, in a monospace
   font: a layout column (offsets and sizes), then Label and Value columns.
   Sizes are numbers followed by a muted unit. A block's value is its totals
-  (its size and instance IDs, e.g., `176 B, 3 IDs`), since they include its
-  header, which no row accounts for. Control flow's keyword is muted, so
-  that its condition stands out (`if (n > 0)` shows as a muted `if` and
-  `n > 0`). For now, the view gets them by parsing the site's label, which
-  the macro built from the keyword and the condition. It would be cleaner
-  for the site to carry them separately, but how control flow should look
-  isn't settled.
+  (its size and how many instance IDs it uses, e.g., `176 B, 3 IDs`), since
+  they include its header, which no row accounts for. Control flow's keyword is
+  muted, so that its condition stands out (`if (n > 0)` shows as a muted `if`
+  and `n > 0`). For now, the view gets them by parsing the site's label, which
+  the macro built from the keyword and the condition. It would be cleaner for
+  the site to carry them separately, but how control flow should look isn't
+  settled.
   - The tree starts at the entry's block. The block normally holds just the
     entry's component, so the two share the root row, which shows the block's
     totals. Other blocks keep their own rows, so that a conditional block with
@@ -421,10 +421,10 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     their types. Its value says "entered" where a conditional's says "taken",
     since cases are entered.
   - A block's value is its totals: its bytes (including its nested blocks),
-    then what it costs in the block store as "+ S B in store", then its
-    instance IDs. The store's bytes are its entry (if it has one), the
-    entries of the blocks nested in it and the headers of its scopes and
-    conditionals. They're shown apart from the block's bytes, since they're
+    then what it costs in the block store as "+ S B in store", then the number
+    of instance IDs that it uses. The store's bytes are its entry (if it has
+    one), the entries of the blocks nested in it and the headers of its scopes
+    and conditionals. They're shown apart from the block's bytes, since they're
     the cost of keeping blocks by key rather than the blocks themselves.
     Components' totals include them too.
   - A diamond would suit a key scope better than a square, and a curve from
@@ -490,8 +490,11 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
     stays on the type's line. Types usually say enough (e.g., `alia / format`
     holding a `text_cache<int>`), so names are for telling apart fields of the
     same type, and nothing needs a placeholder.
-  - Instance IDs show as `instance_id` with a value like `#5` in the identity
-    tint, and no offset, since they take no bytes.
+  - Instance IDs show quietly (as muted text, like `#5`), and only where
+    they're used, since every field has one. A field that's only an ID has it
+    as its value, and no offset, since it takes no bytes. Its type is
+    `element_id` (tinted as presentation) or `instance_id` (which has no role,
+    and so no tint). A field with data that uses its ID has it as a detail.
   - Mount points, key scopes and conditionals are places where blocks mount,
     so they're shown as control flow rather than as fields with types. A key
     scope's keyword is `keys`, and its name, if its code gives it one, takes

@@ -106,10 +106,9 @@ enum class value_style
     none,
     // a value that the field's type reported
     plain,
-    // a symbol (e.g., "empty"), which is shown more quietly than a value
+    // a symbol (e.g., "empty") or an instance ID, which is shown more quietly
+    // than a value
     symbol,
-    // an instance ID
-    identity,
     // raw bytes, which are shown as quietly as symbols
     raw
 };
@@ -144,17 +143,15 @@ struct detail_line
     operator==(detail_line const&) const = default;
 };
 
-// how the type of a field is tinted, which follows the field's role, with a
-// tint of its own for state with the activation lifetime (transient state) -
+// how the type of a field is tinted, which follows the field's role -
 // Structure fields (mount points and key scopes) are shown as control flow, so
 // they aren't tinted, and neither are fields without a role.
 enum class tint
 {
     none,
     state,
-    transient,
+    presentation,
     cache,
-    identity,
     count
 };
 
@@ -165,9 +162,9 @@ tint_of(alia_substrate_field_flags_t flags)
     switch (alia_substrate_role_of(flags))
     {
         case ALIA_SUBSTRATE_ROLE_STATE:
-            return (flags & ALIA_SUBSTRATE_LIFETIME_ACTIVATION)
-                     ? tint::transient
-                     : tint::state;
+            return tint::state;
+        case ALIA_SUBSTRATE_ROLE_PRESENTATION:
+            return tint::presentation;
         case ALIA_SUBSTRATE_ROLE_CACHE:
             return tint::cache;
         default:
@@ -240,7 +237,8 @@ struct node
     // nested in it. For a key scope, a conditional or a switch, it's the
     // header that the store holds for its retained blocks.
     uint64_t store_bytes = 0;
-    // number of instance IDs that the block (and its nested blocks) owns
+    // number of instance IDs that are used in the block (and its nested
+    // blocks)
     uint32_t block_ids = 0;
     // whether the block is inactive
     bool inactive = false;
@@ -267,6 +265,8 @@ struct node
     bool has_offset = false;
     uint32_t offset = 0;
     uint64_t size = 0;
+    // whether the field's type uses its instance ID
+    bool uses_id = false;
     value_style style = value_style::none;
     std::string value;
     // whether the field has bytes that can be shown (in development builds)
@@ -352,10 +352,8 @@ style_of(alia_value const& value)
     switch (value.kind)
     {
         case ALIA_VALUE_SYMBOL:
-            return value_style::symbol;
         case ALIA_VALUE_INSTANCE_ID:
-        case ALIA_VALUE_ID:
-            return value_style::identity;
+            return value_style::symbol;
         default:
             return value_style::plain;
     }
@@ -712,10 +710,14 @@ resolve_block(
         n.type = format_type_name(field.type->name);
         n.type_tint = tint_of(field.type->flags);
         n.size = field.size;
+        n.uses_id = (field.type->flags & ALIA_SUBSTRATE_USES_ID) != 0;
+        if (n.uses_id)
+            ++block_node.block_ids;
+        std::string const id = "#" + std::to_string(field.id.value);
         if (field.kind == ALIA_SUBSTRATE_FIELD_INSTANCE_ID)
         {
-            n.style = value_style::identity;
-            n.value = "#" + std::to_string(field.id.value);
+            n.style = value_style::symbol;
+            n.value = id;
         }
         else
         {
@@ -725,6 +727,15 @@ resolve_block(
             n.style = reported.style;
             n.value = std::move(reported.value);
             n.details = std::move(reported.details);
+            // A field that holds data only shows its ID as a detail.
+            if (n.uses_id && field.kind == ALIA_SUBSTRATE_FIELD_DATA)
+            {
+                n.details.push_back(
+                    detail_line{
+                        .name = "id",
+                        .style = value_style::symbol,
+                        .value = id});
+            }
             // A field that holds blocks expands to show them instead (even
             // when it has none).
             n.has_bytes = field.size != 0 && field.value
@@ -803,13 +814,12 @@ resolve_block(
     }
 
     block_node.block_bytes = info.size;
-    block_node.block_ids = info.ids.count;
     add_nested_totals(block_node, block_node);
 }
 
 // PRESENTATION OF NODES
 
-// totals of the bytes and instance IDs under a node
+// totals of the bytes and the instance IDs that are used under a node
 struct byte_totals
 {
     // bytes in blocks
@@ -833,9 +843,8 @@ format_totals(byte_totals const& t)
     return result;
 }
 
-// Add the bytes and instance IDs under `n` to `t`. Every field has an
-// instance ID. A nested block adds its totals, which already include its own
-// nested blocks.
+// Add the bytes and the instance IDs that are used under `n` to `t`. A nested
+// block adds its totals, which already include its own nested blocks.
 inline void
 add_totals(node const& n, byte_totals& t)
 {
@@ -846,21 +855,16 @@ add_totals(node const& n, byte_totals& t)
         {
             // A mount point that holds a block shares a row with it, but the
             // mount point itself is a field of the block that `n` is in, so
-            // its own bytes and ID count too. (A node that's only a block,
-            // like a keyed block, has neither.)
+            // its own bytes count too. (A node that's only a block, like a
+            // keyed block, has none. Neither uses an ID.)
             t.bytes += child.size;
             t.bytes += child.block_bytes;
             t.ids += child.block_ids;
-            if (child.mount_point)
-                ++t.ids;
             continue;
         }
         t.bytes += child.size;
-        if (child.kind == node_kind::field || child.mount_point
-            || holds_blocks(child))
-        {
+        if (child.uses_id)
             ++t.ids;
-        }
         add_totals(child, t);
     }
 }
@@ -1107,10 +1111,10 @@ tint_slot(tint t)
     {
         case tint::state:
             return ALIA_STYLE_COLOR_PRIMARY;
+        case tint::presentation:
+            return ALIA_STYLE_COLOR_TERTIARY;
         case tint::cache:
             return ALIA_STYLE_COLOR_SECONDARY;
-        case tint::identity:
-            return ALIA_STYLE_COLOR_TERTIARY;
         default:
             return ALIA_STYLE_COLOR_NEUTRAL;
     }
@@ -1368,10 +1372,9 @@ emit_row(
         : r.kind == node_kind::field              ? &s.tints[int(r.type_tint)]
                                                   : &s.normal;
     alia_text_style const* const value_text_style
-        = is_component                     ? &s.secondary
-        : r.style == value_style::plain    ? &s.normal
-        : r.style == value_style::identity ? &s.tints[int(tint::identity)]
-                                           : &s.secondary;
+        = !is_component && r.style == value_style::plain
+            ? &s.normal
+            : &s.secondary;
 
     // Each cell is flush, with explicit margins, so that rows are compact and
     // the lines run unbroken from row to row.
