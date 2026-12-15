@@ -97,13 +97,16 @@ reset_growable(alia_text_buffer* buffer)
 
 bool
 growable_cleanup(
-    alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
+    alia_substrate_system* system,
+    void* ptr,
+    alia_substrate_field_flags_t bits)
 {
     auto* buffer = static_cast<alia_text_buffer*>(ptr);
     release_heap(alia_substrate_system_allocator(system), buffer);
-    // The text can always be written again, so it's dropped at every level.
-    // Dropping it counts as a change, since the revision never goes back.
-    if (mode != ALIA_SUBSTRATE_DESTROY)
+    // The text can always be written again, so it's dropped on every cleanup.
+    // Short of destruction, dropping it counts as a change, since the revision
+    // never goes back.
+    if (!(bits & ALIA_SUBSTRATE_LIFETIME_BLOCK))
     {
         uint32_t const revision = buffer->revision;
         reset_growable(buffer);
@@ -251,6 +254,9 @@ alia_text_buffer*
 alia_use_text_buffer(alia_kernel_context* ctx, uint32_t capacity)
 {
     ALIA_ASSERT(ctx && capacity != 0);
+    // The buffer is a cache with the block lifetime, since its revision never
+    // goes back (as a consumer may have seen it). Its text is in its own
+    // storage, so it keeps it until the block is destroyed.
     static constexpr alia_substrate_field_type field_type = {
         .alignment = alignof(alia_text_buffer),
         .size = ALIA_SUBSTRATE_VARIABLE_SIZE,
@@ -258,7 +264,7 @@ alia_use_text_buffer(alia_kernel_context* ctx, uint32_t capacity)
         .module = &alia_core_module,
         .name = "text_buffer",
         .describe = describe_text_buffer,
-        .role = ALIA_SUBSTRATE_ROLE_CACHE,
+        .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_CACHE,
         .doc = text_buffer_doc};
     alia_substrate_field_use const use = alia_substrate_use_sized_inline(
         ctx,
@@ -279,6 +285,10 @@ alia_text_buffer*
 alia_use_growable_text_buffer(alia_kernel_context* ctx)
 {
     ALIA_ASSERT(ctx);
+    // The buffer is a cache with the block lifetime, since its revision never
+    // goes back (as a consumer may have seen it). Its cleanup drops its text
+    // (which is on the heap) when its block's caches are cleared or the block
+    // is deactivated.
     static constexpr alia_substrate_field_type alia_text_buffer_field = {
         .alignment = alignof(alia_text_buffer),
         .size = sizeof(alia_text_buffer),
@@ -286,7 +296,8 @@ alia_use_growable_text_buffer(alia_kernel_context* ctx)
         .module = &alia_core_module,
         .name = "text_buffer",
         .describe = describe_text_buffer,
-        .role = ALIA_SUBSTRATE_ROLE_CACHE,
+        .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_CACHE_CLEARED
+               | ALIA_SUBSTRATE_DEACTIVATED | ALIA_SUBSTRATE_ROLE_CACHE,
         .doc = text_buffer_doc};
     alia_substrate_field_use const use = alia_substrate_use_inline(
         ctx, &alia_text_buffer_field, ALIA_SITE(nullptr));

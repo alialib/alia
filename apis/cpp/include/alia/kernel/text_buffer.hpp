@@ -160,7 +160,9 @@ describe_cached_text(void const* field, alia_value_sink const* sink)
 
 // field type for the storage of a call site whose text is a function of
 // `Args` - Storage that doesn't need destruction has no cleanup function,
-// which is cheaper.
+// which is cheaper. The storage is a cache with the block lifetime, since a
+// reset would start its buffer's revision over, and a consumer may have seen
+// the old one (see "Value IDs" in docs/design/ids_and_routing.md).
 template<class Storage, class... Args>
 inline constexpr alia_substrate_field_type cached_text_field_type
     = {.alignment = alignof(Storage),
@@ -171,7 +173,7 @@ inline constexpr alia_substrate_field_type cached_text_field_type
        .module = type_module<text_cache<text_value_t<Args>...>>(),
        .name = type_name<text_cache<text_value_t<Args>...>>(),
        .describe = describe_cached_text<Storage>,
-       .role = ALIA_SUBSTRATE_ROLE_CACHE,
+       .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_CACHE,
        .doc
        = "keeps text and what it was made from, so that the text is "
          "only rewritten when an input changes"};

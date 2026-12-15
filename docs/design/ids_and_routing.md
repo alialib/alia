@@ -216,7 +216,10 @@ and how events are routed to elements. Terms are in
   into storage that the receiver owns, which counts its own changes.
 - **A count never goes back while its storage exists.** Clearing a value (or
   dropping it from a cache) counts as a change, since a consumer in the same
-  block may have seen the old count.
+  block may have seen the old count. A source that counts therefore has the
+  block lifetime, so the substrate never resets it, and it drops its contents
+  itself (see "Lifetimes, lifecycle bits and roles" in
+  [substrate.md](substrate.md)).
 - **Whatever chooses between sources tags the choice.** A consumer that's fed
   by different sources at different times could otherwise see the same count
   for different values. So a selection combines the branch with the chosen
@@ -313,7 +316,7 @@ Today, the kernel's pool is reachable through the ABI
   its node's instance ID, its dirty bits (see "Dirty tracking" in
   [passes_and_effects.md](passes_and_effects.md)) and maybe its depth. An
   entry is allocated when the node's block is initialized and freed on
-  destruction (through a `DESTROY` cleanup). Entries survive deactivation, so
+  destruction (through its field's cleanup). Entries survive deactivation, so
   routes into retained content stay valid, and freed entries can be reused.
 - **A route ID (the `route` field of `alia_element_id`) is an index of the
   innermost enclosing routing node's entry.** The full route comes from

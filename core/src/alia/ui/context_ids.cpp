@@ -4,8 +4,6 @@
 #include <alia/impl/base/stack.hpp>
 #include <alia/impl/events.hpp>
 
-#include <cstring>
-
 namespace {
 
 struct context_id_scope
@@ -22,7 +20,9 @@ struct collapse_scope
 // persistent record for one collapsed context ID
 struct collapsed_context_id
 {
-    // published revision - 0 before the first recording begin
+    // published revision - Its low bit says whether `id` holds an ID, and the
+    // rest counts the changes. It never goes back (even when the ID is
+    // dropped), since a consumer may have seen the old revision.
     uint64_t revision;
     // the ID, which owns its out-of-line data (if any) through the substrate
     // allocator
@@ -35,28 +35,26 @@ struct collapse_state
     collapsed_context_id paint;
 };
 
+// Does `collapsed` hold an ID?
+bool
+has_id(collapsed_context_id const* collapsed)
+{
+    return (collapsed->revision & 1u) != 0;
+}
+
+// Release the ID that `collapsed` holds (if any). Short of destruction,
+// dropping it counts as a change.
 void
 release_collapsed(
-    alia_general_allocator* alloc, collapsed_context_id* collapsed)
-{
-    alia_captured_id_release(&collapsed->id, alloc);
-}
-
-void
-store_collapsed(
     alia_general_allocator* alloc,
     collapsed_context_id* collapsed,
-    alia_id_view id)
+    bool destroying)
 {
-    if (collapsed->revision != 0)
-        release_collapsed(alloc, collapsed);
-    alia_captured_id_capture(&collapsed->id, id, alloc);
-}
-
-bool
-collapsed_matches(collapsed_context_id const* collapsed, alia_id_view incoming)
-{
-    return alia_id_equal_inline(collapsed->id.view, incoming);
+    if (!has_id(collapsed))
+        return;
+    alia_captured_id_release(&collapsed->id, alloc);
+    if (!destroying)
+        collapsed->revision = (collapsed->revision & ~uint64_t(1)) + 2;
 }
 
 void
@@ -65,22 +63,30 @@ consider(
     collapsed_context_id* collapsed,
     alia_id_view incoming)
 {
-    if (collapsed->revision != 0 && collapsed_matches(collapsed, incoming))
+    if (has_id(collapsed)
+        && alia_id_equal_inline(collapsed->id.view, incoming))
+    {
         return;
-    store_collapsed(alloc, collapsed, incoming);
-    ++collapsed->revision;
+    }
+    if (has_id(collapsed))
+        alia_captured_id_release(&collapsed->id, alloc);
+    alia_captured_id_capture(&collapsed->id, incoming, alloc);
+    collapsed->revision = (collapsed->revision | 1u) + 2;
 }
 
+// The state drops its IDs on every cleanup, since they're captured again on
+// the next refresh.
 bool
 collapse_cleanup(
-    alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
+    alia_substrate_system* system,
+    void* ptr,
+    alia_substrate_field_flags_t bits)
 {
     auto* state = static_cast<collapse_state*>(ptr);
     alia_general_allocator* alloc = alia_substrate_system_allocator(system);
-    release_collapsed(alloc, &state->metrics);
-    release_collapsed(alloc, &state->paint);
-    if (mode != ALIA_SUBSTRATE_DESTROY)
-        std::memset(state, 0, sizeof(*state));
+    bool const destroying = (bits & ALIA_SUBSTRATE_LIFETIME_BLOCK) != 0;
+    release_collapsed(alloc, &state->metrics, destroying);
+    release_collapsed(alloc, &state->paint, destroying);
     return false;
 }
 
@@ -131,18 +137,21 @@ alia_context_id_collapse_begin(alia_ui_context* ctx)
     scope.metrics = ctx->id.metrics;
     scope.paint = ctx->id.paint;
 
-    static constexpr alia_substrate_field_type collapse_state_field
-        = {.alignment = alignof(collapse_state),
-           .size = sizeof(collapse_state),
-           .cleanup = collapse_cleanup,
-           .module = &alia_core_module,
-           .name = "collapse_state",
-           .describe = nullptr};
+    static constexpr alia_substrate_field_type collapse_state_field = {
+        .alignment = alignof(collapse_state),
+        .size = sizeof(collapse_state),
+        .cleanup = collapse_cleanup,
+        .module = &alia_core_module,
+        .name = "collapse_state",
+        .describe = nullptr,
+        .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_CACHE_CLEARED
+               | ALIA_SUBSTRATE_DEACTIVATED | ALIA_SUBSTRATE_ROLE_CACHE};
+    // The state is a cache with the block lifetime, since its revisions never
+    // go back (as a consumer may have seen them). A new state is zeroed, which
+    // is its initial value.
     alia_substrate_field_use use = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &collapse_state_field, ALIA_SITE(nullptr));
     auto* state = static_cast<collapse_state*>(use.ptr);
-    if (alia_substrate_field_is_new(use))
-        std::memset(state, 0, sizeof(*state));
 
     if (alia::is_refresh_event(*ctx))
     {

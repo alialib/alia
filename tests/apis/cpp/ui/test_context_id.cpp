@@ -165,14 +165,17 @@ TEST_CASE("context id collapse")
     alia_id_view const outer_metrics = alia_context_metrics_id(&host.pass.ctx);
     alia_id_view const outer_paint = alia_context_paint_id(&host.pass.ctx);
 
+    // Each scope counts its own changes, with the low bit saying that it
+    // holds an ID.
+    alia_id_view const first_revision = alia_id_make_u64(3);
     alia_id_view published_metrics{};
     alia_id_view published_paint{};
     host.visit([&] {
         context_id_collapse(ui_context{&host.pass.ctx}, [&] {
             published_metrics = alia_context_metrics_id(&host.pass.ctx);
             published_paint = alia_context_paint_id(&host.pass.ctx);
-            CHECK((published_metrics == alia_id_make_u64(1)));
-            CHECK((published_paint == alia_id_make_u64(1)));
+            CHECK((published_metrics == first_revision));
+            CHECK((published_paint == first_revision));
             alia_context_metrics_id_push(&host.pass.ctx, alia_id_make_u64(7));
             CHECK(
                 (alia_context_metrics_id(&host.pass.ctx)
@@ -186,11 +189,8 @@ TEST_CASE("context id collapse")
         CHECK((alia_context_paint_id(&host.pass.ctx) == outer_paint));
 
         context_id_collapse(ui_context{&host.pass.ctx}, [&] {
-            CHECK(
-                (alia_context_metrics_id(&host.pass.ctx)
-                 == alia_id_make_u64(1)));
-            CHECK((
-                alia_context_paint_id(&host.pass.ctx) == alia_id_make_u64(1)));
+            CHECK((alia_context_metrics_id(&host.pass.ctx) == first_revision));
+            CHECK((alia_context_paint_id(&host.pass.ctx) == first_revision));
         });
     });
 
@@ -258,6 +258,22 @@ TEST_CASE("context id collapse")
             CHECK((
                 alia_context_metrics_id(&host.pass.ctx) == published_metrics));
             CHECK((alia_context_paint_id(&host.pass.ctx) == published_paint));
+        });
+        context_id_collapse(ui_context{&host.pass.ctx}, [] {});
+    });
+
+    // Clearing the caches drops the IDs, but the revisions never go back, so
+    // the scope publishes ones that it hasn't published before.
+    alia_test_substrate_fixture_finish_traversal(host.fixture);
+    alia_substrate_clear_caches(
+        alia_test_substrate_fixture_system(host.fixture));
+    host.visit([&] {
+        context_id_collapse(ui_context{&host.pass.ctx}, [&] {
+            CHECK((alia_context_metrics_id(&host.pass.ctx) != first_revision));
+            CHECK((
+                alia_context_metrics_id(&host.pass.ctx) != published_metrics));
+            CHECK((alia_context_paint_id(&host.pass.ctx) != first_revision));
+            CHECK((alia_context_paint_id(&host.pass.ctx) != published_paint));
         });
         context_id_collapse(ui_context{&host.pass.ctx}, [] {});
     });
