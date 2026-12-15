@@ -357,8 +357,10 @@ scroll_region_into_view(
 
 // SCROLLBARS
 
+} // namespace alia
+
 // persistent data for a scrollbar
-struct scrollbar_data
+struct alia_scrollbar_data
 {
     // position of the thumb along its travel
     float position = 0.f;
@@ -377,6 +379,8 @@ struct scrollbar_data
     alia_float_smoother visibility = {};
     alia_float_smoother expansion = {};
 };
+
+namespace alia {
 
 // delay before a held button (or page area) starts repeating, and the interval
 // between repeats
@@ -730,32 +734,48 @@ alia_scroll_region_end(alia_ui_context* ctx)
     }
 }
 
+alia_scrollbar_handle
+alia_scrollbar_use(alia_ui_context* ctx)
+{
+    static constexpr alia_substrate_field_type scrollbar_data_field
+        = ALIA_FIELD_TYPE(
+            alia_scrollbar_data,
+            &alia_core_module,
+            "scrollbar_data",
+            ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE);
+    alia_substrate_field_use const result = alia_substrate_use_inline(
+        alia_ctx_kernel(ctx), &scrollbar_data_field, ALIA_SITE(nullptr));
+    auto* data = static_cast<alia_scrollbar_data*>(result.ptr);
+    if (alia_substrate_field_is_new(result))
+        new (data) alia_scrollbar_data;
+
+    // (These use fields in the order that they're written.)
+    alia_scrollbar_handle scrollbar;
+    scrollbar.data = data;
+    scrollbar.repeat_timer = alia_timer_use(alia_ctx_kernel(ctx));
+    scrollbar.idle_timer = alia_timer_use(alia_ctx_kernel(ctx));
+    scrollbar.id = alia_element_use_id(alia_ctx_kernel(ctx));
+    return scrollbar;
+}
+
 bool
 alia_scrollbar_do(
     alia_ui_context* ctx,
+    alia_scrollbar_handle scrollbar,
     alia_scroll_region_handle region,
     unsigned axis,
     alia_box box,
     alia_scrollbar_config const* config,
     alia_scrollbar* out)
 {
-    ALIA_ASSERT(region.offset && region.info && config && out && axis < 2);
+    ALIA_ASSERT(
+        scrollbar.data && region.offset && region.info && config && out
+        && axis < 2);
+    alia_scrollbar_data* const data = scrollbar.data;
+    alia_timer_state* const repeat_timer = scrollbar.repeat_timer;
+    alia_timer_state* const idle_timer = scrollbar.idle_timer;
 
-    static constexpr alia_substrate_field_type scrollbar_data_field
-        = ALIA_FIELD_TYPE(
-            scrollbar_data,
-            &alia_core_module,
-            "scrollbar_data",
-            ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_ROLE_STATE);
-    alia_substrate_field_use const result = alia_substrate_use_inline(
-        alia_ctx_kernel(ctx), &scrollbar_data_field, ALIA_SITE(nullptr));
-    auto* data = static_cast<scrollbar_data*>(result.ptr);
-    if (alia_substrate_field_is_new(result))
-        new (data) scrollbar_data;
-    alia_timer_state* repeat_timer = alia_timer_use(alia_ctx_kernel(ctx));
-    alia_timer_state* idle_timer = alia_timer_use(alia_ctx_kernel(ctx));
-
-    alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
+    alia_element_id const id = scrollbar.id;
     auto part_id = [&](scrollbar_part part) {
         return alia_element_id_with_part(id, part);
     };
@@ -1224,8 +1244,17 @@ alia_scroll_view_end(alia_ui_context* ctx)
             = style->overlay ? alia_scroll_overlay_box(region, axis, thickness)
                              : alia_scroll_gutter_box(region, axis);
         alia_scrollbar scrollbar;
-        if (alia_scrollbar_do(ctx, region, axis, box, &config, &scrollbar))
+        if (alia_scrollbar_do(
+                ctx,
+                alia_scrollbar_use(ctx),
+                region,
+                axis,
+                box,
+                &config,
+                &scrollbar))
+        {
             alia_scrollbar_paint(ctx, &scrollbar, style);
+        }
     }
 }
 

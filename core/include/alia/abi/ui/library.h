@@ -4,6 +4,7 @@
 #include <alia/abi/kernel/animation.h>
 #include <alia/abi/kernel/routing.h>
 #include <alia/abi/kernel/signals.h>
+#include <alia/abi/kernel/timing.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/display/list.h>
@@ -976,11 +977,11 @@ alia_swatch(
 //   (`alia_scrollbar_paint`) draws it according to the scrollbar style. Apps
 //   that want a look that the style can't express can paint it themselves.
 //
-// A region separates using its fields of the substrate
-// (`alia_scroll_region_use`) from doing the rest (see "Widgets and the
-// substrate" in `docs/design/c_abi.md`). The parts communicate through the
-// region's handle. Anything that has the handle can scroll the region, even if
-// it comes before the region in the component tree.
+// Regions and scrollbars both separate using their fields of the substrate
+// (`alia_scroll_region_use` and `alia_scrollbar_use`) from doing the rest (see
+// "Widgets and the substrate" in `docs/design/c_abi.md`). The parts
+// communicate through the region's handle. Anything that has the handle can
+// scroll the region, even if it comes before the region in the component tree.
 //
 // On surfaces that scroll natively (e.g., the DOM), the native layer owns the
 // scroll offset and handles scroll input. Scrollbars can either be left to the
@@ -1246,9 +1247,29 @@ typedef struct alia_scrollbar
     float expansion;
 } alia_scrollbar;
 
+// handle to the substrate fields of a scrollbar - This is only valid for the
+// pass that it was obtained in.
+typedef struct alia_scrollbar_handle
+{
+    // element ID of the scrollbar
+    alia_element_id id;
+    // the scrollbar's interaction state, which is private to it
+    struct alia_scrollbar_data* data;
+    // timer for repeating the press of a button or page area
+    alia_timer_state* repeat_timer;
+    // timer for hiding the scrollbar once it's idle
+    alia_timer_state* idle_timer;
+} alia_scrollbar_handle;
+
+// Use the fields of a scrollbar. This doesn't do the scrollbar itself (see
+// `alia_scrollbar_do`).
+alia_scrollbar_handle
+alia_scrollbar_use(alia_ui_context* ctx);
+
 // Do a scrollbar that scrolls `region` along `axis`, occupying `box` (e.g.,
 // `alia_scroll_gutter_box(region, axis)` or
-// `alia_scroll_overlay_box(region, axis, thickness)`). Call this on every pass.
+// `alia_scroll_overlay_box(region, axis, thickness)`). `scrollbar` comes from
+// `alia_scrollbar_use`. Call this on every pass in which the scrollbar exists.
 // Return true if the scrollbar should be painted now (i.e., it's showing and
 // this is a draw pass), in which case `out` describes it. A scrollbar is
 // showing when its axis can scroll and the native layer isn't showing its own
@@ -1256,6 +1277,7 @@ typedef struct alia_scrollbar
 bool
 alia_scrollbar_do(
     alia_ui_context* ctx,
+    alia_scrollbar_handle scrollbar,
     alia_scroll_region_handle region,
     unsigned axis,
     alia_box box,

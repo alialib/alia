@@ -305,7 +305,13 @@ TEST_CASE("scroll view: a scrollbar can come before its region")
         alia_scroll_region_handle const region = alia_scroll_region_use(ctx);
         alia_scrollbar scrollbar;
         alia_scrollbar_do(
-            ctx, region, 1, {{0.f, 0.f}, {15.f, 200.f}}, &config, &scrollbar);
+            ctx,
+            alia_scrollbar_use(ctx),
+            region,
+            1,
+            {{0.f, 0.f}, {15.f, 200.f}},
+            &config,
+            &scrollbar);
         alia_scroll_region_config const region_config
             = {.flags = ALIA_SCROLL_VIEW_Y,
                .gutter = 0.f,
@@ -350,6 +356,7 @@ TEST_CASE("scroll view: arrow buttons scroll by lines")
         alia_scrollbar scrollbar;
         alia_scrollbar_do(
             ctx,
+            alia_scrollbar_use(ctx),
             region,
             1,
             alia_scroll_gutter_box(region, 1),
@@ -422,6 +429,7 @@ TEST_CASE("scroll view: scrollbars can hide while idle")
         alia_scrollbar scrollbar;
         if (alia_scrollbar_do(
                 ctx,
+                alia_scrollbar_use(ctx),
                 region,
                 1,
                 alia_scroll_overlay_box(region, 1, 12.f),
