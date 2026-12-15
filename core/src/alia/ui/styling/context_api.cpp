@@ -125,13 +125,8 @@ release_palette_scope_record(palette_scope_record& record)
 
 bool
 palette_scope_record_cleanup(
-    alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
+    alia_substrate_system*, void* ptr, alia_substrate_field_flags_t)
 {
-    (void) system;
-    (void) mode;
-    // The table is released at every level of cleanup. (Short of destruction,
-    // it's rebuilt when the scope is next traversed.) The rest of the record
-    // stays valid.
     release_palette_scope_record(*static_cast<palette_scope_record*>(ptr));
     return false;
 }
@@ -196,10 +191,8 @@ struct elevated_palette
 
 bool
 elevated_palette_cleanup(
-    alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
+    alia_substrate_system*, void* ptr, alia_substrate_field_flags_t)
 {
-    (void) system;
-    (void) mode;
     release_palette_scope_record(static_cast<elevated_palette*>(ptr)->scope);
     return false;
 }
@@ -339,7 +332,8 @@ alia_palette_push(
            .cleanup = palette_scope_record_cleanup,
            .module = &alia_core_module,
            .name = "palette_scope_record",
-           .describe = nullptr};
+           .describe = nullptr,
+           .flags = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_ROLE_CACHE};
     alia_substrate_field_use const r = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &palette_scope_record_field, ALIA_SITE(nullptr));
     palette_scope_record* record = static_cast<palette_scope_record*>(r.ptr);
@@ -379,7 +373,8 @@ alia_palette_push_elevated(alia_ui_context* ctx, float delta_l)
            .cleanup = elevated_palette_cleanup,
            .module = &alia_core_module,
            .name = "elevated_palette",
-           .describe = nullptr};
+           .describe = nullptr,
+           .flags = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_ROLE_CACHE};
     alia_substrate_field_use const r = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &elevated_palette_field, ALIA_SITE(nullptr));
     elevated_palette* e = static_cast<elevated_palette*>(r.ptr);

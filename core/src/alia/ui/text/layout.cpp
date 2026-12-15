@@ -304,26 +304,13 @@ struct text_block_handle
 
 static bool
 text_block_handle_cleanup(
-    alia_substrate_system* system,
-    void* payload,
-    alia_substrate_cleanup_mode mode)
+    alia_substrate_system* system, void* payload, alia_substrate_field_flags_t)
 {
     auto* handle = reinterpret_cast<text_block_handle*>(payload);
     if (handle->block && handle->engine)
-    {
         handle->engine->vtable->release_block(handle->engine, handle->block);
-        handle->block = nullptr;
-    }
     alia_captured_id_release(
         &handle->value_id, alia_substrate_system_allocator(system));
-    if (mode != ALIA_SUBSTRATE_DESTROY)
-    {
-        // Reset regenerable fields so a later subsequent use rebuilds.
-        handle->engine = nullptr;
-        handle->engine_handle = nullptr;
-        handle->physical_size = 0.f;
-        handle->text_length = 0;
-    }
     return false;
 }
 
@@ -391,7 +378,7 @@ alia_text(
         .module = &alia_core_module,
         .name = "text_block_handle",
         .describe = describe_text_block_handle,
-        .role = ALIA_SUBSTRATE_ROLE_CACHE,
+        .flags = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_ROLE_CACHE,
         .doc
         = "holds the engine's shaped text, so that it's only shaped again "
           "when the text or its font changes - Its font_size is in physical "

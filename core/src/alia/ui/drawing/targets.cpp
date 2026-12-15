@@ -27,14 +27,11 @@ struct draw_target_slot
 
 bool
 draw_target_slot_cleanup(
-    alia_substrate_system*, void* ptr, alia_substrate_cleanup_mode)
+    alia_substrate_system*, void* ptr, alia_substrate_field_flags_t)
 {
-    // The target is released at every level of cleanup.
     auto* slot = static_cast<draw_target_slot*>(ptr);
     if (slot->ui && slot->id != ALIA_DRAW_TARGET_PRIMARY)
         alia_draw_target_destroy(slot->ui, slot->id);
-    slot->id = ALIA_DRAW_TARGET_PRIMARY;
-    slot->ui = nullptr;
     return false;
 }
 
@@ -85,15 +82,14 @@ alia_draw_target_use(alia_ui_context* ctx)
            .cleanup = draw_target_slot_cleanup,
            .module = &alia_core_module,
            .name = "draw_target_slot",
-           .describe = nullptr};
+           .describe = nullptr,
+           .flags = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_ROLE_CACHE};
     alia_substrate_field_use const result = alia_substrate_use_inline(
         alia_ctx_kernel(ctx), &draw_target_slot_field, ALIA_SITE(nullptr));
     auto* slot = reinterpret_cast<draw_target_slot*>(result.ptr);
+    // The target is created whenever the slot is new, which includes after a
+    // cache clear or a deactivation released it.
     if (alia_substrate_field_is_new(result))
-        *slot = draw_target_slot{};
-
-    // Recreate after a fresh allocation or after a cleanup emptied the slot.
-    if (slot->ui == nullptr || slot->id == ALIA_DRAW_TARGET_PRIMARY)
     {
         slot->ui = alia_ctx_system(ctx);
         slot->id = alia_draw_target_create(alia_ctx_system(ctx));

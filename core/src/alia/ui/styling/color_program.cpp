@@ -619,13 +619,15 @@ alia_color_program_materialize(
     {
         ALIA_ASSERT(ctx);
         // Size must be stable across visits. The substrate enforces layout.
-        static constexpr alia_substrate_field_type field_type
-            = {.alignment = alignof(alia_color_program_step),
-               .size = ALIA_SUBSTRATE_VARIABLE_SIZE,
-               .cleanup = nullptr,
-               .module = &alia_core_module,
-               .name = "color_program_step",
-               .describe = nullptr};
+        static constexpr alia_substrate_field_type field_type = {
+            .alignment = alignof(alia_color_program_step),
+            .size = ALIA_SUBSTRATE_VARIABLE_SIZE,
+            .cleanup = nullptr,
+            .module = &alia_core_module,
+            .name = "color_program_step",
+            .describe = nullptr,
+            .flags
+            = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_ROLE_CACHE};
         alia_substrate_field_use const use = alia_substrate_use_sized_inline(
             ctx, &field_type, bytes, ALIA_SITE(nullptr));
         dst = static_cast<alia_color_program_step*>(use.ptr);

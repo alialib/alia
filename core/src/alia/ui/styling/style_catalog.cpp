@@ -760,17 +760,11 @@ capture_style_id(alia_style_override_record& record, alia_id_view id)
 
 bool
 style_override_record_cleanup(
-    alia_substrate_system* system, void* ptr, alia_substrate_cleanup_mode mode)
+    alia_substrate_system*, void* ptr, alia_substrate_field_flags_t)
 {
-    (void) system;
     auto& record = *static_cast<alia_style_override_record*>(ptr);
-    // The storage is released at every level of cleanup. (Short of
-    // destruction, the style is resolved again when the override is next
-    // traversed.) The rest of the record
-    // stays valid until it's destroyed.
     release_override_storage(record);
-    if (mode == ALIA_SUBSTRATE_DESTROY)
-        alia_captured_id_release(&record.style_id, &record.allocator);
+    alia_captured_id_release(&record.style_id, &record.allocator);
     return false;
 }
 
@@ -900,7 +894,8 @@ alia_style_override_use(alia_ui_context* ctx)
            .cleanup = style_override_record_cleanup,
            .module = &alia_core_module,
            .name = "style_override_record",
-           .describe = nullptr};
+           .describe = nullptr,
+           .flags = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_ROLE_CACHE};
     alia_substrate_field_use const r = alia_substrate_use_inline(
         alia_ctx_kernel(ctx),
         &alia_style_override_record_field,
