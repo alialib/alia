@@ -407,8 +407,8 @@ The design is described in [assets.md](assets.md).
     return it too.
   - Add the bit, and return invalid IDs for types without it in development
     builds.
-  - Add the role, give it to the widgets' data, timers and the layouts of
-    scroll regions, and give elements an ID field type of their own.
+  - Add the role, give it to the widgets' data and the layouts of scroll
+    regions, and give elements an ID field type of their own.
   - Show IDs quietly in the substrate view, and only where they're used, and
     tint fields by the new roles.
 - Warn in development builds when the table of block types grows past a
@@ -505,10 +505,10 @@ The design is described in [assets.md](assets.md).
   `alia_role` could be mistaken for an accessibility role (`alia_field_role`
   is one option). Update "Lifetimes in C++" in [state.md](state.md) to match.
   [cleanup] {discuss}
-- Audit the field types that do real work (text buffers, text blocks,
-  timers, GPU resources, and anything that allocates for itself) so that each
-  skips that work under discovery, leaving only a valid field (see
-  "Discovery" in [substrate.md](substrate.md)). Text buffers currently
+- Audit the field types that do real work (text buffers, text blocks, GPU
+  resources, and anything that allocates for itself) so that each skips that
+  work under discovery, leaving only a valid field (see "Discovery" in
+  [substrate.md](substrate.md)). Text buffers currently
   format and allocate, and text blocks prepare and shape their text, all of
   which the pass discards. Each type opts into `ALIA_SUBSTRATE_DISCOVERY`
   to learn that the pass discards its field. [cleanup]
@@ -614,7 +614,7 @@ The design is described in [assets.md](assets.md).
     `alia_palette_push_elevated`) and context ID collapsing.
   - Give the use calls consistent names. `alia_use_text_buffer` and
     `alia_use_growable_text_buffer` put the verb first, but the others put it
-    last (e.g., `alia_timer_use`). {atomic}
+    last (e.g., `alia_scrollbar_use`). {atomic}
   - Add a C++ helper for a conditional container, which puts the container's
     use in an `ALIA_IF` and its content outside of it. {discuss}
 - Move the component hierarchy out of block types (see "Relationship to the
@@ -678,10 +678,11 @@ The design is described in [assets.md](assets.md).
 - Revisit "deflicker" (holding a signal's previous value while a new one is
   pending), including artificial delays after the original delay where
   necessary to avoid flickering. [cleanup]
-- Add a C++ wrapper for kernel timers (an object over `alia_timer_use`,
-  `alia_timer_start`, `alia_timer_stop` and `alia_timer_handle_event` that
-  reports whether it fired on this pass, with `start` and `stop` actions, as
-  the previous generation's `timer` had). [cleanup]
+- Add a C++ wrapper for kernel timers (an object that uses a field for an
+  `alia_timer_state`, takes its ID from that use and reports whether the timer
+  fired on this pass, with `start` and `stop` actions, as the previous
+  generation's `timer` had). Decide whether C gets a use call for timers too,
+  now that one field can hold both the timer and its ID. [cleanup] {discuss}
 - Add C++ macros that wrap a name in a generic lambda, so that it can be
   passed to `apply` and `lift`: one for an overloaded function (which can't
   be passed by name), one for a type's aggregate initialization and one for a

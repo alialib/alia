@@ -23,8 +23,8 @@ TEST_CASE("timers that are due immediately don't stall updates")
     // make the update spin forever. (Auto-hiding scrollbars with an idle delay
     // of 0 can do this.)
     int fired = 0;
+    alia_timer_state timer = {};
     alia::test::ui_system_rig rig({300, 200}, [&](alia_ui_context* ctx) {
-        alia_timer_state* timer = alia_timer_use(alia_ctx_kernel(ctx));
         alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
         if (alia::is_refresh_event(*ctx))
         {
@@ -35,10 +35,10 @@ TEST_CASE("timers that are due immediately don't stall updates")
             return;
         }
         alia_box const box = alia_layout_consume_box(ctx);
-        if (alia_timer_handle_event(alia_ctx_kernel(ctx), timer))
+        if (alia_timer_handle_event(alia_ctx_kernel(ctx), &timer, id))
             ++fired;
         if (alia_element_detect_mouse_press(ctx, id, ALIA_BUTTON_LEFT))
-            alia_timer_start(alia_ctx_kernel(ctx), timer, 0);
+            alia_timer_start(alia_ctx_kernel(ctx), &timer, id, 0);
         if (alia::get_event_category(*ctx) == ALIA_CATEGORY_OUTPUT)
         {
             alia_element_box_region(
@@ -111,20 +111,20 @@ TEST_CASE("timer events see what the last refresh emitted")
     structure_probe probe;
     int clicks = 0;
     int fired = 0;
+    alia_timer_state timer = {};
     alia::test::ui_system_rig rig({300, 200}, [&](alia_ui_context* ctx) {
-        alia_timer_state* timer = alia_timer_use(alia_ctx_kernel(ctx));
         alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
         alia_box const box = probe.run(ctx);
         if (alia::is_refresh_event(*ctx))
             return;
-        if (alia_timer_handle_event(alia_ctx_kernel(ctx), timer))
+        if (alia_timer_handle_event(alia_ctx_kernel(ctx), &timer, id))
             ++fired;
         if (alia_element_detect_click(ctx, id, ALIA_BUTTON_LEFT))
         {
             // The first click starts a timer, which fires in the next update.
             // The second one (in that update) toggles the flag.
             if (clicks++ == 0)
-                alia_timer_start(alia_ctx_kernel(ctx), timer, 0);
+                alia_timer_start(alia_ctx_kernel(ctx), &timer, id, 0);
             else
                 probe.post_toggle(ctx);
         }
@@ -154,24 +154,27 @@ TEST_CASE("timer events see the layout of the refresh after the last timer")
     // followed the first one.
     structure_probe probe;
     int fired = 0;
+    alia_timer_state first = {};
+    alia_timer_state second = {};
     alia::test::ui_system_rig rig({300, 200}, [&](alia_ui_context* ctx) {
-        alia_timer_state* first = alia_timer_use(alia_ctx_kernel(ctx));
-        alia_timer_state* second = alia_timer_use(alia_ctx_kernel(ctx));
         alia_element_id const id = alia_element_use_id(alia_ctx_kernel(ctx));
+        // The timers fire at the same time, so they need IDs of their own.
+        alia_element_id const first_id = alia_element_id_with_part(id, 1);
+        alia_element_id const second_id = alia_element_id_with_part(id, 2);
         alia_box const box = probe.run(ctx);
         if (alia::is_refresh_event(*ctx))
             return;
-        if (alia_timer_handle_event(alia_ctx_kernel(ctx), first))
+        if (alia_timer_handle_event(alia_ctx_kernel(ctx), &first, first_id))
         {
             ++fired;
             probe.post_toggle(ctx);
         }
-        if (alia_timer_handle_event(alia_ctx_kernel(ctx), second))
+        if (alia_timer_handle_event(alia_ctx_kernel(ctx), &second, second_id))
             ++fired;
         if (alia_element_detect_click(ctx, id, ALIA_BUTTON_LEFT))
         {
-            alia_timer_start(alia_ctx_kernel(ctx), first, 0);
-            alia_timer_start(alia_ctx_kernel(ctx), second, 0);
+            alia_timer_start(alia_ctx_kernel(ctx), &first, first_id, 0);
+            alia_timer_start(alia_ctx_kernel(ctx), &second, second_id, 0);
         }
         if (alia::get_event_category(*ctx) == ALIA_CATEGORY_OUTPUT)
         {

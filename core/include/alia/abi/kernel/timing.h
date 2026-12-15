@@ -17,36 +17,49 @@ alia_timing_tick_count(alia_kernel_context* ctx)
 void
 alia_timing_request_animation_refresh(alia_kernel_context* ctx);
 
+// TIMERS
+//
+// A timer is plain data that's part of its owner's data, and its events are
+// addressed to one of its owner's element IDs. The owner passes the same ID
+// when it starts the timer and when it handles the timer's events. Timers that
+// can run at the same time should have different IDs (e.g., different parts of
+// the same element), since an event can't tell apart two timers that share an
+// ID and fire at the same time.
+//
+// A timer's event is only delivered once, so a timer whose owner is inactive
+// when it fires would stay armed forever. Timers therefore belong in fields
+// with the activation lifetime, which deactivation resets.
+
+// the state of a timer - A timer that's zero isn't armed.
 typedef struct alia_timer_state
 {
-    bool active;
+    // time that the timer fires, or 0 if it isn't armed (i.e., it hasn't been
+    // started, or it has fired or been stopped since) - A timer that would
+    // fire at time 0 fires at time 1 instead.
     alia_nanosecond_count expected_fire_time;
-    // A stable identifier for the component instance that owns this timer
-    // state (typically derived from the state storage address).
-    alia_element_id target;
 } alia_timer_state;
 
-// Allocate (and initialize on first use) timer state associated with the
-// current substrate block evaluation.
-alia_timer_state*
-alia_timer_use(alia_kernel_context* ctx);
-
-// Arm a timer for `duration` after the current tick count.
+// Arm a timer for `duration` after the current tick count. Its event is
+// delivered to `id`. If the timer is already armed, this replaces the time
+// (and the ID) that it was armed with.
 void
 alia_timer_start(
     alia_kernel_context* ctx,
     alia_timer_state* state,
+    alia_element_id id,
     alia_nanosecond_count duration);
 
-// Disarm a timer (in-flight scheduled timer events may still be dispatched
-// later, but handlers will ignore them because `active == false`).
+// Disarm a timer. (Its event may still be delivered later, but the timer
+// ignores it.)
 void
 alia_timer_stop(alia_kernel_context* ctx, alia_timer_state* state);
 
-// Call from within component event handling to process `ALIA_EVENT_TIMER`.
-// Returns true when this timer fired for the current event.
+// Handle the current event for a timer that was started with `id`. If it's the
+// timer's event, disarm the timer and return true. (The caller can start it
+// again right away.)
 bool
-alia_timer_handle_event(alia_kernel_context* ctx, alia_timer_state* state);
+alia_timer_handle_event(
+    alia_kernel_context* ctx, alia_timer_state* state, alia_element_id id);
 
 ALIA_EXTERN_C_END
 

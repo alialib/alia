@@ -1635,9 +1635,8 @@ widget data (see "Lifetimes, lifecycle bits and roles").
   - A scroll region's layout is presentation, since the next frame would be
     wrong without it. Its offset is state, since the user would lose their
     place.
-  - Timers are presentation, although an application could use one for its
-    own logic. The substrate already treats them as disposable, since
-    deactivation resets them.
+  - A timer is part of its owner's data, so its role is whatever its owner's
+    is.
 - **Presentation never counts as modified state**, so it's never a reason to
   retain a block.
 - **A bit in a field type's flags says that its fields' IDs are used.** Every

@@ -368,6 +368,11 @@ struct alia_scrollbar_data
     float drag_start_delta = 0.f;
     // the part (a button or a page area) whose press is repeating, if any
     uint32_t repeating_part = 0;
+    // timer for repeating that press - Its ID is the ID of the part.
+    alia_timer_state repeat_timer = {};
+    // timer for hiding the scrollbar once it's idle - Its ID is the ID of the
+    // scrollbar itself.
+    alia_timer_state idle_timer = {};
     // scroll offset as of the last draw pass - Changes to this wake the
     // scrollbar.
     float last_offset = 0.f;
@@ -813,8 +818,6 @@ alia_scrollbar_use(alia_ui_context* ctx)
     // (These use fields in the order that they're written.)
     alia_scrollbar_handle scrollbar;
     scrollbar.data = data;
-    scrollbar.repeat_timer = alia_timer_use(alia_ctx_kernel(ctx));
-    scrollbar.idle_timer = alia_timer_use(alia_ctx_kernel(ctx));
     scrollbar.id = alia_element_use_id(alia_ctx_kernel(ctx));
     return scrollbar;
 }
@@ -833,8 +836,6 @@ alia_scrollbar_do(
         scrollbar.data && region.offset && region.info && config && out
         && axis < 2);
     alia_scrollbar_data* const data = scrollbar.data;
-    alia_timer_state* const repeat_timer = scrollbar.repeat_timer;
-    alia_timer_state* const idle_timer = scrollbar.idle_timer;
 
     alia_element_id const id = scrollbar.id;
     auto part_id = [&](scrollbar_part part) {
@@ -890,10 +891,11 @@ alia_scrollbar_do(
             axis_of(*region.offset, axis)
                 + (toward_start ? -distance : distance));
     };
-    if (alia_timer_handle_event(alia_ctx_kernel(ctx), repeat_timer))
+    alia_element_id const repeating
+        = part_id(static_cast<scrollbar_part>(data->repeating_part));
+    if (alia_timer_handle_event(
+            alia_ctx_kernel(ctx), &data->repeat_timer, repeating))
     {
-        alia_element_id const repeating
-            = part_id(static_cast<scrollbar_part>(data->repeating_part));
         if (alia_element_has_capture(ctx, repeating))
         {
             if (alia_element_is_click_in_progress(
@@ -902,15 +904,19 @@ alia_scrollbar_do(
                 step(data->repeating_part);
             }
             alia_timer_start(
-                alia_ctx_kernel(ctx), repeat_timer, k_repeat_interval);
+                alia_ctx_kernel(ctx),
+                &data->repeat_timer,
+                repeating,
+                k_repeat_interval);
         }
     }
     // The idle timer runs while the scrollbar is awake but not engaged. It
     // only makes sure that there's an output pass when it's time for the
     // scrollbar to go to sleep. That pass checks the time itself, since the
     // scrollbar can miss the event (e.g., if the content didn't overflow or
-    // the app wasn't showing the scrollbar when it fired).
-    if (alia_timer_handle_event(alia_ctx_kernel(ctx), idle_timer))
+    // the app wasn't showing the scrollbar when it fired). (Handling the event
+    // sets the timer's fire time to 0, which is also in the past.)
+    if (alia_timer_handle_event(alia_ctx_kernel(ctx), &data->idle_timer, id))
         alia_timing_request_animation_refresh(alia_ctx_kernel(ctx));
 
     if (get_event_category(*ctx) == ALIA_CATEGORY_INPUT)
@@ -925,7 +931,10 @@ alia_scrollbar_do(
                     step(part.part);
                     data->repeating_part = part.part;
                     alia_timer_start(
-                        alia_ctx_kernel(ctx), repeat_timer, k_repeat_delay);
+                        alia_ctx_kernel(ctx),
+                        &data->repeat_timer,
+                        part,
+                        k_repeat_delay);
                 }
             }
         }
@@ -996,7 +1005,10 @@ alia_scrollbar_do(
             data->last_offset = offset;
             data->awake = true;
             alia_timer_start(
-                alia_ctx_kernel(ctx), idle_timer, config->idle_delay);
+                alia_ctx_kernel(ctx),
+                &data->idle_timer,
+                id,
+                config->idle_delay);
         }
         if (engaged)
         {
@@ -1005,12 +1017,15 @@ alia_scrollbar_do(
         else if (data->engaged)
         {
             alia_timer_start(
-                alia_ctx_kernel(ctx), idle_timer, config->idle_delay);
+                alia_ctx_kernel(ctx),
+                &data->idle_timer,
+                id,
+                config->idle_delay);
         }
         else if (
             data->awake
             && alia_timing_tick_count(alia_ctx_kernel(ctx))
-                   >= idle_timer->expected_fire_time)
+                   >= data->idle_timer.expected_fire_time)
         {
             data->awake = false;
         }

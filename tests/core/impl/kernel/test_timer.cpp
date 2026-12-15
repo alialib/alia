@@ -104,22 +104,22 @@ TEST_CASE("timer requests queued in current cycle are deferred")
 
 TEST_CASE("alia_timer_handle_event ignores stale fire_time / target")
 {
-    alia_timer_state state{
-        .active = true,
-        .expected_fire_time = 100,
-        .target = make_test_element_id(0x1234u)};
+    alia_timer_state state{.expected_fire_time = 100};
+    alia_element_id const id = make_test_element_id(0x1234u);
 
     alia_event_traversal traversal{};
     alia_ui_context ctx{};
     ctx.kernel.events = &traversal;
 
     {
-        alia_timer payload{.target = state.target, .fire_time = 99};
+        alia_timer payload{.target = id, .fire_time = 99};
         alia_event event = alia_make_timer_event(payload);
         traversal.event = &event;
 
-        CHECK(alia_timer_handle_event(alia_ctx_kernel(&ctx), &state) == false);
-        CHECK(state.active == true);
+        CHECK(
+            alia_timer_handle_event(alia_ctx_kernel(&ctx), &state, id)
+            == false);
+        CHECK(state.expected_fire_time == 100);
     }
 
     {
@@ -128,16 +128,52 @@ TEST_CASE("alia_timer_handle_event ignores stale fire_time / target")
         alia_event event = alia_make_timer_event(payload);
         traversal.event = &event;
 
-        CHECK(alia_timer_handle_event(alia_ctx_kernel(&ctx), &state) == false);
-        CHECK(state.active == true);
+        CHECK(
+            alia_timer_handle_event(alia_ctx_kernel(&ctx), &state, id)
+            == false);
+        CHECK(state.expected_fire_time == 100);
     }
 
     {
-        alia_timer payload{.target = state.target, .fire_time = 100};
+        // Another part of the same element is another target.
+        alia_timer payload{
+            .target = alia_element_id_with_part(id, 1), .fire_time = 100};
         alia_event event = alia_make_timer_event(payload);
         traversal.event = &event;
 
-        CHECK(alia_timer_handle_event(alia_ctx_kernel(&ctx), &state) == true);
-        CHECK(state.active == false);
+        CHECK(
+            alia_timer_handle_event(alia_ctx_kernel(&ctx), &state, id)
+            == false);
+        CHECK(state.expected_fire_time == 100);
     }
+
+    {
+        alia_timer payload{.target = id, .fire_time = 100};
+        alia_event event = alia_make_timer_event(payload);
+        traversal.event = &event;
+
+        CHECK(
+            alia_timer_handle_event(alia_ctx_kernel(&ctx), &state, id)
+            == true);
+        CHECK(state.expected_fire_time == 0);
+    }
+}
+
+TEST_CASE("a timer that would fire at time 0 is still armed")
+{
+    // A fire time of 0 means that a timer isn't armed, so this one fires a
+    // nanosecond later.
+    alia_kernel kernel{};
+    alia_ui_context ctx{};
+    ctx.kernel.object = &kernel;
+    alia_element_id const id = make_test_element_id(1u);
+
+    alia_timer_state state{};
+    alia_timer_start(alia_ctx_kernel(&ctx), &state, id, 0);
+    CHECK(state.expected_fire_time == 1);
+    REQUIRE(kernel.timer_requests.size() == 1);
+    CHECK(kernel.timer_requests.top().fire_time == 1);
+
+    alia_timer_stop(alia_ctx_kernel(&ctx), &state);
+    CHECK(state.expected_fire_time == 0);
 }

@@ -1204,10 +1204,6 @@ typedef struct alia_scrollbar_handle
     alia_element_id id;
     // the scrollbar's interaction state, which is private to it
     struct alia_scrollbar_data* data;
-    // timer for repeating the press of a button or page area
-    alia_timer_state* repeat_timer;
-    // timer for hiding the scrollbar once it's idle
-    alia_timer_state* idle_timer;
 } alia_scrollbar_handle;
 
 // Use the fields of a scrollbar. This doesn't do the scrollbar itself (see

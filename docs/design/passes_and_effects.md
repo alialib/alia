@@ -38,6 +38,16 @@ and "what reruns when". Terms are in [glossary.md](glossary.md).
   system reports whether another frame is needed (`alia_ui_needs_tick`,
   `alia_ui_next_wake_ns`). An animation's request marks the whole UI dirty
   (see "Frames that only render" under "Proposals").
+- **A timer is plain data in its owner's data.** The owner embeds an
+  `alia_timer_state` and passes one of its element IDs to the calls that start
+  the timer and handle its event (as keyboard clicks work). Timers that can run
+  at the same time use different parts of the owner's ID.
+  - A timer's only state is the time that it fires, which is 0 if it isn't
+    armed. A timer that would fire at time 0 fires a nanosecond later.
+  - *Rejected:* timers that always have substrate fields of their own (as
+    `alia_timer_use` gave them). Each used two fields, one just for an ID, and
+    kept a copy of that ID. A use call could still come back as a convenience
+    on top of this.
 - **The core is single-threaded.** Component code runs on the thread that
   drives the UI system, and synchronization is the application's job.
   Background work reports back through the event queue.
