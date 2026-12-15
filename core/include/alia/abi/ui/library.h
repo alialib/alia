@@ -1200,8 +1200,8 @@ typedef struct alia_scrollbar
 // pass that it was obtained in.
 typedef struct alia_scrollbar_handle
 {
-    // element ID of the scrollbar
-    alia_element_id id;
+    // instance ID of the scrollbar
+    alia_instance_id id;
     // the scrollbar's interaction state, which is private to it
     struct alia_scrollbar_data* data;
 } alia_scrollbar_handle;

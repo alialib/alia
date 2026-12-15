@@ -575,8 +575,9 @@ alia_scroll_region_use(alia_ui_context* ctx)
     if (alia_substrate_field_is_new(result))
         new (data) scroll_region_data;
 
+    // The region's ID is the ID of its data.
     return alia_scroll_region_handle{
-        .id = alia_element_use_id(alia_ctx_kernel(ctx)),
+        .id = alia_element_id_here(alia_ctx_kernel(ctx), result.id),
         .offset = static_cast<alia_vec2f*>(offset.ptr),
         .info = &data->info};
 }
@@ -815,11 +816,8 @@ alia_scrollbar_use(alia_ui_context* ctx)
     if (alia_substrate_field_is_new(result))
         new (data) alia_scrollbar_data;
 
-    // (These use fields in the order that they're written.)
-    alia_scrollbar_handle scrollbar;
-    scrollbar.data = data;
-    scrollbar.id = alia_element_use_id(alia_ctx_kernel(ctx));
-    return scrollbar;
+    // The scrollbar's ID is the ID of its data.
+    return alia_scrollbar_handle{.id = result.id, .data = data};
 }
 
 bool
@@ -837,7 +835,8 @@ alia_scrollbar_do(
         && axis < 2);
     alia_scrollbar_data* const data = scrollbar.data;
 
-    alia_element_id const id = scrollbar.id;
+    alia_element_id const id
+        = alia_element_id_here(alia_ctx_kernel(ctx), scrollbar.id);
     auto part_id = [&](scrollbar_part part) {
         return alia_element_id_with_part(id, part);
     };

@@ -46,8 +46,8 @@ items for bringing the existing ABI in line with these rules are tracked under
 - **Using the substrate is separate from doing the thing.** A widget that's
   split has two parts, and the names say which is which:
   - `alia_<widget>_use` uses the widget's fields of the substrate, including
-    its element ID, and returns a handle to them. It has to be reached on every
-    traversal of its block, as any other use does.
+    the one that gives it its ID, and returns a handle to them. It has to be
+    reached on every traversal of its block, as any other use does.
   - `alia_<widget>_do` (or `_begin` and `_end` for a container) takes the
     handle and does everything else. It never touches the substrate, so it can
     be conditional. The name comes from the immediate mode GUIs that had no
@@ -77,6 +77,13 @@ items for bringing the existing ABI in line with these rules are tracked under
   the region that it scrolls). If a widget is made of others, its handle
   contains theirs (e.g., a scroll view's handle contains the handles of its
   region and scrollbars).
+  - It's normally what the use of the widget's data returned: a pointer to the
+    data and the instance ID of its field. A widget that has data doesn't use
+    another field for its ID.
+  - The widget gets its route from the context when it's done, since that's
+    where its events have to be delivered. Only a handle that other code can
+    use to reach the widget (e.g., to scroll a region) contains a whole element
+    ID.
 - *Rejected:* an optional handle, where null means that the call uses its own
   fields. Whether a call uses the substrate would then depend on a value at
   runtime, so passing null on one pass and a handle on another would change the
