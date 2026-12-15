@@ -583,22 +583,30 @@ The design is described in [assets.md](assets.md).
   family as structured IDs, and name parameters and fields that hold
   structured IDs by their role (see "Naming in code" in
   [ids_and_routing.md](ids_and_routing.md)). [cleanup] {atomic}
-- Split each scoped C ABI call that uses the substrate (e.g., a push that
-  wraps content) into a "use" call that gets its record and the call itself,
-  which takes the record. Then only the use has to happen at a consistent
-  point in the data graph, and the call can be conditional without putting the
-  wrapped content in a conditional block. Style overrides already follow this
-  pattern (see [resolved_styles.md](resolved_styles.md)), and so do text
-  buffers, whose struct is exposed so that callers can embed it
-  (`alia_text_buffer_init`, which C++ `format` uses). Palette pushes
-  (`alia_palette_push` and `alia_palette_push_elevated`) and context ID
-  collapsing are the other candidates. Leaf calls can stay as single calls,
-  since a block around a leaf doesn't catch any other content. Decide whether
-  records are always opaque handles, or whether their sizes are exposed so
-  that callers can embed them. (A substrate use only costs a couple of offset
-  bumps, and blocks no longer keep cleanup records, so embedding would save
-  little.) [cleanup]
-  {discuss}
+- Split the rest of the scoped C ABI calls that use the substrate into a use
+  and the call itself (see "Widgets and the substrate" in
+  [c_abi.md](c_abi.md)). Scroll views (and their parts) and style overrides
+  already are, and text buffers expose their struct so that callers can embed
+  it (`alia_text_buffer_init`, which C++ `format` uses). [cleanup]
+  - Split the other containers: the button, the collapsible and the nested
+    surface. The button needs the component item below first, since the rows
+    that it uses for layout mark themselves as components.
+  - Split palette pushes (`alia_palette_push` and
+    `alia_palette_push_elevated`) and context ID collapsing.
+  - Give the use calls consistent names. `alia_use_text_buffer` and
+    `alia_use_growable_text_buffer` put the verb first, but the others put it
+    last (e.g., `alia_timer_use`). {atomic}
+  - Add a C++ helper for a conditional container, which puts the container's
+    use in an `ALIA_IF` and its content outside of it. {discuss}
+- Move the component hierarchy out of block types (see "Relationship to the
+  substrate" in [inspection.md](inspection.md)). Component markers are recorded
+  in the block's type, and development builds check that every pass reaches the
+  same ones, so a container that marks itself can't be conditional, even if it
+  doesn't use the substrate (e.g., a row). Instead, components could be
+  reported on each pass to a tool that's listening, as passes are to the pass
+  sink. A tool could keep the last tree that it saw for each block, so that
+  it can still show the components of inactive blocks.
+  [cleanup, demo:inspector] {discuss}
 - Let C++ code mark its own components with `ALIA_COMPONENT`, built on a guard
   object that ends the component when it's destroyed (see "Presenting the
   substrate" in [inspection.md](inspection.md)). The guard should fit with

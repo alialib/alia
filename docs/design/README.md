@@ -74,7 +74,7 @@ When the status of a document changes, update it here.
 | Document                               | Status                | Summary                                                                                      |
 | -------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------- |
 | [principles.md](principles.md)         | policy                | the architectural policies: normative interfaces vs. built-in instances, no privileged access, maintenance tiers, and memory and dependencies |
-| [c_abi.md](c_abi.md)                   | policy                | the rules that keep the C ABI usable from any language with a C FFI |
+| [c_abi.md](c_abi.md)                   | policy                | the rules that keep the C ABI usable from any language with a C FFI, and how widgets separate using the substrate from the rest |
 | [roadmap.md](roadmap.md)               | living                | the list of planned work, tagged by the project targets it serves (or as cleanup or probes) and triaged |
 | [display_lists.md](display_lists.md)   | partially implemented | how UI output is built as display lists and handed to renderers and the native layer - The WebGPU renderer and custom hit testing are not implemented. Transform and opacity scopes, retained fragments, minimal redraw (bounds on commands, values that vary with time, damage and kept draw targets), surfaces outside their parent's frame and semantics for elements are proposals. |
 | [glossary.md](glossary.md)             | living                | definitions of terms that have a specific meaning in Alia                                    |

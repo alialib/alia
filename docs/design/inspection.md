@@ -659,6 +659,16 @@ streams too. Note that layout is emitted during refresh and draw commands
 during output passes, so a node's ranges come from traces of different
 passes.
 
+The trees don't always nest the same way, though. A conditional container
+usually has its fields in a block that ends before its content (see "Widgets
+and the substrate" in [c_abi.md](c_abi.md)), so its content is inside it in the
+component tree but beside it in the substrate. So each tree (blocks, components,
+the static code, layout, and elements and draw commands) should be recorded
+where it naturally arises, and they should be related by shared keys (sites,
+instance IDs, and a block with a range of its fields) rather than by storing
+one inside another. Tools can then integrate them or not. The component markers
+in block types don't fit this yet (moving them is in the roadmap).
+
 ### Instances
 
 - **Each node can be drilled into** to see individual instances: the actual
