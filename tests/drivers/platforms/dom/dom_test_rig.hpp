@@ -177,6 +177,13 @@ struct fake_dom_document
                     = op.scroll_config.scrollbar_colors;
                 break;
             case ALIA_DOM_OP_SET_SCROLL_OFFSET:
+                // Browsers ignore the offset of a detached container.
+                for (alia_dom_node_id id = op.node;
+                     id != ALIA_DOM_ROOT_NODE_ID;
+                     id = nodes.at(id).parent)
+                {
+                    REQUIRE(nodes.at(id).parent != UINT32_MAX);
+                }
                 nodes.at(op.node).scroll_offset = op.scroll_offset;
                 break;
             case ALIA_DOM_OP_SET_TEXT: {

@@ -950,6 +950,79 @@ TEST_CASE(
     CHECK(alia_element_id_equal(result.target.id, target));
 }
 
+TEST_CASE("DOM driver restores the offset of a retained scroll view")
+{
+    // Hiding a scroll view removes its DOM node. If the view is retained, it
+    // keeps its element ID, and the new node has to start where the old one
+    // was.
+    bool shown = true;
+    alia_substrate_block_type_slot slot = {};
+    dom_test_rig rig({240, 120}, [&](alia_ui_context* ctx) {
+        alia_kernel_context* kernel = alia_ctx_kernel(ctx);
+        alia_instance_id const base
+            = alia_substrate_use_id(kernel, ALIA_SITE(nullptr));
+        alia_substrate_conditional conditional;
+        alia_substrate_begin_conditional(
+            kernel,
+            &conditional,
+            ALIA_SUBSTRATE_RETAIN_MODIFIED,
+            ALIA_SITE(nullptr));
+        // These swap places whenever the view is shown or hidden, which makes
+        // the driver reconcile the whole container. It creates the new node
+        // well before it places it in that case.
+        if (!alia::is_refresh_event(*ctx))
+        {
+            dom_leaf(
+                ctx,
+                alia_element_id_make(base, shown ? 0 : 1, 0),
+                {{0.f, 0.f}, {10.f, 10.f}});
+            dom_leaf(
+                ctx,
+                alia_element_id_make(base, shown ? 1 : 0, 0),
+                {{20.f, 0.f}, {10.f, 10.f}});
+        }
+        if (shown)
+        {
+            alia_substrate_take_branch(
+                kernel, &conditional, 0, &slot, ALIA_SITE(nullptr));
+            alia_scroll_view_begin(
+                ctx,
+                alia_scroll_view_use(ctx),
+                ALIA_GROW,
+                ALIA_SCROLL_VIEW_Y,
+                nullptr);
+            alia_separator(ctx, ALIA_FLUSH, {200.f, 400.f}, nullptr);
+            alia_scroll_view_end(ctx);
+        }
+        alia_substrate_end_conditional(kernel, &conditional);
+    });
+    rig.step_frame();
+
+    // Scroll as the browser would.
+    fake_dom_node const* scroll
+        = find_single_node(rig.doc, ALIA_DOM_NODE_SCROLL_VIEW);
+    REQUIRE(scroll != nullptr);
+    rig.doc.nodes.at(scroll->id).scroll_offset = {0.f, 30.f};
+    CHECK(alia_dom_driver_notify_scroll(rig.driver, scroll->id, {0.f, 30.f}));
+    alia_ui_mark_dirty(rig.ui);
+    rig.step_frame();
+
+    shown = false;
+    alia_ui_mark_dirty(rig.ui);
+    rig.step_frame();
+    CHECK(find_single_node(rig.doc, ALIA_DOM_NODE_SCROLL_VIEW) == nullptr);
+
+    shown = true;
+    alia_ui_mark_dirty(rig.ui);
+    rig.step_frame();
+    scroll = find_single_node(rig.doc, ALIA_DOM_NODE_SCROLL_VIEW);
+    REQUIRE(scroll != nullptr);
+    CHECK(scroll->scroll_offset.y == doctest::Approx(30.f));
+
+    // Once it's restored, there's nothing left to do.
+    CHECK(rig.step_frame() == 0);
+}
+
 TEST_CASE("DOM driver makes room for native scrollbars")
 {
     // The viewport of a scroll container excludes its scrollbars, but the

@@ -335,6 +335,9 @@ struct alia_dom_driver
     // persistent scroll offsets (survive across frames even before DOM mount)
     std::unordered_map<element_key, scroll_state_entry, element_key_hash>
         scroll_states;
+    // scroll containers whose offsets have to be set once the walk in
+    // progress is done
+    std::vector<alia_dom_node_id> scroll_syncs;
 
     // revision of the display list that was most recently applied
     uint64_t applied_revision = 0;
@@ -648,6 +651,18 @@ create_node(
         p.element_to_node[make_element_key(element_id)] = id;
     if (kind == ALIA_DOM_NODE_SURFACE)
         p.surface_to_node[surface_id.value] = id;
+    if (kind == ALIA_DOM_NODE_SCROLL_VIEW)
+    {
+        // A new container starts at the origin, so if the element had one
+        // before (e.g., it was hidden and is showing again), its offset has to
+        // be restored.
+        auto it = p.scroll_states.find(make_element_key(element_id));
+        if (it != p.scroll_states.end()
+            && (it->second.offset.x != 0.f || it->second.offset.y != 0.f))
+        {
+            it->second.pending_programmatic_sync = true;
+        }
+    }
 
     alia_dom_op op{};
     op.kind = ALIA_DOM_OP_CREATE_NODE;
@@ -1231,17 +1246,11 @@ present_scroll_scope(
     alia_box const content_box = {{0.f, 0.f}, scroll.content_size};
     sync_bounds(p, node_at(p, content_id), content_box);
 
-    // Apply programmatic scrolling (e.g., from `scroll_into_view`).
+    // If the container's offset has to be set (e.g., for `scroll_into_view`),
+    // leave that until the walk is done.
     auto sit = p.scroll_states.find(make_element_key(scroll.id));
     if (sit != p.scroll_states.end() && sit->second.pending_programmatic_sync)
-    {
-        sit->second.pending_programmatic_sync = false;
-        alia_dom_op op{};
-        op.kind = ALIA_DOM_OP_SET_SCROLL_OFFSET;
-        op.node = scroll_id;
-        op.scroll_offset = sit->second.offset;
-        emit_op(p, op);
-    }
+        p.scroll_syncs.push_back(scroll_id);
 
     // The scroll scope opens the content frame, whose origin is the top-left
     // corner of the content container.
@@ -1394,6 +1403,27 @@ walk_scope(
     }
 }
 
+// Set the offsets of the scroll containers that the walk collected. Browsers
+// ignore the offset of a container that isn't attached to the document yet (or
+// that has no content to scroll), so this has to come after the walk has
+// placed everything.
+void
+sync_scroll_offsets(alia_dom_driver& p)
+{
+    for (alia_dom_node_id const id : p.scroll_syncs)
+    {
+        scroll_state_entry& state
+            = p.scroll_states[make_element_key(node_at(p, id).element_id)];
+        state.pending_programmatic_sync = false;
+        alia_dom_op op{};
+        op.kind = ALIA_DOM_OP_SET_SCROLL_OFFSET;
+        op.node = id;
+        op.scroll_offset = state.offset;
+        emit_op(p, op);
+    }
+    p.scroll_syncs.clear();
+}
+
 void
 apply_display_list(alia_dom_driver& p, alia_display_list const& list)
 {
@@ -1423,6 +1453,7 @@ apply_display_list(alia_dom_driver& p, alia_display_list const& list)
     reset_container_walk(container_at(p, ALIA_DOM_ROOT_NODE_ID));
     walk_scope(p, list, root.scope, root_container, root_container);
     finish_container(p, ALIA_DOM_ROOT_NODE_ID);
+    sync_scroll_offsets(p);
 
     p.last_node_count = p.live_node_count;
     p.last_op_count = static_cast<uint32_t>(p.ops.size() - ops_before);
