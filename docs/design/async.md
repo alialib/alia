@@ -79,10 +79,9 @@ separate matter (see "Asynchronous work within a frame" in
   durable form that goes through the same path-addressed route. Actions in
   general are only valid for the call too (see
   [cpp_api.md](cpp_api.md)).
-- **Cancellation.** A requester can cancel from its substrate cleanup
-  (`ALIA_SUBSTRATE_DEACTIVATE` or `ALIA_SUBSTRATE_DESTROY`), but that conflicts
-  with results that should survive recreation. It probably follows the
-  incarnation policy.
+- **Cancellation.** A requester can cancel from its substrate cleanup (on a
+  deactivation or a reset), but that conflicts with results that should
+  survive recreation. It probably follows the incarnation policy.
 - **The cost of capturing a path.** Paths are built lazily and vary in size,
   so each request allocates one. That's probably fine at the rate requests are
   made.

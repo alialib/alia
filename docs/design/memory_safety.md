@@ -295,7 +295,7 @@ the proposals below have to cover.
   checked in release builds. It's a probe of the ABI, not a product.
 - **Garbage-collected languages keep a handle in the substrate** (under
   "Bindings" in the roadmap), released by the object's cleanup function. That
-  relies on every object getting `ALIA_SUBSTRATE_DESTROY`, including at system
+  relies on every object being reset on destruction, including at system
   destruction and when an inactive block is collected.
 
 ### Testing

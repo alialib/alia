@@ -478,12 +478,6 @@ The design is described in [assets.md](assets.md).
     conditionals rather than as one switch.) {discuss}
 - Report memoization directly within a key scope in development builds.
   [demo:memoization] {atomic}
-- Implement resets and events (see "Resets and events" in
-  [substrate.md](substrate.md)): reset and event bits on blocks, roles as
-  flags on field types (with the role required by `ALIA_FIELD_TYPE`),
-  zeroing reset fields, and the C++ mapping (see "Lifetimes are roles" in
-  [state.md](state.md)), which makes `use_cache` an ordinary object and
-  gives `use_transient_state`. [cleanup] {discuss}
 - Replace standalone blocks with dynamic block types (see "Dynamic block
   types" in [substrate.md](substrate.md)): static and dynamic slots taken by
   every construct, reference-counted dynamic types, and the root as a mount
@@ -497,8 +491,8 @@ The design is described in [assets.md](assets.md).
   skips that work under discovery, leaving only a valid field (see
   "Discovery" in [substrate.md](substrate.md)). Text buffers currently
   format and allocate, and text blocks prepare and shape their text, all of
-  which the pass discards. (With resets and events, these types would opt
-  into the discovery event.) [cleanup]
+  which the pass discards. Each type opts into `ALIA_SUBSTRATE_DISCOVERY`
+  to learn that the pass discards its field. [cleanup]
 - Add the remaining substrate features in [substrate.md](substrate.md).
   [probe]
   - Merge contiguous deactivation log entries (see "Merging deactivation log

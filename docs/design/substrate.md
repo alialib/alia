@@ -2,12 +2,12 @@
 
 Status: partially implemented. Blocks, mount points, block types, fields and
 sites, standalone blocks, identity validation, discovery (with most of its
-guarantee), deactivation, the deactivation log, key scopes on key spaces (swept
-after complete refreshes), modified state, the block store, retention policies,
-conditionals and switches, the C++ macros on them (`ALIA_IF` and `ALIA_SWITCH`)
-and the checking of branch decisions outside refresh exist. Precompiled block
-types, inline blocks, merging deactivation log entries, resets and events,
-dynamic block types and the work tracked in the roadmap don't.
+guarantee), deactivation, the deactivation log, lifetimes and lifecycle bits,
+key scopes on key spaces (swept after complete refreshes), modified state, the
+block store, retention policies, conditionals and switches, the C++ macros on
+them (`ALIA_IF` and `ALIA_SWITCH`) and the checking of branch decisions outside
+refresh exist. Precompiled block types, inline blocks, merging deactivation log
+entries, dynamic block types and the work tracked in the roadmap don't.
 
 The substrate holds the persistent data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -174,14 +174,14 @@ Terms are in [glossary.md](glossary.md).
 
 - **Everything that a block stores is a field, and each "use" of the substrate
   is accessing one.** The usage site passes a pointer to a static field type,
-  which describes what the field stores (its alignment, usually its size,
-  its cleanup function, and optionally a name, a describe function, a role
-  and a doc string, which only development tooling reads). A use of a type
-  whose size is variable is used with `alia_substrate_use_sized`, which also
-  takes the size of the field. The struct's
-  layout is the same in every build mode, so code built in one mode can be
-  linked with code built in another. "Use" stays the verb (e.g., `use_memory`
-  and `use_state`).
+  which describes what the field stores (its alignment, usually its size, its
+  cleanup function, its flags (see "Lifetimes, lifecycle bits and roles"), and
+  optionally a name, a describe function and a doc string, which only
+  development tooling reads). A use of a type whose size is variable is used
+  with `alia_substrate_use_sized`, which also takes the size of the field. The
+  struct's layout is the same in every build mode, so code built in one mode
+  can be linked with code built in another. "Use" stays the verb (e.g.,
+  `use_memory` and `use_state`).
   - **The terms follow a struct's.** A block type has fields, a field has a
     field type (plus an offset, a size and a site), and each block has a value
     for each field. A use is one traversal reaching a value, so a value gets
@@ -240,40 +240,30 @@ Terms are in [glossary.md](glossary.md).
     (`alia_substrate_use_id`). That keeps one sequence of fields for each
     block type, which identity validation checks, and tools and anything
     numbered by field index get IDs without counting.
-    - The result puts the kind of the use before the ID. MSVC callers of the
+    - The result puts the use's flags before the ID. MSVC callers of the
       exported function copy the last 8 bytes of the 24-byte result with one
-      load, and with the 4-byte kind there, that load misses the store that
-      wrote it
-      and stalls, which doubled the cost of a use in
+      load, and with the 4-byte flags there, that load misses the store that
+      wrote them and stalls, which doubled the cost of a use in
       `alia_substrate_benchmarks`. Inline uses (see below) don't return the
       result through memory, and they don't compute the ID unless the caller
       reads it.
-  - **Every use reports its kind** (`alia_substrate_field_use_kind`), which
-    says whether the field's memory is new: a subsequent use (0), the
-    initial use of a field that's kept, or a discovery use of a field that
-    the pass discards (see "Discovery"). Initial and discovery uses both have
-    new memory, which is zeroed, so a field initializes itself exactly when
-    the kind is nonzero.
-    - Code tests that with `alia_substrate_field_is_new` rather than
-      comparing the kind with `ALIA_SUBSTRATE_SUBSEQUENT_USE`, which made
-      the common line read as a negative test of the ordinary case.
-    - The names describe the use rather than the traversal. *Rejected:*
-      naming the value as the block's traversal mode (`NORMAL`, `INIT` and
-      `DISCOVERY`). `INIT` read as an instruction, although a discovery use
-      also has new memory, and it led field code to test for it and leave
-      shadow blocks' fields uninitialized.
-    - "Subsequent" claims only that the field was used before. *Rejected:*
-      "routine" and "steady", which suggest that nothing happened since the
-      last use, although the field may have been cleaned up in between
-      (e.g., when its block was deactivated or its caches were cleared).
-      (Under "Resets and events" in "Proposals", which reports those
-      cleanups, the case needs no name, since it's a use with no flags set.)
-    - *Rejected:* reporting reactivation as another kind. Code that tests
-      for new memory would then reset state that deactivation kept on
-      purpose. A field that cares can tell from what its cleanup left (e.g.,
-      a transient flag that deactivation zeroes). ("Resets and events" in
-      "Proposals" reports it without that problem, since a field's role
-      decides whether reactivation resets it.)
+  - **Every use reports what happened to its field** since its last use, as
+    flags (see "Lifetimes, lifecycle bits and roles"). A new field's memory
+    is zeroed, and a field initializes itself exactly when its lifetime bit is
+    set, which `alia_substrate_field_is_new` tests.
+    - The flags replaced the kind of a use, which was a subsequent use (0),
+      the initial use of a field that's kept, or a discovery use of a field
+      that the pass discards. A subsequent use only claimed that the field
+      was used before, although it may have been cleaned up in between,
+      while a use with no flags set promises that nothing happened to it.
+      Reporting reactivation as another kind was rejected, since code that
+      tested for new memory would then reset state that deactivation kept on
+      purpose. With flags, a field's lifetime decides whether reactivation
+      resets it.
+    - *Rejected:* naming the bits after the block's traversal mode
+      (`NORMAL`, `INIT` and `DISCOVERY`). `INIT` read as an instruction,
+      although a discovery use also has new memory, and it led field code to
+      test for it and leave shadow blocks' fields uninitialized.
     - Fields that nothing identifies (e.g., mount points and caches) take IDs
       too. IDs are 64 bits and only have to be unique, and a block's range is
       still one allocation and one entry in the deactivation log.
@@ -343,26 +333,26 @@ Terms are in [glossary.md](glossary.md).
     bindings would never see the plain names.
 - **The cursor is the public part of the traversal state**
   (`alia_substrate_cursor`): the current block, its type's field table, the
-  instance ID of its first field, the index of the next field and the kind
-  of use that its fields get. It's at the start of the traversal's state
-  (which the core asserts), so `alia_ctx_substrate_cursor` converts the
-  context's traversal pointer. The field table's entry
+  instance ID of its first field, the index of the next field and the block's
+  bits (see "Lifetimes, lifecycle bits and roles"). It's at the start of the
+  traversal's state (which the core asserts), so `alia_ctx_substrate_cursor`
+  converts the context's traversal pointer. The field table's entry
   (`alia_substrate_field`) is public too. Everything else stays private.
   - The cursor caches the block's `id_base`, which keeps the block header
     private and saves a load when the ID is read. It costs 8 bytes in the
     state that beginning a block copies.
-  - Whether a block is under discovery is its kind of use (see
+  - Whether a block is under discovery is one of its bits (see
     "Discovery"). *Rejected:* an `under_discovery` flag in the cursor, which
     a discovering block's descendants inherited. Once known blocks under
-    discovery became shadow blocks, it always matched the kind.
+    discovery became shadow blocks, it always matched the bits.
   - *Rejected:* making "a block starts with its `id_base`" part of the ABI
     instead of caching it.
-- **An inline use builds its result from the cursor after either path**,
-  since the kind of use is the block's and the ID follows from the field
-  index.
-  When the slow path returned the exported function's result instead, MSVC
-  kept the result in memory on the fast path too, and copying it stalled.
-  That relies on the core keeping the cursor consistent (see "Contracts").
+- **An inline use builds its result from the cursor after either path**, since
+  the bits are the block's (masked by the field type's flags) and the ID
+  follows from the field index. When the slow path returned the exported
+  function's result instead, MSVC kept the result in memory on the fast path
+  too, and copying it stalled. That relies on the core keeping the cursor
+  consistent (see "Contracts").
 - **Each caller's `ALIA_HARDENED` covers its inline uses.** A hardened
   inline use makes the core's check (the field type, and the size if the
   type doesn't fix it), and a mismatch goes to the exported function, which
@@ -504,14 +494,14 @@ dynamic types.
     the discovery range. So a shadow block takes a range of them even if its
     type has no fields. *Alternative:* a flag in `type_bits`, which would
     take a bit from the type index.
-- **Everything that a discovery pass discards is traversed in discovery
-  mode**, both discovering blocks and shadow blocks (which the substrate
-  tells apart by whether the block has a type). Their fields all get
-  discovery uses, so the kind of a use says whether the pass will discard
-  the field, and an initial use is always of a field that's kept.
-  - Field code initializes a field whenever it's new, on an initial or a
-    discovery use. Testing for an initial use alone would leave the fields of
-    shadow blocks as zeros.
+- **Everything that a discovery pass discards is traversed in discovery mode**,
+  both discovering blocks and shadow blocks (which the substrate tells apart by
+  whether the block has a type). Their bits include every lifetime, `CREATED`
+  and `DISCOVERY` (see "Lifetimes, lifecycle bits and roles"), so a type that
+  opts into `DISCOVERY` learns that the pass will discard the field.
+  - Field code initializes a field whenever it's new, whether or not the
+    pass discards it. Testing for a creation that the pass keeps would leave
+    the fields of shadow blocks as zeros.
   - Under discovery, a field only has to stay valid until the pass ends.
     The only results that matter are the block layouts that the pass
     records (and the nested blocks that it reaches, which would otherwise
@@ -544,31 +534,178 @@ dynamic types.
 
 - **A block is active, inactive or destroyed.** These transitions define the
   lifetimes of state (see [state.md](state.md)).
-  - **Deactivation** (active to inactive) keeps the block but drops its cached
-    data and resets its transient state, including in nested blocks. Objects
-    get `ALIA_SUBSTRATE_DEACTIVATE`, and the deactivation is logged. A
-    conditional block is deactivated explicitly
+  - **Deactivation** (active to inactive) keeps the block but resets its
+    cached data and transient state, including in nested blocks, and the
+    deactivation is logged. A conditional block is deactivated explicitly
     (`alia_substrate_deactivate_mount_point`), and a key scope's blocks are
     deactivated with the scope's own block.
   - **Reactivation** is implicit on the next traversal, and it retracts the
     log entry.
-  - **Destruction** releases the block and everything in it. Objects get
-    `ALIA_SUBSTRATE_DESTROY`. It happens when the parent is destroyed, the
-    mount point is reset, a retained key is deleted or a retention policy
-    doesn't retain a block that its owner stopped visiting.
-- **Cleanup has three levels, each including the ones before it.**
-  `ALIA_SUBSTRATE_CLEAR_CACHE` drops regenerable data,
-  `ALIA_SUBSTRATE_DEACTIVATE` also resets transient state and
-  `ALIA_SUBSTRATE_DESTROY` releases everything. Most objects treat the first
-  two alike.
+  - **Destruction** releases the block and everything in it. It happens when
+    the parent is destroyed, the mount point is reset, a retained key is
+    deleted or a retention policy doesn't retain a block that its owner
+    stopped visiting.
+- **Cleanups are cumulative.** A cache clear resets the fields with the cache
+  lifetime, a deactivation also resets the ones with the activation lifetime,
+  and a destruction resets everything (see "Lifetimes, lifecycle bits and
+  roles").
 - **Clearing caches is outside the lifecycle.** `alia_substrate_clear_caches`
-  runs `CLEAR_CACHE` over every active block without changing which blocks are
+  resets the caches of every active block without changing which blocks are
   active or touching the log, so it isn't a lifecycle decision and can happen
   between passes. Its first use is releasing external resources before they're
   destroyed (text blocks, before the shell destroys its text engine and then
   the UI system). Memory pressure is another use.
   - *Rejected:* deactivating the root block for this. It logged the whole tree
     and reset transient state just to get a side effect.
+
+### Lifetimes, lifecycle bits and roles
+
+These replaced the kind of a use (see "Fields and sites") and the three
+cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
+
+- **A field type's flags have three independent parts:** its lifetime (what
+  resets its fields), the lifecycle bits that it opts into (the events that its
+  fields hear about without being reset) and its role (what its fields are
+  for).
+  - *Rejected:* roles that were lifetimes (`PLAIN`, `STATE`, `TRANSIENT` and
+    `CACHE`, each with its own reset bit). A text buffer is a cache, but its
+    count has to live as long as its block, so it could only be declared as
+    state, and then the check for modified state had to be opt-in to leave
+    it out.
+  - *Rejected:* deducing the role from the events that a type responds to.
+    An object that's mostly state and also caches something small would be
+    labeled as a cache.
+- **The lifetimes nest:**
+
+  | Lifetime     | Reset by                                | Example                         |
+  | ------------ | --------------------------------------- | ------------------------------- |
+  | (none)       | nothing (and never reported as new)     | `use_memory`                    |
+  | `BLOCK`      | creation and destruction                | `use_state`, text buffers       |
+  | `ACTIVATION` | the above and deactivation              | a widget's interaction state    |
+  | `CACHE`      | the above and cache clears              | `use_cache`, text block handles |
+
+  - Each is named after what it lasts as long as: the block, its current
+    activation, or its caches (which a cache clear empties). `ACTIVATION` is
+    a span, as in "activation record", while the transitions are past
+    participles (`REACTIVATED` and `DEACTIVATED`).
+  - `CACHE` is both a lifetime and a role. The prefixes tell them apart in
+    code, and "a cache with the block lifetime" is clear in prose.
+    *Rejected:* "instance", which says little on its own and already means
+    instance IDs. *Rejected:* "evictable" and "reclaimable", which describe
+    what can be done to a field (which is true of some fields with the block
+    lifetime too) and don't match the name of the operation.
+  - A field with no lifetime is never reset, and it isn't cleaned up on
+    destruction either, so it can't hold anything that needs releasing. A
+    type with a cleanup function must have a lifetime (which is asserted),
+    since its cleanup would otherwise never hear about destruction.
+- **The lifetime constants are the reset bits.** A cache clear resets the
+  cache lifetime, a deactivation also resets the activation lifetime, and
+  creation and destruction reset them all.
+- **The lifecycle bits tell the story:** `CREATED`, `REACTIVATED`,
+  `CACHE_CLEARED` and `DISCOVERY` (the pass discards the block) on uses, each
+  set only if it happened, and `DEACTIVATED` on cleanups. Several can be set
+  at once (e.g., if the block's caches were cleared and then it was
+  deactivated). `CACHE_CLEARED` is one bit on both sides, so a type that hears
+  about a cache clear when it happens also hears about it on its next use.
+  (They were called event bits, which collided with input and timer events.)
+- **A role is a number, and it doesn't affect what resets a field.** It says
+  what a field is for: `STATE` (authoritative data that can't be recomputed),
+  `CACHE` (data that's kept to make something quicker), `STRUCTURE` (the
+  substrate's own mount points, key scopes, conditionals and switches),
+  `IDENTITY` (instance IDs) or none. Tools group and color fields by it. The
+  only behavior that depends on it is that state that survives deactivation is
+  asked whether it's modified (see "Modified state").
+  - *Rejected:* "derived" for caches. It's a property of the data, while a
+    role is a purpose.
+- **A use reports what happened to its field since the field's last use.**
+  The block records it as bits when its traversal begins, and each use masks
+  them with its field type's flags. So a field sees its own lifetime's bit if
+  it was reset, and the lifecycle bits that its type opted into. On nearly
+  every pass, a use has no bits set, which promises that nothing happened to
+  the field, since every cleanup that could have reset it is reported.
+  - The case has no name and no constant. Code tests whether a field is new
+    (`alia_substrate_field_is_new`) or tests a particular bit, and the docs
+    say "a use with no bits set". *Rejected:* "routine use", which isn't
+    technical enough, and "clean use", which collides with cleanups and the
+    dirty tree.
+  - `begin_block` sets the block's bits, which fit in the cursor's byte. A new
+    block gets creation (and discovery, under discovery), an inactive block
+    gets reactivation as it's reactivated, and a block whose caches were
+    cleared gets that. Cache clears run between passes, so
+    `alia_substrate_clear_caches` marks each block that it clears with a bit
+    in `type_bits` (taken from the type index, which leaves it 29 bits), next
+    to the inactive bit. Beginning the block clears both, which is safe
+    because no pass is abandoned partway, so a traversal that begins a block
+    uses all of its fields.
+- **A cleanup gets bits too, mirroring a use.** A cache clear is
+  `LIFETIME_CACHE | CACHE_CLEARED`, a deactivation is
+  `LIFETIME_CACHE | LIFETIME_ACTIVATION | DEACTIVATED`, and a destruction is
+  every lifetime bit. A field's cleanup function gets those bits masked by
+  its type's flags (plus `DEACTIVATED` for state that survives it), and it's
+  only called if any are left. A lifetime bit means that the field is being
+  reset (so it releases everything), and the other bits are notices of events
+  that it survives. So a cleanup function never needs to know its own
+  lifetime, and nothing that isn't a destruction is called one.
+  - *Rejected:* keeping the three cleanup modes and passing `DESTROY` for
+    every reset. It's a destruction of the field's value, but not of the
+    field, and it mirrored nothing on the side of uses.
+- **A reset field is zeroed.** When a reset reaches a field, the substrate
+  runs its cleanup (if it has one) and then zeroes it, so the field is in the
+  state of a new one, and its next use says so. Cleanups then only release
+  resources, and they never restore an initial value. A destruction doesn't
+  zero, since it frees the memory.
+- **A field that was reset isn't cleaned up again until it's used.** The
+  block's recorded bits say which lifetimes have been reset since its last
+  traversal, and a cleanup skips any field with one of them, so a cleanup
+  function only ever sees a live field. (For example, a field that a cache
+  clear reset isn't reset again when its block is deactivated.) A cache clear
+  skips a block whose caches were already cleared since its last traversal,
+  along with the blocks nested in it.
+- **A source whose count is a value ID has the block lifetime.** A count
+  can't go back while a consumer may have seen it (see "Value IDs" in
+  [ids_and_routing.md](ids_and_routing.md)), and a consumer with a longer
+  lifetime than its source survives the source's resets. So the source isn't
+  reset. Instead, it opts into the events on which it should drop its
+  contents, and dropping them counts as a change. Text buffers and collapsed
+  context IDs are caches that do this on cache clears and deactivations, and
+  transient state (in C++) is state that does it on deactivations.
+  - A cache with the cache lifetime is the simpler form, for anything that
+    doesn't hand out counts. One that does can take its value IDs from
+    `alia_kernel_mint_revision`, which are unique across resets.
+  - *Rejected:* letting counts start over, on the rule that only caches keep
+    value IDs (which are always reset with their sources). Nothing could
+    check it, and breaking it would silently leave stale output.
+  - *Rejected:* pairing each count with a generation that's taken anew after
+    every reset, or minting every revision. Both make up for resets that
+    these sources don't need.
+- **No lifetime is the default.** A type's flags default to zero.
+  `ALIA_FIELD_TYPE` takes the flags as a required argument, so the usual way
+  to make a type can't reach that default by accident. A type that's written
+  out and leaves its flags out has no lifetime, as one that leaves its cleanup
+  function out has none. (If it has a cleanup function, that's caught.)
+- **Discovery is a lifecycle bit that a type opts into.** A discovery use
+  also creates the field, so a type that ignores discovery initializes as if
+  the field were new, which is correct and only wasteful. Types that do
+  expensive work (e.g., text or GPU resources) opt in to skip it. Key scopes
+  opt in, since one under discovery keeps its entries in scratch memory.
+- **A type can be told about events that don't reset it.** For example, state
+  with the block lifetime that opts into `REACTIVATED` learns that its block
+  reappeared, without being reset, and it isn't new. State with the activation
+  lifetime that opts into `CREATED` and `REACTIVATED` can tell its block's
+  first appearance from a reappearance (e.g., for an entrance animation).
+- **The one-bit test holds wherever the field type's definition is
+  visible.** In a model of an inline use (a cursor with the block's bits and
+  a field type with flags), MSVC (`/O2`, as C11 and as C++) and clang (`-O2`)
+  both fold the flags of a `const` field type in the same translation unit,
+  whether it's `static` or not, so testing whether a field is new compiles to
+  one `test` of the cursor's byte, and so does testing an opted-in lifecycle
+  bit. A type that's only declared `extern` costs a load of its flags and an
+  `and` as well. C++ field types are `inline constexpr` in headers, so they
+  fold. The core's exported types that callers use inline (conditionals and
+  switches) don't, so their inline paths test `LIFETIME_BLOCK` directly, as a
+  constant, rather than reading the type. (Instance IDs need no flags.)
+- **The parts of the flags are one C enum**, so that combining them doesn't
+  mix enum types (which C++20 deprecates).
 
 ### Only refresh passes make lifecycle decisions
 
@@ -1027,33 +1164,24 @@ the widgets sandbox and the pass log overlay.
 - **A block holds modified state if any of its fields does**, including the
   fields of blocks nested in it. That's what `RETAIN_MODIFIED` retains, and it's
   only asked when a block is deactivated.
-- **Cleanup gives the answer.** A field's cleanup function returns whether the
-  field still holds modified state after `ALIA_SUBSTRATE_DEACTIVATE` (and the
-  return is ignored in the other modes). The field decides what deactivation
-  resets, so it knows what's left. It returns true only for changed state
-  that's worth keeping, so a type that doesn't care returns false and doesn't
-  make blocks pile up. Deactivation already calls every cleanup function in
-  the block, so the answer costs nothing extra.
-- **A field without a cleanup function answers by its role.** A `STATE` field
-  is modified if any of its bytes is nonzero. That works for state whose
-  initial value is all zeros (e.g., a flag, a counter or an enum), and setting
-  such a state back to zero makes it unmodified again. A field with any other
-  role is never modified.
-- **Transient state has a role of its own.** A `TRANSIENT` field is reset on
-  deactivation, so it never holds modified state. One whose type has no
-  cleanup function is zeroed on deactivation, which returns it to the value
-  that a new field has. Like the rule for `STATE` fields, that only works for
-  state whose initial value is all zeros, since the block's next traversal
-  reports a subsequent use rather than an initial one. A type that needs
-  another initial value has a cleanup function. (See "Resets and events" in
-  "Proposals" for a way to lift that limit.) The role also lets tools show
-  what survives deactivation.
-  - A `CACHE` field without a cleanup function could be zeroed on
-    `ALIA_SUBSTRATE_CLEAR_CACHE` in the same way. That's left out until a
-    caller wants it, since every cache so far has a cleanup function.
-- **New blocks are zeroed**, which that rule needs. It also means that state
-  whose initial value is all zeros needs no initialization. It costs a
-  `memset` for each block that's created (and for each block that's
+- **State is asked when its block is deactivated**, if it survives that (if
+  its lifetime isn't `ACTIVATION` or `CACHE`). Fields with other roles never
+  hold modified state, unless they opt into `DEACTIVATED` and say so (as the
+  substrate's own structure does, for the blocks in it).
+- **Cleanup gives the answer.** State with a cleanup function is told about
+  the deactivation, and the function returns whether it still holds modified
+  state. (The return is ignored otherwise.) The field decides what survives
+  deactivation, so it knows what's left. It returns true only for changed
+  state that's worth keeping, so a type that doesn't care returns false and
+  doesn't make blocks pile up. Deactivation already walks the block's
+  cleanups, so the answer costs nothing extra.
+- **State without a cleanup function answers by its bytes.** It's modified if
+  any of them is nonzero. That works for state whose initial value is all
+  zeros (e.g., a flag, a counter or an enum), and setting such a state back to
+  zero makes it unmodified again.
+- **New blocks are zeroed**, which the rule for bytes needs. It also means
+  that state whose initial value is all zeros needs no initialization. It
+  costs a `memset` for each block that's created (and for each block that's
   discovered, on each pass that discovers it).
 - **The answer comes up through the structure.** A mount point's cleanup
   returns its block's answer, and a scope's or conditional's cleanup returns
@@ -1347,82 +1475,6 @@ the widgets sandbox and the pass log overlay.
   ranges. It complicates per-block retraction, which would need to split
   entries. (Leaving a merged entry unretracted would break the guarantee that
   non-empty entries refer to genuinely inactive blocks.)
-
-### Resets and events
-
-This would replace the kind of a use (see "Every use reports its kind") and
-the `role` member of field types.
-
-- **A use reports what happened to its field since the field's last use.**
-  The block records it as bits when its traversal begins, and each use masks
-  them with its field type's flags. On nearly every pass, a use has no flags
-  set. Unlike a subsequent use, that promises that nothing happened to the
-  field, since every cleanup that could have reset it is reported.
-  - The case has no name and no constant. Code tests whether a field is new
-    (`alia_substrate_field_is_new`) or tests a particular bit, and the docs
-    say "a use with no flags set". *Rejected:* "routine use", which isn't
-    technical enough, and "clean use", which collides with cleanups and
-    the dirty tree.
-- **A block's bits are reset bits and event bits.**
-  - The reset bits are cumulative, following the cleanup levels: a cache
-    clear sets `RESET_CACHE`, a deactivation also sets `RESET_TRANSIENT`, and
-    creation sets every reset bit, including `RESET_STATE`.
-  - The event bits tell the story: `CREATED`, `REACTIVATED`,
-    `CACHES_CLEARED` and `DISCOVERY` (the pass discards the block), each set
-    only if it happened. Several can be set at once (e.g., if the block's
-    caches were cleared and then it was deactivated).
-  - `begin_block` sets them. A new block gets creation (and discovery, under
-    discovery), an inactive block gets reactivation as it's reactivated, and
-    a block whose caches were cleared gets that. Cache clears run between
-    passes, so `alia_substrate_clear_caches` marks each block that it clears,
-    with a bit taken from the type index in `type_bits` (leaving it 29 bits).
-- **A field type has one set of flags: its role and the events that it opts
-  into.** A role is a constant made of the reset bit that resets fields of
-  the role and tag bits that tell apart roles with the same resets, so
-  masking a type's flags with the role bits gives exactly one role. Roles
-  are lifetimes (see "Lifetimes are roles" under "Proposals" in
-  [state.md](state.md)):
-
-  | Role        | Reset bit         | Reset by                                  |
-  | ----------- | ----------------- | ----------------------------------------- |
-  | `PLAIN`     | (none)            | nothing (only zeroed when it's created)   |
-  | `STATE`     | `RESET_STATE`     | creation                                  |
-  | `TRANSIENT` | `RESET_TRANSIENT` | creation and deactivation                 |
-  | `CACHE`     | `RESET_CACHE`     | creation, deactivation and cache clears   |
-
-  The substrate's own fields (mount points, key scopes and conditionals) are a
-  role with `RESET_STATE` and a tag of their own, and instance IDs are one
-  with no reset bit.
-- **A use reports the block's bits masked by its type's flags.** That gives
-  the field's reset bit if the field was reset, and the events that the type
-  opted into. `alia_substrate_field_is_new` tests the reset bits. In an
-  inline use, the type's flags are a constant, so testing whether a field is
-  new is one bit test on the cursor, as testing the kind is now. The result
-  holds the bits in a member named `flags`, where the kind is now, before the
-  ID.
-- **A reset field is zeroed.** When a reset reaches a field, the substrate
-  runs its cleanup (if it has one) and then zeroes it, so the field is in the
-  state of a new one, and its next use says so. Cleanups then only release
-  resources, and they never restore an initial value. (Now, only `TRANSIENT`
-  fields without cleanups are zeroed, on deactivation.) Cache fields get
-  entries in their types' lists of cleanups, as transient ones have.
-- **Fields aren't told anything by default.** A type's flags default to
-  zero, which is `PLAIN`: data that's valid as zeros, is never reset after it's
-  created, and is never told that it's new. `ALIA_FIELD_TYPE` takes the role
-  as a required argument, so the usual way to make a type can't reach that
-  default by accident. A type that's written out and leaves its flags out
-  gets `PLAIN`, as one that leaves its cleanup function out gets none.
-- **Discovery is an event that a type opts into.** A discovery use also
-  creates the field, so a type that ignores discovery initializes as if the
-  field were new, which is correct and only wasteful. Types that do
-  expensive work (e.g., text or GPU resources) opt in to skip it.
-- **A type can be told about events that don't reset it.** For example, a
-  `STATE` type that opts into `REACTIVATED` learns that its block
-  reappeared, without being reset, and it isn't new. A `TRANSIENT` type that
-  opts into `CREATED` and `REACTIVATED` can tell its block's first
-  appearance from a reappearance (e.g., for an entrance animation).
-- *Open:* the names of the bits, and whether MSVC folds the flags of a
-  `static const` field type in C into a constant, as the one-bit test needs.
 
 ### Dynamic block types
 

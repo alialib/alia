@@ -208,21 +208,24 @@ twice).
 **use** - one traversal's access to one of a block's fields
 (`alia_substrate_use`, which returns an `alia_substrate_field_use`) - A use
 happens at run time, once per traversal, whereas a site is a place in the
-code. Each use has a **kind**: a **subsequent use** if the block's field was
-used before, an **initial use** if it's new and stays, or a **discovery use**
-if it's new and the pass discards it. See "Fields and sites" in
-[substrate.md](substrate.md).
+code. Each use reports what happened to its field since the field's last
+use, as bits: its lifetime's bit if the field was reset (so it's new), and the
+**lifecycle bits** that its type opted into (e.g., that its block was
+reactivated). On nearly every pass, a use has no bits set. See "Lifetimes,
+lifecycle bits and roles" in [substrate.md](substrate.md).
 
 **cursor** - the public part of a substrate traversal's state, which inline
 uses read and advance: the current block, its field table, its first field's
-instance ID, the next field's index and the kind of use that its fields get -
+instance ID, the next field's index and the bits that its fields' uses report -
 See "Inline uses" in [substrate.md](substrate.md).
 
 **field type** - the type of a field, as a static description of the stored
-type at run time: its alignment, its size, its cleanup function, and
-optionally a name and a describe function for development tooling - A type
-with a variable size (e.g., for a struct that ends in a flexible array
-member) has each use pass the size of its field.
+type at run time: its alignment, its size, its cleanup function, its flags (its
+lifetime, which says what resets it, the lifecycle bits that it opts into, and
+its role, which says what it's for), and optionally a name and a describe
+function for development tooling - A type with a variable size (e.g., for a
+struct that ends in a flexible array member) has each use pass the size of its
+field.
 
 **site** - a place in the code (a file, line and column, and a label) that's
 passed with each use of the substrate and each block in development builds -
@@ -317,12 +320,10 @@ should change which of these states a block is in. See
 [substrate.md](substrate.md).
 
 **deactivation** - the transition of a block from active to inactive - The block
-stays in memory, but its cached data is dropped (and its transient state would
-be reset). It becomes active again when it's next traversed. (Objects are called
-with `ALIA_SUBSTRATE_DEACTIVATE`.)
+stays in memory, but its cached data and transient state are reset. It becomes
+active again when it's next traversed.
 
-**destruction** - the release of a block and everything in it - Objects are
-called with `ALIA_SUBSTRATE_DESTROY`.
+**destruction** - the release of a block and everything in it
 
 **retention policy** - what the owner of a block (a key scope, a conditional or
 a switch) does with the block when it stops using it (i.e., when a refresh
@@ -363,9 +364,9 @@ too (e.g., under memory pressure).
 expanded) - State has one of the following **lifetimes**, each defined by
 the first transition that it doesn't survive:
 
-- **transient** (proposed) - reset when its block is deactivated, so that hidden
+- **transient** - reset when its block is deactivated, so that hidden
   content starts over when it's shown again
-- **instance lifetime** - kept for as long as its block exists, including
+- **block lifetime** - kept for as long as its block exists, including
   while the block is inactive (and retained) - This is the default (and what
   `use_state` provides now).
 

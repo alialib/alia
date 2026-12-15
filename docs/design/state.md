@@ -1,12 +1,10 @@
 # State Lifetimes and Storage
 
-Status: partially implemented. Ephemeral and persistent data and state with
-an instance lifetime exist. In C++, `use_state` keeps its state in the
-substrate (surviving deactivation), and its revision number is the signal's
-value ID. It marks the tree dirty when it changes. The substrate's
-`TRANSIENT` role exists. Lifetimes as substrate roles, transient state in
-C++, external state and an API for choosing a lifetime are proposals (see the
-TODO in `alia/kernel/signals/state.hpp`).
+Status: partially implemented. Ephemeral and persistent data, state with the
+block lifetime and transient state (in C++, `use_transient_state`) exist. In
+C++, `use_state` keeps its state in the substrate (surviving deactivation), and
+its revision number is the signal's value ID. It marks the tree dirty when it
+changes. External state is a proposal.
 
 This covers how long component-accessible data lives and where state can be
 stored, including outside the substrate. Terms are in
@@ -32,13 +30,14 @@ stored, including outside the substrate. Terms are in
 - **A state's lifetime is named by the first lifecycle transition it doesn't
   survive** (see "Lifecycle" in [substrate.md](substrate.md)):
 
-  | Lifetime          | Lost on      | Example                             |
-  | ----------------- | ------------ | ----------------------------------- |
-  | transient         | deactivation | a form that starts over when hidden |
-  | instance lifetime | destruction  | today's `use_state`                 |
+  | Lifetime       | Lost on      | Example                             |
+  | -------------- | ------------ | ----------------------------------- |
+  | transient      | deactivation | a form that starts over when hidden |
+  | block lifetime | destruction  | `use_state`                         |
 
-- **Instance lifetime is the current default**, so it rarely needs to be
-  named.
+- **The block lifetime is the default**, so it rarely needs to be named. (It
+  was called the instance lifetime, but "instance" says little on its own, and
+  it's the block that decides how long the state lives.)
 - **The substrate has no lifetime beyond its blocks.** State that should
   come back when its block reappears is kept by retaining the block: a
   retention policy only destroys an inactive block without modified state on
@@ -63,43 +62,72 @@ stored, including outside the substrate. Terms are in
   details, for the inspector. Rejected: taking revisions from the kernel's
   counter, which would double the size of a `state_storage<int>`.
 
-## Proposals
+### Lifetimes in the substrate
 
-### Lifetimes are roles
+- **A field type declares its lifetime and its role separately** (see
+  "Lifetimes, lifecycle bits and roles" in [substrate.md](substrate.md)). Its
+  lifetime says what resets it, and its role says whether it's state or a
+  cache. The usual combinations are:
 
-This follows "Resets and events" under "Proposals" in
-[substrate.md](substrate.md).
-
-- **A field's role is the lifetime of what it holds.** A role is defined by
-  the reset that it doesn't survive, which is how lifetimes are named above,
-  so each lifetime is a role, and cached data is one more:
-
-  | Role        | Lost on                             | C++                       |
-  | ----------- | ----------------------------------- | ------------------------- |
-  | `PLAIN`     | (only destruction, and never reset) | `use_memory`              |
-  | `STATE`     | destruction (instance lifetime)     | `use_state`, `use_object` |
-  | `TRANSIENT` | deactivation                        | `use_transient_state`     |
-  | `CACHE`     | deactivation and cache clears       | `use_cache`               |
+  | Data            | Lifetime     | Role    | C++                       |
+  | --------------- | ------------ | ------- | ------------------------- |
+  | state           | `BLOCK`      | `STATE` | `use_state`, `use_object` |
+  | transient state | `ACTIVATION` | `STATE` | (an object's own choice)  |
+  | cached data     | `CACHE`      | `CACHE` | `use_cache`               |
+  | plain data      | (none)       | (none)  | `use_memory`              |
 
 - **A reset destroys, zeroes and re-creates.** The substrate runs a reset
   field's cleanup, zeroes it and reports it to its next use as new, so the
   code that initializes the field the first time runs again. Nothing has to
   restore an initial value in a cleanup.
+- **Data whose count is a value ID has the block lifetime**, whatever its
+  contents are, so that the count never goes back. It drops its contents when
+  it's told about the events that end their lifetime.
 
 ### Transient state
 
-- **Transient state is state with the `TRANSIENT` role.** In C++,
-  `use_transient_state` is `use_state` with that role. When its block is
-  reactivated, its storage is destroyed and zeroed, and `use_state`'s code
-  that applies the initial value when the storage is new runs again. The
-  role is implemented, but resets (see "Lifetimes are roles") and the C++ API
-  aren't.
+- **Transient state is state that starts over when its block is
+  deactivated.** Widgets in C keep theirs in fields with the activation
+  lifetime, which are simply reset.
+- **In C++, `use_transient_state` keeps its storage for the life of its
+  block**, since its revision is its signal's value ID. On deactivation, it
+  drops its value (which counts as a change), and when its block is
+  reactivated, `use_state`'s code that applies the initial value runs again.
+  Keeping the storage also gives a write that arrives while the block is
+  inactive somewhere safe to go. It's dropped on reactivation.
 - **An object that mixes lifetimes resets its own parts.** A `use_object`
-  type with the `STATE` role that holds transient parts resets them in
+  type with the block lifetime that holds transient parts resets them in
   `reset_transient_state()`, which is called on deactivation, after
   `clear_cache()`, and never on a cache clear, so a cache clear can't reset a
-  form that's still showing. An object that's transient as a whole has the
-  `TRANSIENT` role instead and needs no hook.
+  form that's still showing. An object that's transient as a whole, and whose
+  value IDs nothing keeps, can have the activation lifetime instead, and it
+  needs no hook.
+
+### Lifetimes in C++
+
+- **State signals name their lifetime in the function** (`use_state` and
+  `use_transient_state`), since the same value type can have different
+  lifetimes in different places.
+- **Objects take their lifetime and role from their type.** `use_object<T>`
+  uses `T::substrate_lifetime` (the block lifetime by default) and
+  `T::substrate_role` (`STATE` by default), since an object's type usually
+  implies them. An object's hooks opt its type into the notices that call them
+  (`clear_cache()` into cache clears and deactivations, and
+  `reset_transient_state()` and `is_modified()` into deactivations).
+- **`use_cache<T>` is `use_object` with the cache lifetime and role**, so a
+  reset destroys the value, and its next use constructs it again. (It used to
+  keep its value in a `std::optional` to re-create it after a clear.)
+- **`use_memory<T>` is for data that's valid as zeros.** It has no lifetime,
+  so it's never reported as new, and `T` must be trivially copyable.
+- **A type opts into lifecycle bits with a static `substrate_events`
+  member**, and `field_use<T>` holds the use's flags, with `is_fresh()` for
+  whether the field was reset (so the object was just constructed) and
+  `reports()` for the lifecycle bits that it opted into.
+  - *Rejected:* keeping `is_initial_use()`, which told the first use of a
+    field that's kept from a discovery use. Only a type that opts into
+    discovery can tell them apart now.
+
+## Proposals
 
 ### External state
 
@@ -122,34 +150,17 @@ This follows "Resets and events" under "Proposals" in
   modified bit and path IDs. It would need a way to save values, which is
   open.
 
-### C++ API
+### C++ API for external state
 
-A lifetime is chosen where state is declared. The names are placeholders.
+A lifetime is chosen where state is declared, as it is for transient state
+(see "Lifetimes in C++"). The names are placeholders.
 
 ```cpp
-// instance lifetime (the default)
-auto a = use_state(ctx, false);
-// transient
-auto b = use_transient_state(ctx, false);
 // external, with an explicit or implicit key (an implicit key is less
 // common and may require safeguards)
 auto c = use_external_state(ctx, backend, "show-details", false);
 auto d = use_external_state(ctx, backend, false);
 ```
-
-- **State signals name their lifetime in the function** (as above), since
-  the same value type can have different lifetimes in different places.
-- **Objects take their role from their type.** `use_object<T>` uses
-  `T::substrate_role`, which defaults to `STATE`, since an object's type
-  usually implies its lifetime (e.g., a text layout is a cache).
-  `use_cache<T>` becomes `use_object` with the `CACHE` role, so it no longer
-  keeps its value in a `std::optional` to re-create it after a clear.
-  `use_memory<T>` is for data that's valid as zeros (`PLAIN`, so `T` must be
-  trivial).
-- **A type opts into events with a static `substrate_events` member**, and
-  `field_use<T>` has accessors for whether the field was reset and for the
-  events that it reports (see "Resets and events" under "Proposals" in
-  [substrate.md](substrate.md)).
 
 ## Hot reloading
 
