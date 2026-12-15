@@ -7,6 +7,7 @@
 
 #include <doctest/doctest.h>
 
+#include <optional>
 #include <source_location>
 
 using namespace alia;
@@ -183,6 +184,66 @@ TEST_CASE("use_state reports modified state when its block is deactivated")
     write_signal(t.ctx, s, 100);
     t.run_effects();
     CHECK(deactivated_block_is_modified());
+
+    t.cleanup_root_block();
+}
+
+TEST_CASE("use_transient_state starts over when its block is deactivated")
+{
+    substrate_fixture t;
+    auto const site = std::source_location::current();
+    alia_substrate_block_type_slot slot = layout_slot(1024u, 16u);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
+
+    // Run a pass whose block holds a transient state, and return its value.
+    // This records its value ID and its binding.
+    uint32_t id = 0;
+    std::optional<state_binding<int>> binding;
+    auto run_pass = [&](std::optional<int> write = std::nullopt) {
+        t.reset_traversal();
+        alia_substrate_begin_block(
+            alia_ctx_kernel(t.ctx),
+            t.root_mount(),
+            &slot,
+            alia_substrate_site{});
+        auto s = use_transient_state(t.ctx, 42, site);
+        int const value = read_signal(s);
+        id = s.value_id();
+        binding.emplace(s);
+        if (write)
+            write_signal(t.ctx, s, *write);
+        alia_substrate_end_block(alia_ctx_kernel(t.ctx));
+        alia_test_substrate_fixture_finish_traversal(t.fixture);
+        t.run_effects();
+        return value;
+    };
+
+    CHECK(run_pass(100) == 42);
+    uint32_t const first_id = id;
+    CHECK(run_pass() == 100);
+    uint32_t const written_id = id;
+    CHECK(written_id != first_id);
+
+    // Deactivation resets the state, which doesn't count as modified, and the
+    // next pass applies its initial value again.
+    alia_substrate_deactivate_mount_point(system, t.root_mount());
+    alia_substrate_block_info info;
+    alia_substrate_get_block_info(system, t.root_mount()->block, &info);
+    CHECK_FALSE(info.modified);
+    CHECK_FALSE(binding->has_value());
+    CHECK(run_pass() == 42);
+    // Its value ID is still one that it hasn't had before.
+    CHECK(id != first_id);
+    CHECK(id != written_id);
+    uint32_t const restarted_id = id;
+
+    // A write that arrives while the block is inactive is dropped too.
+    alia_substrate_deactivate_mount_point(system, t.root_mount());
+    write_signal(t.ctx, *binding, 7);
+    t.run_effects();
+    CHECK(run_pass() == 42);
+    CHECK(id != restarted_id);
 
     t.cleanup_root_block();
 }

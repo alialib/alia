@@ -228,6 +228,73 @@ make_state_binding(state_storage<Value>& data, kernel_context ctx)
     return state_binding<Value>(&data, ctx);
 }
 
+// `transient_state_storage<Value>` is the storage of transient state, which
+// starts over when its block is deactivated. The storage lives as long as its
+// block, so that its revision never goes back (since a consumer may have seen
+// it, and a write may still be on its way to it). Its value is what's
+// transient: it's dropped on deactivation, which counts as a change, and the
+// next use applies the initial value again.
+template<class Value>
+struct transient_state_storage : state_storage<Value>
+{
+    static constexpr alia_substrate_field_flags_t substrate_events
+        = ALIA_SUBSTRATE_REACTIVATED;
+
+    void
+    reset_transient_state()
+    {
+        this->value = Value{};
+        if (this->has_value())
+            this->untracked_clear();
+    }
+
+    // Is there modified state to keep? There never is, since the value
+    // doesn't survive deactivation.
+    bool
+    is_modified() const
+    {
+        return false;
+    }
+};
+
+namespace detail {
+
+// Use state that's stored in a `Storage` (`state_storage` or
+// `transient_state_storage`), as `use_state` does.
+template<template<class> class Storage, class Initial>
+auto
+use_state_as(
+    kernel_context ctx,
+    Initial&& initial,
+    std::source_location const& location,
+    char const* name)
+{
+    auto initial_signal = signalize(std::forward<Initial>(initial));
+    using Value = typename decltype(initial_signal)::value_type;
+
+    // The initial value is applied on discovery passes too, so that code that
+    // reads the state sees the same value there as on the first real pass.
+    auto storage = use_object<Storage<Value>>(ctx, location, name);
+    bool initializing = storage.is_new();
+    if constexpr (transient_state_resettable<Storage<Value>>)
+    {
+        // Reset it again in case a write arrived while it was inactive.
+        if (storage.reports(ALIA_SUBSTRATE_REACTIVATED))
+        {
+            storage->reset_transient_state();
+            initializing = true;
+        }
+    }
+    if (initializing && signal_has_value(initial_signal))
+    {
+        initial_signal.read_into(&storage->initial_value_ref());
+    }
+
+    return make_state_binding<Value>(*storage, ctx);
+}
+
+} // namespace detail
+
 // `use_state(ctx, initial)` returns a binding to persistent substrate-backed
 // state whose initial value is determined by the `initial` signal.
 // The returned signal will not have a value until `initial` has one or one is
@@ -241,21 +308,24 @@ use_state(
     std::source_location const& location = std::source_location::current(),
     char const* name = nullptr)
 {
-    auto initial_signal = signalize(std::forward<Initial>(initial));
-    using Value = typename decltype(initial_signal)::value_type;
-
-    // The initial value is applied on discovery passes too, so that code that
-    // reads the state sees the same value there as on the first real pass.
-    auto storage = use_object<state_storage<Value>>(ctx, location, name);
-    if (storage.is_new() && signal_has_value(initial_signal))
-    {
-        initial_signal.read_into(&storage->initial_value_ref());
-    }
-
-    return make_state_binding(*storage, ctx);
+    return detail::use_state_as<state_storage>(
+        ctx, std::forward<Initial>(initial), location, name);
 }
 
-// TODO: Sort out transient vs persistent state APIs.
+// `use_transient_state(ctx, initial)` is `use_state` for transient state,
+// which starts over when its block is deactivated. (Its value is dropped, and
+// the next pass that reaches it applies `initial` again.)
+template<class Initial>
+auto
+use_transient_state(
+    kernel_context ctx,
+    Initial&& initial,
+    std::source_location const& location = std::source_location::current(),
+    char const* name = nullptr)
+{
+    return detail::use_state_as<transient_state_storage>(
+        ctx, std::forward<Initial>(initial), location, name);
+}
 
 } // namespace alia
 
