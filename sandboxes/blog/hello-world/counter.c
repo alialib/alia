@@ -32,7 +32,7 @@ counter_in_c(void* user_data, alia_ui_context* ctx)
         .size = sizeof(int),
         .name = "int",
         .describe = describe_count,
-        .role = ALIA_SUBSTRATE_ROLE_STATE,
+        .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_STATE,
     };
     alia_substrate_field_use const use
         = alia_substrate_use(kernel, &count_type, ALIA_SITE("clicks"));

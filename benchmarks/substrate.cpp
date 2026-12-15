@@ -380,33 +380,41 @@ struct object
     uint64_t cache;
 };
 
+// Clean up an object, dropping its cache on the notices that it opts into.
 bool
 object_cleanup(
     alia_substrate_system* system,
     void* field,
-    alia_substrate_cleanup_mode mode)
+    alia_substrate_field_flags_t bits)
 {
     (void) system;
     auto* o = static_cast<object*>(field);
-    if (mode != ALIA_SUBSTRATE_DESTROY)
+    if (!(bits & ALIA_SUBSTRATE_LIFETIME_BITS))
         o->cache = 0;
     return false;
 }
 
+// The plain fields have the block lifetime, so that testing whether they're
+// new is a real test (as it is for most fields), rather than one that folds
+// away.
+constexpr alia_substrate_field_flags_t plain_flags
+    = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_STATE;
 alia_substrate_field_type const int_type
-    = ALIA_FIELD_TYPE(int, nullptr, "int");
+    = ALIA_FIELD_TYPE(int, nullptr, "int", plain_flags);
 alia_substrate_field_type const float_type
-    = ALIA_FIELD_TYPE(float, nullptr, "float");
+    = ALIA_FIELD_TYPE(float, nullptr, "float", plain_flags);
 alia_substrate_field_type const double_type
-    = ALIA_FIELD_TYPE(double, nullptr, "double");
+    = ALIA_FIELD_TYPE(double, nullptr, "double", plain_flags);
 alia_substrate_field_type const vec4_type
-    = ALIA_FIELD_TYPE(vec4, nullptr, "vec4");
+    = ALIA_FIELD_TYPE(vec4, nullptr, "vec4", plain_flags);
 alia_substrate_field_type const object_type
     = {.alignment = alignof(object),
        .size = sizeof(object),
        .cleanup = object_cleanup,
        .name = "object",
-       .describe = nullptr};
+       .describe = nullptr,
+       .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_CACHE_CLEARED
+              | ALIA_SUBSTRATE_DEACTIVATED | ALIA_SUBSTRATE_ROLE_STATE};
 
 // number of plain fields in each item of the tree
 constexpr int plain_fields_per_item = 5;
