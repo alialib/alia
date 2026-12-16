@@ -1,9 +1,10 @@
 # Style Programs
 
-Status: proposal. This builds on [resolved_styles.md](resolved_styles.md),
-whose caching and overrides carry over. The goals that it serves, and the
-direction beyond it (treatments, promotion and prebaking), are in
-[styling.md](styling.md).
+Status: superseded by [style_model.md](style_model.md), and never built. That
+model keeps the idea of resolving every outcome of a field's state rules ahead
+of drawing. It replaces definition handles, inputs, stages and overrides for
+each slot with named nodes and scopes. This is kept for its details on
+encoding and storage until the new model is built.
 
 Today, a style owns its color program steps, so customizing a style (e.g., "a
 danger button") means emitting new steps. A button recipe emits up to 152
@@ -166,12 +167,12 @@ instruction set are independent of all of this.
   scratch? Measure once profiling works.
 - Possible optimizations: hold two-stage fields inline in the resolved struct,
   and share one resolution when two slots in a scope use the same definition.
-- **Prebaking changes two things here** (see "Prebaked styles" in
-  [styling.md](styling.md)). The override push shouldn't require the raw
-  style on every refresh pass, only on a miss, so the C++ wrappers shouldn't
+- **Prebaking changes two things here** (see "Baking" in
+  [style_model.md](style_model.md)). The override push shouldn't require the
+  raw style on every refresh pass, only on a miss, so the C++ wrappers shouldn't
   rebuild it in scratch. And raw styles would only be read by the resolver,
   which is stricter than "only on refresh passes".
 - Should the style struct, its resolved twin and the slot's schema be
-  generated from one declaration (see "Promotion" in
-  [styling.md](styling.md))? The schema here already knows each field's type
-  and which fields layout reads.
+  generated from one declaration (see "Components" in
+  [style_model.md](style_model.md))? The schema here already knows each
+  field's type and which fields layout reads.

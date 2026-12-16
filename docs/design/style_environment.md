@@ -1,7 +1,8 @@
 # The Style Environment
 
 Status: implemented, except for a setter of its own for the seeds and the C++
-API (see "Open questions").
+API (see "Open questions"). [style_model.md](style_model.md) proposes
+replacing all of it.
 
 The style environment (`alia_style_environment`) holds the palette (OKLCH
 colors that color programs sample), the style vars (scalars that programs
@@ -156,7 +157,7 @@ Rejected:
   to do this, but only for vars that were still at the other mode's default)
   - It was a continual source of trouble, and it was wrong for pushed
   palettes of the opposite mode. The long-term direction is that no var needs
-  per-mode values at all (see "Tone vars that don't depend on the mode" in
+  per-mode values at all (see "Formulas that don't depend on the mode" in
   [styling.md](styling.md)).
 
 ### The initial environment
