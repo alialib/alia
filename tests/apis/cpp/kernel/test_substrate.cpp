@@ -1066,6 +1066,64 @@ struct flagged_object
     }
 };
 
+// Use one field, as a page of a router.
+static void
+small_page(ui_context ctx, int& visits)
+{
+    visits = ++*use_memory<int>(ctx);
+}
+
+// Use more fields than `small_page`, as another page of the same router.
+static void
+large_page(ui_context ctx, int& visits)
+{
+    use_id(ctx);
+    use_memory<double>(ctx);
+    visits = ++*use_memory<int>(ctx);
+}
+
+TEST_CASE("keyed_block takes a slot for content that's chosen at run time")
+{
+    substrate_fixture t;
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
+
+    // Both pages go through the same call, and they have the same type, so
+    // each one brings its own slot.
+    struct page
+    {
+        void (*content)(ui_context, int&);
+        alia_substrate_block_type_slot slot;
+    };
+    page pages[] = {{small_page, {}}, {large_page, {}}};
+    int visits = 0;
+    auto run = [&](int index) {
+        traverse_until_complete(t, root_slot, [&](ui_context ctx) {
+            key_scope(
+                ctx,
+                ALIA_INSTANCE_ID_NONE,
+                ALIA_SUBSTRATE_RETAIN_ALL,
+                [&](auto* scope) {
+                    page& p = pages[index];
+                    keyed_block(
+                        ctx, scope, alia_id_make_i32(index), &p.slot, [&] {
+                            p.content(ctx, visits);
+                        });
+                });
+        });
+    };
+
+    run(0);
+    CHECK(visits == 1);
+    run(1);
+    CHECK(visits == 1);
+    run(0);
+    CHECK(visits == 2);
+    run(1);
+    CHECK(visits == 2);
+
+    t.cleanup_root_block();
+}
+
 TEST_CASE("C++ objects give the flags of their field types")
 {
     // Hooks add their own lifecycle bits.

@@ -452,9 +452,42 @@ key_scope(
         location);
 }
 
-// Run `content` inside a keyed substrate block for `key`.
-// The block's type is memoized by the type of `content`, so each call site
-// (typically a unique lambda type) gets its own discovered type.
+// Run `content` inside a keyed substrate block for `key`, whose block type is
+// in `slot`. This is for content whose C++ type doesn't say what it does
+// (e.g., a page that's called through a function pointer). Whoever chooses the
+// content supplies the slot, and content that uses different fields needs a
+// different slot (e.g., one for each page, stored next to the pointer).
+//
+// Slots start out zero-initialized. The type that's discovered for a slot is
+// kept for the rest of the process, so slots are for a fixed set of choices,
+// and each one should be permanent (e.g., in a static table of pages). They
+// don't suit content that's created at run time (e.g., templates that are
+// loaded from data), which needs dynamic block types. (Those are only proposed
+// so far. See `docs/design/substrate.md`.)
+template<class Content>
+void
+keyed_block(
+    ui_context ctx,
+    alia_substrate_key_scope* scope,
+    alia_id_view key,
+    alia_substrate_block_type_slot* slot,
+    Content&& content,
+    std::source_location const& location = std::source_location::current())
+{
+    alia_substrate_begin_keyed_block(
+        alia_ctx_kernel(ctx),
+        scope,
+        key,
+        slot,
+        make_site(location, "keyed block"));
+    std::forward<Content>(content)();
+    alia_substrate_end_keyed_block(alia_ctx_kernel(ctx));
+}
+
+// Run `content` inside a keyed substrate block for `key`. The block's type is
+// memoized by the type of `content`, so each call site (typically a unique
+// lambda type) gets its own discovered type. If `content` can do different
+// things on different calls, use the overload above, which takes a slot.
 template<class Content>
 void
 keyed_block(
@@ -464,14 +497,13 @@ keyed_block(
     Content&& content,
     std::source_location const& location = std::source_location::current())
 {
-    alia_substrate_begin_keyed_block(
-        alia_ctx_kernel(ctx),
+    keyed_block(
+        ctx,
         scope,
         key,
         get_memoized_block_type_slot<std::remove_cvref_t<Content>>(),
-        make_site(location, "keyed block"));
-    std::forward<Content>(content)();
-    alia_substrate_end_keyed_block(alia_ctx_kernel(ctx));
+        std::forward<Content>(content),
+        location);
 }
 
 } // namespace alia

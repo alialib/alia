@@ -877,7 +877,16 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
   must then have the same block type in every scope that visits it. In C++,
   `keyed_block` memoizes its slot by the type of its content, so two lists
   whose items' content has different types (e.g., two different lambdas)
-  can't share keys.
+  can't share keys that way. An overload takes the slot, so the lists can pass
+  the same one. It's also for content that's chosen at run time from a fixed
+  set (e.g., a router that calls its pages through function pointers), where
+  each choice needs a slot of its own.
+  - It doesn't suit content that's created at run time (e.g., templates that
+    are loaded from data). Slots are only static for now, so each new one adds
+    a type that's kept for the rest of the process, and a key that's visited
+    with a new slot while its old block exists is misuse. "Dynamic block types"
+    in "Proposals" would cover this, and the overload would take a dynamic slot
+    as it is.
 - **A scope under discovery never touches real entries.** A scope is under
   discovery when its block is being discovered or is nested (at any depth) in
   a block that is. Such a scope is destroyed when the pass finishes, so its
