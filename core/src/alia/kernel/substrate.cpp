@@ -597,6 +597,45 @@ resize_log(
     log.capacity = capacity;
 }
 
+// Free the storage of a list, which comes from `allocator` and has room for
+// `capacity` items.
+template<class Item>
+void
+free_list_storage(
+    alia_general_allocator const& allocator, Item* items, uint32_t capacity)
+{
+    if (items)
+    {
+        allocator.free(
+            allocator.user_data,
+            items,
+            sizeof(Item) * capacity,
+            alignof(Item));
+    }
+}
+
+// Make room for another item in a list whose storage is `items`, which comes
+// from `allocator` and has `count` items and room for `capacity`.
+template<class Item>
+void
+reserve_list_item(
+    alia_general_allocator const& allocator,
+    Item*& items,
+    uint32_t count,
+    uint32_t& capacity)
+{
+    if (count != capacity)
+        return;
+    uint32_t const new_capacity = capacity == 0 ? 16u : capacity * 2;
+    auto* new_items = static_cast<Item*>(allocator.alloc(
+        allocator.user_data, sizeof(Item) * new_capacity, alignof(Item)));
+    ALIA_ASSERT(new_items);
+    std::copy_n(items, count, new_items);
+    free_list_storage(allocator, items, capacity);
+    items = new_items;
+    capacity = new_capacity;
+}
+
 // Deactivate `block`, and return whether it holds modified state. A block
 // that's already inactive keeps the answer that it got when it was
 // deactivated, since its state can't change while it's inactive.
@@ -676,6 +715,38 @@ mount_point_cleanup(
         return block_deactivate(system, mount->block);
     block_clear_cache(system, mount->block);
     return false;
+}
+
+// Apply `policy` to `block`, which its owner stopped using (as a branch or a
+// case), and return whether to retain it. A block that's retained is
+// deactivated.
+bool
+apply_retention(
+    alia_substrate_system* system, uint8_t policy, alia_substrate_block* block)
+{
+    switch (alia_substrate_retention_policy(policy))
+    {
+        case ALIA_SUBSTRATE_RETAIN_NONE:
+            return false;
+        case ALIA_SUBSTRATE_RETAIN_MODIFIED:
+            return block_deactivate(system, block);
+        case ALIA_SUBSTRATE_RETAIN_ALL:
+            block_deactivate(system, block);
+            return true;
+    }
+    return false;
+}
+
+// Destroy `entry`, which is retained.
+void
+destroy_retained_entry(
+    alia_substrate_system* system, alia_substrate_store_entry* entry)
+{
+    alia::block_store_detach_entry(system, entry);
+    alia::block_store_remove_entry(system, entry);
+    alia_substrate_block* block = entry->mount.block;
+    alia::block_store_free_entry(system, entry);
+    alia::substrate_destroy_block(system, block);
 }
 
 // A conditional's record is the mount point that holds its current branch, and
@@ -2021,30 +2092,8 @@ add_to_sweep_list(
     alia_substrate_store_entry* last_visited)
 {
     alia_substrate_sweep_list& list = system->sweep_list;
-    if (list.count == list.capacity)
-    {
-        uint32_t const capacity = list.capacity == 0 ? 16u : list.capacity * 2;
-        auto* items
-            = static_cast<alia_substrate_sweep_item*>(system->allocator.alloc(
-                system->allocator.user_data,
-                sizeof(alia_substrate_sweep_item) * capacity,
-                alignof(alia_substrate_sweep_item)));
-        ALIA_ASSERT(items);
-        if (list.items)
-        {
-            std::memcpy(
-                items,
-                list.items,
-                sizeof(alia_substrate_sweep_item) * list.count);
-            system->allocator.free(
-                system->allocator.user_data,
-                list.items,
-                sizeof(alia_substrate_sweep_item) * list.capacity,
-                alignof(alia_substrate_sweep_item));
-        }
-        list.items = items;
-        list.capacity = capacity;
-    }
+    reserve_list_item(
+        system->allocator, list.items, list.count, list.capacity);
     scope->sweep_index = list.count;
     scope->sweep_pass = list.pass;
     list.items[list.count++] = alia_substrate_sweep_item{
@@ -2064,21 +2113,6 @@ remove_from_sweep_list(
     {
         list.items[scope->sweep_index].scope = nullptr;
     }
-}
-
-void
-free_sweep_list(alia_substrate_system& system)
-{
-    alia_substrate_sweep_list& list = system.sweep_list;
-    if (list.items)
-    {
-        system.allocator.free(
-            system.allocator.user_data,
-            list.items,
-            sizeof(alia_substrate_sweep_item) * list.capacity,
-            alignof(alia_substrate_sweep_item));
-    }
-    list = alia_substrate_sweep_list{};
 }
 
 // A scope holds modified state if any of its active entries' blocks does or if
@@ -2304,18 +2338,6 @@ sweep_key_scope(
     destroy_key_entries(system, to_destroy, false);
 }
 
-// Destroy `entry`, which is retained.
-void
-destroy_retained_entry(
-    alia_substrate_system* system, alia_substrate_store_entry* entry)
-{
-    alia::block_store_detach_entry(system, entry);
-    alia::block_store_remove_entry(system, entry);
-    alia_substrate_block* block = entry->mount.block;
-    alia::block_store_free_entry(system, entry);
-    alia::substrate_destroy_block(system, block);
-}
-
 // WALKING
 
 // Panic if `system` is being traversed, since it can only be walked between
@@ -2399,26 +2421,6 @@ alia_id_view
 branch_key(uint32_t type_index)
 {
     return alia_id_make_u32(type_index);
-}
-
-// Apply `policy` to `block`, which its owner stopped using (as a branch or a
-// case), and return whether to retain it. A block that's retained is
-// deactivated.
-bool
-apply_retention(
-    alia_substrate_system* system, uint8_t policy, alia_substrate_block* block)
-{
-    switch (alia_substrate_retention_policy(policy))
-    {
-        case ALIA_SUBSTRATE_RETAIN_NONE:
-            return false;
-        case ALIA_SUBSTRATE_RETAIN_MODIFIED:
-            return block_deactivate(system, block);
-        case ALIA_SUBSTRATE_RETAIN_ALL:
-            block_deactivate(system, block);
-            return true;
-    }
-    return false;
 }
 
 // Apply the policy of `cond` to its current branch, which it stopped taking,
@@ -2553,7 +2555,8 @@ substrate_system_destroy(alia_substrate_system& system)
 {
     substrate_system_reset(system);
     block_store_destroy(&system);
-    free_sweep_list(system);
+    free_list_storage(
+        system.allocator, system.sweep_list.items, system.sweep_list.capacity);
     free_log_storage(system.allocator, system.deactivation_log);
 }
 
