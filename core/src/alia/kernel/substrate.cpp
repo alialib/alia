@@ -2177,6 +2177,8 @@ add_transient_entry(
         .space = scope.record->space,
         .hash = 0,
         .deleted = false,
+        .set_aside = false,
+        .policy = 0,
         .occurrence = 0,
         .scope = nullptr,
         .owner = nullptr,

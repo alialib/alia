@@ -265,6 +265,8 @@ allocate_entry(
         .space = space,
         .hash = hash,
         .deleted = false,
+        .set_aside = false,
+        .policy = 0,
         .occurrence = 0,
         .scope = nullptr,
         .owner = nullptr,
@@ -295,6 +297,14 @@ block_is_modified(alia_substrate_block const* block)
     return (block->type_bits & ALIA_SUBSTRATE_BLOCK_MODIFIED_BIT) != 0;
 }
 
+// Does `entry` count towards its owner's modified blocks? A block that's set
+// aside doesn't, since it isn't known yet whether its owner retains it.
+bool
+counts_as_modified(alia_substrate_store_entry const* entry)
+{
+    return !entry->set_aside && block_is_modified(entry->mount.block);
+}
+
 // Add `entry` (which is in no list) to the list of `owner`, creating the
 // owner's header if it doesn't have one.
 void
@@ -307,7 +317,10 @@ link_to_owner(
     ALIA_ASSERT(!entry->scope && !entry->owner);
     alia_substrate_block* block = entry->mount.block;
     ALIA_ASSERT(block);
-    ALIA_ASSERT(block->type_bits & ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT);
+    ALIA_ASSERT(
+        entry->set_aside
+        || (block->type_bits & ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT));
+    (void) block;
     alia_substrate_store_owner* header = find_owner(store, owner);
     if (!header)
     {
@@ -329,7 +342,7 @@ link_to_owner(
         header->first = entry;
     header->last = entry;
     ++header->count;
-    if (block_is_modified(block))
+    if (counts_as_modified(entry))
         ++header->modified_count;
 }
 
@@ -355,7 +368,7 @@ unlink_from_owner(
     entry->prev = nullptr;
     entry->next = nullptr;
     --header->count;
-    if (block_is_modified(entry->mount.block))
+    if (counts_as_modified(entry))
         --header->modified_count;
     if (header->count == 0)
     {
@@ -437,24 +450,34 @@ block_store_entry_size(alia_substrate_store_entry const* entry)
         entry_size(alia_id_storage_size(*entry_key(entry))));
 }
 
-void
-block_store_retain(
+alia_substrate_store_entry*
+block_store_set_aside(
     alia_substrate_system* system,
     void const* owner,
     alia_instance_id space,
     alia_id_view key,
+    alia_substrate_retention_policy policy,
     alia_substrate_block* block)
 {
     ALIA_ASSERT(block);
-    alia_substrate_block_store& store = system->block_store;
-    alia_general_allocator const& allocator = system->allocator;
-    uint32_t const hash = entry_hash(space, key);
-    ALIA_ASSERT(!find_entry(store, space, key, hash));
     alia_substrate_store_entry* entry
-        = allocate_entry(allocator, space, key, hash);
+        = block_store_add_entry(system, space, key);
     entry->mount.block = block;
-    link_to_owner(store, allocator, owner, entry);
-    insert(allocator, store.entries, entry);
+    entry->set_aside = true;
+    entry->policy = policy;
+    link_to_owner(system->block_store, system->allocator, owner, entry);
+    return entry;
+}
+
+void
+block_store_retain_set_aside_entry(alia_substrate_store_entry* entry)
+{
+    ALIA_ASSERT(entry->owner && entry->set_aside);
+    ALIA_ASSERT(
+        entry->mount.block->type_bits & ALIA_SUBSTRATE_BLOCK_INACTIVE_BIT);
+    entry->set_aside = false;
+    if (counts_as_modified(entry))
+        ++entry->owner->modified_count;
 }
 
 alia_substrate_block*
