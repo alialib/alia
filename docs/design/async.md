@@ -73,11 +73,13 @@ separate matter (see "Asynchronous work within a frame" in
   lifetime. An entry could optionally record the requester's instance ID and
   reject other incarnations. Which is the default, and does it follow the
   lifetime of the state involved?
-- **Deferred writes.** A long-running action that later writes to a signal
-  isn't covered. In C++, a `use_state` binding holds a raw pointer to its
-  storage and is only valid for the duration of the call. It would need a
-  durable form that goes through the same path-addressed route. Actions in
-  general are only valid for the call too (see
+- **Deferred writes.** A long-running action can't write to a signal when it
+  finishes, since state is only written by the effects of a pass that reached
+  it (see "Contracts" in [passes_and_effects.md](passes_and_effects.md)). (In
+  C++, a `use_state` binding holds a raw pointer to its storage.) Its result
+  has to come in through a refresh, like any other. How does a result that a
+  refresh pulls then change state, given that refreshes are discouraged from
+  posting effects? Actions in general are only valid for the call too (see
   [cpp_api.md](cpp_api.md)).
 - **Cancellation.** A requester can cancel from its substrate cleanup (on a
   deactivation or a reset), but that conflicts with results that should

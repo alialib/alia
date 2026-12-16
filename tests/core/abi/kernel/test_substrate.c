@@ -154,6 +154,19 @@ static alia_substrate_field_type const test_object_memory_type
 static alia_substrate_field_type const test_object_memory_type_copy
     = ALIA_FIELD_TYPE(test_object, NULL, "test_object memory", TEST_FLAGS);
 
+// field type that only differs from `test_object_type` in its lifetime and
+// role (like the types that C++'s `use_object` and `use_cache` use for one
+// `T`)
+static alia_substrate_field_type const test_object_cache_type = {
+    .alignment = _Alignof(test_object),
+    .size = sizeof(test_object),
+    .cleanup = test_object_cleanup,
+    .name = "test_object",
+    .describe = NULL,
+    .flags = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_ROLE_CACHE
+           | ALIA_SUBSTRATE_DISCOVERY | ALIA_SUBSTRATE_CACHE_CLEARED
+           | ALIA_SUBSTRATE_DEACTIVATED};
+
 // field type for raw bytes whose size is given by each use
 static alia_substrate_field_type const bytes_type
     = {.alignment = 16,
@@ -3327,80 +3340,6 @@ test_new_key_under_discovery_is_created_again(void)
     substrate_fixture_destroy(&t);
 }
 
-#if !ALIA_DEVELOPMENT && ALIA_HARDENED
-
-// Without development checks, a traversal that initializes a block but
-// doesn't reach all of its fields destroys the block, cleaning up only the
-// fields that it reached.
-static void
-test_substrate_incomplete_initialization_is_undone(void)
-{
-    substrate_fixture t;
-    substrate_fixture_init(&t);
-
-    alia_kernel_context* kernel = alia_ctx_kernel(&t.ctx);
-    alia_substrate_mount_point* root
-        = alia_test_substrate_fixture_root_mount(t.fixture);
-    alia_substrate_block_type_slot slot = layout_slot(256u, 16u);
-    test_state state;
-    memset(&state, 0, sizeof(state));
-
-    // The first block records two objects.
-    alia_test_substrate_fixture_reset_traversal(t.fixture, true);
-    alia_stack_reset(&t.stack);
-    alia_substrate_begin_block(kernel, root, &slot, NO_SITE);
-    for (int i = 0; i != 2; ++i)
-    {
-        test_object* obj = (test_object*) alia_substrate_use(
-                               kernel, &test_object_type, NO_SITE)
-                               .ptr;
-        obj->state = &state;
-        obj->id = i;
-    }
-    alia_substrate_end_block(kernel);
-    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
-    TEST_CHECK(state.count == 2);
-
-    // The next one only reaches the first.
-    alia_test_substrate_fixture_reset_traversal(t.fixture, true);
-    alia_stack_reset(&t.stack);
-    alia_substrate_begin_block(kernel, root, &slot, NO_SITE);
-    test_object* obj
-        = (test_object*) alia_substrate_use(kernel, &test_object_type, NO_SITE)
-              .ptr;
-    obj->state = &state;
-    obj->id = 10;
-    alia_substrate_end_block(kernel);
-    TEST_CHECK(root->block == NULL);
-    TEST_CHECK(state.count == 3);
-    TEST_CHECK(state.ids[2] == 10);
-
-    // A later pass that reaches both creates the block again.
-    alia_test_substrate_fixture_reset_traversal(t.fixture, true);
-    alia_stack_reset(&t.stack);
-    alia_substrate_begin_block(kernel, root, &slot, NO_SITE);
-    for (int i = 0; i != 2; ++i)
-    {
-        alia_substrate_field_use use
-            = alia_substrate_use(kernel, &test_object_type, NO_SITE);
-        TEST_CHECK(use.flags == INITIAL_USE);
-        ((test_object*) use.ptr)->state = &state;
-        ((test_object*) use.ptr)->id = 20 + i;
-    }
-    alia_substrate_end_block(kernel);
-    TEST_CHECK(root->block != NULL);
-    TEST_CHECK(state.count == 3);
-
-    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
-    TEST_CHECK(state.count == 5);
-    TEST_CHECK(state.ids[3] == 21);
-    TEST_CHECK(state.ids[4] == 20);
-
-    substrate_fixture_destroy(&t);
-}
-
-#endif
-
 #if ALIA_DEVELOPMENT || ALIA_HARDENED
 
 // state for catching panics
@@ -3461,6 +3400,44 @@ run_sized_pass(substrate_fixture* t, void const* data)
     for (size_t i = 0; i != pass->count; ++i)
         use_bytes(kernel, pass->sizes[i]);
     alia_substrate_end_block(kernel);
+}
+
+static void
+test_substrate_incomplete_traversal_panics(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+
+    alia_substrate_block_type_slot slot = layout_slot(256u, 16u);
+    size_t const sizes[] = {32u, 32u};
+    sized_pass const full = {&slot, sizes, 2};
+    sized_pass const partial = {&slot, sizes, 1};
+
+    // The first pass records two fields, and a later one stops short of
+    // them.
+    TEST_CHECK(!panics(&t, run_sized_pass, &full));
+    TEST_CHECK(panics(&t, run_sized_pass, &partial));
+    TEST_CHECK(
+        strstr(panic_message, "didn't reach all of its fields") != NULL);
+    TEST_MSG("message: %s", panic_message);
+
+    // So does one that follows a cache clear, when the field that it doesn't
+    // reach could be one that the clear reset.
+    alia_substrate_clear_caches(alia_test_substrate_fixture_system(t.fixture));
+    TEST_CHECK(panics(&t, run_sized_pass, &partial));
+    TEST_CHECK(
+        strstr(panic_message, "didn't reach all of its fields") != NULL);
+    TEST_MSG("message: %s", panic_message);
+
+    // So does one that initializes a new block.
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    TEST_CHECK(panics(&t, run_sized_pass, &partial));
+    TEST_CHECK(
+        strstr(panic_message, "didn't reach all of its fields") != NULL);
+    TEST_MSG("message: %s", panic_message);
+
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
 }
 
 #endif
@@ -3933,6 +3910,24 @@ test_substrate_hardened_inline_checks(void)
         TEST_CHECK(state.count == 1);
     }
 
+    // A field whose type only differs in its flags, so its uses would report
+    // different resets than the ones that happen to it
+    for (int inline_uses = 0; inline_uses != 2; ++inline_uses)
+    {
+        alia_substrate_block_type_slot slot = layout_slot(256u, 16u);
+        typed_field const cached[] = {{&test_object_cache_type, size}};
+        typed_pass const recorded = {&slot, cleaned, 1, &state, inline_uses};
+        typed_pass const changed = {&slot, cached, 1, &state, inline_uses};
+        TEST_CHECK(!panics(&t, run_typed_pass, &recorded));
+        TEST_CHECK(panics(&t, run_typed_pass, &changed));
+        TEST_CHECK(
+            strstr(panic_message, "A block's fields don't match its type")
+            != NULL);
+        TEST_CHECK(strstr(panic_message, "(flags 0x") != NULL);
+        TEST_MSG("message: %s", panic_message);
+        alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    }
+
     // A copy of the recorded type, which matches
     {
         alia_substrate_block_type_slot slot = layout_slot(256u, 16u);
@@ -4059,36 +4054,6 @@ test_substrate_identity_validation(void)
     TEST_CHECK(pass_panics(&t, &slot, memory, size, site_b));
     TEST_CHECK(strstr(panic_message, "a.c:1") != NULL);
     TEST_CHECK(strstr(panic_message, "a.c:2") != NULL);
-    TEST_MSG("message: %s", panic_message);
-
-    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
-    substrate_fixture_destroy(&t);
-}
-
-static void
-test_substrate_incomplete_traversal_panics(void)
-{
-    substrate_fixture t;
-    substrate_fixture_init(&t);
-
-    alia_substrate_block_type_slot slot = layout_slot(256u, 16u);
-    size_t const sizes[] = {32u, 32u};
-    sized_pass const full = {&slot, sizes, 2};
-    sized_pass const partial = {&slot, sizes, 1};
-
-    // The first pass records two fields, and a later one stops short of
-    // them.
-    TEST_CHECK(!panics(&t, run_sized_pass, &full));
-    TEST_CHECK(panics(&t, run_sized_pass, &partial));
-    TEST_CHECK(
-        strstr(panic_message, "didn't reach all of its fields") != NULL);
-    TEST_MSG("message: %s", panic_message);
-
-    // So does one that initializes a new block.
-    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
-    TEST_CHECK(panics(&t, run_sized_pass, &partial));
-    TEST_CHECK(
-        strstr(panic_message, "didn't reach all of its fields") != NULL);
     TEST_MSG("message: %s", panic_message);
 
     alia_test_substrate_fixture_cleanup_root_block(t.fixture);
@@ -5820,9 +5785,11 @@ substrate_tests(void)
     test_keyed_block_under_discovery_with_its_owner_skipped();
     test_new_key_under_discovery_is_created_again();
 #if !ALIA_DEVELOPMENT && ALIA_HARDENED
-    test_substrate_incomplete_initialization_is_undone();
     test_substrate_hardened_field_checks();
     test_substrate_hardened_inline_checks();
+#endif
+#if ALIA_DEVELOPMENT || ALIA_HARDENED
+    test_substrate_incomplete_traversal_panics();
 #endif
 #if ALIA_HARDENED
     test_substrate_overflow_panics();
@@ -5833,7 +5800,6 @@ substrate_tests(void)
 #endif
 #if ALIA_DEVELOPMENT
     test_substrate_identity_validation();
-    test_substrate_incomplete_traversal_panics();
     test_substrate_extra_field_panics();
     test_substrate_lifecycle_outside_refresh_panics();
     test_substrate_walk_during_pass_panics();

@@ -233,11 +233,9 @@ TEST_CASE("field signal")
         std::string y;
     };
 
-    state_storage<foo> storage;
-
-    auto f_signal = make_state_binding(storage, fx.ctx);
-    write_signal(fx.ctx, f_signal, foo{2, "1.5"});
-    fx.run();
+    foo f{2, "1.5"};
+    uint32_t revision = 0;
+    auto f_signal = ref_with_revision(f, revision);
 
     auto x_signal = f_signal->*&foo::x;
 
@@ -251,7 +249,7 @@ TEST_CASE("field signal")
     auto original_x_id = x_signal.value_id();
     write_signal(fx.ctx, x_signal, 1);
     fx.run();
-    CHECK(storage.value.x == 1);
+    CHECK(f.x == 1);
     CHECK(read_signal(x_signal) == 1);
     CHECK((x_signal.value_id() != original_x_id));
 
@@ -268,7 +266,7 @@ TEST_CASE("field signal")
     CHECK(signal_ready_to_write(y_signal));
     write_signal(fx.ctx, y_signal, "0.5");
     fx.run();
-    CHECK(storage.value.y == "0.5");
+    CHECK(f.y == "0.5");
     CHECK(read_signal(y_signal) == "0.5");
 }
 
@@ -321,11 +319,9 @@ TEST_CASE("field signal with non-identifiable field")
 
     static_assert(!identifiable<inner>);
 
-    state_storage<outer> storage;
-
-    auto s = make_state_binding(storage, fx.ctx);
-    write_signal(fx.ctx, s, outer{{"a", 1}, {"b", 2}});
-    fx.run();
+    outer o{{"a", 1}, {"b", 2}};
+    uint32_t revision = 0;
+    auto s = ref_with_revision(o, revision);
 
     auto first = s->*&outer::first;
     auto second = alia_field(s, second);
@@ -336,8 +332,8 @@ TEST_CASE("field signal with non-identifiable field")
 
     write_signal(fx.ctx, first, inner{"c", 3});
     fx.run();
-    CHECK(storage.value.first.name == "c");
-    CHECK(storage.value.first.n == 3);
+    CHECK(o.first.name == "c");
+    CHECK(o.first.n == 3);
     CHECK(read_signal(second).n == 2);
 }
 

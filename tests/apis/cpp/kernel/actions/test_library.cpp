@@ -68,22 +68,21 @@ make_id_by_reference(movable_object const& v)
     return alia::make_id(v.n);
 }
 
+// a value and its revision, and the binding for them
 template<class Value>
 struct test_state
 {
-    effect_fixture* fx;
-    state_storage<Value> storage;
+    Value value;
+    uint32_t revision = 0;
 
-    test_state(effect_fixture& fixture, Value initial) : fx(&fixture)
+    explicit test_state(Value initial) : value(std::move(initial))
     {
-        write_signal(fx->ctx, binding(), std::move(initial));
-        fx->run();
     }
 
     auto
     binding()
     {
-        return make_state_binding(storage, fx->ctx);
+        return ref_with_revision(value, revision);
     }
 };
 
@@ -117,7 +116,7 @@ TEST_CASE("toggle action")
 TEST_CASE("push_back action")
 {
     effect_fixture fx;
-    test_state x{fx, std::vector<int>{1, 2}};
+    test_state x{std::vector<int>{1, 2}};
     {
         auto a = actions::push_back(x.binding());
         CHECK(a.is_ready());
@@ -143,7 +142,7 @@ TEST_CASE("push_back movable")
 {
     effect_fixture fx;
     test_state x{
-        fx, std::vector<movable_object>{movable_object(1), movable_object(2)}};
+        std::vector<movable_object>{movable_object(1), movable_object(2)}};
     {
         auto a = actions::push_back(x.binding()) << value(movable_object(3));
         CHECK(a.is_ready());
@@ -159,7 +158,7 @@ TEST_CASE("push_back movable")
 TEST_CASE("erase_index action")
 {
     effect_fixture fx;
-    test_state x{fx, std::vector<int>{1, 2, 3, 4}};
+    test_state x{std::vector<int>{1, 2, 3, 4}};
     {
         auto a = actions::erase_index(x.binding(), 2);
         CHECK(a.is_ready());
@@ -184,7 +183,7 @@ TEST_CASE("erase_index action")
         CHECK_FALSE(a.is_ready());
     }
     {
-        test_state unreadwritable{fx, std::vector<int>{1, 2}};
+        test_state unreadwritable{std::vector<int>{1, 2}};
         auto a = actions::erase_index(
             fake_writability(unreadwritable.binding()), value(0));
         CHECK_FALSE(a.is_ready());
@@ -194,10 +193,8 @@ TEST_CASE("erase_index action")
 TEST_CASE("erase_index movement")
 {
     effect_fixture fx;
-    test_state x{
-        fx,
-        std::vector<movable_object>{
-            movable_object(1), movable_object(2), movable_object(3)}};
+    test_state x{std::vector<movable_object>{
+        movable_object(1), movable_object(2), movable_object(3)}};
     {
         auto a = actions::erase_index(x.binding(), 1);
         CHECK(a.is_ready());
@@ -213,7 +210,7 @@ TEST_CASE("erase_index movement")
 TEST_CASE("erase_key action")
 {
     effect_fixture fx;
-    test_state x{fx, std::map<int, int>{{1, 2}, {2, 4}, {3, 6}}};
+    test_state x{std::map<int, int>{{1, 2}, {2, 4}, {3, 6}}};
     {
         auto a = actions::erase_key(x.binding(), 2);
         CHECK(a.is_ready());
@@ -238,7 +235,7 @@ TEST_CASE("erase_key action")
         CHECK_FALSE(a.is_ready());
     }
     {
-        test_state unreadwritable{fx, std::map<int, int>{{1, 2}}};
+        test_state unreadwritable{std::map<int, int>{{1, 2}}};
         auto a = actions::erase_key(
             fake_writability(unreadwritable.binding()), value(0));
         CHECK_FALSE(a.is_ready());
@@ -248,12 +245,10 @@ TEST_CASE("erase_key action")
 TEST_CASE("erase_key movement")
 {
     effect_fixture fx;
-    test_state x{
-        fx,
-        std::map<int, movable_object>{
-            {1, movable_object(1)},
-            {2, movable_object(2)},
-            {3, movable_object(3)}}};
+    test_state x{std::map<int, movable_object>{
+        {1, movable_object(1)},
+        {2, movable_object(2)},
+        {3, movable_object(3)}}};
     {
         auto a = actions::erase_key(x.binding(), 1);
         CHECK(a.is_ready());

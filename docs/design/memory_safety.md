@@ -47,9 +47,8 @@ because safety rests on them.
 - **Things that are held across frames are IDs, not pointers.** Instance IDs
   are never reused. A stale route ID fails a bounds check or an instance ID
   comparison (see "Stale route IDs are safe" in
-  [ids_and_routing.md](ids_and_routing.md)). Field handles would carry
-  generations (see [style_programs.md](style_programs.md)). Asynchronous
-  results are delivered by path into a store (see [async.md](async.md)).
+  [ids_and_routing.md](ids_and_routing.md)). Asynchronous results are
+  delivered by path into a store (see [async.md](async.md)).
 - **Pools are bounded, and exhaustion never returns to the allocator**
   (`alia_memory_exhausted_fn`), so running out of memory is a panic and not a
   null pointer or an overrun.
@@ -207,7 +206,8 @@ the proposals below have to cover.
     ([substrate.md](substrate.md))
   - the substrate lock in pass-specific handlers (under "UI library" in the
     roadmap)
-  - stale field handles ([style_programs.md](style_programs.md))
+  - the content of style edits whose IDs match
+    ([style_model.md](style_model.md))
   - the driving thread (see "Threads")
 - **They'd share one switch and one way of reporting**, with the site of the
   original use and the site of the mismatch (see "Sites" in
@@ -322,8 +322,8 @@ the proposals below have to cover.
   destruction is at least logged.
 - **Can a stale baked style do worse than wrong colors?** It depends on
   whether anything in a sheet is used as an index (slot indices, rule masks,
-  offsets into a resolved arena) without a bounds check (see "Prebaked
-  styles" in [styling.md](styling.md)).
+  offsets into a resolved arena) without a bounds check (see "Baking"
+  in [style_model.md](style_model.md)).
 - **What does a binding do when component code fails partway through a
   pass?** Passes are never aborted, so the options are to finish the pass
   with the failed component's scopes closed for it, or to treat it as fatal.

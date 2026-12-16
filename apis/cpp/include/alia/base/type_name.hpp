@@ -48,15 +48,21 @@ is_identifier_char(char c)
 
 // Copy `name` into `out` (if it isn't null), leaving out the keywords that
 // MSVC puts before the names of classes and enums and Alia's own prefixes
-// (`alia::` and `alia_`), and return the length of the result. The prefixes
-// are left out wherever they start a name (e.g., in template arguments),
-// since a name's module says that it's Alia's (see "Modules and names" in
-// `docs/design/inspection.md`).
+// (`alia::detail::`, `alia::` and `alia_`), and return the length of the
+// result. The prefixes are left out wherever they start a name (e.g., in
+// template arguments), since a name's module says that it's Alia's (see
+// "Modules and names" in `docs/design/inspection.md`).
 constexpr std::size_t
 clean_type_name(std::string_view name, char* out)
 {
     constexpr std::string_view omitted[]
-        = {"class ", "struct ", "union ", "enum ", "alia::", "alia_"};
+        = {"class ",
+           "struct ",
+           "union ",
+           "enum ",
+           "alia::detail::",
+           "alia::",
+           "alia_"};
     std::size_t length = 0;
     std::size_t i = 0;
     while (i != name.size())
@@ -116,8 +122,8 @@ struct type_name_storage
 
 } // namespace detail
 
-// Get a readable name for `T` (e.g., "int" or "state_storage<int>" for
-// `alia::state_storage<int>`), without Alia's own prefixes. The name has
+// Get a readable name for `T` (e.g., "int" or "state<int>" for
+// `alia::detail::state<int>`), without Alia's own prefixes. The name has
 // static storage duration. Its exact spelling depends on the compiler, so
 // it's only meant for people to read.
 template<class T>
@@ -128,7 +134,7 @@ type_name()
 }
 
 // Get the module that defines `T`, which is the module that defines its
-// outermost type (e.g., Alia's for `alia::state_storage<acme::point>`). For
+// outermost type (e.g., Alia's for `alia::detail::state<acme::point>`). For
 // now, that's Alia's module for Alia's own types and null (the
 // application's) for any other type. (See "Modules and names" in
 // `docs/design/inspection.md`.)

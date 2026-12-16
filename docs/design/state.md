@@ -54,13 +54,40 @@ stored, including outside the substrate. Terms are in
     behind the first (with its own bound and its own questions about which
     destructions to save).
 - **A state's value ID is its revision**, which counts its changes (see
-  "Value IDs" in [ids_and_routing.md](ids_and_routing.md)). It's 32 bits,
-  with the low bit recording whether the state has a value, and clearing the
-  state counts as a change. Initializing it doesn't, so a count of zero means
-  that the state hasn't been modified (see "Modified state" under "Proposals"
-  in [substrate.md](substrate.md)). A state reports its count and that bit as
-  details, for the inspector. Rejected: taking revisions from the kernel's
-  counter, which would double the size of a `state_storage<int>`.
+  "Value IDs" in [ids_and_routing.md](ids_and_routing.md)). It's 32 bits, and
+  the two low bits say where the state stands:
+
+  | Has a value | Modified | The state                        |
+  | ----------- | -------- | -------------------------------- |
+  | no          | no       | is waiting for its initial value |
+  | yes         | no       | has its initial value            |
+  | yes         | yes      | was written                      |
+  | no          | yes      | was explicitly cleared           |
+
+  - Applying the initial value doesn't count as a change (see "Modified state"
+    under "Proposals" in [substrate.md](substrate.md)), but it sets a bit, so
+    the value ID still changes.
+  - A state reports its count and whether it has a value as details, for the
+    inspector.
+  - *Rejected:* taking revisions from the kernel's counter, which would double
+    the size of an `int` state's storage.
+  - *Rejected:* a count of zero meaning that the state isn't modified. A count
+    can't go back, so transient state had to remember the count that it
+    started over from.
+- **The initial value applies until the state is initialized**, which is when
+  it first has a value or is explicitly cleared, not just on its first use.
+  So an initial value that arrives late (e.g., one that's loaded) is still
+  applied, unless a write came first, and it's ignored from then on.
+- **The storage behind `use_state` is internal.** Applications that hold their
+  own state make signals for it with `ref`, or with `ref_with_revision` if
+  they count its changes themselves.
+  - *Rejected:* a public storage type that applications can hold (as in
+    previous generations). A state's count is only good as a value ID because
+    its consumers are destroyed along with it. A storage that an application
+    replaces (e.g., with the document that it's part of) starts its count
+    over, and a consumer that has already seen that count would keep showing
+    the old value. With `ref_with_revision`, the application decides where the
+    count lives.
 
 ### Lifetimes in the substrate
 
@@ -93,8 +120,6 @@ stored, including outside the substrate. Terms are in
   block**, since its revision is its signal's value ID. On deactivation, it
   drops its value (which counts as a change), and when its block is
   reactivated, `use_state`'s code that applies the initial value runs again.
-  Keeping the storage also gives a write that arrives while the block is
-  inactive somewhere safe to go. It's dropped on reactivation.
 - **An object that mixes lifetimes resets its own parts.** A `use_object`
   type with the block lifetime that holds transient parts resets them in
   `alia_deactivated()`, which isn't called on a cache clear, so a cache

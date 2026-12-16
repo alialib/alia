@@ -305,12 +305,13 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   fields are for, for tools to show on hover.
 - **Field type names are the names in the code without their modules'
   prefixes** (e.g., `text_buffer` for `alia_text_buffer`, or
-  `state_storage<int>`), and tools show them as they are. The C++ API's
-  `type_name` leaves out `alia::` and `alia_` wherever they start a name. A
-  C++ field type can take its name from a tag type when the stored type is
-  an unreadable template (e.g., `text_cache<int>` names the storage behind
-  `format`). A field type also has a module, the module that defines its
-  outermost type (see "Modules and names" under "Proposals").
+  `state<int>`), and tools show them as they are. The C++ API's
+  `type_name` leaves out `alia::` (along with a `detail::` after it) and
+  `alia_` wherever they start a name. A C++ field type can take its name from
+  a tag type when the stored type is an unreadable template (e.g.,
+  `text_cache<int>` names the storage behind `format`). A field type also has
+  a module, the module that defines its outermost type (see "Modules and
+  names" under "Proposals").
 - **Describe functions report typed values to a sink**
   (`alia_value_sink`): the field's own value first (with no name),
   then any named details (e.g., a text buffer's `revision`). A detail's
@@ -770,7 +771,7 @@ types' modules yet, since it has no hover or detail line for a row's type.
     (e.g., `.name = {.name = "int"}` in the blog's C example, which now
     leaves the module out), and readers would write `type->name.name`.
 - **A type's module is the module of its outermost type.** A template
-  defines the type, whatever it holds, so `state_storage<acme::point>` is
+  defines the type, whatever it holds, so `state<acme::point>` is
   Alia's. That also means a type whose template arguments come from several
   modules has one answer. The C++ API's `type_module` applies this with
   Alia's prefixes for now (Alia's module if the outermost type has one, and

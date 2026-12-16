@@ -1096,20 +1096,19 @@ TEST_CASE("C++ field types are named and described")
         std::string(type_name<named_thing>()).find("struct")
         == std::string::npos);
     // Alia's own prefixes are left out, including in template arguments.
+    CHECK(std::string(type_name<detail::state<int>>()) == "state<int>");
     CHECK(
-        std::string(type_name<state_storage<int>>()) == "state_storage<int>");
-    CHECK(
-        std::string(type_name<state_storage<alia_instance_id>>())
-        == "state_storage<instance_id>");
+        std::string(type_name<detail::state<alia_instance_id>>())
+        == "state<instance_id>");
     // A type belongs to the module of its outermost type, so Alia's templates
     // are Alia's whatever they hold, and other types are the application's.
-    CHECK(type_module<state_storage<int>>() == &alia_core_module);
-    CHECK(type_module<state_storage<named_thing>>() == &alia_core_module);
+    CHECK(type_module<detail::state<int>>() == &alia_core_module);
+    CHECK(type_module<detail::state<named_thing>>() == &alia_core_module);
     CHECK(type_module<alia_instance_id>() == &alia_core_module);
     CHECK(type_module<int>() == nullptr);
     CHECK(type_module<named_thing>() == nullptr);
     CHECK(
-        detail::object_field_type<state_storage<int>>.module
+        detail::object_field_type<detail::state<int>>.module
         == &alia_core_module);
     CHECK(detail::object_field_type<int>.module == nullptr);
 
@@ -1121,10 +1120,11 @@ TEST_CASE("C++ field types are named and described")
     CHECK(detail::object_field_type<named_thing>.describe == nullptr);
 
     // State describes its value, or that it has none.
-    auto const& state_type = detail::object_field_type<state_storage<int>>;
-    state_storage<int> state;
+    auto const& state_type = detail::object_field_type<detail::state<int>>;
+    detail::state<int> state;
     CHECK(describe_with(state_type, state) == "(empty)");
-    state.untracked_nonconst_ref() = 7;
+    state.value = 7;
+    state.revision = detail::state_has_value_bit;
     CHECK(describe_with(state_type, state) == "7");
     // State reports whether it's modified, so it hears about deactivation.
     CHECK(

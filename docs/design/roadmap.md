@@ -689,8 +689,8 @@ The design is described in [assets.md](assets.md).
   - Keep each waiting component's mark in its store entry, so that a recreated
     block is still told when its result arrives.
   - Settle the incarnation policy and how requests are cancelled.
-  - Design a durable form of a state binding, for actions that write after the
-    call that created them.
+  - Decide how a late result that a refresh pulls can change state (see
+    "Deferred writes" in [async.md](async.md)).
 - Define the checked mode: one switch and one way of reporting for the checks
   that catch contract violations (identity validation, the placement check,
   the branch-decision check, the memoization comparison and the others listed
@@ -1221,101 +1221,53 @@ The design is described in [display_lists.md](display_lists.md).
 
 ## Styling and visual effects
 
-The theme system derives colors in stages: a palette spec, then a completed
-palette, then derived palettes, then treatments, then component styles, then
-overrides (see "Palette specs" in
-[style_environment.md](style_environment.md)). Much of this exists (palette
-specs and completion, style seeds, color programs and the style catalog).
-Treatments are proposed in [styling.md](styling.md).
+The style system is due to be rebuilt around named formulas that any scope can
+redefine. The goals and vocabulary are in [styling.md](styling.md), the design
+is in [style_model.md](style_model.md), and what exists now is in
+[style_environment.md](style_environment.md) and
+[resolved_styles.md](resolved_styles.md).
 
+- Rebuild the style system, following "Migration" in
+  [style_model.md](style_model.md). [cleanup]
+  - Make a throwaway mock-up of a style editor as a web page, and use it to
+    fit the default formulas and settle the roles and treatments (including
+    sunken areas, the reach of a new `base`, and formulas that don't depend on
+    the mode). Test it with many palettes that weren't chosen for them.
+    [probe]
+  - Settle the steps that formulas are made of (see "Formula steps" there).
+    {discuss}
+  - Design the C ABI for declarations, edits and scopes. {discuss}
+  - Build a thin slice beside the current system (nodes, scopes, the store and
+    the button), and measure what a theme switch, `raised`, a one-off and a
+    live value cost.
+  - Add a basic style viewer along with the slice: pick a widget and trace a
+    value back to what it's derived from.
+  - Port the other widgets and remove the current system.
+  - Extend the viewer with a sheet for each context, the list of what uses a
+    node and links to the source. Show light and dark side by side if it's
+    cheap to do.
+- Bake styles: record the store in an instrumented run, load it at startup,
+  report misses, and allow the evaluator to be left out (see "Baking" in
+  [style_model.md](style_model.md)). [probe] {discuss}
+- Design theme files, reloading them while the application runs, and an editor
+  built on the style viewer (see "Theme files and the editor" in
+  [style_model.md](style_model.md)). [probe] {discuss}
+- Support layout and scopes that depend on interaction states (see "States
+  that affect more than paint" in [style_model.md](style_model.md)), along
+  with the pipeline's other backward dependencies. [cleanup] {discuss}
+- Mark the UI dirty when the style seeds change. `alia_style_generate_defaults`
+  currently takes a new environment serial number and metrics revision but
+  doesn't mark the UI dirty, unlike the other root setters. [cleanup] {atomic}
 - Add palette switching to the sample shell's controls. [art:r1]
-- Give the style seeds a setter of their own, so that
-  `alia_style_generate_defaults` only regenerates the defaults (see
-  [style_environment.md](style_environment.md)). [cleanup]
-  - Mark the UI dirty when the seeds change. `alia_style_generate_defaults`
-    currently takes a new environment serial number and metrics revision but
-    doesn't mark the UI dirty, unlike the other root setters. {atomic}
-- Design the C++ API's form of the optional resolved style parameter on
-  widgets (e.g., as a named argument) and add it (see "Open questions" in
-  [resolved_styles.md](resolved_styles.md)). [cleanup] {discuss}
-- Make styles small structs of field handles and inputs, with state masks,
-  rules and stages, as proposed in [style_programs.md](style_programs.md).
-  Follow the phases in its "Migration" section. [cleanup] {discuss}
-- Settle the ladder of style knobs (which one to reach for at each scope) and
-  check that each rung has a clean C++ form (see "The ladder of knobs" in
-  [styling.md](styling.md)). [cleanup] {discuss}
-- Define a standard, named set of treatments (shared field definitions) for
-  custom components to reach for first (see "Treatments" in
-  [styling.md](styling.md)). [cleanup] {discuss}
-- Declare each style once as a schema, so that promoting a custom component to
-  a slot is one line (see "Promotion" in [styling.md](styling.md)). This
-  builds on the item above about making styles small structs, and it serves
-  the item below about letting the style system describe itself. [cleanup]
-  {discuss}
-  - Generate the style struct, its resolved twin and the schema table from one
-    X-macro list.
-  - Replace the generators and resolvers for each slot with defaults that are
-    data and one generic resolver.
-  - Assign slot indices for the whole process on first registration, and
-    remove the limit of 64 slots (`ALIA_STYLE_SLOT_MAX`).
-  - Let the same declaration serve a local style that isn't registered.
-  - Declare the built-in styles this way.
-- Remove the need for separate light and dark defaults for the tone vars
-  (`MATCH_STEP`, `INVERSE_STEP`, `MATCH_CHROMA` and `INVERSE_CHROMA`), e.g.,
-  with contrast targets and chroma as a fraction of the gamut (see "Tone vars
-  that don't depend on the mode" in [styling.md](styling.md)). [cleanup]
-  {discuss}
-- Prebake resolved styles for release builds, with the resolver optional at
-  run time (see "Prebaked styles" in [styling.md](styling.md)). [probe]
-  {discuss}
-  - Define a bake key that's stable across runs.
-  - Make the resolver a hook that's called when a cache table misses.
-  - Let an override push take its raw style only on a miss.
-  - Record resolutions in an instrumented run and emit them as constants.
-  - Add a test that compares baked and live resolution.
 - Verify color programs when they enter the system (known ops, operand ranges,
   stack depths and spans within their step regions), so that a malformed
   program can't overrun the evaluator's stacks in a release build (see
   "Verifying data from outside the binary" in
   [memory_safety.md](memory_safety.md)). A step region's length has to travel
   with its base pointer for this. [cleanup] {discuss}
-- Design the relayout plumbing for styles whose layout depends on interaction
-  states (see "Contracts" in [style_programs.md](style_programs.md)), along
-  with the pipeline's other backward dependencies. [cleanup] {discuss}
-- Have the C++ color program DSL build expressions in place, rather than
-  copying fixed-size `color_program_expr` buffers by value through each
-  operation. [cleanup]
-- Once profiling is working, measure whether the C++ wrappers should keep raw
-  override styles in their substrate records rather than rebuilding them in
-  scratch on each refresh pass (see [style_programs.md](style_programs.md)).
-  [cleanup]
-- Consider a single C call for pushing a button variant (e.g.,
-  `alia_button_variant_push`) on top of the override pieces in
-  [resolved_styles.md](resolved_styles.md), if C callers need one. [cleanup]
-  {discuss}
-- Decide on the C++ form of scoped palettes. The sandboxes'
-  `with_elevated_palette` (in `sandboxes/common/panel.h`) is a stand-in.
-  [cleanup] {discuss}
-- Let the style system describe itself (the names, types and defaults of a
-  style's fields and which color program each comes from), for the widget
-  pages of the docs app. {discuss}
-- Have palettes keep the spec that they were completed from, so that derived
-  palettes and inspection tools can tell what was given from what was
-  derived. (The lightness mode doesn't need to be stored, since
-  `alia_palette_lightness_mode` derives it from the colors.) Note that a spec
-  is about 0.8 KB, and derived palettes are full copies. [cleanup] {discuss}
-- Let app-defined roles declare a default derivation from the standard roles
-  (e.g., "PRIMARY with its hue turned 90 degrees"), so that completion can
-  fill them in. For now, specs and completion leave them out, and an app
-  sets them on the palette itself. Categorical colors (below) might be
-  built on this.
-  [cleanup] {discuss}
 - Report the problems that completion finds in the palettes that `alia_app`
   completes (e.g., in the browser's console when an embedder gives colors
   with too little contrast). `alia_app` currently ignores them. [cleanup]
-- Rename the palette's color slots to roles in the code
-  (`alia_style_color_slot`, `ALIA_STYLE_COLORS` and their comments), since
-  "slot" also means a style slot. [cleanup] {discuss}
 - Give palettes a range of categorical (series) colors for charts and other
   data, which have no meaning of their own (unlike the accent and danger
   slots). Hues spread evenly around the circle (tried in the pass log overlay)
@@ -1325,7 +1277,6 @@ Treatments are proposed in [styling.md](styling.md).
   stored slots (e.g., in the app range) or derived from the accents, how many
   are reliably distinguishable, and how to group related categories into
   families beyond that. [cleanup] {discuss}
-- Cache the output of color programs. [cleanup]
 - Exercise the color program system more, and build better debugging tools for
   it. (The accent lightness slider in the widgets sandbox is worth revisiting
   with those tools.) [probe]

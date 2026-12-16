@@ -450,17 +450,14 @@ recorded_resets(alia_substrate_block const* block)
 
 // Clean up the fields of `block` (in reverse order) with the cleanup bits
 // `bits`, and return whether any field still holds modified state (which only
-// means something on a deactivation). Only the first `end` fields are cleaned
-// up. (That's all of them, unless the block was only partially initialized.)
-// This has to be called before the cleanup is recorded in the block's
-// `type_bits`, since the bits that are already there say which fields were
-// reset and are zeroed.
+// means something on a deactivation). This has to be called before the cleanup
+// is recorded in the block's `type_bits`, since the bits that are already
+// there say which fields were reset and are zeroed.
 bool
 invoke_cleanups(
     alia_substrate_system* system,
     alia_substrate_block* block,
-    alia_substrate_field_flags_t bits,
-    uint32_t end = UINT32_MAX)
+    alia_substrate_field_flags_t bits)
 {
     alia_substrate_block_type const* type = block_type_of(block);
     auto* const base = reinterpret_cast<std::uint8_t*>(block);
@@ -471,10 +468,7 @@ invoke_cleanups(
     bool modified = false;
     for (uint32_t i = type->cleanup_count; i-- > 0;)
     {
-        uint32_t const index = type->cleanups[i];
-        if (index >= end)
-            continue;
-        alia_substrate_field const& field = type->fields[index];
+        alia_substrate_field const& field = type->fields[type->cleanups[i]];
         if (field.type->flags & already_reset)
             continue;
         alia_substrate_field_flags_t const field_bits
@@ -635,24 +629,21 @@ block_clear_cache(alia_substrate_system* system, alia_substrate_block* block)
     block->type_bits |= ALIA_SUBSTRATE_BLOCK_CACHE_CLEARED_BIT;
 }
 
-// Destroy `block`, cleaning up its first `end` fields.
+// Destroy `block`, cleaning up its fields.
 void
-block_destroy(
-    alia_substrate_system* system,
-    alia_substrate_block* block,
-    uint32_t end = UINT32_MAX)
+block_destroy(alia_substrate_system* system, alia_substrate_block* block)
 {
     // A shadow block's memory is scratch memory, and its instance IDs never
     // reached anything that's read, so it only has its fields cleaned up.
     if (is_shadow_block(block))
     {
-        invoke_cleanups(system, block, destruction_bits, end);
+        invoke_cleanups(system, block, destruction_bits);
         return;
     }
     // An inactive block was already logged when it was deactivated.
     if (!block_is_inactive(block))
         log_deactivation(system->deactivation_log, block);
-    invoke_cleanups(system, block, destruction_bits, end);
+    invoke_cleanups(system, block, destruction_bits);
     block_release(system, block);
 }
 
@@ -1110,8 +1101,11 @@ same_string(char const* a, char const* b)
     return std::strcmp(a, b) == 0;
 }
 
-// Two field types match if they're the same static or if they're copies of
-// one (e.g., a static in an inline function that was duplicated across DLLs).
+// Two field types match if they're the same static or if they're copies of one
+// (e.g., a static in an inline function that was duplicated across DLLs).
+// Types that only differ in their flags don't match, since a field's resets go
+// by its recorded type, while its uses report them by the type that they pass.
+// (So allowing them to differ would cause lifetime issues.)
 bool
 same_field_type(
     alia_substrate_field_type const* a, alia_substrate_field_type const* b)
@@ -1119,7 +1113,7 @@ same_field_type(
     return a == b
         || (a->alignment == b->alignment && a->size == b->size
             && a->cleanup == b->cleanup && a->describe == b->describe
-            && alia_module_equal(a->module, b->module)
+            && a->flags == b->flags && alia_module_equal(a->module, b->module)
             && same_string(a->name, b->name));
 }
 
@@ -1152,9 +1146,10 @@ report_field_mismatch(
         std::snprintf(
             recorded,
             sizeof(recorded),
-            "a %s of %u bytes%s%s",
+            "a %s of %u bytes (flags 0x%x)%s%s",
             field.type->name ? field.type->name : "field",
             unsigned(field.size),
+            unsigned(field.type->flags),
             sites ? " at " : "",
             sites ? recorded_site : "");
     }
@@ -1165,13 +1160,14 @@ report_field_mismatch(
     std::snprintf(
         message,
         sizeof(message),
-        "%s - In the block at %s, field %u was used as a %s of %u bytes at "
-        "%s, but its type has %s.",
+        "%s - In the block at %s, field %u was used as a %s of %u bytes "
+        "(flags 0x%x) at %s, but its type has %s.",
         problem,
         formatted_block_site,
         index,
         type->name ? type->name : "field",
         unsigned(size),
+        unsigned(type->flags),
         used_site,
         recorded);
     alia_panic_info const info{
@@ -2899,23 +2895,13 @@ alia_substrate_end_block(alia_kernel_context* ctx)
     }
     else if (block.cursor.field_index < block.type->field_count)
     {
-        // Every traversal of a block should use all of its fields.
-#if ALIA_DEVELOPMENT
+        // Every traversal of a block has to use all of its fields. Otherwise,
+        // the fields that were new to this traversal and that it didn't reach
+        // would never be initialized, and later uses and cleanups would read
+        // them as if they were.
+#if ALIA_DEVELOPMENT || ALIA_HARDENED
         report_block_misuse(
             block, "A block's traversal didn't reach all of its fields");
-#elif ALIA_HARDENED
-        // If the traversal was initializing the block (or a shadow block),
-        // only the fields that it reached are initialized. The block is
-        // destroyed (cleaning up only those) rather than kept, so that a
-        // later pass recreates it.
-        if (block.cursor.bits & ALIA_SUBSTRATE_CREATED)
-        {
-            block_destroy(
-                traversal.system,
-                block.cursor.block,
-                block.cursor.field_index);
-            block.mount->block = nullptr;
-        }
 #endif
     }
     auto& parent_scope

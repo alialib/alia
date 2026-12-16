@@ -397,7 +397,19 @@ sizes" in [layout.md](layout.md).
 **role** - an entry in a palette (e.g., SURFACE, TEXT or PRIMARY), named for
 what its color is for - The code calls these color slots
 (`alia_style_color_slot`). See "Palette specs" in
-[style_environment.md](style_environment.md).
+[style_environment.md](style_environment.md). In the proposed style model, a
+role is a style node like any other.
+
+**style node** (proposed) - a named value in the style system, with a type and
+a default formula (e.g., `primary`, `roundness` or `button.fill`) - See
+"Nodes and scopes" in [style_model.md](style_model.md).
+
+**style scope** (proposed) - an extent (the whole UI, a region or one widget)
+within which some style nodes are redefined
+
+**style context** (proposed) - a named, reusable set of redefinitions of style
+nodes (e.g., `raised`) that a region can enter - This is different from the
+`alia_style_context` that the code has now.
 
 **palette spec** - a partial description of a palette (any subset of its roles,
 given whole or channel by channel, and a lightness hint) that completion
@@ -411,9 +423,13 @@ doesn't give, from the colors that it does give (`alia_palette_complete`)
 should be light or dark (or has no preference) - It only decides when the
 given colors don't.
 
-**treatment** (proposed) - a named, shared style field definition (e.g., an
-accent fill with its states) that components use instead of deriving colors
-from raw operations - See "Treatments" in [styling.md](styling.md).
+**treatment** (proposed) - a named recipe for using color for a purpose,
+including its states (e.g., `soft(accent)`), that components use instead of
+deriving colors from raw operations - It produces a paint. See "Treatments" in
+[styling.md](styling.md).
+
+**paint** (proposed) - what a treatment produces: a fill, a border and a
+content color
 
 **detached layout** - a layout tree that's separate from the main one and
 resolved after it, so that its content doesn't affect the main layout (e.g.,

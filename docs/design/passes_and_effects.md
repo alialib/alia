@@ -143,6 +143,11 @@ and "what reruns when". Terms are in [glossary.md](glossary.md).
 - No mutation of observable state during a pass. Effects run after it. (The
   built-ins write other persistent data during passes. See "What a pass may
   write" under "Proposals".)
+- State in the substrate is only written by the effects of a pass that reached
+  it. A state signal isn't kept past its pass's effects, so nothing writes to
+  the state of an inactive block. Changes that originate elsewhere (e.g., an
+  asynchronous result) come in through a refresh pass, which observes them (see
+  [async.md](async.md)).
 - Queries post no effects.
 - Changing internal state during refresh is discouraged. If code in the pass
   already observed it, the pass would have to be marked incomplete. Whether
@@ -334,8 +339,8 @@ what they show.
   dirty if the assumption fails. They should be designed as one, with the
   frame pipeline drawn out (also on the roadmap), before more of them are
   built separately.
-- **State-dependent layout belongs here too** (see "Contracts" in
-  [style_programs.md](style_programs.md)).
+- **State-dependent layout belongs here too** (see "States that affect more
+  than paint" in [style_model.md](style_model.md)).
 - **Discovery doesn't need a pass cap.** Each pass that discovers something
   records the type of a block that had none (in the process-wide type table,
   or in a standalone type that its owner keeps), and there are only so many

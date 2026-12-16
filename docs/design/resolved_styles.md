@@ -1,8 +1,8 @@
 # Resolved Styles
 
 Status: implemented, except for the C++ API's form of the resolved style
-parameter. [style_programs.md](style_programs.md) proposes replacing much of
-what styles hold, and this mechanism carries over.
+parameter. [style_model.md](style_model.md) proposes replacing it, with a
+central store in place of a cache table for each palette scope.
 
 A widget's style (color programs plus geometry) is resolved into plain colors
 once for each environment and cached, rather than evaluated on every draw.
@@ -97,14 +97,14 @@ The code is in `alia/abi/ui/styling/paint.h` (resolved types),
 
 ## Open questions
 
-- Should resolvers be required for third-party slots? (A generic resolver
-  that walks a slot's schema would make the question moot. See "Promotion" in
-  [styling.md](styling.md).)
+- Should resolvers be required for third-party slots? (Generating the
+  resolved struct from a declaration would make the question moot. See
+  "Components" in [style_model.md](style_model.md).)
 - The mask of resolved slots is 64 bits, which caps the built-in and
   third-party slots together at 64 (`ALIA_STYLE_SLOT_MAX`). A complete
   component set would exceed that.
 - Serial numbers come from a counter, so they can't key resolutions that are
-  baked ahead of time (see "Prebaked styles" in [styling.md](styling.md)).
+  baked ahead of time (see "Baking" in [style_model.md](style_model.md)).
 - What's the C++ form of the resolved style parameter (e.g., a named
   argument, per [cpp_api.md](cpp_api.md))?
 - Should a single C call push a button variant (e.g.,
@@ -113,8 +113,8 @@ The code is in `alia/abi/ui/styling/paint.h` (resolved types),
   value for each mode, and the palette's lightness mode selects one (see
   "Style vars" in [style_environment.md](style_environment.md)), so a pushed
   palette of the opposite mode is resolved correctly. The direction is still
-  to replace these vars with ones that don't depend on the mode (see "Tone
-  vars that don't depend on the mode" in [styling.md](styling.md)). Either
+  to replace these vars with ones that don't depend on the mode (see
+  "Formulas that don't depend on the mode" in [styling.md](styling.md)). Either
   way, the cache is unaffected, since the selected values follow the palette,
   which the cache is already keyed on.
 - A palette push should eventually push a paint ID (see "Context IDs" in

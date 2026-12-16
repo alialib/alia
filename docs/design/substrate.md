@@ -119,11 +119,16 @@ Terms are in [glossary.md](glossary.md).
   just correctness. Blocks pay nothing for each object, and only their types
   do.
 - **A traversal that doesn't reach all of a block's fields breaks the block
-  invariant.** Development builds panic when the block ends (see "Identity
-  validation"). Otherwise, with `ALIA_HARDENED`, a traversal that was
-  initializing the block has only initialized the fields that it reached, so
-  the block is destroyed (cleaning up only those) and a later pass recreates
-  it.
+  invariant.** Development and hardened builds panic when the block ends (see
+  "Identity validation"). A field that was new to the traversal (because the
+  block was created, reactivated or had its caches cleared) and that it didn't
+  reach would otherwise never be initialized.
+  - *Rejected:* undoing the traversal in hardened builds, so that a later pass
+    repeats it. It was done by destroying a block that was being created, but
+    after a reactivation or a cache clear, the block also holds state, so the
+    fields that were reached would have to be reset again on their own. A short
+    traversal is misuse, and all other misuse that hardened builds detect
+    panics.
 - **`alia_substrate_begin_block` takes the mount point, the site's slot and the
   site**, and the substrate updates the slot itself (in
   `alia_substrate_end_block`, at the end of discovery, once the type is
@@ -440,7 +445,9 @@ dynamic types.
   record sites. (Tests that write out each pass separately use it too.)
 - **A static in an inline function can be duplicated across DLLs**, so one
   field type can arrive through two pointers. Field types whose contents are
-  equal match.
+  equal match. That includes their flags, since types that only differ in their
+  lifetimes (e.g., the ones that `use_object` and `use_cache` use for one `T`)
+  would disagree about when a field is new.
 - **Hardened builds check the type and size of every field** (`ALIA_HARDENED`,
   which is on by default in every build), and a failure panics. Each use must
   pass the field type at its position (or a copy of it) with the same size, and
@@ -460,9 +467,10 @@ dynamic types.
   breaking memory safety. Only development builds catch that. An application
   that trusts its own code can turn the hardened checks off by defining
   `ALIA_HARDENED` as 0 when the core is built (for the core's checks) and
-  when its own code is built (for its inline uses). The fallback for an incomplete
-  initialization (see "Block types") and the check that a key is visited at
-  most once per pass (see "Keyed blocks") belong to this level too.
+  when its own code is built (for its inline uses). The check that a traversal
+  reaches all of its block's fields (see "Block types") and the check that a
+  key is visited at most once per pass (see "Keyed blocks") belong to this
+  level too.
 
 ### Discovery
 
@@ -1254,16 +1262,16 @@ the widgets sandbox and the pass log overlay.
 - **The answer is recorded in the block.** Deactivating a block stores its
   answer in a bit next to the inactive bit. Deactivating a block that's
   already inactive returns that bit instead of walking the block again, since
-  an inactive block's state can't change. Reactivating a block clears the
-  bit.
+  an inactive block's state can't change (see "Contracts" in
+  [passes_and_effects.md](passes_and_effects.md)). Reactivating a block
+  clears the bit.
 - **Each owner counts its modified inactive blocks** in its header. A block
   that's retained with its bit set adds one, and one that's reactivated, deleted
   or destroyed takes one away. So an owner's answer never walks its inactive
   blocks, which matters for a `RETAIN_ALL` owner that retains many of them, and
   the counts are what tools show.
-- **`state_storage` answers from its revision.** Its revision currently counts
-  its initialization along with its changes, so it needs to tell them apart
-  (e.g., with a bit that only a tracked change sets).
+- **C++ state answers from a bit in its revision**, which changes set and
+  initialization doesn't (see [state.md](state.md)).
 - **This mirrors the refresh mark, in the other direction.** A tracked change
   marks that a refresh is needed, and that mark will go up the tree through
   routing nodes (see [ids_and_routing.md](ids_and_routing.md)), so that a
@@ -1277,7 +1285,7 @@ the widgets sandbox and the pass log overlay.
   its initial value is only known when it's initialized, and nothing keeps it.
 - *Rejected:* a byte range in each field type that reads zero until the state
   is modified. Cleanup covers everything that it did, and it lets
-  `state_storage` answer without arranging its bytes for the substrate.
+  C++ state answer without arranging its bytes for the substrate.
 
 ### Conditionals
 
