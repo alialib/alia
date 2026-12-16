@@ -722,9 +722,11 @@ mount_point_cleanup(
 // deactivated.
 bool
 apply_retention(
-    alia_substrate_system* system, uint8_t policy, alia_substrate_block* block)
+    alia_substrate_system* system,
+    alia_substrate_retention_policy policy,
+    alia_substrate_block* block)
 {
-    switch (alia_substrate_retention_policy(policy))
+    switch (policy)
     {
         case ALIA_SUBSTRATE_RETAIN_NONE:
             return false;
@@ -737,7 +739,8 @@ apply_retention(
     return false;
 }
 
-// Destroy `entry`, which is retained.
+// Destroy `entry`, which is in its owner's list in the block store, and its
+// block.
 void
 destroy_retained_entry(
     alia_substrate_system* system, alia_substrate_store_entry* entry)
@@ -749,24 +752,119 @@ destroy_retained_entry(
     alia::substrate_destroy_block(system, block);
 }
 
+// Set `block` aside, since `owner` (a conditional or a switch) stopped using
+// it as a branch or a case. `policy` is applied to it at the next sweep. Until
+// then, it stays as it is, and it's in the block store under `space` and
+// `key`, where `owner` can find it again.
+//
+// Applying the policy now would deactivate (or destroy) everything in the
+// block, including keyed blocks that the rest of the refresh might move
+// somewhere else.
+void
+set_block_aside(
+    alia_substrate_system* system,
+    void const* owner,
+    alia_instance_id space,
+    alia_id_view key,
+    uint8_t policy,
+    alia_substrate_block* block)
+{
+    alia_substrate_store_entry const* entry = alia::block_store_set_aside(
+        system,
+        owner,
+        space,
+        key,
+        alia_substrate_retention_policy(policy),
+        block);
+    // An owner's set-aside blocks come last in its list, so if it already had
+    // any, the one before this is one of them, and the owner is already on the
+    // system's list.
+    if (entry->prev && entry->prev->set_aside)
+        return;
+    alia_substrate_set_aside_list& list = system->set_aside_list;
+    reserve_list_item(
+        system->allocator, list.owners, list.count, list.capacity);
+    list.owners[list.count++] = owner;
+}
+
+// Apply the retention policies of the blocks that `owner` has set aside (if
+// any).
+void
+settle_set_aside_blocks(alia_substrate_system* system, void const* owner)
+{
+    alia_substrate_store_owner const* header
+        = alia::block_store_find_owner(system, owner);
+    alia_substrate_store_entry* entry = header ? header->last : nullptr;
+    // Destroying the owner's last entry frees its header, so this only uses
+    // the entries from here on.
+    while (entry && entry->set_aside)
+    {
+        alia_substrate_store_entry* const prev = entry->prev;
+        if (apply_retention(
+                system,
+                alia_substrate_retention_policy(entry->policy),
+                entry->mount.block))
+        {
+            alia::block_store_retain_set_aside_entry(entry);
+        }
+        else
+        {
+            destroy_retained_entry(system, entry);
+        }
+        entry = prev;
+    }
+}
+
+// Clean up the blocks that `owner` (a conditional or a switch) has in the
+// block store, and return whether it retains any that hold modified state
+// (which only means something on a deactivation).
+bool
+clean_up_stored_blocks(
+    alia_substrate_system* system,
+    void const* owner,
+    alia_substrate_field_flags_t bits)
+{
+    if (bits & ALIA_SUBSTRATE_LIFETIME_BLOCK)
+    {
+        alia::block_store_destroy_owner(system, owner);
+        return false;
+    }
+    // The only blocks here that are still active are the ones that are set
+    // aside. There are normally none outside of a refresh.
+    bool const any_set_aside = system->set_aside_list.count != 0;
+    if (bits & ALIA_SUBSTRATE_DEACTIVATED)
+    {
+        if (any_set_aside)
+            settle_set_aside_blocks(system, owner);
+        return alia::block_store_owner_is_modified(system, owner);
+    }
+    if (any_set_aside)
+    {
+        alia_substrate_store_owner const* header
+            = alia::block_store_find_owner(system, owner);
+        for (alia_substrate_store_entry* entry
+             = header ? header->last : nullptr;
+             entry && entry->set_aside;
+             entry = entry->prev)
+        {
+            block_clear_cache(system, entry->mount.block);
+        }
+    }
+    return false;
+}
+
 // A conditional's record is the mount point that holds its current branch, and
 // its address identifies the conditional as an owner in the block store, where
 // the branches that it retains are.
-//
-// The branches that the conditional retains are inactive, so a cache clear
-// doesn't reach them (since deactivation already cleared their caches).
 bool
 conditional_cleanup(
     alia_substrate_system* system,
     void* ptr,
     alia_substrate_field_flags_t bits)
 {
-    bool modified = mount_point_cleanup(system, ptr, bits);
-    if (bits & ALIA_SUBSTRATE_LIFETIME_BLOCK)
-        alia::block_store_destroy_owner(system, ptr);
-    else if (bits & ALIA_SUBSTRATE_DEACTIVATED)
-        modified |= alia::block_store_owner_is_modified(system, ptr);
-    return modified;
+    bool const current_modified = mount_point_cleanup(system, ptr, bits);
+    bool const stored_modified = clean_up_stored_blocks(system, ptr, bits);
+    return current_modified || stored_modified;
 }
 
 // Release the key of the current case in `record`, leaving it null.
@@ -779,7 +877,7 @@ release_switch_key(
 
 // A switch's record holds the current case and its key, and its address
 // identifies the switch as an owner in the block store, where the cases that
-// it retains are. (As with conditionals, a cache clear doesn't reach those.)
+// it retains are.
 bool
 switch_cleanup(
     alia_substrate_system* system,
@@ -787,17 +885,12 @@ switch_cleanup(
     alia_substrate_field_flags_t bits)
 {
     auto* record = static_cast<alia_substrate_switch_record*>(ptr);
-    bool modified = mount_point_cleanup(system, &record->mount, bits);
+    bool const current_modified
+        = mount_point_cleanup(system, &record->mount, bits);
+    bool const stored_modified = clean_up_stored_blocks(system, ptr, bits);
     if (bits & ALIA_SUBSTRATE_LIFETIME_BLOCK)
-    {
-        alia::block_store_destroy_owner(system, ptr);
         release_switch_key(system, record);
-    }
-    else if (bits & ALIA_SUBSTRATE_DEACTIVATED)
-    {
-        modified |= alia::block_store_owner_is_modified(system, ptr);
-    }
-    return modified;
+    return current_modified || stored_modified;
 }
 
 bool
@@ -2416,56 +2509,43 @@ field_kind(alia_substrate_field_type const* type)
 
 // CONDITIONALS
 
-// Get the key that a conditional retains a branch of type index
-// `type_index` under in the block store. (A conditional tells its branches
-// apart by their types, so their indices aren't needed.)
+// Get the key that a branch of type index `type_index` is under in the block
+// store while its conditional isn't taking it. (A conditional tells its
+// branches apart by their types, so their indices aren't needed.)
 alia_id_view
 branch_key(uint32_t type_index)
 {
     return alia_id_make_u32(type_index);
 }
 
-// Apply the policy of `cond` to its current branch, which it stopped taking,
-// and empty its mount point.
+// Set aside the current branch of `cond`, which it stopped taking, and empty
+// its mount point.
 void
-retire_branch(alia_substrate_system* system, alia_substrate_conditional& cond)
+set_branch_aside(
+    alia_substrate_system* system, alia_substrate_conditional& cond)
 {
     alia_substrate_block* block = cond.mount->block;
     cond.mount->block = nullptr;
-    if (apply_retention(system, cond.policy, block))
-    {
-        alia::block_store_retain(
-            system,
-            cond.mount,
-            cond.id,
-            branch_key(block_type_index(block)),
-            block);
-    }
-    else
-    {
-        block_destroy(system, block);
-    }
+    set_block_aside(
+        system,
+        cond.mount,
+        cond.id,
+        branch_key(block_type_index(block)),
+        cond.policy,
+        block);
 }
 
 // SWITCHES
 
-// Apply the policy of `sw` to its current case, which it stopped entering, and
-// empty its record.
+// Set aside the current case of `sw`, which it stopped entering, and empty its
+// record.
 void
-retire_case(alia_substrate_system* system, alia_substrate_switch& sw)
+set_case_aside(alia_substrate_system* system, alia_substrate_switch& sw)
 {
     alia_substrate_switch_record* record = sw.record;
     alia_substrate_block* block = record->mount.block;
     record->mount.block = nullptr;
-    if (apply_retention(system, sw.policy, block))
-    {
-        alia::block_store_retain(
-            system, record, sw.id, record->key.view, block);
-    }
-    else
-    {
-        block_destroy(system, block);
-    }
+    set_block_aside(system, record, sw.id, record->key.view, sw.policy, block);
     release_switch_key(system, record);
 }
 
@@ -2559,6 +2639,10 @@ substrate_system_destroy(alia_substrate_system& system)
     block_store_destroy(&system);
     free_list_storage(
         system.allocator, system.sweep_list.items, system.sweep_list.capacity);
+    free_list_storage(
+        system.allocator,
+        system.set_aside_list.owners,
+        system.set_aside_list.capacity);
     free_log_storage(system.allocator, system.deactivation_log);
 }
 
@@ -2570,6 +2654,8 @@ substrate_system_reset(alia_substrate_system& system)
         block_destroy(&system, system.root_mount.block);
         system.root_mount.block = nullptr;
     }
+    // Every conditional and switch is gone, along with what it set aside.
+    system.set_aside_list.count = 0;
     // The root's type goes too, since whatever runs next may be different.
     alia_substrate_release_block_type(&system, system.root_type);
     system.root_type = nullptr;
@@ -3117,7 +3203,7 @@ alia_substrate_end_conditional(
         alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
         if (alia_is_refresh_pass(ctx))
         {
-            retire_branch(traversal.system, *cond);
+            set_branch_aside(traversal.system, *cond);
         }
         else
         {
@@ -3174,10 +3260,11 @@ alia_substrate_take_branch(
         }
 #endif
         if (current)
-            retire_branch(traversal.system, *cond);
-        // A branch that the conditional retained comes back from the block
-        // store. (It's reactivated when its block begins.) Otherwise, the
-        // mount point stays empty, and the branch's block is created.
+            set_branch_aside(traversal.system, *cond);
+        // A branch that the conditional retained or set aside comes back from
+        // the block store. (If it was deactivated, it's reactivated when its
+        // block begins.) Otherwise, the mount point stays empty, and the
+        // branch's block is created.
         if (type_index != 0)
         {
             cond->mount->block = alia::block_store_reclaim(
@@ -3227,7 +3314,7 @@ alia_substrate_end_switch(alia_kernel_context* ctx, alia_substrate_switch* sw)
         alia_substrate_traversal& traversal = *alia_ctx_substrate(ctx);
         if (alia_is_refresh_pass(ctx))
         {
-            retire_case(traversal.system, *sw);
+            set_case_aside(traversal.system, *sw);
         }
         else
         {
@@ -3275,11 +3362,11 @@ alia_substrate_enter_case(
                 "A switch entered a different case outside of a refresh pass");
         }
 #endif
-        // Retiring the current case releases its key. Without a current
+        // Setting the current case aside releases its key. Without a current
         // case, the record can still hold the key of a case that a pass
         // discovered.
         if (current)
-            retire_case(traversal.system, *sw);
+            set_case_aside(traversal.system, *sw);
         else
             release_switch_key(traversal.system, record);
         // A switch under discovery is discarded at the end of the pass, and
@@ -3290,10 +3377,11 @@ alia_substrate_enter_case(
         {
             alia_captured_id_capture(
                 &record->key, key, &traversal.system->allocator);
-            // A case that the switch retained comes back from the block store.
-            // (It's reactivated when its block begins.) Otherwise, the mount
-            // point stays empty, and the case's block is created. A case whose
-            // site hasn't been discovered can't have a block yet.
+            // A case that the switch retained or set aside comes back from the
+            // block store. (If it was deactivated, it's reactivated when its
+            // block begins.) Otherwise, the mount point stays empty, and the
+            // case's block is created. A case whose site hasn't been
+            // discovered can't have a block yet.
             if (load_slot(slot) != 0)
             {
                 record->mount.block
@@ -3319,9 +3407,9 @@ alia_substrate_sweep_system(alia_substrate_system* system)
             .reason = ALIA_PANIC_API_MISUSE,
             .subsystem = "substrate",
             .msg
-            = "Keys were swept after a refresh that discovered something "
-              "- Only a complete refresh visits every key that's still "
-              "in use."};
+            = "The substrate was swept after a refresh that discovered "
+              "something - Only a complete refresh visits everything that's "
+              "still in use."};
         alia_panic_now(&info);
 #endif
         return;
@@ -3344,6 +3432,14 @@ alia_substrate_sweep_system(alia_substrate_system* system)
             item.last_visited ? item.last_visited->next : item.scope->first);
     }
     list.count = 0;
+    // Whatever moved out of the branches and cases that were set aside has
+    // left them by now. Settling them adds nothing to the list. (They don't
+    // hold any of the scopes above, since they weren't traversed, so the order
+    // doesn't matter here either.)
+    alia_substrate_set_aside_list& set_aside = system->set_aside_list;
+    for (uint32_t i = 0; i != set_aside.count; ++i)
+        settle_set_aside_blocks(system, set_aside.owners[i]);
+    set_aside.count = 0;
 }
 
 void

@@ -386,11 +386,11 @@ refresh_system(ui_system& sys)
             break;
     }
 
-    // Keyed blocks that the refresh didn't visit are swept now, between
-    // passes, rather than when each key scope ends, so that a key can move to
-    // a scope that comes later in the pass. Only a complete refresh visits
-    // every key that's still in use, so a refresh that gave up can't be
-    // swept.
+    // Blocks that the refresh stopped visiting are swept now, between passes,
+    // rather than when each key scope or conditional ends, so that a key can
+    // move to a scope that comes later in the pass. Only a complete refresh
+    // visits everything that's still in use, so a refresh that gave up can't
+    // be swept.
     if (complete)
         alia_substrate_sweep_system(&sys.kernel.substrate);
     sys.refresh_complete = complete;

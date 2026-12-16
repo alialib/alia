@@ -248,6 +248,22 @@ struct alia_substrate_sweep_list
     alia_substrate_sweep_state state;
 };
 
+// the conditionals and switches that have set blocks aside since the last
+// sweep (see "Conditionals" in `docs/design/substrate.md`) - Unlike the sweep
+// list, this carries over from one pass to the next, since a refresh that
+// follows an incomplete one doesn't see that its conditionals changed. Storage
+// comes from the system's allocator.
+struct alia_substrate_set_aside_list
+{
+    // the owners' identities (the addresses of their records) - An owner can
+    // be listed more than once, and it can be gone by the time of the sweep
+    // (or its address can belong to something else), so these are only used to
+    // look for set-aside blocks in the block store.
+    void const** owners;
+    uint32_t count;
+    uint32_t capacity;
+};
+
 // `alia_substrate_deactivation_log` records the ID ranges of the blocks that
 // have been deactivated. (See the deactivation log in
 // `alia/abi/kernel/substrate.h`.)
@@ -276,8 +292,11 @@ struct alia_substrate_system
     alia_substrate_deactivation_log deactivation_log;
     // key scopes to sweep after the most recent refresh
     alia_substrate_sweep_list sweep_list;
-    // the entries of keyed blocks and the inactive blocks that scopes and
-    // conditionals keep
+    // conditionals and switches whose set-aside blocks are waiting for the
+    // next sweep
+    alia_substrate_set_aside_list set_aside_list;
+    // the entries of keyed blocks and the blocks that scopes and conditionals
+    // keep or set aside
     alia_substrate_block_store block_store;
     // serial number of the most recent traversal - Each traversal takes the
     // next one. It's 64 bits so that it never wraps, since stamps that hold

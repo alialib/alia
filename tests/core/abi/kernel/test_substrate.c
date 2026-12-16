@@ -3722,7 +3722,8 @@ test_incomplete_refresh_sweep_panics(void)
     // Only a complete refresh can be swept.
     TEST_CHECK(panics(&t, run_refresh_and_sweep, &slot));
     TEST_CHECK(
-        strstr(panic_message, "Keys were swept after a refresh") != NULL);
+        strstr(panic_message, "The substrate was swept after a refresh")
+        != NULL);
     TEST_MSG("message: %s", panic_message);
     TEST_CHECK(!panics(&t, run_refresh_and_sweep, &slot));
 
@@ -4921,8 +4922,17 @@ static alia_substrate_field_type const branch_counter_type
        .describe = NULL,
        .flags = ALIA_SUBSTRATE_LIFETIME_BLOCK};
 
+// plain cached value, which is zeroed when its block's caches are cleared
+static alia_substrate_field_type const branch_cache_type
+    = {.alignment = _Alignof(int),
+       .size = sizeof(int),
+       .cleanup = NULL,
+       .name = "branch cache",
+       .describe = NULL,
+       .flags = ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_ROLE_CACHE};
+
 // a root block whose first field is a conditional with three branches, each
-// with a plain state field
+// with a plain state field and a cached value
 typedef struct conditional_fixture
 {
     substrate_fixture t;
@@ -4931,6 +4941,8 @@ typedef struct conditional_fixture
     alia_substrate_retention_policy policy;
     // state of the branch that the most recent pass took, or null
     int* state;
+    // cached value in the same branch
+    int* cache;
     // whether to capture the path to `state`
     bool track_path;
     // the path to `state`, if `track_path` is set
@@ -4978,6 +4990,8 @@ traverse_conditional(conditional_fixture* s, int index, int slot_index)
             = (int*) alia_substrate_use(ctx, &plain_state_type, NO_SITE).ptr;
         if (s->track_path)
             capture_path(ctx, s->state, &s->path);
+        s->cache
+            = (int*) alia_substrate_use(ctx, &branch_cache_type, NO_SITE).ptr;
         alia_substrate_use(ctx, &branch_counter_type, NO_SITE);
     }
     alia_substrate_end_conditional_inline(ctx, &cond);
@@ -4985,14 +4999,31 @@ traverse_conditional(conditional_fixture* s, int index, int slot_index)
 }
 
 // Run a refresh pass in which the conditional takes branch `index` (or none if
-// it's negative), and finish its traversal.
+// it's negative), and finish its traversal without sweeping, as if the pass
+// were incomplete.
 static void
-run_conditional_pass(conditional_fixture* s, int index)
+run_unswept_conditional_pass(conditional_fixture* s, int index)
 {
     alia_test_substrate_fixture_reset_traversal(s->t.fixture, true);
     alia_stack_reset(&s->t.stack);
     traverse_conditional(s, index, index);
     alia_test_substrate_fixture_finish_traversal(s->t.fixture);
+}
+
+// Run a refresh pass in which the conditional takes branch `index` (or none if
+// it's negative), and sweep after it, unless it discovered the branch.
+static void
+run_conditional_pass(conditional_fixture* s, int index)
+{
+    bool const discovers
+        = index >= 0
+       && alia_substrate_block_needs_discovery(&s->branch_slots[index]);
+    run_unswept_conditional_pass(s, index);
+    if (!discovers)
+    {
+        alia_substrate_sweep_system(
+            alia_test_substrate_fixture_system(s->t.fixture));
+    }
 }
 
 // Fill `children` with the branches that the walk lists under the
@@ -5020,6 +5051,17 @@ branch_is_modified(
     alia_substrate_get_block_info(
         alia_test_substrate_fixture_system(s->t.fixture), child->block, &info);
     return info.modified;
+}
+
+// Is the block that the walk reports as `child` active?
+static bool
+branch_is_active(
+    conditional_fixture* s, alia_substrate_child_info const* child)
+{
+    alia_substrate_block_info info;
+    alia_substrate_get_block_info(
+        alia_test_substrate_fixture_system(s->t.fixture), child->block, &info);
+    return info.active;
 }
 
 static void
@@ -5223,16 +5265,142 @@ test_conditional_discovers_branches(void)
     s.branch_slots[1].index = 0;
     alia_substrate_child_info children[4];
 
-    // Discovering branch 1 retires branch 0, and branch 1's block is created
-    // on the next pass.
+    // Discovering branch 1 sets branch 0 aside, still active. Branch 1's block
+    // is created on the next pass, which completes the refresh, so the sweep
+    // after it deactivates branch 0.
     run_conditional_pass(&s, 0);
     *s.state = 10;
     run_conditional_pass(&s, 1);
     TEST_CHECK(!alia_substrate_block_needs_discovery(&s.branch_slots[1]));
     TEST_CHECK(list_branches(&s, children) == 1);
     TEST_CHECK(children[0].retained);
+    TEST_CHECK(branch_is_active(&s, &children[0]));
     run_conditional_pass(&s, 1);
     TEST_CHECK(list_branches(&s, children) == 2);
+    TEST_CHECK(!branch_is_active(&s, &children[1]));
+    run_conditional_pass(&s, 0);
+    TEST_CHECK(*s.state == 10);
+
+    alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
+    substrate_fixture_destroy(&s.t);
+}
+
+static void
+test_conditional_sets_branches_aside(void)
+{
+    conditional_fixture s;
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_NONE);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(s.t.fixture);
+    alia_substrate_child_info children[4];
+    destroyed_branches = 0;
+
+    // Until the sweep, a branch that a refresh stopped taking stays as it was,
+    // whatever the conditional's policy is.
+    run_conditional_pass(&s, 0);
+    int* const state0 = s.state;
+    *state0 = 10;
+    *s.cache = 20;
+    run_unswept_conditional_pass(&s, 1);
+    TEST_CHECK(destroyed_branches == 0);
+    TEST_CHECK(list_branches(&s, children) == 2);
+    TEST_CHECK(children[1].retained);
+    TEST_CHECK(branch_is_active(&s, &children[1]));
+
+    // So if a later pass of the refresh takes it again, nothing happened to
+    // it. The sweep then applies the policy to the other branch.
+    run_unswept_conditional_pass(&s, 0);
+    TEST_CHECK(s.state == state0);
+    TEST_CHECK(*s.state == 10);
+    TEST_CHECK(*s.cache == 20);
+    TEST_CHECK(destroyed_branches == 0);
+    alia_substrate_sweep_system(system);
+    TEST_CHECK(destroyed_branches == 1);
+    TEST_CHECK(list_branches(&s, children) == 1);
+
+    // The sweep finds a branch that was set aside by an earlier pass of the
+    // refresh, even though the last pass didn't change anything.
+    run_unswept_conditional_pass(&s, 1);
+    run_unswept_conditional_pass(&s, 1);
+    TEST_CHECK(destroyed_branches == 1);
+    alia_substrate_sweep_system(system);
+    TEST_CHECK(destroyed_branches == 2);
+    TEST_CHECK(list_branches(&s, children) == 1);
+    run_unswept_conditional_pass(&s, -1);
+    run_unswept_conditional_pass(&s, -1);
+    TEST_CHECK(destroyed_branches == 2);
+    alia_substrate_sweep_system(system);
+    TEST_CHECK(destroyed_branches == 3);
+    TEST_CHECK(list_branches(&s, children) == 0);
+
+    // Destroying the conditional's block takes the branches that are set aside
+    // with it, and the next sweep has nothing left to do for them.
+    run_unswept_conditional_pass(&s, 0);
+    run_unswept_conditional_pass(&s, 1);
+    run_unswept_conditional_pass(&s, 2);
+    TEST_CHECK(list_branches(&s, children) == 3);
+    alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
+    TEST_CHECK(destroyed_branches == 6);
+    run_conditional_pass(&s, 0);
+    TEST_CHECK(destroyed_branches == 6);
+
+    alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
+    substrate_fixture_destroy(&s.t);
+}
+
+static void
+test_conditional_cleans_up_set_aside_branches(void)
+{
+    conditional_fixture s;
+    conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_MODIFIED);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(s.t.fixture);
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(s.t.fixture);
+    alia_substrate_child_info children[4];
+    alia_substrate_block_info info;
+    destroyed_branches = 0;
+
+    // A cache clear reaches a branch that's set aside, since it's active.
+    run_conditional_pass(&s, 0);
+    *s.state = 10;
+    *s.cache = 20;
+    run_unswept_conditional_pass(&s, 1);
+    alia_substrate_clear_caches(system);
+    run_unswept_conditional_pass(&s, 0);
+    TEST_CHECK(*s.state == 10);
+    TEST_CHECK(*s.cache == 0);
+
+    // Deactivating the conditional's block applies the policy without waiting
+    // for the sweep. Branch 0 is modified and retained, and branch 1 isn't, so
+    // it's destroyed.
+    run_unswept_conditional_pass(&s, 2);
+    TEST_CHECK(list_branches(&s, children) == 3);
+    alia_substrate_deactivate_mount_point(system, root);
+    TEST_CHECK(destroyed_branches == 1);
+    alia_substrate_get_block_info(system, root->block, &info);
+    TEST_CHECK(info.modified);
+    TEST_CHECK(list_branches(&s, children) == 2);
+    TEST_CHECK(children[1].retained);
+    TEST_CHECK(!branch_is_active(&s, &children[1]));
+    TEST_CHECK(branch_is_modified(&s, &children[1]));
+    alia_substrate_sweep_system(system);
+    TEST_CHECK(list_branches(&s, children) == 2);
+
+    // An inactive branch can be set aside too, and it only counts as a
+    // modified child once. Here, branch 0 comes back, gets deactivated with
+    // the conditional's block and is then set aside.
+    run_conditional_pass(&s, 0);
+    TEST_CHECK(*s.state == 10);
+    alia_substrate_deactivate_mount_point(system, root);
+    run_conditional_pass(&s, 1);
+    {
+        alia_substrate_field_info field;
+        alia_substrate_get_field_info(
+            system, alia_substrate_root_block(system), 0, &field);
+        TEST_CHECK(field.retained_count == 1);
+        TEST_CHECK(field.modified_count == 1);
+    }
     run_conditional_pass(&s, 0);
     TEST_CHECK(*s.state == 10);
 
@@ -5305,14 +5473,30 @@ traverse_switch(switch_fixture* s, switch_case const* c)
 }
 
 // Run a refresh pass in which the switch enters `c` (or no case), and finish
-// its traversal.
+// its traversal without sweeping, as if the pass were incomplete.
 static void
-run_switch_pass(switch_fixture* s, switch_case const* c)
+run_unswept_switch_pass(switch_fixture* s, switch_case const* c)
 {
     alia_test_substrate_fixture_reset_traversal(s->t.fixture, true);
     alia_stack_reset(&s->t.stack);
     traverse_switch(s, c);
     alia_test_substrate_fixture_finish_traversal(s->t.fixture);
+}
+
+// Run a refresh pass in which the switch enters `c` (or no case), and sweep
+// after it, unless it discovered the case.
+static void
+run_switch_pass(switch_fixture* s, switch_case const* c)
+{
+    bool const discovers
+        = c
+       && alia_substrate_block_needs_discovery(&s->case_slots[c->slot_index]);
+    run_unswept_switch_pass(s, c);
+    if (!discovers)
+    {
+        alia_substrate_sweep_system(
+            alia_test_substrate_fixture_system(s->t.fixture));
+    }
 }
 
 // Fill `children` with the cases that the walk lists under the switch, and
@@ -5469,6 +5653,56 @@ test_switch_retains_no_cases(void)
 }
 
 static void
+test_switch_sets_cases_aside(void)
+{
+    switch_fixture s;
+    switch_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_NONE);
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(s.t.fixture);
+    alia_substrate_field_info field;
+    alia_substrate_child_info children[4];
+    destroyed_branches = 0;
+
+    // (The long key makes sure that a case that's set aside keeps a copy of
+    // its key.)
+    switch_case const long_key
+        = {alia_id_make_bytes(
+               long_key_text, (uint32_t) (sizeof(long_key_text) - 1)),
+           0};
+    switch_case const two = {alia_id_make_i32(2), 1};
+
+    // A case that a refresh stops entering comes back as it was if a later
+    // pass of the refresh enters it again.
+    run_switch_pass(&s, &long_key);
+    int* const state = s.state;
+    *state = 10;
+    run_unswept_switch_pass(&s, &two);
+    TEST_CHECK(list_cases(&s, &field, children) == 2);
+    TEST_CHECK(alia_id_equal(children[1].key, long_key.key));
+    run_unswept_switch_pass(&s, &long_key);
+    TEST_CHECK(s.state == state);
+    TEST_CHECK(*s.state == 10);
+    TEST_CHECK(destroyed_branches == 0);
+
+    // Otherwise, the sweep applies the policy, whichever pass of the refresh
+    // set the case aside.
+    run_unswept_switch_pass(&s, &two);
+    run_unswept_switch_pass(&s, &two);
+    TEST_CHECK(destroyed_branches == 0);
+    alia_substrate_sweep_system(system);
+    TEST_CHECK(destroyed_branches == 1);
+    run_unswept_switch_pass(&s, NULL);
+    run_unswept_switch_pass(&s, NULL);
+    TEST_CHECK(destroyed_branches == 1);
+    alia_substrate_sweep_system(system);
+    TEST_CHECK(destroyed_branches == 2);
+    TEST_CHECK(list_cases(&s, &field, children) == 0);
+
+    alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
+    substrate_fixture_destroy(&s.t);
+}
+
+static void
 test_switch_cases_share_a_site(void)
 {
     switch_fixture s;
@@ -5541,8 +5775,8 @@ test_switch_discovers_cases(void)
     switch_case const one = {alia_id_make_i32(1), 0};
     switch_case const two = {alia_id_make_i32(2), 1};
 
-    // Discovering case 2 retires case 1, and case 2's block is created on the
-    // next pass.
+    // Discovering case 2 sets case 1 aside, and case 2's block is created on
+    // the next pass.
     run_switch_pass(&s, &one);
     *s.state = 10;
     run_switch_pass(&s, &two);
@@ -5742,9 +5976,12 @@ substrate_tests(void)
     test_conditional_retains_modified_branches();
     test_conditional_deactivation();
     test_conditional_discovers_branches();
+    test_conditional_sets_branches_aside();
+    test_conditional_cleans_up_set_aside_branches();
     test_switch_retains_all_cases();
     test_switch_case_paths();
     test_switch_retains_no_cases();
+    test_switch_sets_cases_aside();
     test_switch_cases_share_a_site();
     test_switch_deactivation();
     test_switch_discovers_cases();

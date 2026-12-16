@@ -950,7 +950,9 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
   which keys are still in use. The substrate records whether the most recent
   traversal was a complete refresh, and the sweep does nothing if it wasn't.
   Development builds panic if a sweep follows an incomplete refresh. A sweep
-  after a pass that isn't a refresh, or a second sweep, does nothing.
+  after a pass that isn't a refresh, or a second sweep, does nothing. The
+  sweep also settles the branches and cases that conditionals and switches
+  stopped using (see "Conditionals").
 - **The UI system sweeps after each complete refresh**, between passes.
   Sweeping when each scope ends would destroy an entry that moved to a scope
   later in the pass before that scope visited it. (The UI system gives up on
@@ -1006,8 +1008,9 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
   checked against a table (while its fields are recorded, and outside of any
   block). Inline uses rely on both.
 - A refresh pass that discovers a block is incomplete.
-- Keys are only swept after a complete refresh, before the next traversal
-  begins.
+- The substrate is only swept after a complete refresh, before the next
+  traversal begins. Until then, whatever the refresh stopped visiting stays
+  active.
 
 ## Rejected
 
@@ -1124,9 +1127,11 @@ the widgets sandbox and the pass log overlay.
   - the index from a key space and a key to an entry, which only misses
     consult;
   - every inactive block that's retained;
-  - a header for each owner (a scope or a conditional) that retains inactive
-    blocks, which lists them and counts the modified ones (see "Modified
-    state").
+  - every branch or case that's set aside until the next sweep (see
+    "Conditionals");
+  - a header for each owner (a scope or a conditional) that retains blocks or
+    has set them aside, which lists them and counts the modified ones (see
+    "Modified state").
 
   A pass in which nothing changes doesn't touch the store. Destroying an
   owner looks up its header, which is off the hot path.
@@ -1191,7 +1196,7 @@ the widgets sandbox and the pass log overlay.
   entry stays in the store for as long as the block lives, whether it's
   active or retained, so retaining it and bringing it back only move it between
   lists. A conditional always knows where its current branch is, so only its
-  inactive branches are in the store.
+  other branches are in the store.
 - **A key scope's list only holds what it visited.** The sweep moves the
   entries that a refresh didn't visit out of the scope's list (to the store or
   to destruction), so the prediction no longer passes over items that left
@@ -1226,13 +1231,11 @@ the widgets sandbox and the pass log overlay.
   IDs, so they don't need it.) `RETAIN_ALL` also keeps state that isn't
   declared, which matters while code keeps state in fields that don't report
   it.
-- **A policy is applied when its owner stops visiting a block**: at the sweep
-  for a key scope, and when a conditional takes another branch or none.
-  `RETAIN_NONE` destroys the block. `RETAIN_MODIFIED` deactivates it, which
-  gives the answer (see "Modified state"), and destroys it if the answer is
-  no.
-  Nothing is decided later, so nothing has to find an inactive block again to
-  dispose of it.
+- **A policy is applied at the first sweep after its owner stops visiting a
+  block.** `RETAIN_NONE` destroys the block. `RETAIN_MODIFIED` deactivates it,
+  which gives the answer (see "Modified state"), and destroys it if the answer
+  is no. Nothing is decided later, so nothing has to find an inactive block
+  again to dispose of it.
 - **The policy belongs to the owner**, and an entry that moves to another
   owner follows its new owner's policy. The ABI has no default. The C++
   wrappers keep what each structure does now: key scopes use `RETAIN_NONE`, and
@@ -1348,13 +1351,36 @@ the widgets sandbox and the pass log overlay.
   bytes), as `ALIA_IF` did with mount points. A pass in which it doesn't change
   never touches the store, and one in which it does goes through the store like
   any other change.
-- **Inactive branches are in the store.** When a refresh takes a different
-  branch or none, the current one is handled under the conditional's policy
-  (see "Retention policies"). A branch that's retained goes to the store, under
-  the conditional's space and its key, and it's listed in the conditional's
+- **The branches that aren't current are in the store.** When a refresh takes a
+  different branch or none, the current one goes to the store, under the
+  conditional's space and its key, and it's listed in the conditional's
   header. A branch that's newly taken comes from the store if it's there, and
   it's created otherwise. Deactivating the conditional deactivates its
   current branch.
+- **The branch that a refresh stopped taking is set aside until the sweep.** It
+  stays active in the store, and the sweep applies the conditional's policy to
+  it (see "Retention policies"), as it does for the keys that a scope stopped
+  visiting. Content that shares a key can be in both the old branch and the new
+  one (e.g., a panel that moves as the layout changes), and it only moves once
+  the new branch visits the key.
+  - *Rejected:* applying the policy as soon as another branch is taken. The
+    moving content was still in the old branch then, so it was deactivated (or
+    destroyed, under `RETAIN_NONE`) before the new branch claimed it. Whether
+    that happened depended on which of the two places came first in the code,
+    and on whether the new one had been discovered, since a scope under
+    discovery doesn't claim its keys.
+  - The system lists the owners that have set branches aside. Unlike the sweep
+    list, this list carries over from one pass to the next. The pass that
+    follows an incomplete one finds the new branch already in place, so it
+    doesn't see a change.
+  - If a later pass of the same refresh goes back to a branch that's set aside,
+    the branch comes back untouched.
+  - A branch that's set aside is still part of the conditional's block.
+    Clearing caches reaches it, deactivating the block applies the policy to it
+    right away, and destroying the block destroys it.
+  - Until the sweep, both the old and the new branches exist. In the
+    benchmarks, waiting costs a change about 3 ns (for a lone `if`) to 18 ns
+    (for a chain), and nothing when nothing changes.
 - **A conditional differs from a plain mount point in its contract, not its
   representation.** A plain mount point holds one site's block, so a block of
   another type there is misuse, which identity validation reports. A
@@ -1375,11 +1401,12 @@ the widgets sandbox and the pass log overlay.
   the caller holds. Taking a branch (`alia_substrate_take_branch`) passes its
   index, along with its slot and site, at most once per pass, and
   begins the branch's block. Ending the conditional
-  (`alia_substrate_end_conditional`) ends that block, or applies the policy
-  to the current branch if a refresh took none. A conditional needs an end,
-  since a chain of conditions only knows that it took nothing when it ends.
-  The policy is passed on every pass rather than stored, since it's only
-  applied while the conditional is traversed.
+  (`alia_substrate_end_conditional`) ends that block, or sets the current
+  branch aside if a refresh took none. A conditional needs an end, since a
+  chain of conditions only knows that it took nothing when it ends. The policy
+  is passed on every pass rather than stored in the conditional, since it's
+  only needed when a branch is set aside, and that branch's entry in the store
+  then records it.
   - A conditional takes at most one branch per pass, so the branch is always
     the last thing in it, and the conditional's end can end the branch too.
     Everything from taking the branch to the end of the conditional is in the
@@ -1501,8 +1528,7 @@ the widgets sandbox and the pass log overlay.
     platforms and 20 on the web). A key with out-of-line data (e.g., a long
     string) owns an allocation for it (see "Capture" in
     [ids_and_routing.md](ids_and_routing.md)). The key is released when its
-    case is retired, since the store captures its own copy of the key for a
-    case that's retained.
+    case is set aside, since the store captures its own copy of the key.
 - **By convention, the default case's key is the null ID**, since no case
   value can equal it. The switch gives the null key no meaning of its own, so
   this is an agreement between `ALIA_DEFAULT` and the tools, which label it
@@ -1522,17 +1548,17 @@ the widgets sandbox and the pass log overlay.
 - **It's cheaper than a key scope that visits one key.** The current case's
   mount point and key are in the record, so a pass goes from the record to the
   block, without a hop to a separately allocated store entry, and there's no
-  list, pass stamp or sweep. A case that stops being entered is handled under
-  the switch's policy when the switch ends, since a case can't move to
-  another owner, so a switch's retention doesn't depend on a complete
-  refresh either. Each of these is small for one switch, so it matters for
+  list or pass stamp. A case can't move to another owner, but it can hold keyed
+  content that does, so a case that stops being entered is set aside until the
+  sweep, like a conditional's branch. Only a switch that changes its case pays
+  for that. Each of these is small for one switch, so it matters for
   switches that are numerous (e.g., one in each list item). A steady pass
   compares the key in the record with the one it's given, inline when both
   are inline IDs (`alia_id_equal_inline`). In the benchmarks (a
   three-way chain in each of 1024 blocks), a steady switch costs about 25 ns,
   a key scope that visits one key about 32 ns and a conditional about 19 ns.
-  A switch that changes its case on every pass costs about 184 ns, and a
-  conditional about 180 ns. (Comparing keys inline took the steady switch
+  A switch that changes its case on every pass costs about 200 ns, and a
+  conditional about 195 ns. (Comparing keys inline took the steady switch
   from about 27 ns.)
 - **`ALIA_SWITCH`, `ALIA_CASE` and `ALIA_DEFAULT` follow the legacy macros**,
   built on switches, with the case values as keys. As in C++, case values

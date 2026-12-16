@@ -82,7 +82,10 @@ the proposals below have to cover.
   does `state_binding::post_write` in C++) then writes to freed memory. This
   needs a write to state and the destruction of its block in one pass, which
   refresh-only lifecycle decisions and the advice against posting effects
-  during refresh make unlikely, but nothing prevents it.
+  during refresh make unlikely, but nothing prevents it. (Keyed blocks,
+  branches and cases aren't exposed to this, since the sweep destroys them, and
+  that's after the pass's effects have run. A mount point that's reset during a
+  pass is.)
 - **A few pointers are held across passes**:
   - animation IDs, which are addresses (see "Known bugs" in
     [animation.md](animation.md))

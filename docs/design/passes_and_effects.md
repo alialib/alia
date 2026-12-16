@@ -114,9 +114,9 @@ and "what reruns when". Terms are in [glossary.md](glossary.md).
   subtrees can be culled when they're known not to need it.
 - **A refresh pass can be marked incomplete**, and refresh passes repeat until
   one completes cleanly. Today, the only cause is substrate discovery, and
-  only a complete refresh is swept for keys that it didn't visit (see "Keyed
-  blocks" in [substrate.md](substrate.md)). The UI system gives up after 100
-  passes, and it doesn't sweep then.
+  only a complete refresh is swept for what it stopped visiting (see "Keyed
+  blocks" and "Conditionals" in [substrate.md](substrate.md)). The UI system
+  gives up after 100 passes, and it doesn't sweep then.
 - **A failed layout assumption would also trigger another refresh** (proposed in
   "Layout assumptions" in [layout.md](layout.md)). The two kinds of repetition
   call for different limits (see "Backward dependencies" under "Proposals").

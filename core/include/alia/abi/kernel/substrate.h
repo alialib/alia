@@ -898,9 +898,11 @@ alia_substrate_begin_keyed_block(
 void
 alia_substrate_end_keyed_block(alia_kernel_context* ctx);
 
-// Destroy the blocks of the keys that the most recent refresh didn't visit,
-// in the key scopes that it traversed. This does nothing if the refresh
-// discovered something (and development builds report it), or if the
+// Apply retention policies to the blocks that the most recent refresh stopped
+// visiting: the blocks of the keys that it didn't visit (in the key scopes
+// that it traversed), and the branches and cases that conditionals and
+// switches stopped using since the last sweep. This does nothing if the
+// refresh discovered something (and development builds report it), or if the
 // refresh has already been swept.
 void
 alia_substrate_sweep_system(alia_substrate_system* system);
@@ -932,6 +934,9 @@ alia_substrate_delete_key(
 //   retention policy decides what happens to the branch that it stopped
 //   taking. A branch that's retained comes back when the conditional takes it
 //   again.
+// - The policy is applied by the next sweep (`alia_substrate_sweep_system`).
+//   Until then, the old branch is set aside as it is, so a keyed block in it
+//   can move elsewhere in the same refresh without being deactivated.
 // - Other passes must follow the most recent refresh, taking the branch that
 //   it took, or none if it took none. Development builds report passes that
 //   don't.
@@ -976,8 +981,8 @@ alia_substrate_begin_conditional(
     alia_substrate_site site);
 
 // End a conditional, ending the block of the branch that it took (if any).
-// If a refresh didn't take a branch, the conditional's policy applies to its
-// current branch (if it has one).
+// If a refresh didn't take a branch, the conditional's current branch (if it
+// has one) is set aside, and its policy applies to it at the next sweep.
 void
 alia_substrate_end_conditional(
     alia_kernel_context* ctx, alia_substrate_conditional* cond);
@@ -1101,8 +1106,8 @@ alia_substrate_begin_switch(
     alia_substrate_site site);
 
 // End a switch, ending the block of the case that it entered (if any). If a
-// refresh didn't enter a case, the switch's policy applies to its current case
-// (if it has one).
+// refresh didn't enter a case, the switch's current case (if it has one) is
+// set aside, and its policy applies to it at the next sweep.
 void
 alia_substrate_end_switch(alia_kernel_context* ctx, alia_substrate_switch* sw);
 
@@ -1245,7 +1250,9 @@ typedef struct alia_substrate_field_info
     // 0 for other fields.
     uint32_t child_count;
     // number of those children that the field retains (inactive, in the
-    // block store) - Retained children are listed after the others.
+    // block store) - Retained children are listed after the others. After an
+    // incomplete refresh, this includes the branches and cases that are set
+    // aside for the next sweep, which can still be active.
     uint32_t retained_count;
     // number of retained children that held modified state when they were
     // deactivated
@@ -1293,7 +1300,8 @@ typedef struct alia_substrate_child_info
     // the child's key (null for the child of a mount point or the branch of a
     // conditional, whose site identifies it, and for a switch's default case)
     alia_id_view key;
-    // whether the field retains the child (inactive, in the block store)
+    // whether the field retains the child in the block store (see
+    // `retained_count` in `alia_substrate_field_info`)
     bool retained;
     // size in bytes of the block store entry that holds the child (including
     // its captured key), or 0 if it has none (as for the child of a mount

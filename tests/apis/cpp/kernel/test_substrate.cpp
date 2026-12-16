@@ -63,8 +63,8 @@ is_kept(field_use<T> const& use)
     return !use.reports(ALIA_SUBSTRATE_DISCOVERY);
 }
 
-// Run `content` until refresh is complete. A discovery pass marks refresh
-// incomplete so the system re-traverses for the initial uses.
+// Run `content` until refresh is complete, and then sweep. A discovery pass
+// marks refresh incomplete so the system re-traverses for the initial uses.
 template<class Content>
 void
 traverse_until_complete(
@@ -83,9 +83,11 @@ traverse_until_complete(
             alia_substrate_site{});
         content(ctx);
         alia_substrate_end_block(alia_ctx_kernel(ctx));
+        alia_test_substrate_fixture_finish_traversal(t.fixture);
         if (!as_refresh_event(*ctx).incomplete)
             break;
     }
+    alia_substrate_sweep_system(alia_test_substrate_fixture_system(t.fixture));
 }
 
 TEST_CASE("use_object persists across traversals")
@@ -1065,6 +1067,162 @@ struct flagged_object
     {
     }
 };
+
+// what a traversal saw in a block of `visit_movable_content`
+struct movable_content_visit
+{
+    int persist = 0;
+    int cached = 0;
+    alia_instance_id id{};
+};
+
+// Use an object with persistent and cached values, and report what they were.
+// Then set them both to `value`.
+static void
+visit_movable_content(ui_context ctx, movable_content_visit& visit, int value)
+{
+    auto obj = use_object<discoverable_with_cache>(ctx);
+    visit = {.persist = obj->persist, .cached = obj->cached, .id = obj.id};
+    obj->persist = value;
+    obj->cached = value;
+}
+
+TEST_CASE("keyed content moves between conditionals intact")
+{
+    // The content moves between two places, each in a conditional of its own.
+    // Whichever way it moves, it has to survive the conditional that stops
+    // taking its branch, whatever that conditional's policy is. The first time
+    // that the content moves to a place, the place's branch is discovered, so
+    // the refresh takes more than one pass.
+    for (alia_substrate_retention_policy policy :
+         {ALIA_SUBSTRATE_RETAIN_NONE,
+          ALIA_SUBSTRATE_RETAIN_MODIFIED,
+          ALIA_SUBSTRATE_RETAIN_ALL})
+    {
+        for (int first_place : {0, 1})
+        {
+            CAPTURE(int(policy));
+            CAPTURE(first_place);
+
+            substrate_fixture t;
+            alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
+            alia_substrate_block_type_slot branch_slots[2] = {};
+            alia_substrate_block_type_slot content_slot = {};
+            movable_content_visit visit;
+
+            auto run = [&](int place, int value) {
+                traverse_until_complete(t, root_slot, [&](ui_context ctx) {
+                    alia_kernel_context* kernel = alia_ctx_kernel(ctx);
+                    alia_instance_id const space = use_id(ctx);
+                    for (int i = 0; i != 2; ++i)
+                    {
+                        alia_substrate_conditional cond;
+                        alia_substrate_begin_conditional(
+                            kernel, &cond, policy, alia_substrate_site{});
+                        if (place == i)
+                        {
+                            alia_substrate_take_branch(
+                                kernel,
+                                &cond,
+                                0,
+                                &branch_slots[i],
+                                alia_substrate_site{});
+                            key_scope(
+                                ctx,
+                                space,
+                                ALIA_SUBSTRATE_RETAIN_NONE,
+                                [&](auto* scope) {
+                                    keyed_block(
+                                        ctx,
+                                        scope,
+                                        alia_id_make_u32(1),
+                                        &content_slot,
+                                        [&] {
+                                            visit_movable_content(
+                                                ctx, visit, value);
+                                        });
+                                });
+                        }
+                        alia_substrate_end_conditional(kernel, &cond);
+                    }
+                });
+            };
+
+            run(first_place, 1);
+            run(first_place, 2);
+            CHECK(visit.persist == 1);
+            alia_instance_id const id = visit.id;
+            int place = first_place;
+            for (int i = 2; i != 6; ++i)
+            {
+                place = 1 - place;
+                run(place, i + 1);
+                CHECK(visit.persist == i);
+                CHECK(visit.cached == i);
+                CHECK(visit.id.value == id.value);
+            }
+
+            t.cleanup_root_block();
+        }
+    }
+}
+
+TEST_CASE("keyed content moves between branches and cases intact")
+{
+    substrate_fixture t;
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
+    alia_substrate_block_type_slot content_slot = {};
+    movable_content_visit visit;
+
+    // The content is in one of the branches of a chain or one of the cases of
+    // a switch.
+    auto run = [&](int place, int value) {
+        traverse_until_complete(t, root_slot, [&](ui_context ctx) {
+            alia_instance_id const space = use_id(ctx);
+            auto content = [&] {
+                key_scope(
+                    ctx, space, ALIA_SUBSTRATE_RETAIN_NONE, [&](auto* scope) {
+                        keyed_block(
+                            ctx,
+                            scope,
+                            alia_id_make_u32(1),
+                            &content_slot,
+                            [&] { visit_movable_content(ctx, visit, value); });
+                    });
+            };
+            alia_if (place == 0)
+            {
+                content();
+            }
+            alia_else_if (place == 1)
+            {
+                content();
+            }
+            alia_switch(place)
+            {
+                alia_case(2):
+                    content();
+                    break;
+                alia_case(3):
+                    content();
+                    break;
+            }
+        });
+    };
+
+    run(0, 1);
+    int value = 1;
+    for (int place : {1, 0, 2, 3, 2, 1, 3, 0})
+    {
+        CAPTURE(place);
+        run(place, value + 1);
+        CHECK(visit.persist == value);
+        CHECK(visit.cached == value);
+        ++value;
+    }
+
+    t.cleanup_root_block();
+}
 
 // Use one field, as a page of a router.
 static void
