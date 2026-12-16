@@ -852,7 +852,7 @@ typedef enum alia_substrate_retention_policy
 //   Development builds report a second visit. In other builds, each repeated
 //   visit gets a block of its own, as if the key were a different one (though
 //   which of them a block's state follows can change as keys come and go).
-// - Sweeping is explicit (`alia_substrate_sweep_system_keys`), and it only
+// - Sweeping is explicit (`alia_substrate_sweep_system`), and it only
 //   happens after a complete refresh (one that discovered nothing). In the
 //   scopes that the refresh traversed, it applies each scope's retention
 //   policy to the blocks of the keys that the refresh didn't visit. The UI
@@ -903,7 +903,7 @@ alia_substrate_end_keyed_block(alia_kernel_context* ctx);
 // discovered something (and development builds report it), or if the
 // refresh has already been swept.
 void
-alia_substrate_sweep_system_keys(alia_substrate_system* system);
+alia_substrate_sweep_system(alia_substrate_system* system);
 
 // Delete `key` from `space`. If the key's block is inactive (because its
 // scope stopped visiting it and retained it), the block is destroyed now. If

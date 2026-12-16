@@ -392,7 +392,7 @@ refresh_system(ui_system& sys)
     // every key that's still in use, so a refresh that gave up can't be
     // swept.
     if (complete)
-        alia_substrate_sweep_system_keys(&sys.kernel.substrate);
+        alia_substrate_sweep_system(&sys.kernel.substrate);
     sys.refresh_complete = complete;
 
     sys.kernel.dirty = false;

@@ -1182,7 +1182,7 @@ TEST_CASE("repeated keys get blocks of their own")
         bool const complete = !refresh || !as_refresh_event(*ctx).incomplete;
         if (refresh && complete)
         {
-            alia_substrate_sweep_system_keys(
+            alia_substrate_sweep_system(
                 alia_test_substrate_fixture_system(t.fixture));
         }
         return complete;

@@ -293,7 +293,7 @@ struct substrate_harness
         bool const complete
             = !alia::as_refresh_event(refresh_event).incomplete;
         if (complete)
-            alia_substrate_sweep_system_keys(&system);
+            alia_substrate_sweep_system(&system);
         return complete;
     }
 

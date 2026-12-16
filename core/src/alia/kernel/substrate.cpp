@@ -3301,7 +3301,7 @@ alia_substrate_enter_case(
 }
 
 void
-alia_substrate_sweep_system_keys(alia_substrate_system* system)
+alia_substrate_sweep_system(alia_substrate_system* system)
 {
     ALIA_ASSERT(system);
     alia_substrate_sweep_list& list = system->sweep_list;

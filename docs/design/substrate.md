@@ -929,7 +929,7 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
   scope that ends without having visited all of its entries puts itself (with
   the last entry that it visited) on the system's sweep list, which each
   traversal clears when it begins. The sweep
-  (`alia_substrate_sweep_system_keys`) applies each listed scope's policy to
+  (`alia_substrate_sweep_system`) applies each listed scope's policy to
   the entries after the last one that it visited (see "Retention policies"). A
   scope that doesn't run (because its block is inactive, or because a
   memoized component skipped it) isn't on the list, so its entries live.

@@ -1397,7 +1397,7 @@ static void
 finish_refresh(substrate_fixture* t)
 {
     alia_test_substrate_fixture_finish_traversal(t->fixture);
-    alia_substrate_sweep_system_keys(
+    alia_substrate_sweep_system(
         alia_test_substrate_fixture_system(t->fixture));
 }
 
@@ -2019,7 +2019,7 @@ run_nested_scope_pass(
     alia_test_substrate_fixture_finish_traversal(t->fixture);
     if (sweep)
     {
-        alia_substrate_sweep_system_keys(
+        alia_substrate_sweep_system(
             alia_test_substrate_fixture_system(t->fixture));
     }
 }
@@ -2105,8 +2105,7 @@ test_keyed_block_input_pass(void)
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     // A pass that isn't a refresh has nothing to sweep.
     alia_test_substrate_fixture_finish_traversal(t.fixture);
-    alia_substrate_sweep_system_keys(
-        alia_test_substrate_fixture_system(t.fixture));
+    alia_substrate_sweep_system(alia_test_substrate_fixture_system(t.fixture));
     TEST_CHECK(state.destroy_state.count == 0);
 
     begin_traversal(&t, true);
@@ -3218,7 +3217,7 @@ check_key_moving_into_discovery(bool nested_known)
 
     // Key 1 starts out in the outer scope.
     run_discovery_key_pass(&t, &d, true, key, 1, false, NULL, 0);
-    alia_substrate_sweep_system_keys(system);
+    alia_substrate_sweep_system(system);
     TEST_CHECK(d.state.ptr_count == 1);
     void* const block1 = d.state.visited[1];
     TEST_CHECK(block1 != NULL);
@@ -3240,7 +3239,7 @@ check_key_moving_into_discovery(bool nested_known)
     // On the next pass, the inner scope is real, and it takes the entry.
     d.state.visited[1] = NULL;
     run_discovery_key_pass(&t, &d, true, NULL, 0, true, key, 1);
-    alia_substrate_sweep_system_keys(system);
+    alia_substrate_sweep_system(system);
     TEST_CHECK(d.state.visited[1] == block1);
     TEST_CHECK(d.state.ptr_count == 2);
     TEST_CHECK(d.state.destroy_state.count == 1);
@@ -3276,7 +3275,7 @@ test_keyed_block_under_discovery_with_its_owner_skipped(void)
     uint64_t const key[] = {1u};
 
     run_discovery_key_pass(&t, &d, true, key, 1, false, NULL, 0);
-    alia_substrate_sweep_system_keys(system);
+    alia_substrate_sweep_system(system);
     void* const block1 = d.state.visited[1];
     TEST_CHECK(block1 != NULL);
 
@@ -3292,7 +3291,7 @@ test_keyed_block_under_discovery_with_its_owner_skipped(void)
     d.state.visited[1] = NULL;
     run_discovery_key_pass(&t, &d, false, NULL, 0, true, key, 1);
     TEST_CHECK(d.state.visited[1] == block1);
-    alia_substrate_sweep_system_keys(system);
+    alia_substrate_sweep_system(system);
     TEST_CHECK(d.state.destroy_state.count == 1);
     TEST_CHECK(d.state.ptr_count == 2);
     check_scope_keys(&t, d.outer_mount->block, NULL, 0);
@@ -3300,7 +3299,7 @@ test_keyed_block_under_discovery_with_its_owner_skipped(void)
 
     // Once the inner scope stops visiting it, the sweep destroys it.
     run_discovery_key_pass(&t, &d, true, NULL, 0, true, NULL, 0);
-    alia_substrate_sweep_system_keys(system);
+    alia_substrate_sweep_system(system);
     TEST_CHECK(d.state.destroy_state.count == 2);
     TEST_CHECK(d.state.destroy_state.ids[1] == 1);
 
@@ -3331,7 +3330,7 @@ test_new_key_under_discovery_is_created_again(void)
     run_discovery_key_pass(&t, &d, false, NULL, 0, true, key, 1);
     TEST_CHECK(d.state.ptr_count == 2);
     TEST_CHECK(d.state.visited[7] == d.state.ptrs[1]);
-    alia_substrate_sweep_system_keys(system);
+    alia_substrate_sweep_system(system);
     TEST_CHECK(d.state.destroy_state.count == 1);
     check_scope_keys(&t, d.inner_scope_mount->block, key, 1);
 
@@ -3709,7 +3708,7 @@ run_refresh_and_sweep(substrate_fixture* t, void const* data)
         NO_SITE);
     alia_substrate_end_block(kernel);
     alia_test_substrate_fixture_finish_traversal(t->fixture);
-    alia_substrate_sweep_system_keys(
+    alia_substrate_sweep_system(
         alia_test_substrate_fixture_system(t->fixture));
 }
 
