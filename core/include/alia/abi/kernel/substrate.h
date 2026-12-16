@@ -849,6 +849,9 @@ typedef enum alia_substrate_retention_policy
 // the field whose ID is its space, or in a block nested in it.
 //
 // - Each key is visited at most once per pass, in any scope of its space.
+//   Development builds report a second visit. In other builds, each repeated
+//   visit gets a block of its own, as if the key were a different one (though
+//   which of them a block's state follows can change as keys come and go).
 // - Sweeping is explicit (`alia_substrate_sweep_system_keys`), and it only
 //   happens after a complete refresh (one that discovered nothing). In the
 //   scopes that the refresh traversed, it applies each scope's retention
@@ -906,7 +909,8 @@ alia_substrate_sweep_system_keys(alia_substrate_system* system);
 // scope stopped visiting it and retained it), the block is destroyed now. If
 // it's active, it's destroyed by the first sweep after a refresh that doesn't
 // visit it, regardless of its scope's policy. (This is how a scope that
-// retains all of its blocks lets go of one.)
+// retains all of its blocks lets go of one.) If the key was visited more than
+// once in a pass, this applies to every block that it got.
 void
 alia_substrate_delete_key(
     alia_kernel_context* ctx, alia_instance_id space, alia_id_view key);

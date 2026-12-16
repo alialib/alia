@@ -70,6 +70,10 @@ and how events are routed to elements. Terms are in
   the blocks between the table and the scope. A scope is in its table's
   block (or a block nested in it), so that block is on the traversal stack,
   and it's found by its instance IDs, since each block owns a range of them.
+  If a key is visited more than once in a pass (which only builds other than
+  development ones allow), the field's index is paired with the number of the
+  occurrence, for each one after the first. So those blocks' paths are
+  different, and none of them can equal the path of another key.
 - **Nothing under a block that's being discovered has a path.** Discovery
   discards it at the end of the pass, including blocks whose types are
   already known, which are shadow blocks (see "Discovery" in

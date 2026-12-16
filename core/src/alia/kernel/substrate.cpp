@@ -1845,9 +1845,21 @@ block_path_segment(
                 ALIA_ASSERT(is_block(table));
             }
             state = table;
+            alia_id_view space_segment
+                = alia_id_make_u64(space - table->cursor.id_base.value);
+            // Blocks that share a key still need paths of their own. (The
+            // occurrence goes with the space so that the result can't match
+            // the path of another key.)
+            if (entry->occurrence != 0)
+            {
+                space_segment = alia_id_make_pair(
+                    scratch_alloc_pair(scratch),
+                    space_segment,
+                    alia_id_make_u32(entry->occurrence));
+            }
             return alia_id_make_pair(
                 scratch_alloc_pair(scratch),
-                alia_id_make_u64(space - table->cursor.id_base.value),
+                space_segment,
                 alia::block_store_entry_key(entry));
         }
     }
@@ -2142,6 +2154,35 @@ add_transient_entry(
     return entry;
 }
 
+#if !ALIA_DEVELOPMENT
+
+// Find an entry for `key` under `space` that the current pass hasn't visited,
+// given that it already visited the entry for the key's first occurrence. If
+// there isn't one, add one. (This tries the occurrences in order, so a pass
+// that visits a key `n` times can take time proportional to `n` squared.
+// However, once they're all in a scope's list, prediction finds them.)
+ALIA_NEVER_INLINE alia_substrate_store_entry*
+resolve_repeated_key(
+    alia_substrate_traversal const& traversal,
+    alia_instance_id space,
+    alia_id_view key)
+{
+    for (uint32_t occurrence = 1;; ++occurrence)
+    {
+        alia_substrate_store_entry* entry = alia::block_store_find_entry(
+            traversal.system, space, key, occurrence);
+        if (!entry)
+        {
+            return alia::block_store_add_entry(
+                traversal.system, space, key, occurrence);
+        }
+        if (entry->last_pass != traversal.pass)
+            return entry;
+    }
+}
+
+#endif
+
 // Find (or create) the entry for `key` in `scope`'s key space, and record
 // that `scope` visited it.
 alia_substrate_store_entry*
@@ -2159,7 +2200,7 @@ resolve_key_entry(
     // cursor is the one that's expected next.
     alia_substrate_store_entry* const predicted
         = scope.cursor ? scope.cursor->next : record->first;
-    bool const is_predicted
+    bool is_predicted
         = predicted
        && alia_id_equal_inline(alia::block_store_entry_key(predicted), key);
     alia_substrate_store_entry* entry
@@ -2167,24 +2208,22 @@ resolve_key_entry(
                        : alia::block_store_find_entry(
                              traversal.system, record->space, key);
 
-    // A key that was already visited in this pass would have its block
-    // traversed twice (or, if it's open, entered again). This is checked
-    // before the entry moves to this scope, since the entry could be the
-    // cursor (the entry most recently visited) of this scope's traversal or
-    // of an enclosing one in the same key space, and moving it would leave
-    // that cursor in the wrong list.
-    if (entry)
+    // If the key was already visited in this pass, using its entry again would
+    // traverse its block twice (or, if it's open, enter it again), and moving
+    // the entry could leave the cursor of an enclosing scope in the wrong
+    // list. Development builds report the key. Other builds give each repeated
+    // visit an entry (and so a block) of its own, since keys often come from
+    // the application's data, and a duplicate there shouldn't be fatal.
+    if (entry && entry->last_pass == traversal.pass) [[unlikely]]
     {
-#if ALIA_HARDENED
-        if (entry->last_pass == traversal.pass)
-        {
-            report_block_misuse(
-                traversal.block,
-                "A key was visited twice in one pass (in any scope of its key "
-                "space)");
-        }
+#if ALIA_DEVELOPMENT
+        report_block_misuse(
+            traversal.block,
+            "A key was visited twice in one pass (in any scope of its key "
+            "space)");
 #else
-        ALIA_ASSERT(entry->last_pass != traversal.pass);
+        entry = resolve_repeated_key(traversal, record->space, key);
+        is_predicted = false;
 #endif
     }
 
@@ -3308,14 +3347,18 @@ alia_substrate_delete_key(
 {
     ALIA_ASSERT(ctx);
     alia_substrate_system* system = alia_ctx_substrate(ctx)->system;
-    alia_substrate_store_entry* entry
-        = alia::block_store_find_entry(system, space, key);
-    if (!entry)
-        return;
-    if (entry->owner)
-        destroy_retained_entry(system, entry);
-    else
-        entry->deleted = true;
+    // This covers every occurrence of the key. (There's normally only one.)
+    for (uint32_t occurrence = 0;; ++occurrence)
+    {
+        alia_substrate_store_entry* entry
+            = alia::block_store_find_entry(system, space, key, occurrence);
+        if (!entry)
+            return;
+        if (entry->owner)
+            destroy_retained_entry(system, entry);
+        else
+            entry->deleted = true;
+    }
 }
 
 alia_substrate_block const*

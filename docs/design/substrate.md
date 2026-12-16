@@ -901,9 +901,30 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
     owner's block was deactivated in the same pass, deactivated for that
     pass) by a scope whose results were going to be discarded.
 - **Each key is visited at most once per pass, in any scope of its space.**
-  Each entry records the serial number of the last pass that visited it, and
-  a second visit panics with `ALIA_HARDENED` (and asserts otherwise), since it
-  would traverse the block twice, or enter it while it's open.
+  Each entry records the serial number of the last pass that visited it, so a
+  second visit is always caught. It can't use the entry again, since that would
+  traverse the block twice, or enter it while it's open. Development builds
+  panic.
+- **Other builds give a repeated key a block for each visit.** Keys often come
+  from the application's data, and a duplicate there shouldn't take down an
+  application that has shipped. Each entry records which occurrence of its key
+  it is, and the extra occurrences are indexed along with the first, so their
+  blocks last from pass to pass, and everything else about them (retention,
+  sweeping and moving) is the same.
+  - The occurrences can't really be told apart, so if one of two duplicate
+    items goes away, the one that's left gets the first one's state.
+  - Unique keys pay nothing for this. Finding an unvisited occurrence tries them
+    in order, so a pass that visits a key `n` times can take time proportional
+    to `n` squared, but in the steady state, prediction finds them.
+  - An extra occurrence's path has its number in it, so the blocks have
+    different paths (see "Path IDs" in
+    [ids_and_routing.md](ids_and_routing.md)).
+  - Deleting a key deletes all of its occurrences.
+  - The recovery is silent for now. A handler that reports it is planned (under
+    "Kernel" in [roadmap.md](roadmap.md)).
+  - *Rejected:* a build option for panicking instead. It could only choose
+    between a silent recovery and a crash, and it would be another
+    configuration to test. With a handler, each application decides.
 - **Sweeping goes by the scopes that the refresh traversed.** On a refresh, a
   scope that ends without having visited all of its entries puts itself (with
   the last entry that it visited) on the system's sweep list, which each

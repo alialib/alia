@@ -397,8 +397,24 @@ The design is described in [assets.md](assets.md).
   more than their names and roles. Most of them have none yet (see
   "Presenting the substrate" in [inspection.md](inspection.md)).
   [cleanup, demo:inspector]
+- Add a handler for problems that the core recovers from, next to the panic
+  handler, so that an application can log them, send them to its crash
+  reporting or abort. Release builds carry on silently today. Development
+  builds would still panic about misuse. [cleanup] {discuss}
+  - Decide whether the handler is set for the process (like the panic handler)
+    or for each system, and how to avoid reporting the same problem on every
+    pass.
+  - Decide how it fits with the checked mode's way of reporting (see the item
+    about the checked mode).
+  - Report keys that are visited more than once in a pass (see "Keyed blocks"
+    in [substrate.md](substrate.md)).
+  - Report the other problems that release builds carry on after: blocks that
+    are created or reactivated outside of a refresh, conditionals and switches
+    that don't follow the last refresh, sweeps that follow an incomplete
+    refresh and refreshes that never complete.
 - Warn in development builds when the table of block types grows past a
-  threshold. The core needs a way to report warnings first. [cleanup]
+  threshold, through the handler for problems that the core recovers from.
+  [cleanup]
 - Decide where block types are allocated (see "Open questions" in
   [substrate.md](substrate.md)). [cleanup] {discuss}
 - Follow through on the scopes of value IDs (see "Value IDs" in

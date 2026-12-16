@@ -3633,6 +3633,8 @@ test_substrate_missing_lifetime_panics(void)
     substrate_fixture_destroy(&t);
 }
 
+#if ALIA_DEVELOPMENT
+
 // the arguments of `run_two_scope_pass`, for `panics`
 typedef struct two_scope_keys
 {
@@ -3692,8 +3694,6 @@ test_key_visited_twice_panics(void)
     TEST_CHECK(state.destroy_state.count == 1);
     substrate_fixture_destroy(&t);
 }
-
-#if ALIA_DEVELOPMENT
 
 // Run a refresh over a root block of the type in `data` (an
 // `alia_substrate_block_type_slot`), which discovers the type if the slot is
@@ -5798,7 +5798,6 @@ substrate_tests(void)
     test_substrate_overflow_panics();
     test_substrate_field_size_mismatch_panics();
     test_substrate_missing_lifetime_panics();
-    test_key_visited_twice_panics();
     test_mount_point_of_another_type_panics();
 #endif
 #if ALIA_DEVELOPMENT
@@ -5807,6 +5806,7 @@ substrate_tests(void)
     test_substrate_lifecycle_outside_refresh_panics();
     test_substrate_walk_during_pass_panics();
     test_substrate_components();
+    test_key_visited_twice_panics();
     test_conditional_misuse_panics();
     test_conditional_second_branch_panics();
     test_switch_misuse_panics();

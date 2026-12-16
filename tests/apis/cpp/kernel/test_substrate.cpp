@@ -1124,6 +1124,120 @@ TEST_CASE("keyed_block takes a slot for content that's chosen at run time")
     t.cleanup_root_block();
 }
 
+// Development builds report a key that's visited twice in one pass (which the
+// ABI's tests cover), so this only checks other builds.
+#if !ALIA_DEVELOPMENT
+
+TEST_CASE("repeated keys get blocks of their own")
+{
+    substrate_fixture t;
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
+    alia_general_allocator const allocator{
+        .alloc = test_block_alloc,
+        .free = test_block_free,
+        .user_data = nullptr};
+
+    // Each scope has a list of keys. Each visit reports the number of times
+    // that its block has been visited.
+    std::vector<int> visits;
+    std::vector<alia_captured_id> paths;
+    int deleted = -1;
+    auto run_pass = [&](std::vector<std::vector<int>> const& lists,
+                        bool refresh) {
+        visits.clear();
+        for (alia_captured_id& path : paths)
+            alia_captured_id_release(&path, &allocator);
+        paths.clear();
+        t.reset_traversal(refresh);
+        ui_context ctx = t.ctx;
+        alia_kernel_context* kernel = alia_ctx_kernel(ctx);
+        alia_substrate_begin_block(
+            kernel, t.root_mount(), &root_slot, alia_substrate_site{});
+        alia_instance_id const space = use_id(ctx);
+        for (int i = 0; i != 2; ++i)
+        {
+            key_scope(ctx, space, ALIA_SUBSTRATE_RETAIN_ALL, [&](auto* scope) {
+                for (int key : lists[i])
+                {
+                    keyed_block(ctx, scope, alia_id_make_i32(key), [&] {
+                        auto count = use_memory<int>(ctx);
+                        visits.push_back(++*count);
+                        alia_captured_id path = alia_captured_id_null();
+                        alia_captured_id_capture(
+                            &path,
+                            alia_substrate_path_for_object(kernel, &*count),
+                            &allocator);
+                        paths.push_back(path);
+                    });
+                }
+            });
+        }
+        if (deleted >= 0)
+        {
+            alia_substrate_delete_key(
+                kernel, space, alia_id_make_i32(deleted));
+        }
+        alia_substrate_end_block(kernel);
+        alia_test_substrate_fixture_finish_traversal(t.fixture);
+        bool const complete = !refresh || !as_refresh_event(*ctx).incomplete;
+        if (refresh && complete)
+        {
+            alia_substrate_sweep_system_keys(
+                alia_test_substrate_fixture_system(t.fixture));
+        }
+        return complete;
+    };
+    auto run = [&](std::vector<std::vector<int>> const& lists) {
+        while (!run_pass(lists, true))
+            ;
+    };
+    using counts = std::vector<int>;
+
+    // Discover the block's type first, so that the passes below don't have to
+    // be repeated.
+    run({{9}, {}});
+
+    // Every visit has a block that lasts from pass to pass.
+    run({{1, 2, 1, 1}, {1}});
+    CHECK(visits == counts{1, 1, 1, 1, 1});
+    run({{1, 2, 1, 1}, {1}});
+    CHECK(visits == counts{2, 2, 2, 2, 2});
+    run_pass({{1, 2, 1, 1}, {1}}, false);
+    CHECK(visits == counts{3, 3, 3, 3, 3});
+
+    // The blocks have different paths.
+    for (size_t i = 0; i != paths.size(); ++i)
+    {
+        for (size_t j = 0; j != i; ++j)
+            CHECK_FALSE(alia_id_equal(paths[i].view, paths[j].view));
+    }
+
+    // Visiting the key fewer times leaves blocks over, which are retained.
+    run({{1, 2}, {}});
+    CHECK(visits == counts{4, 4});
+    run({{1, 2, 1}, {}});
+    CHECK(visits == counts{5, 5, 4});
+
+    // New occurrences start out fresh, and existing ones can be reordered.
+    run({{2, 3, 3}, {1, 1}});
+    CHECK(visits == counts{6, 1, 1, 6, 5});
+
+    // Deleting a key covers all of its occurrences.
+    deleted = 3;
+    run({{2, 3, 3}, {1, 1}});
+    CHECK(visits == counts{7, 2, 2, 7, 6});
+    deleted = -1;
+    run({{2}, {1, 1}});
+    run({{2, 3, 3}, {1, 1}});
+    CHECK(visits == counts{9, 1, 1, 9, 8});
+
+    for (alia_captured_id& path : paths)
+        alia_captured_id_release(&path, &allocator);
+    t.cleanup_root_block();
+}
+
+#endif
+
 TEST_CASE("C++ objects give the flags of their field types")
 {
     // Hooks add their own lifecycle bits.
