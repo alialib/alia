@@ -24,8 +24,8 @@ namespace alia {
 template<class Value>
 struct state_storage
 {
-    static constexpr alia_substrate_field_flags_t substrate_role
-        = ALIA_SUBSTRATE_ROLE_STATE;
+    static constexpr alia_substrate_field_flags_t alia_field_flags
+        = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_STATE;
 
     // TODO: Make these private?
     Value value{};
@@ -53,7 +53,7 @@ struct state_storage
     }
 
     bool
-    substrate_deactivated()
+    alia_deactivated()
     {
         return is_modified();
     }
@@ -108,7 +108,7 @@ struct state_storage
     // Describe the value for development tooling, along with the parts of
     // its revision. (See `self_describing`.)
     void
-    describe(alia_value_sink const* sink) const
+    alia_describe(alia_value_sink const* sink) const
         requires describable<Value>
     {
         if (has_value())
@@ -244,8 +244,9 @@ make_state_binding(state_storage<Value>& data, kernel_context ctx)
 template<class Value>
 struct transient_state_storage : state_storage<Value>
 {
-    static constexpr alia_substrate_field_flags_t substrate_events
-        = ALIA_SUBSTRATE_REACTIVATED;
+    static constexpr alia_substrate_field_flags_t alia_field_flags
+        = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_REACTIVATED
+        | ALIA_SUBSTRATE_ROLE_STATE;
 
     // Drop the value. This counts as a change if there was one.
     void
@@ -258,7 +259,7 @@ struct transient_state_storage : state_storage<Value>
 
     // This leaves nothing to keep, so the state never counts as modified.
     bool
-    substrate_deactivated()
+    alia_deactivated()
     {
         drop_value();
         return false;

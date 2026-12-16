@@ -168,7 +168,7 @@ static alia_text_input_signal
 run_assign_pass(buffer_fixture* t, char const* text)
 {
     begin_pass(t, true);
-    alia_text_buffer* const buffer = alia_use_text_buffer(kernel(t), 8);
+    alia_text_buffer* const buffer = alia_text_buffer_use(kernel(t), 8);
     alia_text_buffer_assign(kernel(t), buffer, text, strlen(text));
     end_pass(t);
     return alia_text_buffer_signal(buffer);
@@ -235,7 +235,7 @@ static alia_text_input_signal
 run_branch_pass(buffer_fixture* t, bool has_value, int value)
 {
     begin_pass(t, true);
-    alia_text_buffer* const buffer = alia_use_text_buffer(kernel(t), 16);
+    alia_text_buffer* const buffer = alia_text_buffer_use(kernel(t), 16);
     if (has_value)
         alia_text_buffer_printf(kernel(t), buffer, "%d", value);
     else
@@ -265,7 +265,7 @@ test_assign(void)
     buffer_fixture t;
     buffer_fixture_init(&t);
     begin_pass(&t, true);
-    alia_text_buffer* const buffer = alia_use_text_buffer(kernel(&t), 8);
+    alia_text_buffer* const buffer = alia_text_buffer_use(kernel(&t), 8);
     // A new buffer has no text until something is written to it.
     TEST_CHECK(!alia_text_buffer_has_text(buffer));
     alia_text_buffer_assign(kernel(&t), buffer, "abcdef", 3);
@@ -381,7 +381,7 @@ test_growable_buffers_after_cache_clears(void)
     buffer_fixture_init(&t);
 
     begin_pass(&t, true);
-    alia_text_buffer* const buffer = alia_use_growable_text_buffer(kernel(&t));
+    alia_text_buffer* const buffer = alia_text_buffer_use_growable(kernel(&t));
     // A new buffer has no text.
     TEST_CHECK(!alia_text_buffer_has_text(buffer));
     alia_text_buffer_printf(kernel(&t), buffer, "%d items", 3);
@@ -400,7 +400,7 @@ test_growable_buffers_after_cache_clears(void)
     // The buffer has no text after the clear, so even a pass that isn't a
     // refresh pass writes it.
     begin_pass(&t, false);
-    TEST_CHECK(alia_use_growable_text_buffer(kernel(&t)) == buffer);
+    TEST_CHECK(alia_text_buffer_use_growable(kernel(&t)) == buffer);
     alia_text_buffer_printf(kernel(&t), buffer, "%d items", 3);
     end_pass(&t);
     TEST_CHECK(alia_text_buffer_has_text(buffer));

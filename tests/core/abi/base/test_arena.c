@@ -1,8 +1,10 @@
 #include <alia/abi/base/arena.h>
+#include <alia/abi/panic.h>
 
 #define TEST_NO_MAIN
 #include "acutest.h"
 
+#include <setjmp.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -163,6 +165,44 @@ test_mark_jump_reset(void)
     test_rig_destroy(&rig);
 }
 
+static jmp_buf panic_jump;
+
+static void
+catch_panic(void* user, alia_panic_info const* info)
+{
+    (void) user;
+    TEST_CHECK(info->reason == ALIA_PANIC_OUT_OF_MEMORY);
+    longjmp(panic_jump, 1);
+}
+
+static void
+test_overflow_without_grow_panics(void)
+{
+    // These are static so that the jump can't leave them indeterminate.
+    static int panicked;
+    static test_rig rig;
+    test_rig_init(&rig, 1024);
+    rig.alloc.grow = alia_grow_callback_none();
+
+    // Filling the arena exactly is fine.
+    alia_arena_alloc(test_rig_view(&rig), 1024);
+    TEST_CHECK(rig.alloc.offset == 1024);
+
+    // Anything more panics, and the arena is left as it was.
+    panicked = 0;
+    alia_set_panic_handler(catch_panic, NULL);
+    if (setjmp(panic_jump))
+        panicked = 1;
+    else
+        alia_arena_alloc(test_rig_view(&rig), ALIA_MIN_ALIGN);
+    alia_set_panic_handler(NULL, NULL);
+    TEST_CHECK(panicked);
+    TEST_CHECK(rig.alloc.offset == 1024);
+    TEST_CHECK(rig.alloc.capacity == 1024);
+
+    test_rig_destroy(&rig);
+}
+
 void
 arena_tests(void)
 {
@@ -170,4 +210,5 @@ arena_tests(void)
     test_allocation_alignment();
     test_allocation_growth();
     test_mark_jump_reset();
+    test_overflow_without_grow_panics();
 }

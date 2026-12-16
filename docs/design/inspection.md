@@ -148,9 +148,9 @@ ring of recent frames is declared in `alia/abi/ui/system/pass_log.h`.
   they report.)
   - The C++ API names its field types after the stored types (as the compiler
     spells them), and it describes arithmetic types and types that describe
-    themselves with a `describe` member (e.g., state and caches, when their
-    values can be described). Raw memory isn't described, since it might not
-    be initialized.
+    themselves with an `alia_describe` member (e.g., state and caches, when
+    their values can be described). Raw memory isn't described, since it might
+    not be initialized.
 - **Release builds list every field, but without sites.** Their types keep
   each field's offset, size and field type, so the walk can still show what
   each byte range holds, but not where in the code it's used. Component

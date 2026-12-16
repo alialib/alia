@@ -251,7 +251,7 @@ alia_text_buffer_init(alia_text_buffer* buffer, char* chars, uint32_t capacity)
 }
 
 alia_text_buffer*
-alia_use_text_buffer(alia_kernel_context* ctx, uint32_t capacity)
+alia_text_buffer_use(alia_kernel_context* ctx, uint32_t capacity)
 {
     ALIA_ASSERT(ctx && capacity != 0);
     // The buffer is a cache with the block lifetime, since its revision never
@@ -282,7 +282,7 @@ alia_use_text_buffer(alia_kernel_context* ctx, uint32_t capacity)
 }
 
 alia_text_buffer*
-alia_use_growable_text_buffer(alia_kernel_context* ctx)
+alia_text_buffer_use_growable(alia_kernel_context* ctx)
 {
     ALIA_ASSERT(ctx);
     // The buffer is a cache with the block lifetime, since its revision never
@@ -357,7 +357,7 @@ alia_vsnprintf(
     va_list args)
 {
     ALIA_BEGIN_CORE_COMPONENT(ctx, "snprintf");
-    alia_text_buffer* const buffer = alia_use_text_buffer(ctx, capacity);
+    alia_text_buffer* const buffer = alia_text_buffer_use(ctx, capacity);
     ALIA_END_CORE_COMPONENT(ctx);
     alia_text_buffer_vprintf(ctx, buffer, format, args);
     return alia_text_buffer_signal(buffer);
@@ -379,7 +379,7 @@ alia_text_input_signal
 alia_vsprintf(alia_kernel_context* ctx, char const* format, va_list args)
 {
     ALIA_BEGIN_CORE_COMPONENT(ctx, "sprintf");
-    alia_text_buffer* const buffer = alia_use_growable_text_buffer(ctx);
+    alia_text_buffer* const buffer = alia_text_buffer_use_growable(ctx);
     ALIA_END_CORE_COMPONENT(ctx);
     alia_text_buffer_vprintf(ctx, buffer, format, args);
     return alia_text_buffer_signal(buffer);

@@ -481,16 +481,6 @@ The design is described in [assets.md](assets.md).
   points" in [substrate.md](substrate.md)). Their uses (resets, deactivation
   and building constructs) rarely come up in ordinary C++ code. [cleanup]
   {discuss}
-- Give every member that the C++ API looks for on a type the prefix `alia_`,
-  in place of `substrate_` (or nothing, for `describe()`). They're found by
-  name alone in other people's classes, where Alia's namespace can't protect
-  them, so the prefix should say which library is asking. They'd become
-  `alia_cache_cleared()`, `alia_deactivated()`, `alia_lifetime`,
-  `alia_lifecycle_bits` (since `alia_events` would sound like input events)
-  and `alia_describe()`. The name of `substrate_role` is open, since
-  `alia_role` could be mistaken for an accessibility role (`alia_field_role`
-  is one option). Update "Lifetimes in C++" in [state.md](state.md) to match.
-  [cleanup] {discuss}
 - Audit the field types that do real work (text buffers, text blocks, GPU
   resources, and anything that allocates for itself) so that each skips that
   work under discovery, leaving only a valid field (see "Discovery" in
@@ -598,9 +588,6 @@ The design is described in [assets.md](assets.md).
     that it uses for layout mark themselves as components.
   - Split palette pushes (`alia_palette_push` and
     `alia_palette_push_elevated`) and context ID collapsing.
-  - Give the use calls consistent names. `alia_use_text_buffer` and
-    `alia_use_growable_text_buffer` put the verb first, but the others put it
-    last (e.g., `alia_scrollbar_use`). {atomic}
   - Add a C++ helper for a conditional container, which puts the container's
     use in an `ALIA_IF` and its content outside of it. {discuss}
 - Move the component hierarchy out of block types (see "Relationship to the
@@ -675,9 +662,8 @@ The design is described in [assets.md](assets.md).
   member function. The previous generation had `ALIA_LAMBDIFY` and
   `ALIA_AGGREGATOR`, and `ALIA_MEM_FN` is still in
   `legacy/src/alia/core/signals/application.hpp`. [cleanup]
-- Add an API for choosing the lifetime of state (transient or instance
-  lifetime) and for keeping state in external storage. See
-  [state.md](state.md) and [validation.md](validation.md). [probe] {discuss}
+- Add an API for keeping state in external storage (see "External state" in
+  [state.md](state.md)). [probe] {discuss}
 - Include asynchronous results in frames, within a deadline (see "Asynchronous
   work within a frame" in [passes_and_effects.md](passes_and_effects.md)).
   [probe]
@@ -1226,6 +1212,9 @@ The design is described in [display_lists.md](display_lists.md).
   wrapper). [cleanup]
 - Investigate why the first-click flare is off (only on one laptop so far).
   [cleanup]
+- Split `alia/abi/ui/library.h` (over 1,300 lines) into a header for each
+  widget and one for scrolling, as the C++ API's headers and the
+  implementation files already are. [cleanup]
 - Switch the library's leaf widgets (e.g., the separator, checkbox and radio
   button) to `alia_layout_leaf`, which does the emit-or-consume step that each
   of them writes out by hand. [cleanup]
@@ -1615,10 +1604,6 @@ The inspector is described in [inspection.md](inspection.md).
   in WSL or on Linux, with a mode that runs each scenario a fixed number of
   times). They're deterministic, so they'd show small changes that wall time
   can't, and they'd serve the CI item above. [cleanup]
-- Make the substrate test fixture's scratch arena fail cleanly when it's full.
-  Its grow callback only asserts, so past 16 KB a release build would write
-  beyond the buffer. It's also too small to discover a large tree, which is
-  why the substrate benchmarks have their own harness. [cleanup] {atomic}
 - Consider grouping draw commands into array chunks. [probe]
 - Test with more recent GCC and Clang versions. [cleanup]
 - Build the platform in CI. CI only runs Linux with Clang, and `platform/`

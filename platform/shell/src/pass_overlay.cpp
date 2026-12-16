@@ -816,7 +816,7 @@ do_listing(
                     });
                     alia_kernel_context* const kernel = alia_ctx_kernel(ctx);
                     alia_text_buffer* const detail
-                        = alia_use_text_buffer(kernel, k_detail_capacity);
+                        = alia_text_buffer_use(kernel, k_detail_capacity);
                     if (entry.record)
                         describe_detail(kernel, detail, *entry.record);
                     else

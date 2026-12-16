@@ -139,7 +139,9 @@ enum
     // opts into this can skip anything with effects or costs outside the pass
     // (e.g., allocating resources or preparing text). (A type that doesn't
     // opt in initializes its fields as new ones, which is correct and only
-    // wasteful.)
+    // wasteful.) Cleanups aren't told about discovery, so a field that skipped
+    // something has to show it in its contents (e.g., by leaving a pointer
+    // null).
     ALIA_SUBSTRATE_DISCOVERY = 1u << 6,
     // deactivation of the field's block (on a cleanup) - A field that's told
     // about this returns whether it holds modified state. State with the block

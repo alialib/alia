@@ -97,7 +97,7 @@ stored, including outside the substrate. Terms are in
   inactive somewhere safe to go. It's dropped on reactivation.
 - **An object that mixes lifetimes resets its own parts.** A `use_object`
   type with the block lifetime that holds transient parts resets them in
-  `substrate_deactivated()`, which isn't called on a cache clear, so a cache
+  `alia_deactivated()`, which isn't called on a cache clear, so a cache
   clear can't reset a form that's still showing. An object that's transient as
   a whole, and whose value IDs nothing keeps, can have the activation lifetime
   instead, and it needs no hook.
@@ -107,32 +107,37 @@ stored, including outside the substrate. Terms are in
 - **State signals name their lifetime in the function** (`use_state` and
   `use_transient_state`), since the same value type can have different
   lifetimes in different places.
-- **Objects take their lifetime and role from their type.** `use_object<T>`
-  uses `T::substrate_lifetime` (the block lifetime by default) and
-  `T::substrate_role` (`STATE` by default), since an object's type usually
-  implies them.
+- **Objects take their field's flags from their type**, since an object's type
+  usually implies them. `T::alia_field_flags` holds everything that a field
+  type's flags do in C: its lifetime, the lifecycle bits that it opts into, its
+  role and whether its fields' IDs are used. The default is state with the
+  block lifetime. A type that has the member gives all of its flags there, and
+  leaving out the lifetime or the role is a compile-time error.
+  - *Rejected:* a static member for each part. Each one needed a name that
+    says what it is out of context (a role could be an accessibility role, and
+    events could be input events), and nothing matched them up with C.
 - **An object's hooks are named after the lifecycle bits that call them.**
-  `substrate_cache_cleared()` hears `CACHE_CLEARED`, `substrate_deactivated()`
-  hears `DEACTIVATED` (and returns whether the object still holds modified
-  state, as a cleanup function does), and defining one opts the type into its
-  bit. These and the static members start with `substrate_`, since they're
-  found by name alone. Otherwise, a class that happened to have a member with
-  the same name would opt in by accident. (`describe()` has no prefix, since it
-  isn't only for the substrate, and the sink that it takes rules out
-  accidents.)
+  `alia_cache_cleared()` hears `CACHE_CLEARED`, `alia_deactivated()` hears
+  `DEACTIVATED` (and returns whether the object still holds modified state, as
+  a cleanup function does), and defining one opts the type into its bit.
   - *Rejected:* hooks named after what they should do (`clear_cache()`,
     `reset_transient_state()` and `is_modified()`). It's the object's choice
     what to drop, the last two were halves of one decision, and an ordinary
     class could easily have the first or the last.
-- **`use_cache<T>` is `use_object` with the cache lifetime and role**, so a
-  reset destroys the value, and its next use constructs it again. (It used to
-  keep its value in a `std::optional` to re-create it after a clear.)
+- **The members that Alia looks for in other people's types start with
+  `alia_`** (`alia_field_flags`, the hooks and `alia_describe()`). They're
+  found by name alone, where Alia's namespace can't protect them, so the prefix
+  says which library is asking. Otherwise, a class that happened to have a
+  member with the same name would opt in by accident.
+- **`use_cache<T>` is `use_object` with the cache lifetime and role**, in place
+  of any that `T` gives, so a reset destroys the value, and its next use
+  constructs it again. (It used to keep its value in a `std::optional` to
+  re-create it after a clear.)
 - **`use_memory<T>` is for data that's valid as zeros.** It has no lifetime,
   so it's never reported as new, and `T` must be trivially copyable.
-- **A type opts into lifecycle bits with a static `substrate_events`
-  member**, and `field_use<T>` holds the use's flags, with `is_new()` for
-  whether the field was reset (so the object was just constructed) and
-  `reports()` for the lifecycle bits that it opted into.
+- **`field_use<T>` holds the use's flags**, with `is_new()` for whether the
+  field was reset (so the object was just constructed) and `reports()` for the
+  lifecycle bits that its type opted into.
   - *Rejected:* keeping `is_initial_use()`, which told the first use of a
     field that's kept from a discovery use. Only a type that opts into
     discovery can tell them apart now.

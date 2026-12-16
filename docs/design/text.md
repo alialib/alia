@@ -34,11 +34,11 @@ engines and a probe of selectable text on DOM surfaces. Terms are in
   Rejected: a text component that formats its own text (`alia_textf`), which
   composes worse.
 - **Formatted text lives in a text buffer, and using a buffer is separate from
-  writing to it.** `alia_use_text_buffer` uses the buffer (a substrate field),
-  and the `alia_text_buffer_*` calls write to it, so the branches of a
-  conditional can write different text to one buffer, and a call site that
-  watches its own inputs can skip the write. `alia_snprintf` is the one-call
-  form.
+  writing to it.** `alia_text_buffer_use` uses the buffer (a substrate field),
+  and other calls (e.g., `alia_text_buffer_printf`) write to it, so the
+  branches of a conditional can write different text to one buffer, and a call
+  site that watches its own inputs can skip the write. `alia_snprintf` is the
+  one-call form.
 - **Buffers have a fixed capacity by default**, which must be the same on
   every pass through a call site, so the text lives in the substrate block with
   no allocation. Text that doesn't fit is an error (asserted in debug builds).

@@ -21,8 +21,9 @@ using namespace alia::test;
 // discovery discards from the ones that it keeps
 struct discoverable_int
 {
-    static constexpr alia_substrate_field_flags_t substrate_events
-        = ALIA_SUBSTRATE_DISCOVERY;
+    static constexpr alia_substrate_field_flags_t alia_field_flags
+        = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_DISCOVERY
+        | ALIA_SUBSTRATE_ROLE_STATE;
     int value = 0;
 };
 
@@ -30,14 +31,15 @@ struct discoverable_int
 // does)
 struct discoverable_with_cache
 {
-    static constexpr alia_substrate_field_flags_t substrate_events
-        = ALIA_SUBSTRATE_DISCOVERY;
+    static constexpr alia_substrate_field_flags_t alia_field_flags
+        = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_DISCOVERY
+        | ALIA_SUBSTRATE_ROLE_STATE;
 
     int persist = 0;
     int cached = 0;
 
     void
-    substrate_cache_cleared()
+    alia_cache_cleared()
     {
         cached = 0;
     }
@@ -235,7 +237,7 @@ TEST_CASE("use_object clear_cache runs the member")
         int cached = 0;
 
         void
-        substrate_cache_cleared()
+        alia_cache_cleared()
         {
             cached = 0;
         }
@@ -297,21 +299,21 @@ TEST_CASE("use_object calls hooks on cache clears and deactivations")
     alia_substrate_block_type_slot child_slot = layout_slot(256u, 16u);
 
     // This records the order in which its hooks are called, as a string of
-    // 'c' (for `substrate_cache_cleared`) and 'd' (for
-    // `substrate_deactivated`).
+    // 'c' (for `alia_cache_cleared`) and 'd' (for
+    // `alia_deactivated`).
     struct with_both
     {
         char calls[8] = {};
         int call_count = 0;
 
         void
-        substrate_cache_cleared()
+        alia_cache_cleared()
         {
             calls[call_count++] = 'c';
         }
 
         bool
-        substrate_deactivated()
+        alia_deactivated()
         {
             calls[call_count++] = 'd';
             return false;
@@ -430,8 +432,9 @@ TEST_CASE("use_cache recreates after deactivate")
 // reappears
 struct reactivation_watcher
 {
-    static constexpr alia_substrate_field_flags_t substrate_events
-        = ALIA_SUBSTRATE_REACTIVATED;
+    static constexpr alia_substrate_field_flags_t alia_field_flags
+        = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_REACTIVATED
+        | ALIA_SUBSTRATE_ROLE_STATE;
     int n = 0;
 };
 
@@ -1050,6 +1053,40 @@ describe_with(alia_substrate_field_type const& type, T const& value)
 
 } // namespace
 
+// an object that gives all of its fields' flags and has a hook
+struct flagged_object
+{
+    static constexpr alia_substrate_field_flags_t alia_field_flags
+        = ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_REACTIVATED
+        | ALIA_SUBSTRATE_ROLE_PRESENTATION | ALIA_SUBSTRATE_USES_ID;
+
+    void
+    alia_cache_cleared()
+    {
+    }
+};
+
+TEST_CASE("C++ objects give the flags of their field types")
+{
+    // Hooks add their own lifecycle bits.
+    CHECK(
+        detail::object_field_type<flagged_object>.flags
+        == (ALIA_SUBSTRATE_LIFETIME_ACTIVATION | ALIA_SUBSTRATE_REACTIVATED
+            | ALIA_SUBSTRATE_CACHE_CLEARED | ALIA_SUBSTRATE_ROLE_PRESENTATION
+            | ALIA_SUBSTRATE_USES_ID));
+
+    // `use_cache` only replaces the lifetime and the role.
+    CHECK(
+        detail::cache_flags<flagged_object>()
+        == (ALIA_SUBSTRATE_LIFETIME_CACHE | ALIA_SUBSTRATE_REACTIVATED
+            | ALIA_SUBSTRATE_ROLE_CACHE | ALIA_SUBSTRATE_USES_ID));
+
+    // State with the block lifetime is the default.
+    CHECK(
+        detail::object_field_type<int>.flags
+        == (ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_STATE));
+}
+
 TEST_CASE("C++ field types are named and described")
 {
     CHECK(std::string(type_name<int>()) == "int");
@@ -1097,10 +1134,8 @@ TEST_CASE("C++ field types are named and described")
 
     // A cache is an object with the cache lifetime and role, which is
     // described as its value is.
-    auto const& cache_type = detail::object_field_type<
-        int,
-        ALIA_SUBSTRATE_LIFETIME_CACHE,
-        ALIA_SUBSTRATE_ROLE_CACHE>;
+    auto const& cache_type
+        = detail::object_field_type<int, detail::cache_flags<int>()>;
     CHECK(std::string(cache_type.name) == "int");
     CHECK(describe_with(cache_type, 5) == "5");
     CHECK(

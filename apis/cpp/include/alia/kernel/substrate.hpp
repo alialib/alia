@@ -6,6 +6,7 @@
 #include <alia/abi/kernel/substrate.h>
 #include <alia/base/type_name.hpp>
 
+#include <bit>
 #include <concepts>
 #include <cstdio>
 #include <new>
@@ -72,10 +73,10 @@ struct field_use
 namespace detail {
 
 template<class T>
-concept hears_cache_clears = requires(T& t) { t.substrate_cache_cleared(); };
+concept hears_cache_clears = requires(T& t) { t.alia_cache_cleared(); };
 
 template<class T>
-concept hears_deactivations = requires(T& t) { t.substrate_deactivated(); };
+concept hears_deactivations = requires(T& t) { t.alia_deactivated(); };
 
 // Get the notices that an object of type `T` needs for its hooks.
 template<class T>
@@ -107,12 +108,12 @@ object_cleanup(
     if constexpr (hears_cache_clears<T>)
     {
         if (bits & ALIA_SUBSTRATE_CACHE_CLEARED)
-            obj->substrate_cache_cleared();
+            obj->alia_cache_cleared();
     }
     if constexpr (hears_deactivations<T>)
     {
         if (bits & ALIA_SUBSTRATE_DEACTIVATED)
-            return obj->substrate_deactivated();
+            return obj->alia_deactivated();
     }
     return false;
 }
@@ -162,12 +163,13 @@ report_value(alia_value_sink const* sink, char const* name, T const& value)
 }
 
 // `self_describing` types can describe their values for development tooling.
-// `describe` reports the object's value to `sink` (as the field's own value,
-// with a null name), optionally followed by named details. It must handle
-// objects whose blocks have been deactivated.
+// `alia_describe` reports the object's value to `sink` (as the field's own
+// value, with a null name), optionally followed by named details. It must
+// handle objects whose blocks have been deactivated.
 template<class T>
-concept self_describing
-    = requires(T const& t, alia_value_sink const* sink) { t.describe(sink); };
+concept self_describing = requires(T const& t, alia_value_sink const* sink) {
+    t.alia_describe(sink);
+};
 
 // `describable` types are the ones that substrate fields can describe.
 template<class T>
@@ -180,7 +182,7 @@ void
 describe_value(alia_value_sink const* sink, T const& value)
 {
     if constexpr (self_describing<T>)
-        value.describe(sink);
+        value.alia_describe(sink);
     else
         report_value(sink, nullptr, value);
 }
@@ -219,51 +221,53 @@ inline constexpr alia_substrate_field_type memory_field_type
        .describe = nullptr,
        .flags = ALIA_SUBSTRATE_ROLE_NONE};
 
-// Get the lifetime of objects of type `T`. Types declare their lifetimes with
-// a static `substrate_lifetime` member, and the default is
-// `ALIA_SUBSTRATE_LIFETIME_BLOCK`.
+// Get the field type flags of objects of type `T` (not including the lifecycle
+// bits that its hooks need). Types declare them with a static
+// `alia_field_flags` member, and the default is state with the block lifetime.
 template<class T>
 constexpr alia_substrate_field_flags_t
-object_lifetime()
+object_flags()
 {
-    if constexpr (requires { T::substrate_lifetime; })
-        return T::substrate_lifetime;
+    if constexpr (requires { T::alia_field_flags; })
+    {
+        // An object can't go without a lifetime, since it has to be
+        // constructed and destroyed.
+        static_assert(
+            std::has_single_bit(alia_substrate_field_flags_t(
+                T::alia_field_flags & ALIA_SUBSTRATE_LIFETIME_BITS)),
+            "alia_field_flags must include exactly one lifetime");
+        // Every object is for something, so a missing role was left out by
+        // mistake. (Without its role, state would never count as modified.)
+        static_assert(
+            (T::alia_field_flags & ALIA_SUBSTRATE_ROLE_BITS)
+                != ALIA_SUBSTRATE_ROLE_NONE,
+            "alia_field_flags must include a role");
+        return T::alia_field_flags;
+    }
     else
-        return ALIA_SUBSTRATE_LIFETIME_BLOCK;
+    {
+        return ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_STATE;
+    }
 }
 
-// Get the role of objects of type `T`. Types declare their roles with a
-// static `substrate_role` member, and the default is
-// `ALIA_SUBSTRATE_ROLE_STATE`.
+// Get the flags that `use_cache` gives an object of type `T`, which are the
+// type's own with the cache lifetime and role in place of any others.
 template<class T>
 constexpr alia_substrate_field_flags_t
-object_role()
+cache_flags()
 {
-    if constexpr (requires { T::substrate_role; })
-        return T::substrate_role;
-    else
-        return ALIA_SUBSTRATE_ROLE_STATE;
+    alia_substrate_field_flags_t const replaced
+        = ALIA_SUBSTRATE_LIFETIME_BITS | ALIA_SUBSTRATE_ROLE_BITS;
+    return (object_flags<T>() & ~replaced) | ALIA_SUBSTRATE_LIFETIME_CACHE
+         | ALIA_SUBSTRATE_ROLE_CACHE;
 }
 
-// Get the lifecycle bits that objects of type `T` opt into on their uses.
-// Types declare them with a static `substrate_events` member.
-template<class T>
-constexpr alia_substrate_field_flags_t
-object_events()
-{
-    if constexpr (requires { T::substrate_events; })
-        return T::substrate_events;
-    else
-        return 0;
-}
-
-// field type for a C++ object of type `T` with the lifetime `Lifetime` and the
-// role `Role`, which is named `Named` (since the object can be a wrapper
-// around the type that the caller asked for)
+// field type for a C++ object of type `T` with the flags `Flags` (and the
+// lifecycle bits that its hooks need), which is named `Named` (since the
+// object can be a wrapper around the type that the caller asked for)
 template<
     class T,
-    alia_substrate_field_flags_t Lifetime = object_lifetime<T>(),
-    alia_substrate_field_flags_t Role = object_role<T>(),
+    alia_substrate_field_flags_t Flags = object_flags<T>(),
     class Named = T>
 inline constexpr alia_substrate_field_type object_field_type
     = {.alignment = alignof(T),
@@ -272,14 +276,11 @@ inline constexpr alia_substrate_field_type object_field_type
        .module = type_module<Named>(),
        .name = type_name<Named>(),
        .describe = field_describer<T>(),
-       .flags = Lifetime | object_notices<T>() | object_events<T>() | Role};
+       .flags = Flags | object_notices<T>()};
 
-// Use a C++ object of type `T` with the lifetime `Lifetime` and the role
-// `Role` from the current substrate block, as `use_object` does.
-template<
-    class T,
-    alia_substrate_field_flags_t Lifetime,
-    alia_substrate_field_flags_t Role>
+// Use a C++ object of type `T` with the flags `Flags` from the current
+// substrate block, as `use_object` does.
+template<class T, alia_substrate_field_flags_t Flags>
 field_use<T>
 use_object_as(
     kernel_context ctx,
@@ -289,9 +290,7 @@ use_object_as(
     static_assert(std::is_default_constructible_v<T>);
 
     alia_substrate_field_use use = alia_substrate_use_inline(
-        ctx,
-        &detail::object_field_type<T, Lifetime, Role>,
-        make_site(location, name));
+        ctx, &detail::object_field_type<T, Flags>, make_site(location, name));
 
     field_use<T> result{static_cast<T*>(use.ptr), use.flags, use.id};
     if (result.is_new())
@@ -318,27 +317,32 @@ use_memory(
 
 // Use a C++ object of type `T` from the current substrate block, named `name`
 // (or null) for inspection. The object is default-constructed whenever its
-// field is new. Its lifetime (`T::substrate_lifetime`, or
-// `ALIA_SUBSTRATE_LIFETIME_BLOCK` by default) says when it's reset, which
-// destroys it (so that its next use constructs it again), and its role
-// (`T::substrate_role`, or `ALIA_SUBSTRATE_ROLE_STATE` by default) says what
-// it's for. `T` can also hear about cleanups that don't reset it by defining
-// these members:
+// field is new.
 //
-// - `void substrate_cache_cleared()` is called on
+// `T` can give the flags of its fields with a static `alia_field_flags` member
+// (see "LIFETIMES, LIFECYCLE BITS AND ROLES" in
+// `alia/abi/kernel/substrate.h`). Its lifetime says when the object is reset,
+// which destroys it (so that its next use constructs it again), and its role
+// says what the object is for. It can also opt into the lifecycle bits of its
+// uses (e.g., `ALIA_SUBSTRATE_REACTIVATED`), which `field_use::reports` tests.
+// The default is `ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_STATE`,
+// and a type that gives its flags has to include its lifetime and role.
+//
+// `T` can also hear about cleanups that don't reset it by defining these
+// members (which opt it into their lifecycle bits):
+//
+// - `void alia_cache_cleared()` is called on
 //   `ALIA_SUBSTRATE_CACHE_CLEARED` (when the caches of the object's block are
 //   cleared, which deactivating the block also does). It should drop any data
 //   that can be regenerated.
-// - `bool substrate_deactivated()` is called on `ALIA_SUBSTRATE_DEACTIVATED`
+// - `bool alia_deactivated()` is called on `ALIA_SUBSTRATE_DEACTIVATED`
 //   (when the object's block is deactivated), after the other one. It should
 //   drop anything that shouldn't outlive the activation and return whether the
 //   object still holds modified state (state that has changed since it was
 //   initialized and that's worth keeping). An object that doesn't define it
 //   never holds modified state.
 //
-// Each member that `T` doesn't define is skipped. `T` can opt into the
-// lifecycle bits of its uses with a static `substrate_events` member (e.g.,
-// `ALIA_SUBSTRATE_REACTIVATED`), which `field_use::reports` tests.
+// Each one that `T` doesn't define is skipped.
 template<class T>
 field_use<T>
 use_object(
@@ -346,14 +350,13 @@ use_object(
     std::source_location const& location = std::source_location::current(),
     char const* name = nullptr)
 {
-    return detail::use_object_as<
-        T,
-        detail::object_lifetime<T>(),
-        detail::object_role<T>()>(ctx, location, name);
+    return detail::use_object_as<T, detail::object_flags<T>()>(
+        ctx, location, name);
 }
 
 // Use a regenerable cached `T` from the current substrate block. This is
-// `use_object` with the cache lifetime and role, so the value is destroyed
+// `use_object` with the cache lifetime and role (in place of any that `T`
+// gives in its `alia_field_flags`), so the value is destroyed
 // when its caches are cleared or its block is deactivated, and it's
 // constructed again on its next use (whose `is_new()` is true). Note that
 // anything that it hands out a count for (e.g., as a value ID) starts over
@@ -365,10 +368,7 @@ use_cache(
     kernel_context ctx,
     std::source_location const& location = std::source_location::current())
 {
-    return detail::use_object_as<
-        T,
-        ALIA_SUBSTRATE_LIFETIME_CACHE,
-        ALIA_SUBSTRATE_ROLE_CACHE>(ctx, location);
+    return detail::use_object_as<T, detail::cache_flags<T>()>(ctx, location);
 }
 
 // Use a mount point from the current substrate block.

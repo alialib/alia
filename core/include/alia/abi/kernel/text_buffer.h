@@ -30,7 +30,7 @@ ALIA_EXTERN_C_BEGIN
 // component's control flow. What's written to it can be decided by ordinary
 // conditionals, e.g.:
 //
-//     alia_text_buffer* text = alia_use_text_buffer(ctx, 16);
+//     alia_text_buffer* text = alia_text_buffer_use(ctx, 16);
 //     if (has_value)
 //         alia_text_buffer_printf(ctx, text, "%d", value);
 //     else
@@ -44,7 +44,7 @@ ALIA_EXTERN_C_BEGIN
 //
 // LIFETIMES
 //
-// - A buffer from `alia_use_text_buffer` or `alia_use_growable_text_buffer`
+// - A buffer from `alia_text_buffer_use` or `alia_text_buffer_use_growable`
 //   lives as long as its substrate block, and it's the same buffer on every
 //   pass.
 // - The text of a fixed buffer lives with the buffer.
@@ -91,12 +91,12 @@ typedef struct alia_text_buffer
 
 // Use a fixed text buffer from the current substrate block.
 alia_text_buffer*
-alia_use_text_buffer(alia_kernel_context* ctx, uint32_t capacity);
+alia_text_buffer_use(alia_kernel_context* ctx, uint32_t capacity);
 
 // Initialize `buffer` as a fixed buffer that stores its text in `chars`, which
 // must be at least `capacity` bytes. This is for code that keeps a buffer
 // inside its own substrate memory (rather than using one with
-// `alia_use_text_buffer`).
+// `alia_text_buffer_use`).
 void
 alia_text_buffer_init(
     alia_text_buffer* buffer, char* chars, uint32_t capacity);
@@ -110,7 +110,7 @@ alia_text_buffer_init(
 
 // Use a growable text buffer from the current substrate block.
 alia_text_buffer*
-alia_use_growable_text_buffer(alia_kernel_context* ctx);
+alia_text_buffer_use_growable(alia_kernel_context* ctx);
 
 // WRITING
 

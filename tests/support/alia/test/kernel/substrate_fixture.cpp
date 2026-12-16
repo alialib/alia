@@ -18,7 +18,9 @@
 
 namespace {
 
-size_t const max_arena_capacity = 16384;
+// capacity of the scratch arena - It doesn't grow, so a test that discovers
+// too much for it panics.
+size_t const scratch_capacity = size_t(1) << 20;
 
 static void*
 aligned_alloc_portable(size_t align, size_t size)
@@ -40,18 +42,6 @@ aligned_free_portable(void* p)
 #else
     free(p);
 #endif
-}
-
-size_t
-test_grow_fn(
-    void* user, void* base, size_t existing_capacity, size_t bytes_requested)
-{
-    (void) user;
-    (void) base;
-    (void) bytes_requested;
-
-    ALIA_ASSERT(existing_capacity * 2 <= max_arena_capacity);
-    return existing_capacity * 2;
 }
 
 } // namespace
@@ -88,7 +78,7 @@ alia_test_substrate_fixture_create(alia_general_allocator allocator)
         return nullptr;
 
     fixture->scratch_buffer
-        = aligned_alloc_portable(ALIA_MAX_ALIGN, max_arena_capacity);
+        = aligned_alloc_portable(ALIA_MAX_ALIGN, scratch_capacity);
     if (!fixture->scratch_buffer)
     {
         delete fixture;
@@ -98,8 +88,8 @@ alia_test_substrate_fixture_create(alia_general_allocator allocator)
     alia_bump_allocator_bind(
         &fixture->scratch,
         fixture->scratch_buffer,
-        max_arena_capacity / 2u,
-        alia_grow_callback{.user = nullptr, .grow = test_grow_fn});
+        scratch_capacity,
+        alia_grow_callback_none());
 
     alia_struct_spec const kernel_spec = alia_kernel_object_spec();
     fixture->kernel_storage
