@@ -3344,7 +3344,7 @@ test_new_key_under_discovery_is_created_again(void)
 
 // state for catching panics
 static jmp_buf panic_jump;
-static char panic_message[1024];
+static char panic_message[1536];
 
 static void
 catch_panic(void* user, alia_panic_info const* info)
@@ -3419,6 +3419,9 @@ test_substrate_incomplete_traversal_panics(void)
     TEST_CHECK(panics(&t, run_sized_pass, &partial));
     TEST_CHECK(
         strstr(panic_message, "didn't reach all of its fields") != NULL);
+    // The message says what to do about it.
+    TEST_CHECK(
+        strstr(panic_message, "needs a block type slot of its own") != NULL);
     TEST_MSG("message: %s", panic_message);
 
     // So does one that follows a cache clear, when the field that it doesn't

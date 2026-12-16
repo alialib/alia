@@ -440,7 +440,15 @@ dynamic types.
   component. A mismatch panics (`ALIA_PANIC_API_MISUSE`, from the "substrate"
   subsystem) with a message that names both sites, and so does a block that
   uses more fields than its type has. A traversal that doesn't reach all of a
-  block's fields panics too, naming the block's site.
+  block's fields panics too, naming the block's site. Each message also says
+  how to follow the contract (put content that varies in a conditional or a
+  keyed block, and give content that's chosen at run time a slot for each
+  choice), since the usual causes are a plain loop, an early return and content
+  that's called through a function pointer.
+  - *Rejected:* having wrappers put type-erased content in a block of its own
+    automatically. It adds a block that nobody asked for, and it can't tell two
+    function pointers apart. Whoever chooses the content supplies the slot,
+    which can serve a block that's there anyway.
 - **An empty site matches any site**, since it comes from code that doesn't
   record sites. (Tests that write out each pass separately use it too.)
 - **A static in an inline function can be duplicated across DLLs**, so one

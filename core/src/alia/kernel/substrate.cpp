@@ -1045,22 +1045,34 @@ format_site(char* buffer, size_t capacity, alia_substrate_site const& site)
         site.label ? ")" : "");
 }
 
+// advice for panics about a traversal that didn't match its block's type,
+// which follows the description of the mismatch
+constexpr char const* varying_content_advice
+    = " Every traversal of a block has to use the same fields, so content "
+      "that can vary belongs in a conditional or a keyed block. If the "
+      "content itself is chosen at run time (e.g., through a function "
+      "pointer), each choice needs a block type slot of its own.";
+
 // Panic because the block that `block` describes was misused. `problem`
-// describes the misuse, and the block's site is appended to it.
+// describes the misuse, and the block's site is appended to it, followed by
+// `advice`.
 [[noreturn]] void
 report_block_misuse(
-    alia_substrate_block_traversal_state const& block, char const* problem)
+    alia_substrate_block_traversal_state const& block,
+    char const* problem,
+    char const* advice = "")
 {
-    static char message[512];
+    static char message[1024];
     char formatted_block_site[256];
     format_site(
         formatted_block_site, sizeof(formatted_block_site), block_site(block));
     std::snprintf(
         message,
         sizeof(message),
-        "%s - The block is at %s.",
+        "%s - The block is at %s.%s",
         problem,
-        formatted_block_site);
+        formatted_block_site,
+        advice);
     alia_panic_info const info{
         .reason = ALIA_PANIC_API_MISUSE,
         .subsystem = "substrate",
@@ -1129,7 +1141,7 @@ report_field_mismatch(
     alia_substrate_site const& site,
     char const* problem)
 {
-    static char message[1024];
+    static char message[1536];
     char formatted_block_site[256];
     char used_site[256];
     char recorded[512];
@@ -1161,7 +1173,7 @@ report_field_mismatch(
         message,
         sizeof(message),
         "%s - In the block at %s, field %u was used as a %s of %u bytes "
-        "(flags 0x%x) at %s, but its type has %s.",
+        "(flags 0x%x) at %s, but its type has %s.%s",
         problem,
         formatted_block_site,
         index,
@@ -1169,7 +1181,8 @@ report_field_mismatch(
         unsigned(size),
         unsigned(type->flags),
         used_site,
-        recorded);
+        recorded,
+        varying_content_advice);
     alia_panic_info const info{
         .reason = ALIA_PANIC_API_MISUSE,
         .subsystem = "substrate",
@@ -1297,7 +1310,7 @@ report_marker_mismatch(
     uint32_t index,
     alia_substrate_marker const& marker)
 {
-    static char message[1024];
+    static char message[1536];
     char formatted_block_site[256];
     char used[384];
     char recorded[384];
@@ -1312,11 +1325,12 @@ report_marker_mismatch(
         message,
         sizeof(message),
         "A block's component markers don't match its type - In the block at "
-        "%s, marker %u was %s, but its type has %s.",
+        "%s, marker %u was %s, but its type has %s.%s",
         formatted_block_site,
         index,
         used,
-        recorded);
+        recorded,
+        varying_content_advice);
     alia_panic_info const info{
         .reason = ALIA_PANIC_API_MISUSE,
         .subsystem = "substrate",
@@ -2862,7 +2876,8 @@ alia_substrate_end_block(alia_kernel_context* ctx)
     {
         report_block_misuse(
             block,
-            "A block's traversal didn't reach all of its component markers");
+            "A block's traversal didn't reach all of its component markers",
+            varying_content_advice);
     }
 #endif
     // A block that's being discovered has no type yet. (A shadow block is
@@ -2901,7 +2916,9 @@ alia_substrate_end_block(alia_kernel_context* ctx)
         // them as if they were.
 #if ALIA_DEVELOPMENT || ALIA_HARDENED
         report_block_misuse(
-            block, "A block's traversal didn't reach all of its fields");
+            block,
+            "A block's traversal didn't reach all of its fields",
+            varying_content_advice);
 #endif
     }
     auto& parent_scope
