@@ -228,6 +228,37 @@ TEST_CASE("block store counts modified blocks")
     t.cleanup_root_block();
 }
 
+TEST_CASE("block store tells the occurrences of a key apart")
+{
+    substrate_fixture t;
+    alia_substrate_system* system
+        = alia_test_substrate_fixture_system(t.fixture);
+    alia_instance_id const space = space_id(1);
+
+    alia_substrate_store_entry* entries[3];
+    for (uint32_t i = 0; i != 3; ++i)
+        entries[i] = block_store_add_entry(system, space, key(7), i);
+    for (uint32_t i = 0; i != 3; ++i)
+    {
+        CHECK(entries[i]->occurrence == i);
+        CHECK(block_store_find_entry(system, space, key(7), i) == entries[i]);
+    }
+    CHECK(block_store_find_entry(system, space, key(7)) == entries[0]);
+    CHECK(block_store_find_entry(system, space, key(7), 3) == nullptr);
+
+    // Removing one leaves the others.
+    block_store_remove_entry(system, entries[1]);
+    block_store_free_entry(system, entries[1]);
+    CHECK(block_store_find_entry(system, space, key(7), 1) == nullptr);
+    for (uint32_t i : {0u, 2u})
+    {
+        CHECK(block_store_find_entry(system, space, key(7), i) == entries[i]);
+        block_store_remove_entry(system, entries[i]);
+        block_store_free_entry(system, entries[i]);
+    }
+    t.cleanup_root_block();
+}
+
 TEST_CASE("block store destroys an owner's blocks")
 {
     substrate_fixture t;

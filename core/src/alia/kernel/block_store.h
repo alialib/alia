@@ -37,12 +37,15 @@ struct alia_substrate_store_entry
     alia_substrate_mount_point mount;
     // key space that the entry is under
     alia_instance_id space;
-    // hash of the space and the key
+    // hash of the space, the key and the occurrence
     uint32_t hash;
     // whether the key was deleted while its block was active - The block is
     // then destroyed when its scope stops visiting it, regardless of the
     // scope's policy.
-    bool deleted;
+    uint32_t deleted : 1;
+    // which occurrence of the key this is - This is 0 unless the key was
+    // visited more than once in a pass (which development builds don't allow).
+    uint32_t occurrence : 31;
     // key scope that owns the entry while it's active, or null
     alia_substrate_key_scope_record* scope;
     // owner that retains the entry while it's inactive, or null
@@ -105,18 +108,24 @@ namespace alia {
 void
 block_store_destroy(alia_substrate_system* system);
 
-// Find the entry under `space` and `key`, or return null if there isn't one.
+// Find the entry for occurrence `occurrence` of `key` under `space`, or
+// return null if there isn't one.
 alia_substrate_store_entry*
 block_store_find_entry(
     alia_substrate_system const* system,
     alia_instance_id space,
-    alia_id_view key);
+    alia_id_view key,
+    uint32_t occurrence = 0);
 
-// Add an entry under `space` and `key` (where there must be none), and
-// return it. It has no block, and it's in no scope's or owner's list.
+// Add an entry for occurrence `occurrence` of `key` under `space` (where there
+// must be none), and return it. It has no block, and it's in no scope's or
+// owner's list.
 alia_substrate_store_entry*
 block_store_add_entry(
-    alia_substrate_system* system, alia_instance_id space, alia_id_view key);
+    alia_substrate_system* system,
+    alia_instance_id space,
+    alia_id_view key,
+    uint32_t occurrence = 0);
 
 // Take `entry` out of the store's index. It must already be out of every
 // scope's and owner's list.

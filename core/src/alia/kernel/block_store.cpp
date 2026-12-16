@@ -30,9 +30,11 @@ address_hash(void const* address)
 }
 
 uint32_t
-entry_hash(alia_instance_id space, alia_id_view key)
+entry_hash(alia_instance_id space, alia_id_view key, uint32_t occurrence = 0)
 {
-    return mix(space.value * 0x9e3779b97f4a7c15ull ^ alia_id_hash(key));
+    // The occurrence is almost always 0, which leaves the hash as it is.
+    return mix(space.value * 0x9e3779b97f4a7c15ull ^ alia_id_hash(key))
+         + occurrence * 0x9e3779b9u;
 }
 
 // Round `offset` up to a multiple of `align` (a power of two).
@@ -203,11 +205,13 @@ find_entry(
     alia_substrate_block_store const& store,
     alia_instance_id space,
     alia_id_view key,
-    uint32_t hash)
+    uint32_t hash,
+    uint32_t occurrence = 0)
 {
     return find<alia_substrate_store_entry>(
         store.entries, hash, [&](alia_substrate_store_entry* entry) {
             return entry->hash == hash && entry->space.value == space.value
+                && entry->occurrence == occurrence
                 && alia_id_equal_inline(*entry_key(entry), key);
         });
 }
@@ -239,8 +243,8 @@ release(alia_general_allocator const& allocator, T* object)
     allocator.free(allocator.user_data, object, sizeof(T), alignof(T));
 }
 
-// Allocate an entry under `space` and `key`, with `hash`, and capture the
-// key into it. Everything else in the entry is empty.
+// Allocate an entry for the first occurrence of `key` under `space`, with
+// `hash`, and capture the key into it. Everything else in the entry is empty.
 alia_substrate_store_entry*
 allocate_entry(
     alia_general_allocator const& allocator,
@@ -261,6 +265,7 @@ allocate_entry(
         .space = space,
         .hash = hash,
         .deleted = false,
+        .occurrence = 0,
         .scope = nullptr,
         .owner = nullptr,
         .prev = nullptr,
@@ -376,20 +381,30 @@ alia_substrate_store_entry*
 block_store_find_entry(
     alia_substrate_system const* system,
     alia_instance_id space,
-    alia_id_view key)
+    alia_id_view key,
+    uint32_t occurrence)
 {
-    return find_entry(system->block_store, space, key, entry_hash(space, key));
+    return find_entry(
+        system->block_store,
+        space,
+        key,
+        entry_hash(space, key, occurrence),
+        occurrence);
 }
 
 alia_substrate_store_entry*
 block_store_add_entry(
-    alia_substrate_system* system, alia_instance_id space, alia_id_view key)
+    alia_substrate_system* system,
+    alia_instance_id space,
+    alia_id_view key,
+    uint32_t occurrence)
 {
     alia_substrate_block_store& store = system->block_store;
-    uint32_t const hash = entry_hash(space, key);
-    ALIA_ASSERT(!find_entry(store, space, key, hash));
+    uint32_t const hash = entry_hash(space, key, occurrence);
+    ALIA_ASSERT(!find_entry(store, space, key, hash, occurrence));
     alia_substrate_store_entry* entry
         = allocate_entry(system->allocator, space, key, hash);
+    entry->occurrence = occurrence;
     insert(system->allocator, store.entries, entry);
     return entry;
 }
