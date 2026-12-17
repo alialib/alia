@@ -555,10 +555,10 @@ struct tree_scenario
     void
     forget_types()
     {
-        tree_slot.index = 0;
-        section_slot.index = 0;
+        tree_slot.type_bits = 0;
+        section_slot.type_bits = 0;
         for (auto& slot : item_slots)
-            slot.index = 0;
+            slot.type_bits = 0;
     }
 
     void

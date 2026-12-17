@@ -78,7 +78,7 @@ buffer_fixture_init(buffer_fixture* t)
         64u * 1024u,
         alia_grow_callback_none());
     t->input_event.category = ALIA_CATEGORY_INPUT;
-    t->root_slot.index
+    t->root_slot.type_bits
         = alia_test_substrate_create_block_type(4096u, 16u, 256u);
 }
 

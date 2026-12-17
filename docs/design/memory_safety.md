@@ -282,7 +282,9 @@ the proposals below have to cover.
   and it should be marked as such in the ABI description.
 - **Systems on different threads are safe, though they share static slots and
   the table of block types**, unless the core is built with `ALIA_THREADSAFE`
-  off (see "Block types" in [substrate.md](substrate.md)).
+  off (see "Block types" in [substrate.md](substrate.md)). A dynamic slot isn't
+  shared. It and its blocks belong to one thread at a time, which nothing
+  checks.
 
 ### Bindings
 

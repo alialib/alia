@@ -183,8 +183,8 @@ enum
     // data that's kept to make something quicker (e.g., text layout), which
     // can be recomputed - If it's lost, nothing looks different.
     ALIA_SUBSTRATE_ROLE_CACHE = 3u << 8,
-    // the substrate's own structure (mount points, key scopes, conditionals
-    // and switches)
+    // the substrate's own structure (mount points, key scopes, conditionals,
+    // switches and dynamic slots)
     ALIA_SUBSTRATE_ROLE_STRUCTURE = 4u << 8,
 
     // the bits of a type's flags that hold its role
@@ -703,21 +703,67 @@ alia_substrate_set_deactivation_log_capacity(
 
 // BLOCK TYPES
 //
-// A block type describes every block at one site: its size, alignment and
-// fields. Block types are discovered the first time a site's block is
-// traversed (during a refresh pass), and they're kept in a table for the whole
-// process.
+// A block type describes blocks: their size, alignment and fields. A type is
+// discovered the first time that a block is begun with its slot (during a
+// refresh pass), and it never changes. So whatever a slot is used for has to
+// use the same fields every time.
+//
+// - A static slot stands for a place in the code. It's normally a static, and
+//   its type is kept for the rest of the process.
+// - A dynamic slot stands for content that only exists at run time (e.g., a
+//   template that's loaded from data, or a node of an interpreted UI
+//   description), and whatever owns the content owns the slot. Its type is
+//   freed once the slot and every block of the type are gone, so the slot can
+//   be destroyed while there are still blocks of its type. If the content
+//   changes in a way that changes its fields, it needs a new slot. (See
+//   "Static and dynamic slots" in `docs/design/substrate.md`.)
+//
+// Anything that begins a block takes either kind. A key must stay with one
+// slot for as long as its block lives, so if the content that a key stands for
+// can change, the key has to change with it (e.g., by pairing it with an ID of
+// the content).
+//
+// Systems on different threads can share static slots. A dynamic slot and its
+// blocks belong to one thread at a time.
 
 // opaque block type
 typedef struct alia_substrate_block_type alia_substrate_block_type;
 
-// memoized index of a site's block type - Each site that begins a block keeps
-// one of these (normally as a static), zero-initialized. An index of 0 means
-// that the site hasn't been discovered yet.
+// This bit is set in the `type_bits` of a dynamic slot.
+#define ALIA_SUBSTRATE_DYNAMIC_SLOT_BIT 0x80000000u
+
+// where the block type of a place in the code or of some run-time content is
+// kept - A slot that's zero-initialized is a static one. Dynamic slots have to
+// be initialized with `alia_substrate_init_dynamic_slot`. The first use of a
+// slot writes its type's index into it, so share a slot by passing around its
+// address, not by copying it.
 typedef struct alia_substrate_block_type_slot
 {
-    uint32_t index;
+    // the index of the slot's type, or 0 if it hasn't been discovered yet,
+    // with `ALIA_SUBSTRATE_DYNAMIC_SLOT_BIT` set if the slot is dynamic
+    uint32_t type_bits;
 } alia_substrate_block_type_slot;
+
+// Initialize `slot` as a dynamic slot, whose type hasn't been discovered.
+void
+alia_substrate_init_dynamic_slot(alia_substrate_block_type_slot* slot);
+
+// Destroy a dynamic slot. It can't be used again (unless it's initialized
+// again), and that includes the rest of any pass that's discovering its type.
+// Blocks of its type aren't affected.
+void
+alia_substrate_destroy_dynamic_slot(alia_substrate_block_type_slot* slot);
+
+// Use a dynamic slot from the current substrate block. This is for content
+// that nothing else holds a slot for (e.g., a panel that runs a script that
+// the user is editing). The slot lives as long as the block, so if the content
+// can change, the block has to change with it (e.g., by being a keyed block or
+// a case of a switch whose key is an ID of the content). Note that each new
+// slot costs a discovery the first time it's used, so content that's repeated
+// should share one.
+alia_substrate_block_type_slot*
+alia_substrate_use_dynamic_slot(
+    alia_kernel_context* ctx, alia_substrate_site site);
 
 // Set the allocator that the table of block types uses for the types that it
 // holds. This must be called before the first block type is created. By
@@ -731,7 +777,7 @@ static inline bool
 alia_substrate_block_needs_discovery(
     alia_substrate_block_type_slot const* slot)
 {
-    return slot->index == 0;
+    return (slot->type_bits & ~ALIA_SUBSTRATE_DYNAMIC_SLOT_BIT) == 0;
 }
 
 // Begin the scope of a child substrate block mounted at `mount`.
@@ -1040,10 +1086,11 @@ alia_substrate_end_conditional_inline(
 }
 
 // Take branch `index` of `cond`, beginning its block, which lasts until the
-// conditional ends. `slot` and `site` are as for
-// `alia_substrate_begin_block`, and each index must always use the same site.
-// A conditional takes at most one branch per pass, and development builds
-// report a second.
+// conditional ends. `slot` and `site` are as for `alia_substrate_begin_block`.
+// Each branch needs a slot of its own, and a slot must always be used with the
+// same index. A conditional takes at most one branch per pass. Development
+// builds report a second one, and they report slots that are used with
+// different indices.
 void
 alia_substrate_take_branch(
     alia_kernel_context* ctx,
@@ -1192,8 +1239,9 @@ alia_substrate_enter_case(
 // a block, as the walk reports it
 typedef struct alia_substrate_block_info
 {
-    // the block's type - This identifies the site that the block belongs to,
-    // so tools can use it to group blocks.
+    // the block's type - This identifies the slot that the block was begun
+    // with (and so its site, if the slot is static), so tools can use it to
+    // group blocks.
     alia_substrate_block_type const* type;
     // where blocks of the type begin (empty outside of development builds)
     alia_substrate_site site;

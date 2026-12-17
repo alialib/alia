@@ -189,11 +189,11 @@ that the refresh didn't visit.
 
 **discovery** - the first traversal of a block (or the code that defines it),
 during which Alia records its fields and measures its memory layout - The
-result is a block type, which the block's site memoizes.
+result is a block type, which the block's slot memoizes.
 
-**block type** - the description of every block at one site: its size,
-alignment, fields and cleanups, and in development builds, its fields' sites
-and its component markers - Block types live in a table for the whole
+**block type** - the description of every block that's begun with one slot: its
+size, alignment, fields and cleanups, and in development builds, its fields'
+sites and its component markers - Block types live in a table for the whole
 process, and each block stores the index of its type. See "Block types" in
 [substrate.md](substrate.md).
 
@@ -235,10 +235,13 @@ See "Sites" in [inspection.md](inspection.md).
 site, for content that's dispatched dynamically (e.g., the root block) - It's
 proposed to become a block of a dynamic type.
 
-**dynamic block type** (proposed) - a block type that's created and destroyed
-at run time, held by a dynamic slot rather than kept in the table for the
-whole process - Its shape is fixed for its whole life, as a static type's is.
-See "Dynamic block types" in [substrate.md](substrate.md).
+**block type slot** - where the block type of a place in the code or of some
+run-time content is kept - A **static slot** stands for a place in the code,
+and its type lives for the rest of the process. A **dynamic slot** stands for
+content that only exists at run time (e.g., a template that's loaded from
+data), and its type (a **dynamic type**) lives until the slot and all of its
+blocks are gone. Either kind of type is fixed for its whole life. See "Static
+and dynamic slots" in [substrate.md](substrate.md).
 
 **inline block** (proposed, parked) - a conditional block that's stored in
 its parent's memory rather than allocated on its own - See

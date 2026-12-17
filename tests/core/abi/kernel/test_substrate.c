@@ -224,7 +224,7 @@ static alia_substrate_block_type_slot
 layout_slot_with_fields(size_t size, size_t align, uint32_t max_fields)
 {
     alia_substrate_block_type_slot slot
-        = {.index
+        = {.type_bits
            = alia_test_substrate_create_block_type(size, align, max_fields)};
     return slot;
 }
@@ -246,7 +246,7 @@ ensure_layout_slot(
     size_t align,
     uint32_t max_fields)
 {
-    if (slot->index == 0)
+    if (slot->type_bits == 0)
         *slot = layout_slot_with_fields(size, align, max_fields);
 }
 
@@ -481,10 +481,10 @@ test_basic_block_discovery(void)
     // 16 bytes.
     TEST_ASSERT(!alia_substrate_block_needs_discovery(&discovery_slot));
     TEST_CHECK(
-        alia_test_substrate_block_type_size(discovery_slot.index)
+        alia_test_substrate_block_type_size(discovery_slot.type_bits)
         == 768u + 16u);
     TEST_CHECK(
-        alia_test_substrate_block_type_align(discovery_slot.index) == 16u);
+        alia_test_substrate_block_type_align(discovery_slot.type_bits) == 16u);
 
     // Now initialize a block of the discovered type.
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
@@ -1265,7 +1265,8 @@ test_substrate_ids_discovery_does_not_carve_pool(void)
 
     alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
     TEST_CHECK(
-        alia_test_substrate_block_type_id_count(discovery_slot.index) == 3);
+        alia_test_substrate_block_type_id_count(discovery_slot.type_bits)
+        == 3);
     TEST_CHECK(alia_instance_id_equal(pool->next, pool_before));
 
     alia_test_substrate_fixture_reset_traversal(t.fixture, true);
@@ -2880,6 +2881,62 @@ test_substrate_standalone_block(void)
     substrate_fixture_destroy(&t);
 }
 
+static void
+test_substrate_dynamic_slot(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+
+    alia_substrate_mount_point* root
+        = alia_test_substrate_fixture_root_mount(t.fixture);
+    test_state state;
+    memset(&state, 0, sizeof(state));
+    alia_substrate_block_type_slot slot;
+    alia_substrate_init_dynamic_slot(&slot);
+    TEST_CHECK(alia_substrate_block_needs_discovery(&slot));
+    void* object = NULL;
+
+    // The first pass discovers the block's type.
+    alia_substrate_field_flags_t const expected_flags[]
+        = {DISCOVERY_USE, INITIAL_USE, SUBSEQUENT_USE};
+    for (int i = 0; i != 3; ++i)
+    {
+        alia_test_substrate_fixture_reset_traversal(t.fixture, true);
+        alia_stack_reset(&t.stack);
+        alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
+        alia_substrate_begin_block(
+            alia_ctx_kernel(&t.ctx), root, &slot, NO_SITE);
+        alia_substrate_field_use use = alia_substrate_use(
+            alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
+        TEST_CHECK(use.flags == expected_flags[i]);
+        if (alia_substrate_field_is_new(use))
+        {
+            ((test_object*) use.ptr)->state = &state;
+            ((test_object*) use.ptr)->id = i;
+        }
+        if (i == 1)
+            object = use.ptr;
+        if (i == 2)
+            TEST_CHECK(use.ptr == object);
+        alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
+        TEST_CHECK(!alia_substrate_block_needs_discovery(&slot));
+    }
+
+    // The discovered object was cleaned up when its traversal finished.
+    TEST_CHECK(state.count == 1);
+    TEST_CHECK(state.ids[0] == 0);
+
+    // The slot can be destroyed before the block, whose destruction still
+    // needs the type (for its cleanups).
+    alia_substrate_destroy_dynamic_slot(&slot);
+    TEST_CHECK(state.count == 1);
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    TEST_CHECK(state.count == 2);
+    TEST_CHECK(state.ids[1] == 1);
+
+    substrate_fixture_destroy(&t);
+}
+
 // --------- walking ---------
 
 // slot for the child block in `run_walk_pass`
@@ -3445,6 +3502,65 @@ test_substrate_incomplete_traversal_panics(void)
 #endif
 
 #if ALIA_HARDENED
+
+static void
+run_keyed_slot_pass(substrate_fixture* t, void const* data)
+{
+    alia_substrate_block_type_slot* const* slots
+        = (alia_substrate_block_type_slot* const*) data;
+    alia_kernel_context* ctx = alia_ctx_kernel(&t->ctx);
+    alia_substrate_begin_block(
+        ctx,
+        alia_test_substrate_fixture_root_mount(t->fixture),
+        slots[0],
+        NO_SITE);
+    alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
+        ctx, ALIA_INSTANCE_ID_NONE, ALIA_SUBSTRATE_RETAIN_NONE, NO_SITE);
+    alia_substrate_begin_keyed_block(
+        ctx, scope, alia_id_make_i32(1), slots[1], NO_SITE);
+    use_bytes(ctx, 8);
+    alia_substrate_end_keyed_block(ctx);
+    alia_substrate_end_key_scope(ctx, scope);
+    alia_substrate_end_block(ctx);
+}
+
+static void
+test_substrate_slot_change_panics(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    alia_substrate_block_type_slot root_slot = layout_slot(256u, 16u);
+    alia_substrate_block_type_slot slots[2];
+    alia_substrate_init_dynamic_slot(&slots[0]);
+    alia_substrate_init_dynamic_slot(&slots[1]);
+
+    // The first pass discovers the block's type and the second creates the
+    // block.
+    alia_substrate_block_type_slot* const first[] = {&root_slot, &slots[0]};
+    TEST_CHECK(!panics(&t, run_keyed_slot_pass, first));
+    alia_test_substrate_fixture_finish_traversal(t.fixture);
+    TEST_CHECK(!panics(&t, run_keyed_slot_pass, first));
+    finish_refresh(&t);
+
+    // The key can't switch to another slot, even if that slot hasn't been
+    // discovered. The message says what to do instead.
+    alia_substrate_block_type_slot* const second[] = {&root_slot, &slots[1]};
+    TEST_CHECK(panics(&t, run_keyed_slot_pass, second));
+    TEST_CHECK(
+        strstr(panic_message, "holds a block of a different type") != NULL);
+    TEST_CHECK(strstr(panic_message, "the key has to change with it") != NULL);
+    TEST_MSG("message: %s", panic_message);
+
+    // A slot that was destroyed can't be used again.
+    alia_substrate_destroy_dynamic_slot(&slots[0]);
+    TEST_CHECK(panics(&t, run_keyed_slot_pass, first));
+    TEST_CHECK(strstr(panic_message, "destroyed slot") != NULL);
+    TEST_MSG("message: %s", panic_message);
+
+    alia_substrate_destroy_dynamic_slot(&slots[1]);
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
+}
 
 static void
 test_substrate_overflow_panics(void)
@@ -5262,7 +5378,7 @@ test_conditional_discovers_branches(void)
     conditional_fixture s;
     conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     // Branch 1's type is discovered rather than created with its layout.
-    s.branch_slots[1].index = 0;
+    s.branch_slots[1].type_bits = 0;
     alia_substrate_child_info children[4];
 
     // Discovering branch 1 sets branch 0 aside, still active. Branch 1's block
@@ -5861,7 +5977,7 @@ test_switch_discovers_cases(void)
     switch_fixture s;
     switch_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
     // Case 2's type is discovered rather than created with its layout.
-    s.case_slots[1].index = 0;
+    s.case_slots[1].type_bits = 0;
     alia_substrate_field_info field;
     alia_substrate_child_info children[4];
 
@@ -5936,15 +6052,72 @@ test_conditional_misuse_panics(void)
     TEST_CHECK(strstr(panic_message, "didn't take the branch") != NULL);
     TEST_MSG("message: %s", panic_message);
 
-    // Two indices can't share a site.
+    // Two indices can't share a slot.
     alia_test_substrate_fixture_prepare_refresh_event(s.t.fixture, &s.t.ctx);
     TEST_CHECK(
         panics(&s.t, run_conditional_pass_for_panics, &branch2_at_branch0));
-    TEST_CHECK(strstr(panic_message, "share a site") != NULL);
+    TEST_CHECK(strstr(panic_message, "share a block type slot") != NULL);
     TEST_MSG("message: %s", panic_message);
 
     alia_test_substrate_fixture_cleanup_root_block(s.t.fixture);
     substrate_fixture_destroy(&s.t);
+}
+
+// a pass for `panics` that takes a branch with a dynamic slot
+typedef struct dynamic_branch_pass
+{
+    alia_substrate_block_type_slot* root_slot;
+    alia_substrate_block_type_slot* branch_slot;
+    uint32_t index;
+} dynamic_branch_pass;
+
+static void
+run_dynamic_branch_pass(substrate_fixture* t, void const* data)
+{
+    dynamic_branch_pass const* pass = (dynamic_branch_pass const*) data;
+    alia_kernel_context* ctx = alia_ctx_kernel(&t->ctx);
+    alia_substrate_begin_block(
+        ctx,
+        alia_test_substrate_fixture_root_mount(t->fixture),
+        pass->root_slot,
+        NO_SITE);
+    alia_substrate_conditional cond;
+    alia_substrate_begin_conditional(
+        ctx, &cond, ALIA_SUBSTRATE_RETAIN_ALL, NO_SITE);
+    alia_substrate_take_branch(
+        ctx, &cond, pass->index, pass->branch_slot, NO_SITE);
+    use_bytes(ctx, 8);
+    alia_substrate_end_conditional(ctx, &cond);
+    alia_substrate_end_block(ctx);
+}
+
+static void
+test_conditional_shared_dynamic_slot_panics(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    alia_substrate_block_type_slot root_slot = layout_slot(256u, 16u);
+    alia_substrate_block_type_slot branch_slot;
+    alia_substrate_init_dynamic_slot(&branch_slot);
+
+    // The first pass discovers the branch's type, and the second creates its
+    // block.
+    dynamic_branch_pass const branch0 = {&root_slot, &branch_slot, 0};
+    TEST_CHECK(!panics(&t, run_dynamic_branch_pass, &branch0));
+    alia_test_substrate_fixture_finish_traversal(t.fixture);
+    TEST_CHECK(!panics(&t, run_dynamic_branch_pass, &branch0));
+    finish_refresh(&t);
+
+    // Another branch can't use the same slot, or it would get the first one's
+    // state.
+    dynamic_branch_pass const branch1 = {&root_slot, &branch_slot, 1};
+    TEST_CHECK(panics(&t, run_dynamic_branch_pass, &branch1));
+    TEST_CHECK(strstr(panic_message, "share a block type slot") != NULL);
+    TEST_MSG("message: %s", panic_message);
+
+    alia_substrate_destroy_dynamic_slot(&branch_slot);
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
 }
 
 // a pass for `panics` that takes two branches of a conditional
@@ -6112,6 +6285,7 @@ substrate_tests(void)
     test_substrate_discovery_shadows_known_blocks();
     test_substrate_discovery_ids_are_reserved();
     test_substrate_standalone_block();
+    test_substrate_dynamic_slot();
     test_substrate_walk();
     test_keyed_block_moves_into_discovering_block();
     test_keyed_block_moves_into_block_nested_in_discovery();
@@ -6125,6 +6299,7 @@ substrate_tests(void)
     test_substrate_incomplete_traversal_panics();
 #endif
 #if ALIA_HARDENED
+    test_substrate_slot_change_panics();
     test_substrate_overflow_panics();
     test_substrate_field_size_mismatch_panics();
     test_substrate_missing_lifetime_panics();
@@ -6138,6 +6313,7 @@ substrate_tests(void)
     test_substrate_components();
     test_key_visited_twice_panics();
     test_conditional_misuse_panics();
+    test_conditional_shared_dynamic_slot_panics();
     test_conditional_second_branch_panics();
     test_switch_misuse_panics();
     test_incomplete_refresh_sweep_panics();

@@ -20,6 +20,58 @@ get_memoized_block_type_slot()
     return &value;
 }
 
+// `dynamic_block_type` owns a dynamic block type slot. It's for content that
+// only exists at run time (e.g., a template that's loaded from data). Whatever
+// owns the content should hold one of these, and everything that shows the
+// content should use its slot. It can be destroyed while there are still
+// blocks of its type. (See "BLOCK TYPES" in `alia/abi/kernel/substrate.h`.)
+struct dynamic_block_type
+{
+    // A block can hold one with `use_object`, for content that nothing else
+    // holds one for (as with `alia_substrate_use_dynamic_slot`).
+    static constexpr alia_substrate_field_flags_t alia_field_flags
+        = ALIA_SUBSTRATE_LIFETIME_BLOCK | ALIA_SUBSTRATE_ROLE_STRUCTURE;
+
+    dynamic_block_type()
+    {
+        alia_substrate_init_dynamic_slot(&slot_);
+    }
+
+    ~dynamic_block_type()
+    {
+        alia_substrate_destroy_dynamic_slot(&slot_);
+    }
+
+    // Moving one leaves the original as a new slot, whose type hasn't been
+    // discovered. (Don't move one during a pass that uses it.)
+    dynamic_block_type(dynamic_block_type&& other) noexcept
+        : dynamic_block_type()
+    {
+        std::swap(slot_, other.slot_);
+    }
+    dynamic_block_type&
+    operator=(dynamic_block_type&& other) noexcept
+    {
+        dynamic_block_type moved(std::move(other));
+        std::swap(slot_, moved.slot_);
+        return *this;
+    }
+
+    dynamic_block_type(dynamic_block_type const&) = delete;
+    dynamic_block_type&
+    operator=(dynamic_block_type const&) = delete;
+
+    // Get the slot, to pass to whatever begins a block for the content.
+    alia_substrate_block_type_slot*
+    slot()
+    {
+        return &slot_;
+    }
+
+ private:
+    alia_substrate_block_type_slot slot_;
+};
+
 // Make the substrate site for `location`, with `label` as its label. (Outside
 // of development builds, this is an empty site.)
 inline alia_substrate_site
@@ -456,14 +508,19 @@ key_scope(
 // in `slot`. This is for content whose C++ type doesn't say what it does
 // (e.g., a page that's called through a function pointer). Whoever chooses the
 // content supplies the slot, and content that uses different fields needs a
-// different slot (e.g., one for each page, stored next to the pointer).
+// different slot.
 //
-// Slots start out zero-initialized. The type that's discovered for a slot is
-// kept for the rest of the process, so slots are for a fixed set of choices,
-// and each one should be permanent (e.g., in a static table of pages). They
-// don't suit content that's created at run time (e.g., templates that are
-// loaded from data), which needs dynamic block types. (Those are only proposed
-// so far. See `docs/design/substrate.md`.)
+// - If the choices are fixed (e.g., a table of pages), each one can have a
+//   static slot, stored next to its pointer. Static slots start out
+//   zero-initialized, and their types are kept for the rest of the process, so
+//   they should be permanent.
+// - If the content is created at run time (e.g., templates that are loaded
+//   from data), whatever holds it should also hold a `dynamic_block_type`, and
+//   pass that object's slot.
+//
+// A key must stay with one slot for as long as its block lives. So if the
+// content for a key can change, the key has to change with it (e.g., by
+// pairing it with an ID of the content).
 template<class Content>
 void
 keyed_block(

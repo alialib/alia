@@ -28,11 +28,12 @@ struct alia_substrate_marker
     alia_module const* module;
 };
 
-// `alia_substrate_block_type` describes every block at one site. (See
-// "Block types" in `docs/design/substrate.md`.) A block type is immutable once
-// it's published, except that the fields of a type that was created with only
-// its layout (e.g., a precompiled one) are recorded by the first traversal
-// that finishes a block of it.
+// `alia_substrate_block_type` describes every block that's begun with one
+// slot. (See "Block types" in `docs/design/substrate.md`.) A block type is
+// immutable once it's published, except that the fields of a type that was
+// created with only its layout (e.g., a precompiled one) are recorded by the
+// first traversal that finishes a block of it. A static type is never freed. A
+// dynamic one is freed once its slot and all of its blocks are gone.
 struct alia_substrate_block_type
 {
     // Creating blocks is sensitive to the size of their types, so what's
@@ -64,8 +65,13 @@ struct alia_substrate_block_type
     // whether this is a standalone type (owned by the caller rather than the
     // table)
     bool standalone;
+    // whether this is a dynamic type
+    bool dynamic;
     // size of the allocation that holds this type (and its arrays)
     uint32_t allocation_size;
+    // number of references to this type, if it's dynamic - Its slot holds one
+    // (until the slot is destroyed), and so does each of its blocks.
+    uint32_t reference_count;
 
 #if ALIA_DEVELOPMENT
     // where each field is used, in the same order as `fields`
@@ -79,7 +85,7 @@ struct alia_substrate_block_type
     // `UINT32_MAX` if no conditional has taken one - It's set by the first
     // conditional that takes a block of the type, which might be on any
     // thread. A conditional tells its branches apart by their types, so this
-    // catches two branches that share a site.
+    // catches two branches that share a slot.
     std::atomic<uint32_t> branch_index;
 #endif
 };
@@ -109,6 +115,10 @@ static_assert(
 // This block type index means that the block is standalone, so a pointer to
 // its type is stored just before the block's header.
 #define ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX 0x1fffffffu
+
+// the type index that's left in a dynamic slot that was destroyed, so that
+// beginning a block with it is caught - No type has this index.
+#define ALIA_SUBSTRATE_DESTROYED_SLOT_INDEX 0x1ffffffeu
 
 // An `alia_substrate_block` represents the basic block of the substrate
 // system. During a single traversal of the substrate system:

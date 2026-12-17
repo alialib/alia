@@ -378,7 +378,7 @@ layout_fixture_run_spatial_impl(
     // type with a fixed layout if no refresh pass has run yet.
     if (alia_substrate_block_needs_discovery(&fixture->root_block_slot))
     {
-        fixture->root_block_slot.index = alia::substrate_create_block_type(
+        fixture->root_block_slot.type_bits = alia::substrate_create_block_type(
             fallback_root_block_size, 16, fallback_root_block_max_fields);
     }
 

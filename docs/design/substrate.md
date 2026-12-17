@@ -1,13 +1,13 @@
 # The Substrate
 
 Status: partially implemented. Blocks, mount points, block types, fields and
-sites, standalone blocks, identity validation, discovery (with most of its
-guarantee), deactivation, the deactivation log, lifetimes and lifecycle bits,
-key scopes on key spaces (swept after complete refreshes), modified state, the
-block store, retention policies, conditionals and switches, the C++ macros on
-them (`ALIA_IF` and `ALIA_SWITCH`) and the checking of branch decisions outside
-refresh exist. Precompiled block types, inline blocks, merging deactivation log
-entries, dynamic block types and the work tracked in the roadmap don't.
+sites, static and dynamic slots, identity validation, discovery (with most of
+its guarantee), deactivation, the deactivation log, lifetimes and lifecycle
+bits, key scopes on key spaces (swept after complete refreshes), modified
+state, the block store, retention policies, conditionals and switches, the C++
+macros on them (`ALIA_IF` and `ALIA_SWITCH`) and the checking of branch
+decisions outside refresh exist. Precompiled block types, inline blocks,
+merging deactivation log entries and the work tracked in the roadmap don't.
 
 The substrate holds the persistent data (state and cached data) of component
 instances, and this document focuses on how long that data lives. The API is
@@ -31,7 +31,7 @@ Terms are in [glossary.md](glossary.md).
   Discovery uses scratch memory that's discarded at the end of the pass.
 - **Substrate memory should all come from the memory system** (see
   [principles.md](principles.md)). Blocks do. Block types are an exception by
-  design (see "Open questions"). Sweeping or destroying a key scope chains
+  design (see "Block types"). Sweeping or destroying a key scope chains
   the entries that it destroys through their own links rather than
   collecting them in a container. (In the benchmarks, collecting them in a
   `std::vector` cost a key change about 70 ns, a quarter of its time.)
@@ -65,24 +65,29 @@ Terms are in [glossary.md](glossary.md).
 
 ### Block types
 
-- **A block type describes every block at one site**, the way a struct type
-  describes its instances. It holds the size, alignment and number of
-  instance IDs (one for each field), the list of all its fields (each one's offset, size and field type)
-  and the indices of the fields that need cleanup (run in reverse order). In
-  development builds, it also holds the block's own site, the site of each
-  field and its component markers (see "Presenting the substrate" in
-  [inspection.md](inspection.md)). Those are always empty in other builds,
-  so they're only kept in development builds, which leaves a release type
-  at 48 bytes. Blocks are its instances, and each block has a value in each
-  field.
-  Block types also give the inspector a description of every block (see
-  "Walking the substrate" in [inspection.md](inspection.md)).
+- **A block type describes every block that's begun with one slot**, the way a
+  struct type describes its instances. (A static slot stands for one site. See
+  "Static and dynamic slots".) It holds the size, alignment and number of
+  instance IDs (one for each field), the list of all its fields (each one's
+  offset, size and field type) and the indices of the fields that need cleanup
+  (run in reverse order). In development builds, it also holds the block's own
+  site, the site of each field and its component markers (see "Presenting the
+  substrate" in [inspection.md](inspection.md)). Those are always empty in
+  other builds, so they're only kept in development builds, which leaves a
+  release type at 48 bytes. Blocks are its instances, and each block has a
+  value in each field. Block types also give the inspector a description of
+  every block (see "Walking the substrate" in [inspection.md](inspection.md)).
 - **Block types live in one table for the whole process**, since a type is a
-  property of the code, not of a UI system. The table only grows. It's stored
-  in chunks of 256 entries, so entries never move, and an index splits into a
-  chunk and a position within it. Types are allocated through a process-wide
-  allocator (`alia_substrate_set_block_type_allocator`), which defaults to the
-  system heap.
+  property of the code or the content, not of a UI system. It's stored in
+  chunks of 256 entries, so entries never move, and an index splits into a
+  chunk and a position within it. Static types stay in it for good. Dynamic
+  ones leave it, and the indices that they free are reused, so the table only
+  grows to the most types that have existed at once.
+- **Block types are allocated through a process-wide allocator**
+  (`alia_substrate_set_block_type_allocator`), which defaults to the system
+  heap. They can't come from any one system's memory, since every system
+  shares them. (One template's slot can serve several systems, so that goes
+  for dynamic types too.)
   - **The table's size is a build option of the core**
     (`ALIA_SUBSTRATE_MAX_BLOCK_TYPES`). The default (about a million types)
     costs 32 KB of chunk pointers, which is nothing on a desktop, and leaves
@@ -100,19 +105,21 @@ Terms are in [glossary.md](glossary.md).
 - **Each site's slot holds the index of its type.** 0 means that the site
   hasn't been discovered. Discovery appends the type and publishes its index
   in the slot.
-- **A slot is published once.** The first type that's published for a site
-  is the one that every block at the site uses. If two threads discover the
-  same site at once, or a site is discovered inside itself (recursive
+- **A slot is published once.** The first type that's published for a slot
+  is the one that every block of the slot uses. If two threads discover the
+  same site at once, or content is discovered inside itself (recursive
   content), the other types are freed.
 - **UI systems on different threads are safe by default.** Each system belongs
   to one thread at a time, but all of them share the table and the static
   slots.
-  - A lock guards adding a type and publishing a slot. Those only happen when
-    something is discovered.
+  - A lock guards adding a type, freeing one and publishing a slot. Those only
+    happen when something is discovered or a dynamic type dies.
   - Reading a slot is an atomic load, which costs nothing extra on x86 and is
     one instruction on ARM. Whatever has a type's index got it through a
     published slot, which orders the writes of the type and its table entry
     before any read of them, so looking up a type takes no lock.
+  - A dynamic slot and its blocks belong to one thread at a time, so reference
+    counts aren't atomic.
   - **An application that only uses Alia from one thread can turn this off**
     when it builds the core (`ALIA_THREADSAFE`). That removes the lock and
     makes reading a slot an ordinary load, which saves a barrier for each block
@@ -147,8 +154,9 @@ Terms are in [glossary.md](glossary.md).
   site**, and the substrate updates the slot itself (in
   `alia_substrate_end_block`, at the end of discovery, once the type is
   complete), so the caller never handles a type. Beginning a block on a
-  mount point that holds a block of a different type panics with
-  `ALIA_HARDENED`, since it would otherwise corrupt memory.
+  mount point that holds a block of a different type (or with a slot that
+  hasn't been discovered) panics with `ALIA_HARDENED`, since it would
+  otherwise corrupt memory.
 - **Beginning a block copies the parent's traversal state onto the context's
   stack, and ending it copies the state back**, so the state is kept small
   (64 bytes on 64-bit targets, outside of development builds). What only
@@ -186,9 +194,9 @@ Terms are in [glossary.md](glossary.md).
     systems on different threads can't share such a type until it's done.
     Precompiled types need an answer for this (e.g., filling in the pointers
     under the table's lock).
-- **Hot reloading discards the substrate before unloading the module whose
-  code its types describe**, since their cleanup and describe functions point
-  into it. The types of an unloaded module stay in the table, unreachable, so
+- **Hot reloading discards the substrate before unloading the module whose code
+  its types describe**, since their cleanup and describe functions point into
+  it. The static types of an unloaded module stay in the table, unreachable, so
   each reload grows it a little, which is fine in development builds. Diffing
   the old types with the new ones to migrate data is the ambitious option in
   [state.md](state.md).
@@ -395,8 +403,8 @@ Terms are in [glossary.md](glossary.md).
 
 ### Standalone blocks
 
-"Dynamic block types" in "Proposals" would replace these with blocks of
-dynamic types.
+These are only still here for the root. Dynamic slots are about to replace them
+(see "Static and dynamic slots").
 
 - **Content that's dispatched dynamically through one site gets a standalone
   block** (`alia_substrate_begin_standalone_block`), whose owner holds its
@@ -419,12 +427,108 @@ dynamic types.
   and released when the system is reset. Creating a UI system costs one
   discovery refresh at startup, and creating many (as the tests do) doesn't
   grow the table.
-- *Rejected:* table entries that belong to their owners and are freed with
-  them. Nothing else refers to a standalone block's type, so an entry in the
-  table would only add indices to manage and references that could dangle.
 - *Rejected:* finding the root's type by the controller's function pointer.
   An object-oriented controller goes through one function whose structure
   depends on its object.
+
+### Static and dynamic slots
+
+- **A slot is static or dynamic, and so is its type, as in C's storage
+  durations.** A zero-initialized slot is static. It's normally a static
+  variable that stands for a place in the code, and its type lives for the rest
+  of the process. A dynamic slot (`alia_substrate_init_dynamic_slot`) stands
+  for content that only exists at run time (a template that's loaded from data,
+  a node of an interpreted UI description, or whatever a controller does).
+  - Prose says "a block of a dynamic type", since "dynamic block" suggests a
+    block that changes shape.
+- **Types are immutable, and slots are never reset.** Content that changes
+  shape gets a new slot, and the old one is destroyed
+  (`alia_substrate_destroy_dynamic_slot`), even if there are still blocks of
+  its type.
+  - *Rejected:* resetting a slot so that it's discovered again. Blocks of the
+    old type would outlive the slot's knowledge of it, so every visit would
+    have to decide between replacing the block and reporting it.
+- **A dynamic type lives until its slot and all of its blocks are gone.** It
+  counts references, one for its slot and one for each block (including shadow
+  blocks). At zero, the type and its index are freed. An index can't be reused
+  while anything still holds it, so comparing indices is enough to compare
+  types. (Conditionals identify their branches that way.) A block of a static
+  type only pays for a test when it's created and destroyed.
+- **There's one kind of type and one kind of slot.** Both kinds of slot are the
+  same 4 bytes (a type index and a bit that marks dynamic slots), and their
+  types are in the same table. So a block's type is always found the same way,
+  nothing but creating and destroying a block has to tell the kinds apart, and
+  every construct takes either kind through one slot parameter. In C++,
+  `dynamic_block_type` owns a dynamic slot.
+  - What needs dynamic types is the root, rows of a template that's loaded
+    from data, and a place whose content is swapped. Those use a mount point,
+    keyed blocks and switches.
+  - *Rejected:* separate functions for beginning blocks of dynamic types. Every
+    construct (plain, keyed, conditional, switch) would need two.
+  - *Rejected:* keeping dynamic types out of the table, with a pointer to the
+    type in the slot and just before each block's header. (Standalone blocks
+    find their types that way.) Every lookup of
+    a type then has to ask which kind it is, blocks have two memory layouts,
+    and one parameter has to take a slot that holds an index or a pointer. What
+    it avoided was managing indices and the risk of stale ones. Reference
+    counts rule out stale ones, and the rest is a free list, behind a lock that
+    the table needs for threads anyway.
+- **If a key's content can change shape, the key has to change with it** (e.g.,
+  by pairing the item's ID with the template's version). A key and a slot say
+  different things: a key says whose state a block holds, and a slot says what
+  shape it has. But a key has to stay with one slot for as long as its block
+  lives, and visiting it with another one is misuse (which panics, as above).
+  Content without a key of its own can go in a keyed block or a case of a
+  switch whose key is an ID of the content.
+  - *Rejected:* replacing the block when its slot changes. It silently discards
+    state, and it would hide a slot that's passed by mistake. With the content
+    in the key, the scope's or the switch's policy decides what happens to the
+    old block, as it does for any other key.
+  - With `RETAIN_ALL`, the blocks of old content stay until whatever retains
+    them is destroyed, though nothing can visit them again. Content that's
+    edited often should use `RETAIN_NONE`.
+- **A conditional's branches are places in the code, so each one needs a slot
+  of its own**, whichever kind it is. The conditional tells its branches apart
+  by their types, so branches that shared a slot would share their state.
+  Development builds report it. Content that's chosen at run time belongs in a
+  switch.
+  - Branches have dynamic slots when the code is a script or an interpreted UI
+    description. Each branch of an `if` in it has a slot that's created when
+    the script is loaded, where C++ code has a static. When the script is
+    edited, the old one is destroyed along with its slots, and its types are
+    freed. (Static slots would work too, but every reload would leave its types
+    in the table for good.)
+- **Whatever owns the content owns its slot.** Content whose structure comes
+  from data usually has an object for each template, which can hold the slot,
+  or a registry of templates, which can hold one for each. Every block of a
+  template shares its slot, so a list of a thousand rows of one template
+  discovers it once.
+- **A block can hold a dynamic slot itself**
+  (`alia_substrate_use_dynamic_slot`, or `use_object<dynamic_block_type>` in
+  C++), for content that's unique to the block (e.g., a panel that runs a
+  script that the user is editing). Since types are reference counted, the slot
+  and the block that uses it can be cleaned up in either order.
+  - Each new slot costs a discovery refresh, so content that repeats should
+    share one. If the block that holds the slot is itself being discovered, the
+    slot is in scratch memory, so what it learns is thrown away and the next
+    refresh discovers the content again.
+- **Code whose dispatch the caller controls doesn't need dynamic slots.** A
+  polymorphic C++ object can begin its own blocks with its own static slot, and
+  a fixed set of choices can each have one. Dynamic slots are for content whose
+  structure comes from data, and for code that comes and goes (plugins and hot
+  reloading), whose static types would stay in the table after it's unloaded.
+  (Field types still point into that code, so its blocks have to be destroyed
+  before it's unloaded either way.)
+- *Rejected:* a type for each key, held in the key's entry in the block store.
+  It ties the type to the instance, so every key of the same shape is
+  discovered on its own, which also costs a refresh for each new key.
+- *Rejected:* identifying content by a pointer (e.g., to the object that it
+  shows). An address can be reused by a new object, which would then silently
+  take over the old one's block.
+- *Rejected:* blocks that the application allocates and owns. Only the
+  substrate can destroy a block correctly (its cleanups, its instance IDs and
+  the deactivation log), a block mustn't outlive its system, and key scopes
+  already guarantee that each block is visited at most once per pass.
 
 ### Identity validation
 
@@ -896,15 +1000,10 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
   `keyed_block` memoizes its slot by the type of its content, so two lists
   whose items' content has different types (e.g., two different lambdas)
   can't share keys that way. An overload takes the slot, so the lists can pass
-  the same one. It's also for content that's chosen at run time from a fixed
-  set (e.g., a router that calls its pages through function pointers), where
-  each choice needs a slot of its own.
-  - It doesn't suit content that's created at run time (e.g., templates that
-    are loaded from data). Slots are only static for now, so each new one adds
-    a type that's kept for the rest of the process, and a key that's visited
-    with a new slot while its old block exists is misuse. "Dynamic block types"
-    in "Proposals" would cover this, and the overload would take a dynamic slot
-    as it is.
+  the same one. It's also for content that's chosen at run time, where each
+  choice needs a slot of its own: a static one if the choices are fixed (e.g.,
+  a router that calls its pages through function pointers), and a dynamic one
+  if they're created at run time (see "Static and dynamic slots").
 - **A scope under discovery never touches real entries.** A scope is under
   discovery when its block is being discovered or is nested (at any depth) in
   a block that is. Such a scope is destroyed when the pass finishes, so its
@@ -1009,15 +1108,20 @@ cleanup modes (`CLEAR_CACHE`, `DEACTIVATE` and `DESTROY`).
 
 ## Contracts
 
-- Every block at a site has the same type (the same fields, in the same
-  order). That's what makes memoized and precompiled block types valid.
+- Every block that's begun with a slot has the same type (the same fields, in
+  the same order). That's what makes memoized and precompiled block types
+  valid.
+- A key stays with one slot for as long as its block lives, and so does a plain
+  mount point.
+- A dynamic slot outlives any pass that discovers its type. Its first use
+  writes the type's index into it, so it's shared by its address, not by
+  copying it. It and its blocks belong to one thread at a time.
 - Every traversal of a block uses all of its fields.
 - A block's site is whatever owns the slot that's passed to
   `alia_substrate_begin_block`. In C and C++, that's normally a place in the
-  source. But a slot can also be kept with data (e.g., one for each node of an
-  interpreted UI description), so content that's dispatched dynamically
-  through one place in the source needs a slot for each thing it dispatches
-  to (or a standalone block).
+  source. But content that's dispatched dynamically through one place in the
+  source needs a slot for each thing that it dispatches to, and those are kept
+  with the content (see "Static and dynamic slots").
 - Field types are statics, identified by their addresses, and they must
   outlive every block type that records them.
 - After any use, the cursor's `field_index` counts the uses so far in the
@@ -1358,12 +1462,12 @@ the widgets sandbox and the pass log overlay.
   at the current branch's block. While the choice doesn't change, a pass
   doesn't touch the store.
 - **A conditional identifies its branches by their block types.**
-  Each index has a site of its own, so the block type that the current
+  Each index has a slot of its own, so the block type that the current
   branch's header records stands in for its index, and the record is only the
   mount point. The branches that it retains are in the store under their block
   types' indices (as `u32` keys) too, so the index itself is only used by a
   check: development builds record each branch's index with its block type
-  and report two indices that share a site. Storing the index would cost 4
+  and report two indices that share a slot. Storing the index would cost 4
   bytes, which alignment turns into 8.
 - **A lone `if` is a conditional with one branch.** It costs one mount point (8
   bytes), as `ALIA_IF` did with mount points. A pass in which it doesn't change
@@ -1630,116 +1734,6 @@ the widgets sandbox and the pass log overlay.
   entries. (Leaving a merged entry unretracted would break the guarantee that
   non-empty entries refer to genuinely inactive blocks.)
 
-### Dynamic block types
-
-This would replace standalone blocks (see "Standalone blocks").
-
-- **A block type's lifetime is static or dynamic, as in C's storage
-  durations.** A static type lives for the process, in the table of types.
-  A dynamic type is created and destroyed at run time, and it lives until
-  the slot that holds it is destroyed and every block of it is gone. Either
-  way, a type's shape is fixed for its whole life, as a C++ object's dynamic
-  type is. The site that begins blocks of dynamic types can host many shapes,
-  but each block has one.
-  - Prose says "a block of a dynamic type", since "dynamic block" suggests a
-    block that changes shape.
-  - *Rejected:* "standalone", which names the mechanism (the type isn't the
-    site's) rather than what it's for, and "releasable".
-- **A slot is static or dynamic, and every construct takes either.** A
-  zero-initialized slot (normally a static) is static, and it publishes a
-  static type, as now. `alia_substrate_init_dynamic_slot` makes a dynamic
-  one, whose discovery creates a dynamic type, and
-  `alia_substrate_destroy_dynamic_slot` releases it. `begin_block`,
-  `begin_keyed_block` and the constructs on them keep one slot parameter,
-  and the difference stays in the type. In C++, a `dynamic_block_type`
-  class wraps the slot, and its destructor destroys it.
-  - *Rejected:* separate functions for beginning blocks of dynamic types.
-    Every construct (plain, keyed, conditional, switch) would need two.
-- **Dynamic types are reference counted.** A block of a dynamic type already
-  holds a pointer to its type, just before its header, behind a reserved type
-  index (`ALIA_SUBSTRATE_DYNAMIC_TYPE_INDEX`). That pointer holds a
-  reference, and so does the slot. Blocks of static types pay nothing, since
-  the branch on the reserved index already exists. This replaces the rule
-  that an owner must destroy every block before releasing the type.
-- **A key and a slot are independent.** A key says whose state a block holds
-  (an instance), and a slot says what shape it has (a type). Every
-  combination is useful. A static slot stands for a place in the code, and a
-  dynamic slot stands for something that only exists at run time (a template,
-  a node kind or a controller).
-  A keyed block that moves to another scope of its key space must be begun
-  with the same slot there.
-- **Whatever dispatches content holds its dynamic slots.** Content whose
-  structure comes from data (an interpreter, or a UI built from a
-  description) usually has an object for each template, which holds the
-  slot, or a registry that numbers templates, which holds a slot for each
-  number. Every block of a template shares its slot, so a list of a thousand
-  rows of one template discovers it once.
-- **A one-off block of a dynamic type is a mount point and a dynamic slot,
-  as two fields** (`use_mount_point` and `use_dynamic_slot`). The slot field
-  initializes itself when it's new, and its cleanup destroys it. Since types
-  are reference counted, the two fields can be cleaned up in either order.
-  This is for content that's unique to its instance (e.g., a panel that runs
-  a script that the user is editing). The root is one too, except that the
-  substrate system holds its two parts.
-  - It has two resets. Resetting the mount point discards the state and
-    keeps the type, so the next instance skips discovery. Resetting the slot
-    discards the type, for when the structure changed. A helper resets the
-    content (the mount point, then the slot), so callers don't depend on how
-    a block whose type no longer matches its slot is handled (see below).
-  - Each new instance owns its type, so it costs a discovery refresh the
-    first time it appears, even when its parent's type is known, since its
-    slot field starts out empty. Content that repeats (e.g., the rows of a
-    template) should share a slot instead.
-- **Content that changes gets a new slot.** Destroying a dynamic slot and
-  initializing it again drops its type, so the next refresh discovers a new
-  one. The caller has to know that the content changed, as it would have to
-  change a key.
-- **Code whose dispatch the caller controls doesn't need dynamic types.** A
-  polymorphic C++ object can begin its own blocks with its own static slot,
-  and a key scope's keys don't have to share a slot, since each block's type
-  is checked on its own. Dynamic types are for the root, for content whose
-  structure comes from data, and for code that comes and goes (plugins and
-  hot reloading), whose static types would stay in the table after it's
-  unloaded. (Field types still point into that code, so its blocks have to
-  be destroyed before it's unloaded either way.)
-- **The root is a mount point and a dynamic slot**, both held by the
-  substrate system, which destroys the block and then the slot when it's
-  reset. This is what the system does now, with the general API in place of
-  `begin_standalone_block` and `release_block_type`.
-- *Rejected:* a type for each key, held in the key's entry in the block
-  store. It ties the type to the instance, so every key of the same shape is
-  discovered on its own. That also costs a refresh for each new key.
-- *Rejected:* identifying content by a pointer (e.g., to the object that it
-  shows). An address can be reused by a new object, which would then
-  silently take over the old one's block. A key is the honest form of that
-  identity.
-- *Rejected:* blocks that the application allocates and owns. Only the
-  substrate can destroy a block correctly (its cleanups, its instance IDs and
-  the deactivation log), a block mustn't outlive its system, and key scopes
-  already guarantee that each block is visited at most once per pass.
-- *Rejected:* making the root a keyed block of a key scope. A key scope is
-  a field of a block, so the root would still need a block to hold the
-  scope.
-- *Open:* how a slot is represented. A dynamic slot holds a pointer, and an
-  empty dynamic slot must be distinguishable from an empty static one (e.g.,
-  by a tag in the pointer's low bit, or a flag). If static slots also held a
-  pointer to their type, a use would skip the lookup in the table.
-- *Open:* the allocator for dynamic types. One template's slot can serve
-  several UI systems, so dynamic types should come from the process-wide
-  allocator that static types use, not the system's (as standalone types do
-  now). (See "Where should block types be allocated?" in "Open questions".)
-- *Open:* threads. If systems on different threads share a dynamic slot,
-  its type's reference count has to be atomic with `ALIA_THREADSAFE`, and
-  the slot has to be published the way static slots are.
-- *Open:* a block whose type no longer matches its dynamic slot (because the
-  slot was reset). The next refresh could reset the block, or it could be
-  misuse, as it is for static slots. Resetting is convenient, but it could
-  hide a slot that was reset by accident, and the helper that resets the
-  content makes it less necessary.
-- *Open:* a dynamic slot that's a field of a block that's being discovered.
-  It's in scratch memory, so the type that it learns is thrown away, and the
-  next refresh has to discover it again.
-
 ## Planned work
 
 The planned work on the substrate is tracked under "Kernel" in
@@ -1775,11 +1769,10 @@ DOM driver tests exercise them.
   its own (e.g., a row that records that it was shown, or a nested scroller's
   position), which makes every row modified. The fix for that is transient
   state or cached data, but an LRU bound may still be wanted as a backstop.
-- **Where should block types be allocated?** They're shared by every system
-  in the process, so they can't come from any one system's memory, and the
-  core allocates them through a process-wide allocator, which goes against
+- **Is a process-wide allocator for block types acceptable?** It goes against
   "the core doesn't allocate on its own" (see [principles.md](principles.md)).
-  An application can replace the allocator, but only for the whole process.
+  An application can replace the allocator, but only for the whole process, and
+  before the first type is created.
 - **Inline blocks: hints and limits.** Where does the hint go (the slot, a
   variant of `ALIA_IF`, or a flag to `alia_substrate_begin_block`)? Is there a
   size limit for an inline child, and is it also what stops types that

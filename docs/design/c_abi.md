@@ -37,7 +37,7 @@ items for bringing the existing ABI in line with these rules are tracked under
 - Avoid bitfields. Use fixed-width integer types, and store enum values in
   fixed-width fields rather than relying on the size of C enum types.
 - Memory that the core reads and writes atomically is a plain integer in the
-  ABI (e.g., the `index` of a block type slot), since C's and C++'s atomic
+  ABI (e.g., the `type_bits` of a block type slot), since C's and C++'s atomic
   types don't mix and most FFIs have neither. The core goes through
   `std::atomic_ref`, and only the core writes the value once it's been
   initialized.

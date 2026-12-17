@@ -1282,6 +1282,112 @@ TEST_CASE("keyed_block takes a slot for content that's chosen at run time")
     t.cleanup_root_block();
 }
 
+TEST_CASE("keyed_block takes a dynamic_block_type's slot")
+{
+    substrate_fixture t;
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
+
+    // This stands in for a template that's loaded from data. Each field is
+    // an integer, and the fields depend on the data.
+    struct item_template
+    {
+        int version;
+        std::vector<int> defaults;
+        dynamic_block_type type{};
+    };
+    item_template current{.version = 1, .defaults = {1, 2}};
+
+    std::vector<int> totals(3);
+    auto run = [&] {
+        traverse_until_complete(t, root_slot, [&](ui_context ctx) {
+            key_scope(
+                ctx,
+                ALIA_INSTANCE_ID_NONE,
+                ALIA_SUBSTRATE_RETAIN_NONE,
+                [&](auto* scope) {
+                    for (int i = 0; i != int(totals.size()); ++i)
+                    {
+                        // The key includes the version, so that a new version
+                        // gets new blocks.
+                        alia_id_pair pair;
+                        alia_id_view const key = alia_id_make_pair(
+                            &pair,
+                            alia_id_make_i32(i),
+                            alia_id_make_i32(current.version));
+                        keyed_block(ctx, scope, key, current.type.slot(), [&] {
+                            totals[i] = 0;
+                            for (int initial : current.defaults)
+                            {
+                                auto value = use_object<discoverable_int>(ctx);
+                                if (value.is_new())
+                                    value->value = initial + i;
+                                totals[i] += value->value;
+                            }
+                        });
+                    }
+                });
+        });
+    };
+
+    run();
+    CHECK(totals == std::vector<int>{3, 5, 7});
+
+    // Reloading the template replaces it (and its slot).
+    current = item_template{.version = 2, .defaults = {10, 20, 30}};
+    run();
+    CHECK(totals == std::vector<int>{60, 63, 66});
+
+    t.cleanup_root_block();
+}
+
+TEST_CASE("a block can hold a dynamic_block_type for its own content")
+{
+    substrate_fixture t;
+    alia_substrate_block_type_slot root_slot = layout_slot(2048u, 16u);
+
+    // The content's fields depend on the version, so each version gets a block
+    // of its own, which holds the type that the content uses.
+    int version = 1;
+    int total = 0;
+    auto show_content = [&](ui_context ctx) {
+        total = 0;
+        for (int i = 0; i != version; ++i)
+            total += ++use_object<discoverable_int>(ctx)->value;
+    };
+    auto with_key_scope = [](ui_context ctx, int key, auto&& content) {
+        key_scope(
+            ctx,
+            ALIA_INSTANCE_ID_NONE,
+            ALIA_SUBSTRATE_RETAIN_NONE,
+            [&](auto* scope) { content(scope, alia_id_make_i32(key)); });
+    };
+    auto run = [&] {
+        traverse_until_complete(t, root_slot, [&](ui_context ctx) {
+            with_key_scope(ctx, version, [&](auto* scope, alia_id_view key) {
+                keyed_block(ctx, scope, key, [&] {
+                    auto type = use_object<dynamic_block_type>(ctx);
+                    with_key_scope(
+                        ctx, 0, [&](auto* inner_scope, alia_id_view inner) {
+                            keyed_block(
+                                ctx, inner_scope, inner, type->slot(), [&] {
+                                    show_content(ctx);
+                                });
+                        });
+                });
+            });
+        });
+    };
+    run();
+    CHECK(total == 1);
+    run();
+    CHECK(total == 2);
+    version = 3;
+    run();
+    CHECK(total == 3);
+
+    t.cleanup_root_block();
+}
+
 // Development builds report a key that's visited twice in one pass (which the
 // ABI's tests cover), so this only checks other builds.
 #if !ALIA_DEVELOPMENT

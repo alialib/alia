@@ -407,8 +407,6 @@ The design is described in [assets.md](assets.md).
 - Warn in development builds when the table of block types grows past a
   threshold, through the handler for problems that the core recovers from.
   [cleanup]
-- Decide where block types are allocated (see "Open questions" in
-  [substrate.md](substrate.md)). [cleanup] {discuss}
 - Follow through on the scopes of value IDs (see "Value IDs" in
   [ids_and_routing.md](ids_and_routing.md)). [cleanup]
   - Add a helper that tags a choice between sources with its branch (e.g.,

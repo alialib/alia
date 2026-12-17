@@ -67,7 +67,7 @@ inline alia_substrate_block_type_slot
 layout_slot(size_t size, size_t align, uint32_t max_fields = 256)
 {
     return alia_substrate_block_type_slot{
-        .index
+        .type_bits
         = alia_test_substrate_create_block_type(size, align, max_fields)};
 }
 
