@@ -108,3 +108,11 @@ if(ALIA_SUBSTRATE_MAX_BLOCK_TYPES)
     target_compile_definitions(alia_core PRIVATE
         ALIA_SUBSTRATE_MAX_BLOCK_TYPES=${ALIA_SUBSTRATE_MAX_BLOCK_TYPES}u)
 endif()
+
+# This allows UI systems on different threads to run at the same time. It can
+# be turned off for applications that only use Alia from one thread. Like the
+# limit above, only the core uses it.
+option(ALIA_THREADSAFE
+    "Allow UI systems on different threads to run at the same time" ON)
+target_compile_definitions(alia_core PRIVATE
+    ALIA_THREADSAFE=$<BOOL:${ALIA_THREADSAFE}>)

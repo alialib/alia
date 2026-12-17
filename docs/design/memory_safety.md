@@ -52,8 +52,8 @@ because safety rests on them.
 - **Pools are bounded, and exhaustion never returns to the allocator**
   (`alia_memory_exhausted_fn`), so running out of memory is a panic and not a
   null pointer or an overrun.
-- **The core is single-threaded.** Other threads reach it through the event
-  queue.
+- **Each UI system is single-threaded.** Other threads reach it through the
+  event queue. (Separate systems can run on separate threads. See "Threads".)
 
 ## Where safety depends on the caller
 
@@ -280,11 +280,9 @@ the proposals below have to cover.
   only a statement in a document.
 - **The event queue is the only entry point that other threads may call**,
   and it should be marked as such in the ABI description.
-- Block type slots are statics that are shared between systems. With
-  `ALIA_THREADSAFE`, the core reads and writes them atomically, so a race
-  between systems on different threads only wastes an entry in the table of
-  block types (see "Block types" in [substrate.md](substrate.md)).
-  `ALIA_THREADSAFE` isn't defined by any build yet.
+- **Systems on different threads are safe, though they share static slots and
+  the table of block types**, unless the core is built with `ALIA_THREADSAFE`
+  off (see "Block types" in [substrate.md](substrate.md)).
 
 ### Bindings
 

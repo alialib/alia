@@ -3,6 +3,7 @@ add_executable(test_core_impl
     base/test_bit_packing.cpp
     base/test_operators.cpp
     kernel/test_block_store.cpp
+    kernel/test_block_types.cpp
     kernel/test_timer.cpp
     kernel/animation/test_unit_cubic_bezier.cpp
     ui/display/test_display_list.cpp
@@ -15,8 +16,13 @@ add_executable(test_core_impl
     ui/system/test_refresh.cpp
     ui/system/test_timers.cpp
     ui/text/test_text.cpp)
+# Some tests run UI systems on separate threads. They're skipped if the core
+# isn't thread-safe.
+target_compile_definitions(test_core_impl PRIVATE
+    ALIA_THREADSAFE=$<BOOL:${ALIA_THREADSAFE}>)
+find_package(Threads REQUIRED)
 target_link_libraries(test_core_impl PRIVATE
-    alia_core alia_ui_test_rig alia_substrate_fixture)
+    alia_core alia_ui_test_rig alia_substrate_fixture Threads::Threads)
 target_include_directories(test_core_impl PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/support
     ${PROJECT_SOURCE_DIR}/core/src)

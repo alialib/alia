@@ -378,14 +378,6 @@ The design is described in [assets.md](assets.md).
 
 ## Kernel
 
-- Add a rule to [c_abi.md](c_abi.md) for slots that are written atomically.
-  Block type slots are plain `uint32_t` in the ABI, and the core reads and
-  writes them through `std::atomic_ref` (with `ALIA_THREADSAFE`). [cleanup]
-  {discuss}
-- Build and test with `ALIA_THREADSAFE`, or remove the macro until threaded
-  UIs are real. No build defines it, so its code paths (the atomic slots and
-  the block type table's atomic count and chunks) are never compiled.
-  [cleanup] {discuss}
 - Let field types report the memory that their values own exclusively outside
   the substrate, as a detail with a conventional name (e.g., `owned_bytes`),
   shown next to a field's substrate bytes but never added to them, unless
@@ -1522,12 +1514,12 @@ The inspector is described in [inspection.md](inspection.md).
   configurations) would be simplest, along with a script that does the same
   locally in build directories of its own. [cleanup]
   - Test with `ALIA_HARDENED` off.
+  - Test with `ALIA_THREADSAFE` off.
   - Test `ALIA_ENABLE_DEVELOPMENT` in an optimized build.
   - Test with a small `ALIA_SUBSTRATE_MAX_BLOCK_TYPES`, which makes the block
     type table a static array. The test suites fit in a limit of 255 (as
-    checked by hand).
-  - Test with `ALIA_THREADSAFE` (see the item under "Kernel" about whether to
-    keep it).
+    checked by hand), but the substrate benchmarks don't, since they discover
+    the same static slots over and over.
 - Flesh out the benchmarks and keep them separate from the tests. [cleanup]
 - Add a keyed table benchmark modeled on js-framework-benchmark: a table of
   1,000 keyed rows built from the widget library, with its operations

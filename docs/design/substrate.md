@@ -103,12 +103,26 @@ Terms are in [glossary.md](glossary.md).
 - **A slot is published once.** The first type that's published for a site
   is the one that every block at the site uses. If two threads discover the
   same site at once, or a site is discovered inside itself (recursive
-  content), the other types are registered in the table and never used. With
-  `ALIA_THREADSAFE`, the count is advanced atomically, chunks are installed
-  with a compare-and-swap, and slots are read through `std::atomic_ref` and
-  published with a compare-and-swap. In the C ABI, a slot is a struct
-  holding a plain `uint32_t` (the rule that this needs is tracked in the
-  roadmap).
+  content), the other types are freed.
+- **UI systems on different threads are safe by default.** Each system belongs
+  to one thread at a time, but all of them share the table and the static
+  slots.
+  - A lock guards adding a type and publishing a slot. Those only happen when
+    something is discovered.
+  - Reading a slot is an atomic load, which costs nothing extra on x86 and is
+    one instruction on ARM. Whatever has a type's index got it through a
+    published slot, which orders the writes of the type and its table entry
+    before any read of them, so looking up a type takes no lock.
+  - **An application that only uses Alia from one thread can turn this off**
+    when it builds the core (`ALIA_THREADSAFE`). That removes the lock and
+    makes reading a slot an ordinary load, which saves a barrier for each block
+    on some ARM targets. The core also doesn't need `std::mutex` then.
+  - *Rejected:* having it off by default. Two systems look independent, so it
+    isn't obvious that running them on two threads needs a build option, and
+    without it, they silently corrupt each other's types.
+  - *Rejected:* a pool of types for each thread or each system. Static slots
+    are statics, so they'd have to be thread-local or looked up for each
+    system, which every block would pay for.
 - **Each block stores the index of its type.** The header is 16 bytes:
   `id_base`, the type index (with the inactive flag in its high bit) and
   `log_entry`. The size, alignment, ID count and cleanups come from the type.
@@ -168,6 +182,10 @@ Terms are in [glossary.md](glossary.md).
   precompiled type should carry its field offsets and sizes too, so that the
   first traversal only fills in the field type pointers (see "Precompiled
   block types"), and layout-only types should take that shape.
+  - Recording the fields of a type that's already published takes no lock, so
+    systems on different threads can't share such a type until it's done.
+    Precompiled types need an answer for this (e.g., filling in the pointers
+    under the table's lock).
 - **Hot reloading discards the substrate before unloading the module whose
   code its types describe**, since their cleanup and describe functions point
   into it. The types of an unloaded module stay in the table, unreachable, so

@@ -720,7 +720,8 @@ typedef struct alia_substrate_block_type_slot
 void
 alia_substrate_set_block_type_allocator(alia_general_allocator allocator);
 
-// Determine if the block type in `slot` needs to be discovered.
+// Determine if the block type in `slot` needs to be discovered. (This mustn't
+// be called while another thread could be discovering it.)
 static inline bool
 alia_substrate_block_needs_discovery(
     alia_substrate_block_type_slot const* slot)

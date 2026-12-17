@@ -1,17 +1,16 @@
 #include <alia/abi/base/ids.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <new>
 
+// The registered ID types are shared by the whole process, so different
+// threads can register them at once. (A thread only looks up a type whose ID
+// it has, and whatever gave it the ID orders the store of the entry before
+// that.)
 static alia_id_vtable const* alia_type_vtables[ALIA_MAX_ID_TYPES] = {nullptr};
-
-#ifdef ALIA_THREADSAFE
-#include <atomic>
 static std::atomic<uint32_t> alia_type_count{ALIA_RESERVED_ID_TYPE_COUNT};
-#else
-static uint32_t alia_type_count = ALIA_RESERVED_ID_TYPE_COUNT;
-#endif
 
 static inline void const*
 id_view_get_data(alia_id_view const& id)
@@ -246,12 +245,8 @@ alia_id_register_type(alia_id_vtable const* vtable)
 {
     ALIA_ASSERT(vtable);
     ALIA_ASSERT(vtable->equals && vtable->hash);
-    uint32_t id;
-#ifdef ALIA_THREADSAFE
-    id = alia_type_count.fetch_add(1, std::memory_order_relaxed);
-#else
-    id = alia_type_count++;
-#endif
+    uint32_t const id
+        = alia_type_count.fetch_add(1, std::memory_order_relaxed);
     ALIA_ASSERT(id < ALIA_MAX_ID_TYPES);
     alia_type_vtables[id] = vtable;
     return id;

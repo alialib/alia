@@ -11,11 +11,21 @@
 #include <alia/kernel/substrate.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
-#ifdef ALIA_THREADSAFE
-#include <atomic>
+// `ALIA_THREADSAFE` allows UI systems on different threads to run at the same
+// time. (See "THE TABLE OF BLOCK TYPES" below.) It's on by default. It can be
+// turned off for applications that only use Alia from one thread, which saves
+// a barrier for each block on some targets and avoids the need for
+// `std::mutex`. Only the core uses it.
+#ifndef ALIA_THREADSAFE
+#define ALIA_THREADSAFE 1
+#endif
+
+#if ALIA_THREADSAFE
+#include <mutex>
 #endif
 
 alia_substrate_field_type const alia_substrate_id_field_type = {
@@ -43,9 +53,12 @@ namespace {
 // the types that a development build discovers as code is reloaded, and a
 // small target can lower it.
 //
-// An entry isn't atomic, even with `ALIA_THREADSAFE`. A type is only looked up
-// through the slot that it's published in, and publishing the slot orders the
-// store of the entry before any load of it.
+// UI systems on different threads share the table (and the static slots that
+// refer to it), so a lock guards every change to it. Looking up a type doesn't
+// take the lock. A type is only looked up through the slot that it's published
+// in (or a block whose type came from there), and publishing the slot orders
+// the stores of the entry and its chunk before any load of them. (Without
+// `ALIA_THREADSAFE`, there's no lock, and publishing a slot orders nothing.)
 
 #ifndef ALIA_SUBSTRATE_MAX_BLOCK_TYPES
 #define ALIA_SUBSTRATE_MAX_BLOCK_TYPES (1u << 20)
@@ -68,11 +81,47 @@ constexpr uint32_t type_chunk_mask = type_chunk_size - 1;
 // number of entries in the table (including the unused one at index 0)
 constexpr uint32_t type_table_size = max_block_types + 1;
 
-#ifdef ALIA_THREADSAFE
-std::atomic<uint32_t> type_count{0};
+#if ALIA_THREADSAFE
+
+std::mutex type_table_mutex;
+
+// memory orders for reading slots and for publishing them
+constexpr std::memory_order slot_load_order = std::memory_order_acquire;
+constexpr std::memory_order slot_store_order = std::memory_order_release;
+
 #else
-uint32_t type_count = 0;
+
+// (These make accesses to slots the same as ordinary ones.)
+constexpr std::memory_order slot_load_order = std::memory_order_relaxed;
+constexpr std::memory_order slot_store_order = std::memory_order_relaxed;
+
 #endif
+
+// `type_table_lock` locks the table for as long as it exists. This is needed
+// for changing the table and for publishing slots.
+struct type_table_lock
+{
+    type_table_lock()
+    {
+#if ALIA_THREADSAFE
+        type_table_mutex.lock();
+#endif
+    }
+
+    ~type_table_lock()
+    {
+#if ALIA_THREADSAFE
+        type_table_mutex.unlock();
+#endif
+    }
+
+    type_table_lock(type_table_lock const&) = delete;
+    type_table_lock&
+    operator=(type_table_lock const&) = delete;
+};
+
+// number of types in the table
+uint32_t type_count = 0;
 
 // allocator that `alia_substrate_set_block_type_allocator` gave for the
 // types in the table (and the table's chunks), if any
@@ -97,6 +146,13 @@ type_alloc(size_t size, size_t align)
     return allocator.alloc(allocator.user_data, size, align);
 }
 
+void
+type_free(void* ptr, size_t size, size_t align)
+{
+    alia_general_allocator const& allocator = get_type_allocator();
+    allocator.free(allocator.user_data, ptr, size, align);
+}
+
 // The table fits in one chunk if it has room for the unused entry too.
 #if ALIA_SUBSTRATE_MAX_BLOCK_TYPES < (1u << ALIA_SUBSTRATE_TYPE_CHUNK_BITS)
 
@@ -119,84 +175,54 @@ load_block_type(uint32_t index)
 constexpr uint32_t max_type_chunks
     = (type_table_size + type_chunk_size - 1) / type_chunk_size;
 
-#ifdef ALIA_THREADSAFE
-std::atomic<alia_substrate_block_type**> type_chunks[max_type_chunks];
-#else
 alia_substrate_block_type** type_chunks[max_type_chunks];
-#endif
 
-alia_substrate_block_type**
-get_type_chunk(uint32_t chunk)
-{
-#ifdef ALIA_THREADSAFE
-    return type_chunks[chunk].load(std::memory_order_acquire);
-#else
-    return type_chunks[chunk];
-#endif
-}
-
-// Make sure that the chunk with the given index exists.
-alia_substrate_block_type**
-ensure_type_chunk(uint32_t chunk)
-{
-    alia_substrate_block_type** existing = get_type_chunk(chunk);
-    if (existing)
-        return existing;
-    size_t const size = sizeof(alia_substrate_block_type*) * type_chunk_size;
-    size_t const align = alignof(alia_substrate_block_type*);
-    auto** fresh
-        = static_cast<alia_substrate_block_type**>(type_alloc(size, align));
-    std::memset(fresh, 0, size);
-#ifdef ALIA_THREADSAFE
-    // If another thread created the chunk first, use that one, and free ours.
-    if (!type_chunks[chunk].compare_exchange_strong(
-            existing, fresh, std::memory_order_acq_rel))
-    {
-        alia_general_allocator const& allocator = get_type_allocator();
-        allocator.free(allocator.user_data, fresh, size, align);
-        return existing;
-    }
-#else
-    type_chunks[chunk] = fresh;
-#endif
-    return fresh;
-}
-
+// (This is only called with the table locked.)
 void
 store_block_type(uint32_t index, alia_substrate_block_type* type)
 {
-    ensure_type_chunk(index >> type_chunk_bits)[index & type_chunk_mask]
-        = type;
+    alia_substrate_block_type**& chunk = type_chunks[index >> type_chunk_bits];
+    if (!chunk)
+    {
+        size_t const size
+            = sizeof(alia_substrate_block_type*) * type_chunk_size;
+        chunk = static_cast<alia_substrate_block_type**>(
+            type_alloc(size, alignof(alia_substrate_block_type*)));
+        std::memset(chunk, 0, size);
+    }
+    chunk[index & type_chunk_mask] = type;
 }
 
 alia_substrate_block_type*
 load_block_type(uint32_t index)
 {
-    return get_type_chunk(index >> type_chunk_bits)[index & type_chunk_mask];
+    return type_chunks[index >> type_chunk_bits][index & type_chunk_mask];
 }
 
 #endif
 
-// Add `type` to the table and return its index.
+// Add `type` to the table and return its index, or 0 if the table is full.
+// The table must be locked.
 uint32_t
-register_block_type(alia_substrate_block_type* type)
+add_block_type(alia_substrate_block_type* type)
 {
-#ifdef ALIA_THREADSAFE
-    uint32_t const index = type_count.fetch_add(1) + 1;
-#else
+    if (type_count == max_block_types)
+        return 0;
     uint32_t const index = ++type_count;
-#endif
-    if (index > max_block_types)
-    {
-        alia_panic_info const info{
-            .reason = ALIA_PANIC_INTERNAL,
-            .subsystem = "substrate",
-            .msg
-            = "too many block types (see ALIA_SUBSTRATE_MAX_BLOCK_TYPES)"};
-        alia_panic_now(&info);
-    }
     store_block_type(index, type);
     return index;
+}
+
+// Panic because the table is full. (The table mustn't be locked, in case the
+// panic handler uses the substrate.)
+[[noreturn]] void
+report_full_type_table()
+{
+    alia_panic_info const info{
+        .reason = ALIA_PANIC_INTERNAL,
+        .subsystem = "substrate",
+        .msg = "too many block types (see ALIA_SUBSTRATE_MAX_BLOCK_TYPES)"};
+    alia_panic_now(&info);
 }
 
 alia_substrate_block_type*
@@ -210,33 +236,40 @@ lookup_block_type(uint32_t index)
 uint32_t
 load_slot(alia_substrate_block_type_slot* slot)
 {
-#ifdef ALIA_THREADSAFE
-    return std::atomic_ref<uint32_t>(slot->index)
-        .load(std::memory_order_acquire);
-#else
-    return slot->index;
-#endif
+    return std::atomic_ref<uint32_t>(slot->index).load(slot_load_order);
 }
 
-// Publish `index` in `slot`, unless the slot already has an index. The first
-// type that's published for a site is the one that every block at the site
-// uses, so if two threads discover the same site at once (or a site is
-// discovered inside itself), the other types are never used.
 void
-publish_slot(alia_substrate_block_type_slot* slot, uint32_t index)
+free_block_type(alia_substrate_block_type* type)
 {
-#ifdef ALIA_THREADSAFE
-    uint32_t expected = 0;
-    std::atomic_ref<uint32_t>(slot->index)
-        .compare_exchange_strong(
-            expected,
-            index,
-            std::memory_order_release,
-            std::memory_order_relaxed);
-#else
-    if (slot->index == 0)
-        slot->index = index;
-#endif
+    type_free(type, type->allocation_size, alignof(alia_substrate_block_type));
+}
+
+// Add `type` to the table and publish its index in `slot`, unless the slot
+// already has a type, in which case `type` is freed. The first type that's
+// published for a site is the one that every block at the site uses. (Two
+// threads can discover the same site at once, and a site can be discovered
+// inside itself.)
+void
+publish_block_type(
+    alia_substrate_block_type_slot* slot, alia_substrate_block_type* type)
+{
+    {
+        type_table_lock const lock;
+        std::atomic_ref<uint32_t> slot_index(slot->index);
+        if (slot_index.load(std::memory_order_relaxed) != 0)
+        {
+            free_block_type(type);
+            return;
+        }
+        uint32_t const index = add_block_type(type);
+        if (index != 0)
+        {
+            slot_index.store(index, slot_store_order);
+            return;
+        }
+    }
+    report_full_type_table();
 }
 
 // BLOCKS
@@ -2764,7 +2797,14 @@ substrate_create_block_type(size_t size, size_t align, uint32_t max_fields)
         .site = {},
 #endif
     };
-    return register_block_type(type);
+    uint32_t index;
+    {
+        type_table_lock const lock;
+        index = add_block_type(type);
+    }
+    if (index == 0)
+        report_full_type_table();
+    return index;
 }
 
 alia_substrate_block_type const*
@@ -3022,7 +3062,7 @@ alia_substrate_end_block(alia_kernel_context* ctx)
         if (standalone)
             *recorder->standalone_type = type;
         else
-            publish_slot(recorder->slot, register_block_type(type));
+            publish_block_type(recorder->slot, type);
         // The fields are cleaned up at the end of the pass.
         recorder->next_discovered = traversal.discovered;
         traversal.discovered = recorder;
