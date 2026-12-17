@@ -28,20 +28,6 @@ struct alia_substrate_marker
     alia_module const* module;
 };
 
-// what holds the blocks of a type, which a path to an object in one of them
-// depends on (see `alia_substrate_path_for_object`)
-enum class alia_substrate_block_holder : uint8_t
-{
-    // a mount point field (or the root mount point)
-    mount_point,
-    // a conditional, as one of its branches
-    branch,
-    // a switch, as one of its cases
-    switch_case,
-    // a key scope, as a keyed block
-    key_scope
-};
-
 // `alia_substrate_block_type` describes every block at one site. (See
 // "Block types" in `docs/design/substrate.md`.) A block type is immutable once
 // it's published, except that the fields of a type that was created with only
@@ -78,19 +64,8 @@ struct alia_substrate_block_type
     // whether this is a standalone type (owned by the caller rather than the
     // table)
     bool standalone;
-    // what holds blocks of this type - Since a type is one site, this never
-    // changes, but it isn't known until a block of the type begins (after
-    // discovery), and it's recorded then, which might be on any thread.
-    std::atomic<alia_substrate_block_holder> holder;
     // size of the allocation that holds this type (and its arrays)
     uint32_t allocation_size;
-    // index of the conditional branch that blocks of this type are, or
-    // `UINT32_MAX` if no conditional has taken one - It's set by the first
-    // conditional that takes a block of the type, which might be on any
-    // thread. A conditional tells its branches apart by their types, but paths
-    // use the index, since it comes from the code (where type indices depend
-    // on the order of discovery).
-    std::atomic<uint32_t> branch_index;
 
 #if ALIA_DEVELOPMENT
     // where each field is used, in the same order as `fields`
@@ -100,6 +75,12 @@ struct alia_substrate_block_type
     alia_substrate_marker* markers;
     // where blocks of this type begin
     alia_substrate_site site;
+    // index of the conditional branch that blocks of this type are, or
+    // `UINT32_MAX` if no conditional has taken one - It's set by the first
+    // conditional that takes a block of the type, which might be on any
+    // thread. A conditional tells its branches apart by their types, so this
+    // catches two branches that share a site.
+    std::atomic<uint32_t> branch_index;
 #endif
 };
 
@@ -354,6 +335,22 @@ struct alia_substrate_type_recorder
     // next recorder in the traversal's list of discovered blocks, whose
     // cleanup is deferred to the end of the pass
     alia_substrate_type_recorder* next_discovered;
+};
+
+// what holds a block, which the paths to its objects depend on (see
+// `alia_substrate_path_for_object`) - It's a property of the traversal rather
+// than of the block's type, since blocks of one type can be held by different
+// things.
+enum class alia_substrate_block_holder : uint8_t
+{
+    // a mount point field (or the root mount point)
+    mount_point,
+    // a conditional, as one of its branches
+    branch,
+    // a switch, as one of its cases
+    switch_case,
+    // a key scope, as a keyed block
+    key_scope
 };
 
 // `alia_substrate_block_traversal_state` is the state of the traversal of

@@ -58,8 +58,9 @@ and how events are routed to elements. Terms are in
   field's index. A conditional's branch adds the field's index paired with
   the branch's index, and a switch's case adds it paired with the case's
   key. The pairs keep a path through a branch from ever equaling one
-  through a mount point. A block type records what holds its blocks, and a
-  branch's type records its index (in every build). Branches are identified
+  through a mount point. What holds a block is part of the traversal's state
+  (in the cursor) and not of the block's type, since blocks of one type can be
+  held by different things. Branches are identified
   by their indices rather than their block types, since type indices depend
   on the order of discovery, so they'd differ between runs of the same code.
 - **A keyed block's path goes through its table, not its scope.** Its stable

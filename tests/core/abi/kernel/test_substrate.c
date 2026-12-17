@@ -4983,7 +4983,7 @@ traverse_conditional(conditional_fixture* s, int index, int slot_index)
         alia_substrate_take_branch(
             ctx,
             &cond,
-            (uint32_t) index,
+            (uint16_t) index,
             &s->branch_slots[slot_index],
             NO_SITE);
         s->state
@@ -5623,6 +5623,99 @@ test_switch_case_paths(void)
 }
 
 static void
+test_path_for_block_type_with_several_holders(void)
+{
+    substrate_fixture t;
+    substrate_fixture_init(&t);
+    alia_kernel_context* ctx = alia_ctx_kernel(&t.ctx);
+    alia_substrate_block_type_slot root_slot = layout_slot(512u, 16u);
+    // Everything below has blocks of this one type.
+    alia_substrate_block_type_slot shared_slot = layout_slot(64u, 16u);
+    enum
+    {
+        KEYED,
+        BRANCH,
+        CASE,
+        MOUNTED,
+        HOLDER_COUNT
+    };
+    alia_captured_id paths[2][HOLDER_COUNT];
+    memset(paths, 0, sizeof(paths));
+
+    // The second pass checks that what holds a block doesn't depend on what
+    // held the last block of its type.
+    for (int pass = 0; pass != 2; ++pass)
+    {
+        alia_test_substrate_fixture_reset_traversal(t.fixture, true);
+        alia_stack_reset(&t.stack);
+        alia_substrate_begin_block(
+            ctx,
+            alia_test_substrate_fixture_root_mount(t.fixture),
+            &root_slot,
+            NO_SITE);
+
+        // Begin with a plain mount point in the first pass, since nothing
+        // has held a block of the type yet.
+        alia_substrate_mount_point* mount
+            = alia_substrate_use_mount_point(ctx, NO_SITE);
+        alia_substrate_begin_block(ctx, mount, &shared_slot, NO_SITE);
+        capture_path(
+            ctx,
+            alia_substrate_use(ctx, &plain_state_type, NO_SITE).ptr,
+            &paths[pass][MOUNTED]);
+        alia_substrate_end_block(ctx);
+
+        alia_substrate_key_scope* scope = alia_substrate_begin_key_scope(
+            ctx, ALIA_INSTANCE_ID_NONE, ALIA_SUBSTRATE_RETAIN_NONE, NO_SITE);
+        alia_substrate_begin_keyed_block(
+            ctx, scope, alia_id_make_i32(1), &shared_slot, NO_SITE);
+        capture_path(
+            ctx,
+            alia_substrate_use(ctx, &plain_state_type, NO_SITE).ptr,
+            &paths[pass][KEYED]);
+        alia_substrate_end_keyed_block(ctx);
+        alia_substrate_end_key_scope(ctx, scope);
+
+        alia_substrate_conditional cond;
+        alia_substrate_begin_conditional(
+            ctx, &cond, ALIA_SUBSTRATE_RETAIN_NONE, NO_SITE);
+        alia_substrate_take_branch(ctx, &cond, 3, &shared_slot, NO_SITE);
+        capture_path(
+            ctx,
+            alia_substrate_use(ctx, &plain_state_type, NO_SITE).ptr,
+            &paths[pass][BRANCH]);
+        alia_substrate_end_conditional(ctx, &cond);
+
+        alia_substrate_switch sw;
+        alia_substrate_begin_switch(
+            ctx, &sw, ALIA_SUBSTRATE_RETAIN_NONE, NO_SITE);
+        alia_substrate_enter_case(
+            ctx, &sw, alia_id_make_i32(1), &shared_slot, NO_SITE);
+        capture_path(
+            ctx,
+            alia_substrate_use(ctx, &plain_state_type, NO_SITE).ptr,
+            &paths[pass][CASE]);
+        alia_substrate_end_switch(ctx, &sw);
+
+        alia_substrate_end_block(ctx);
+        finish_refresh(&t);
+    }
+
+    for (int i = 0; i != HOLDER_COUNT; ++i)
+    {
+        TEST_CHECK(!alia_id_is_null(paths[0][i].view));
+        TEST_CHECK(alia_id_equal(paths[0][i].view, paths[1][i].view));
+        TEST_MSG("holder %d", i);
+        for (int j = 0; j != i; ++j)
+            TEST_CHECK(!alia_id_equal(paths[0][i].view, paths[0][j].view));
+        release_path(&paths[0][i]);
+        release_path(&paths[1][i]);
+    }
+    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
+    substrate_fixture_destroy(&t);
+}
+
+static void
 test_switch_retains_no_cases(void)
 {
     switch_fixture s;
@@ -5980,6 +6073,7 @@ substrate_tests(void)
     test_conditional_cleans_up_set_aside_branches();
     test_switch_retains_all_cases();
     test_switch_case_paths();
+    test_path_for_block_type_with_several_holders();
     test_switch_retains_no_cases();
     test_switch_sets_cases_aside();
     test_switch_cases_share_a_site();

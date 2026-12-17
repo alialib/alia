@@ -147,7 +147,7 @@ class if_chain
         alia_substrate_block_type_slot* slot,
         alia_substrate_site const& site)
     {
-        uint32_t const index = next_index_++;
+        uint16_t const index = next_index_++;
         if (blocked_)
             return false;
         // These calls are unqualified so that argument-dependent lookup finds
@@ -168,7 +168,7 @@ class if_chain
     branch_else(
         alia_substrate_block_type_slot* slot, alia_substrate_site const& site)
     {
-        uint32_t const index = next_index_++;
+        uint16_t const index = next_index_++;
         if (blocked_)
             return false;
         alia_substrate_take_branch(ctx_, &conditional_, index, slot, site);
@@ -179,7 +179,7 @@ class if_chain
     alia_kernel_context* ctx_;
     alia_substrate_conditional conditional_;
     // index of the next branch that's reached
-    uint32_t next_index_ = 0;
+    uint16_t next_index_ = 0;
     // whether a condition was neither true nor false
     bool blocked_ = false;
 };

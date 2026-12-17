@@ -794,7 +794,7 @@ struct branch_scenario
             alia_substrate_take_branch(
                 ctx,
                 &cond,
-                uint32_t(t),
+                uint16_t(t),
                 &branch_slots[t],
                 ALIA_SITE("branch"));
             branch_content(ctx);

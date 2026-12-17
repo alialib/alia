@@ -479,6 +479,11 @@ typedef struct alia_substrate_cursor
     // what happened to the block since its last traversal (the bits that its
     // fields' uses report, before they're masked by their types' flags)
     uint8_t bits;
+    // what holds the block, and if that's a conditional, the index of the
+    // branch that the block is - Only the core uses these (for paths). They're
+    // here because they fit in the cursor's padding.
+    uint8_t holder;
+    uint16_t branch_index;
 } alia_substrate_cursor;
 
 // Get the cursor of the traversal that `ctx` is part of. (It's at the start
@@ -1043,7 +1048,7 @@ void
 alia_substrate_take_branch(
     alia_kernel_context* ctx,
     alia_substrate_conditional* cond,
-    uint32_t index,
+    uint16_t index,
     alia_substrate_block_type_slot* slot,
     alia_substrate_site site);
 

@@ -1067,14 +1067,13 @@ create_discovered_type(
         .cleanup_count = 0,
         .fields_recorded = false,
         .standalone = standalone,
-        .holder = alia_substrate_block_holder::mount_point,
         .allocation_size = static_cast<uint32_t>(total),
-        .branch_index = UINT32_MAX,
 #if ALIA_DEVELOPMENT
         .field_sites = nullptr,
         .marker_count = 0,
         .markers = nullptr,
         .site = site,
+        .branch_index = UINT32_MAX,
 #endif
     };
     (void) site;
@@ -1728,10 +1727,14 @@ constexpr uint8_t discovery_block_bits
     | ALIA_SUBSTRATE_DISCOVERY;
 
 // Begin a block. Exactly one of `slot` and `standalone_type` is non-null.
+// `holder` says what holds the block (i.e., what `mount` is part of), and if
+// that's a conditional, `branch_index` says which branch the block is.
 void
 begin_block(
     alia_kernel_context* ctx,
     alia_substrate_mount_point* mount,
+    alia_substrate_block_holder holder,
+    uint16_t branch_index,
     alia_substrate_block_type_slot* slot,
     alia_substrate_block_type** standalone_type,
     alia_substrate_site const& site)
@@ -1749,6 +1752,8 @@ begin_block(
     block.parent = &parent_scope;
     block.cursor.fields = nullptr;
     block.cursor.field_index = 0;
+    block.cursor.holder = uint8_t(holder);
+    block.cursor.branch_index = branch_index;
     block.recorder = nullptr;
     block.mount = mount;
 #if ALIA_DEVELOPMENT
@@ -2001,15 +2006,14 @@ block_path_segment(
     // the index of the parent's field that holds the block (Nothing in the
     // parent is used between that field and the block.)
     uint64_t const field = parent->cursor.field_index - 1;
-    switch (state->type->holder.load(std::memory_order_relaxed))
+    switch (alia_substrate_block_holder(state->cursor.holder))
     {
         case alia_substrate_block_holder::mount_point:
         default:
             state = parent;
             return alia_id_make_u64(field);
         case alia_substrate_block_holder::branch: {
-            uint32_t const index
-                = state->type->branch_index.load(std::memory_order_relaxed);
+            uint32_t const index = state->cursor.branch_index;
             state = parent;
             return alia_id_make_pair(
                 scratch_alloc_pair(scratch),
@@ -2582,42 +2586,31 @@ set_case_aside(alia_substrate_system* system, alia_substrate_switch& sw)
     release_switch_key(system, record);
 }
 
-// Record that blocks of `type` are branch `index` of a conditional. (Paths
-// use the index.) Development builds also check that blocks of a type are
-// always the same branch, since conditionals tell their branches apart by
-// their types. `block` is the block that holds the conditional.
+#if ALIA_DEVELOPMENT
+
+// Record that blocks of `type` are branch `index` of a conditional, and report
+// it if they were another branch before, since conditionals tell their
+// branches apart by their types. `block` is the block that holds the
+// conditional.
 void
-record_branch_index(
+check_branch_index(
     alia_substrate_block_traversal_state const& block,
     alia_substrate_block_type* type,
-    uint32_t index)
+    uint16_t index)
 {
     uint32_t recorded = UINT32_MAX;
     if (!type->branch_index.compare_exchange_strong(
             recorded, index, std::memory_order_relaxed)
         && recorded != index)
     {
-#if ALIA_DEVELOPMENT
         report_block_misuse(
             block,
             "Two branches of a conditional with different indices share a "
             "site");
-#else
-        (void) block;
-#endif
     }
 }
 
-// Record that what holds the current block (if its type is known) is
-// `holder`. (Paths need it.)
-void
-record_holder(
-    alia_substrate_traversal& traversal, alia_substrate_block_holder holder)
-{
-    alia_substrate_block_type* type = traversal.block.type;
-    if (type && type->holder.load(std::memory_order_relaxed) != holder)
-        type->holder.store(holder, std::memory_order_relaxed);
-}
+#endif
 
 } // namespace
 
@@ -2787,14 +2780,13 @@ substrate_create_block_type(size_t size, size_t align, uint32_t max_fields)
         .cleanup_count = 0,
         .fields_recorded = false,
         .standalone = false,
-        .holder = alia_substrate_block_holder::mount_point,
         .allocation_size = sizeof(alia_substrate_block_type),
-        .branch_index = UINT32_MAX,
 #if ALIA_DEVELOPMENT
         .field_sites = nullptr,
         .marker_count = 0,
         .markers = nullptr,
         .site = {},
+        .branch_index = UINT32_MAX,
 #endif
     };
     uint32_t index;
@@ -3004,7 +2996,14 @@ alia_substrate_begin_block(
     alia_substrate_site site)
 {
     ALIA_ASSERT(slot);
-    begin_block(ctx, mount, slot, nullptr, site);
+    begin_block(
+        ctx,
+        mount,
+        alia_substrate_block_holder::mount_point,
+        0,
+        slot,
+        nullptr,
+        site);
 }
 
 void
@@ -3015,7 +3014,14 @@ alia_substrate_begin_standalone_block(
     alia_substrate_site site)
 {
     ALIA_ASSERT(type);
-    begin_block(ctx, mount, nullptr, type, site);
+    begin_block(
+        ctx,
+        mount,
+        alia_substrate_block_holder::mount_point,
+        0,
+        nullptr,
+        type,
+        site);
 }
 
 void
@@ -3195,9 +3201,14 @@ alia_substrate_begin_keyed_block(
 {
     ALIA_ASSERT(ctx && scope && scope->record && slot);
     alia_substrate_store_entry* entry = resolve_key_entry(ctx, *scope, key);
-    begin_block(ctx, &entry->mount, slot, nullptr, site);
-    record_holder(
-        *alia_ctx_substrate(ctx), alia_substrate_block_holder::key_scope);
+    begin_block(
+        ctx,
+        &entry->mount,
+        alia_substrate_block_holder::key_scope,
+        0,
+        slot,
+        nullptr,
+        site);
 }
 
 void
@@ -3261,7 +3272,7 @@ void
 alia_substrate_take_branch(
     alia_kernel_context* ctx,
     alia_substrate_conditional* cond,
-    uint32_t index,
+    uint16_t index,
     alia_substrate_block_type_slot* slot,
     alia_substrate_site site)
 {
@@ -3281,11 +3292,13 @@ alia_substrate_take_branch(
 #endif
     cond->branch_taken = true;
     uint32_t const type_index = load_slot(slot);
+#if ALIA_DEVELOPMENT
     if (type_index != 0)
     {
-        record_branch_index(
+        check_branch_index(
             traversal.block, lookup_block_type(type_index), index);
     }
+#endif
     alia_substrate_block* current = cond->mount->block;
     // (A branch that hasn't been discovered can't be the current one.)
     if (!current || type_index == 0 || block_type_index(current) != type_index)
@@ -3311,8 +3324,14 @@ alia_substrate_take_branch(
                 traversal.system, cond->id, branch_key(type_index));
         }
     }
-    begin_block(ctx, cond->mount, slot, nullptr, site);
-    record_holder(traversal, alia_substrate_block_holder::branch);
+    begin_block(
+        ctx,
+        cond->mount,
+        alia_substrate_block_holder::branch,
+        index,
+        slot,
+        nullptr,
+        site);
 }
 
 void
@@ -3429,8 +3448,14 @@ alia_substrate_enter_case(
             }
         }
     }
-    begin_block(ctx, &record->mount, slot, nullptr, site);
-    record_holder(traversal, alia_substrate_block_holder::switch_case);
+    begin_block(
+        ctx,
+        &record->mount,
+        alia_substrate_block_holder::switch_case,
+        0,
+        slot,
+        nullptr,
+        site);
 }
 
 void
