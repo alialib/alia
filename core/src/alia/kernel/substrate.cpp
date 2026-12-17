@@ -70,8 +70,7 @@ namespace {
 constexpr uint32_t max_block_types = ALIA_SUBSTRATE_MAX_BLOCK_TYPES;
 static_assert(
     max_block_types >= 1
-        && max_block_types < ALIA_SUBSTRATE_DESTROYED_SLOT_INDEX
-        && max_block_types < ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX,
+        && max_block_types < ALIA_SUBSTRATE_DESTROYED_SLOT_INDEX,
     "ALIA_SUBSTRATE_MAX_BLOCK_TYPES is out of range");
 
 // The size of a chunk is a power of two, with this many bits. It's a macro,
@@ -251,9 +250,7 @@ report_full_type_table()
 alia_substrate_block_type*
 lookup_block_type(uint32_t index)
 {
-    ALIA_ASSERT(
-        index != 0 && index != ALIA_SUBSTRATE_DESTROYED_SLOT_INDEX
-        && index != ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX);
+    ALIA_ASSERT(index != 0 && index != ALIA_SUBSTRATE_DESTROYED_SLOT_INDEX);
     return get_type_entry(index).type;
 }
 
@@ -340,25 +337,17 @@ release_type_reference(alia_substrate_block_type* type, uint32_t index)
 
 // BLOCKS
 
-alia_substrate_block_type*
-block_type_of(alia_substrate_block const* block)
-{
-    uint32_t const index
-        = block->type_bits & ALIA_SUBSTRATE_BLOCK_TYPE_INDEX_MASK;
-    if (index == ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX)
-    {
-        return *reinterpret_cast<alia_substrate_block_type* const*>(
-            reinterpret_cast<std::uint8_t const*>(block)
-            - sizeof(alia_substrate_block_type*));
-    }
-    return lookup_block_type(index);
-}
-
-// Get the index of the type of `block` (which mustn't be standalone).
+// Get the index of the type of `block`.
 uint32_t
 block_type_index(alia_substrate_block const* block)
 {
     return block->type_bits & ALIA_SUBSTRATE_BLOCK_TYPE_INDEX_MASK;
+}
+
+alia_substrate_block_type*
+block_type_of(alia_substrate_block const* block)
+{
+    return lookup_block_type(block_type_index(block));
 }
 
 bool
@@ -433,25 +422,6 @@ plain_state_is_modified(std::uint8_t const* field, size_t size)
     return false;
 }
 
-// alignment of the allocation that holds a block of `type`
-size_t
-block_allocation_align(alia_substrate_block_type const* type)
-{
-    return (std::max) (size_t(type->align), alignof(alia_substrate_block*));
-}
-
-// number of bytes before the header of a block of `type` - For standalone
-// blocks, this holds the pointer to the type (at its end), and it's padded to
-// keep the block aligned.
-size_t
-block_prefix_size(alia_substrate_block_type const* type)
-{
-    if (!type->standalone)
-        return 0;
-    size_t const align = block_allocation_align(type);
-    return (sizeof(alia_substrate_block_type*) + align - 1) / align * align;
-}
-
 // the first instance ID handed out to blocks under discovery (those that are
 // being discovered and the shadow blocks within them) - The instance ID pool
 // counts up from 1, so it never reaches this range.
@@ -484,35 +454,19 @@ scratch_alloc(alia_bump_allocator* scratch, size_t size, size_t align)
             scratch, alia::align_offset(size, alignment), alignment));
 }
 
-// size of the allocation that holds a block of `type`
-size_t
-block_allocation_size(alia_substrate_block_type const* type)
-{
-    return block_prefix_size(type) + type->size;
-}
-
-// Set up a block of type `type`, whose index is `index`, at `base`, which is
-// an allocation of `block_allocation_size(type)` bytes with
-// `block_allocation_align(type)` alignment, and return the block. Its fields
-// start out zeroed (see `alia_substrate_use`), and its first instance ID is
-// `id_base`.
+// Set up a block of type `type`, whose index is `index`, in `memory` (which
+// has the type's size and alignment), and return it. Its fields start out
+// zeroed (see `alia_substrate_use`), and its first instance ID is `id_base`.
 alia_substrate_block*
 block_place(
-    void* base,
+    void* memory,
     alia_substrate_block_type* type,
     uint32_t index,
     alia_instance_id id_base)
 {
-    std::memset(base, 0, block_allocation_size(type));
-    auto* const block_bytes
-        = static_cast<std::uint8_t*>(base) + block_prefix_size(type);
-    if (type->standalone)
-    {
-        *reinterpret_cast<alia_substrate_block_type**>(
-            block_bytes - sizeof(alia_substrate_block_type*)) = type;
-    }
+    std::memset(memory, 0, type->size);
     add_type_reference(type);
-    return new (block_bytes) alia_substrate_block{
+    return new (memory) alia_substrate_block{
         .id_base = id_base, .type_bits = index, .log_entry = 0};
 }
 
@@ -520,14 +474,10 @@ block_place(
 void
 block_release(alia_substrate_system* system, alia_substrate_block* block)
 {
-    uint32_t const index
-        = block->type_bits & ALIA_SUBSTRATE_BLOCK_TYPE_INDEX_MASK;
-    alia_substrate_block_type* type = block_type_of(block);
+    uint32_t const index = block_type_index(block);
+    alia_substrate_block_type* type = lookup_block_type(index);
     system->allocator.free(
-        system->allocator.user_data,
-        reinterpret_cast<std::uint8_t*>(block) - block_prefix_size(type),
-        block_allocation_size(type),
-        block_allocation_align(type));
+        system->allocator.user_data, block, type->size, type->align);
     release_type_reference(type, index);
 }
 
@@ -787,9 +737,8 @@ block_destroy(alia_substrate_system* system, alia_substrate_block* block)
     if (is_shadow_block(block))
     {
         invoke_cleanups(system, block, destruction_bits);
-        release_type_reference(
-            block_type_of(block),
-            block->type_bits & ALIA_SUBSTRATE_BLOCK_TYPE_INDEX_MASK);
+        uint32_t const index = block_type_index(block);
+        release_type_reference(lookup_block_type(index), index);
         return;
     }
     // An inactive block was already logged when it was deactivated.
@@ -1118,17 +1067,13 @@ fill_type_fields(
     type->fields_recorded = true;
 }
 
-// Create a block type from what `recorder` recorded during discovery. A
-// standalone type is allocated from `system`'s allocator. Other types are
-// allocated for the table. The type and its arrays share one allocation. (If
-// the type is dynamic, it starts with one reference, for the slot that it's
-// about to be published in.)
+// Create a block type from what `recorder` recorded during discovery. The type
+// and its arrays share one allocation. (If the type is dynamic, it starts with
+// one reference, for the slot that it's about to be published in.)
 alia_substrate_block_type*
 create_discovered_type(
-    alia_substrate_system* system,
     alia_substrate_type_recorder const* recorder,
     alia_substrate_site const& site,
-    bool standalone,
     bool dynamic)
 {
     bool const record_sites = ALIA_DEVELOPMENT != 0;
@@ -1155,11 +1100,7 @@ create_discovered_type(
         = cleanups_offset + sizeof(uint32_t) * recorder->cleanup_count;
 
     auto* const memory = static_cast<std::uint8_t*>(
-        standalone ? system->allocator.alloc(
-                         system->allocator.user_data,
-                         total,
-                         alignof(alia_substrate_block_type))
-                   : type_alloc(total, alignof(alia_substrate_block_type)));
+        type_alloc(total, alignof(alia_substrate_block_type)));
     auto* const type = new (memory) alia_substrate_block_type{
         .size = static_cast<uint32_t>(
             alia::align_offset(recorder->size, recorder->align)),
@@ -1170,7 +1111,6 @@ create_discovered_type(
         .cleanups = nullptr,
         .cleanup_count = 0,
         .fields_recorded = false,
-        .standalone = standalone,
         .dynamic = dynamic,
         .allocation_size = static_cast<uint32_t>(total),
         .reference_count = dynamic ? 1u : 0u,
@@ -1247,7 +1187,6 @@ new_recorder(alia_substrate_traversal& traversal)
         .size = sizeof(alia_substrate_block),
         .align = alignof(alia_substrate_block),
         .slot = nullptr,
-        .standalone_type = nullptr,
         .next_discovered = nullptr};
     return recorder;
 }
@@ -1845,9 +1784,9 @@ constexpr uint8_t discovery_block_bits
     = ALIA_SUBSTRATE_LIFETIME_BITS | ALIA_SUBSTRATE_CREATED
     | ALIA_SUBSTRATE_DISCOVERY;
 
-// Begin a block. Exactly one of `slot` and `standalone_type` is non-null.
-// `holder` says what holds the block (i.e., what `mount` is part of), and if
-// that's a conditional, `branch_index` says which branch the block is.
+// Begin a block. `holder` says what holds the block (i.e., what `mount` is
+// part of), and if that's a conditional, `branch_index` says which branch the
+// block is.
 void
 begin_block(
     alia_kernel_context* ctx,
@@ -1855,7 +1794,6 @@ begin_block(
     alia_substrate_block_holder holder,
     uint16_t branch_index,
     alia_substrate_block_type_slot* slot,
-    alia_substrate_block_type** standalone_type,
     alia_substrate_site const& site)
 {
     auto& parent_scope
@@ -1883,28 +1821,14 @@ begin_block(
     (void) site;
 #endif
 
-    alia_substrate_block_type* type = nullptr;
-    uint32_t index = 0;
-    if (slot)
-    {
-        index = load_slot(slot);
+    uint32_t const index = load_slot(slot);
 #if ALIA_HARDENED
-        if (index == ALIA_SUBSTRATE_DESTROYED_SLOT_INDEX) [[unlikely]]
-            report_block_misuse(block, "A block began with a destroyed slot");
-#endif
-        if (index != 0)
-            type = lookup_block_type(index);
-    }
-    else
-    {
-        type = *standalone_type;
-        index = ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX;
-    }
-#if ALIA_HARDENED
+    if (index == ALIA_SUBSTRATE_DESTROYED_SLOT_INDEX) [[unlikely]]
+        report_block_misuse(block, "A block began with a destroyed slot");
     // A mount point that holds a block of a different type would have its
     // block's memory misread. (If the slot hasn't been discovered, then the
     // block can't be of its type.)
-    if (mount->block && block_type_of(mount->block) != type) [[unlikely]]
+    if (mount->block && block_type_index(mount->block) != index) [[unlikely]]
     {
         report_block_misuse(
             block,
@@ -1912,10 +1836,10 @@ begin_block(
             changed_content_advice);
     }
 #else
-    ALIA_ASSERT(!mount->block || block_type_of(mount->block) == type);
+    ALIA_ASSERT(!mount->block || block_type_index(mount->block) == index);
 #endif
 
-    if (!type)
+    if (index == 0)
     {
         // Discovery is only allowed on refresh passes, since it makes the
         // pass incomplete. A block that appears on another pass means that
@@ -1949,11 +1873,11 @@ begin_block(
         block.type = nullptr;
         block.recorder = new_recorder(traversal);
         block.recorder->slot = slot;
-        block.recorder->standalone_type = standalone_type;
         block.cursor.bits = discovery_block_bits;
         return;
     }
 
+    alia_substrate_block_type* const type = lookup_block_type(index);
     block.type = type;
     if (under_discovery)
     {
@@ -1966,10 +1890,7 @@ begin_block(
         // empty, since the mount point is in memory that's as fresh.)
         ALIA_ASSERT(mount->block == nullptr);
         alia_substrate_block* fresh = block_place(
-            scratch_alloc(
-                &traversal.scratch,
-                block_allocation_size(type),
-                block_allocation_align(type)),
+            scratch_alloc(&traversal.scratch, type->size, type->align),
             type,
             index,
             {traversal.next_discovery_id});
@@ -2000,10 +1921,7 @@ begin_block(
                 traversal.system->instance_ids, type->id_count);
         }
         alia_substrate_block* fresh = block_place(
-            allocator.alloc(
-                allocator.user_data,
-                block_allocation_size(type),
-                block_allocation_align(type)),
+            allocator.alloc(allocator.user_data, type->size, type->align),
             type,
             index,
             id_base);
@@ -2775,6 +2693,7 @@ substrate_system_init(
     memset(&system, 0, sizeof(system));
     system.allocator = allocator;
     system.instance_ids = instance_ids;
+    alia_substrate_init_dynamic_slot(&system.root_slot);
     resize_log(
         system.allocator,
         system.deactivation_log,
@@ -2785,6 +2704,7 @@ void
 substrate_system_destroy(alia_substrate_system& system)
 {
     substrate_system_reset(system);
+    alia_substrate_destroy_dynamic_slot(&system.root_slot);
     block_store_destroy(&system);
     free_list_storage(
         system.allocator, system.sweep_list.items, system.sweep_list.capacity);
@@ -2805,9 +2725,9 @@ substrate_system_reset(alia_substrate_system& system)
     }
     // Every conditional and switch is gone, along with what it set aside.
     system.set_aside_list.count = 0;
-    // The root's type goes too, since whatever runs next may be different.
-    alia_substrate_release_block_type(&system, system.root_type);
-    system.root_type = nullptr;
+    // The root gets a new slot too, since whatever runs next may be different.
+    alia_substrate_destroy_dynamic_slot(&system.root_slot);
+    alia_substrate_init_dynamic_slot(&system.root_slot);
 }
 
 void
@@ -2902,7 +2822,6 @@ substrate_create_block_type(size_t size, size_t align, uint32_t max_fields)
         .cleanups = nullptr,
         .cleanup_count = 0,
         .fields_recorded = false,
-        .standalone = false,
         .dynamic = false,
         .allocation_size = sizeof(alia_substrate_block_type),
         .reference_count = 0,
@@ -3122,45 +3041,7 @@ alia_substrate_begin_block(
 {
     ALIA_ASSERT(slot);
     begin_block(
-        ctx,
-        mount,
-        alia_substrate_block_holder::mount_point,
-        0,
-        slot,
-        nullptr,
-        site);
-}
-
-void
-alia_substrate_begin_standalone_block(
-    alia_kernel_context* ctx,
-    alia_substrate_mount_point* mount,
-    alia_substrate_block_type** type,
-    alia_substrate_site site)
-{
-    ALIA_ASSERT(type);
-    begin_block(
-        ctx,
-        mount,
-        alia_substrate_block_holder::mount_point,
-        0,
-        nullptr,
-        type,
-        site);
-}
-
-void
-alia_substrate_release_block_type(
-    alia_substrate_system* system, alia_substrate_block_type* type)
-{
-    if (!type)
-        return;
-    ALIA_ASSERT(type->standalone);
-    system->allocator.free(
-        system->allocator.user_data,
-        type,
-        type->allocation_size,
-        alignof(alia_substrate_block_type));
+        ctx, mount, alia_substrate_block_holder::mount_point, 0, slot, site);
 }
 
 void
@@ -3221,18 +3102,9 @@ alia_substrate_end_block(alia_kernel_context* ctx)
     if (!block.type)
     {
         alia_substrate_type_recorder* recorder = block.recorder;
-        bool const standalone = recorder->standalone_type != nullptr;
-        bool const dynamic = !standalone && slot_is_dynamic(recorder->slot);
         alia_substrate_block_type* type = create_discovered_type(
-            traversal.system,
-            recorder,
-            block_site(block),
-            standalone,
-            dynamic);
-        if (standalone)
-            *recorder->standalone_type = type;
-        else
-            publish_block_type(recorder->slot, type);
+            recorder, block_site(block), slot_is_dynamic(recorder->slot));
+        publish_block_type(recorder->slot, type);
         // The fields are cleaned up at the end of the pass.
         recorder->next_discovered = traversal.discovered;
         traversal.discovered = recorder;
@@ -3371,7 +3243,6 @@ alia_substrate_begin_keyed_block(
         alia_substrate_block_holder::key_scope,
         0,
         slot,
-        nullptr,
         site);
 }
 
@@ -3494,7 +3365,6 @@ alia_substrate_take_branch(
         alia_substrate_block_holder::branch,
         index,
         slot,
-        nullptr,
         site);
 }
 
@@ -3618,7 +3488,6 @@ alia_substrate_enter_case(
         alia_substrate_block_holder::switch_case,
         0,
         slot,
-        nullptr,
         site);
 }
 

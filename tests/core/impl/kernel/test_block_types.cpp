@@ -212,8 +212,8 @@ struct run_time_content
     dynamic_block_type type{};
 };
 
-// Run refresh passes over `body`, in a root block whose type is the system's
-// own, until one is complete, and then sweep. Return the number of passes.
+// Run refresh passes over `body`, in a root block that uses the system's own
+// slot, until one is complete, and then sweep. Return the number of passes.
 template<class Body>
 int
 refresh_until_complete(substrate_fixture& t, Body&& body)
@@ -225,8 +225,8 @@ refresh_until_complete(substrate_fixture& t, Body&& body)
         REQUIRE(passes < 10);
         t.reset_traversal();
         alia_kernel_context* ctx = alia_ctx_kernel(t.ctx);
-        alia_substrate_begin_standalone_block(
-            ctx, t.root_mount(), &system.root_type, alia_substrate_site{});
+        alia_substrate_begin_block(
+            ctx, t.root_mount(), &system.root_slot, alia_substrate_site{});
         body(ctx);
         alia_substrate_end_block(ctx);
         alia_test_substrate_fixture_finish_traversal(t.fixture);
@@ -602,6 +602,24 @@ TEST_CASE("a block can hold a dynamic slot for its own content")
         CHECK(refresh_until_complete(t, body) == 1);
         CHECK(count == 2);
         alia_substrate_destroy_dynamic_slot(&case_slot);
+    });
+}
+
+TEST_CASE("resetting a system lets its root have different contents")
+{
+    check_frees_its_types([] {
+        substrate_fixture t;
+        uint32_t count = 0;
+        for (uint32_t size : {2u, 7u, 1u})
+        {
+            auto body = [&](alia_kernel_context* ctx) {
+                count = count_passes(ctx, size);
+            };
+            refresh_until_complete(t, body);
+            CHECK(refresh_until_complete(t, body) == 1);
+            CHECK(count == 2);
+            t.cleanup_root_block();
+        }
     });
 }
 

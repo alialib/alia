@@ -62,9 +62,6 @@ struct alia_substrate_block_type
     // whether the fields have been recorded - A type that was created with
     // only its layout has no fields until a block of it is initialized.
     bool fields_recorded;
-    // whether this is a standalone type (owned by the caller rather than the
-    // table)
-    bool standalone;
     // whether this is a dynamic type
     bool dynamic;
     // size of the allocation that holds this type (and its arrays)
@@ -112,13 +109,9 @@ static_assert(
 // the bits of `type_bits` that hold the block's type index
 #define ALIA_SUBSTRATE_BLOCK_TYPE_INDEX_MASK 0x1fffffffu
 
-// This block type index means that the block is standalone, so a pointer to
-// its type is stored just before the block's header.
-#define ALIA_SUBSTRATE_STANDALONE_TYPE_INDEX 0x1fffffffu
-
 // the type index that's left in a dynamic slot that was destroyed, so that
 // beginning a block with it is caught - No type has this index.
-#define ALIA_SUBSTRATE_DESTROYED_SLOT_INDEX 0x1ffffffeu
+#define ALIA_SUBSTRATE_DESTROYED_SLOT_INDEX 0x1fffffffu
 
 // An `alia_substrate_block` represents the basic block of the substrate
 // system. During a single traversal of the substrate system:
@@ -275,9 +268,10 @@ struct alia_substrate_deactivation_log
 struct alia_substrate_system
 {
     alia_general_allocator allocator;
-    // the root block, which is standalone, and its type
+    // the mount point of the root block and the dynamic slot for its type (The
+    // root's contents are whatever the application does.)
     alia_substrate_mount_point root_mount;
-    alia_substrate_block_type* root_type;
+    alia_substrate_block_type_slot root_slot;
     // instance ID pool used by this system - This is owned by the kernel.
     alia_instance_id_pool* instance_ids;
     alia_substrate_deactivation_log deactivation_log;
@@ -337,11 +331,9 @@ struct alia_substrate_type_recorder
     // layout are recorded, this places them within the type's size.
     size_t size;
     size_t align;
-    // where a discovered block's type is published when the block ends -
-    // Exactly one of these is set for a block that's being discovered. For a
-    // type that only has its layout, both are null.
+    // where a discovered block's type is published when the block ends - For a
+    // type that only has its layout, this is null.
     alia_substrate_block_type_slot* slot;
-    alia_substrate_block_type** standalone_type;
     // next recorder in the traversal's list of discovered blocks, whose
     // cleanup is deferred to the end of the pass
     alia_substrate_type_recorder* next_discovered;

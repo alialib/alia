@@ -479,10 +479,6 @@ The design is described in [assets.md](assets.md).
     conditionals rather than as one switch.) {discuss}
 - Report memoization directly within a key scope in development builds.
   [demo:memoization] {atomic}
-- Replace standalone blocks with dynamic block types (see "Dynamic block
-  types" in [substrate.md](substrate.md)): static and dynamic slots taken by
-  every construct, reference-counted dynamic types, and the root as a mount
-  point and a dynamic slot. [cleanup] {discuss}
 - Decide whether the C++ API exposes plain mount points at all (see "Mount
   points" in [substrate.md](substrate.md)). Their uses (resets, deactivation
   and building constructs) rarely come up in ordinary C++ code. [cleanup]

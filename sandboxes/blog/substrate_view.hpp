@@ -1809,8 +1809,8 @@ entry_block(
     // Note that every entry's content shares this one memoized block type
     // slot, even though the content differs from entry to entry (it's
     // dispatched through a function pointer). This is only valid because one
-    // process shows one entry. A way to switch entries would need a slot per
-    // entry or a standalone block.
+    // process shows one entry. A way to switch entries would need a slot for
+    // each entry.
     alia_substrate_begin_block(
         kernel,
         mount,

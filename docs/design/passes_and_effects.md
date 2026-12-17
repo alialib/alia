@@ -342,17 +342,18 @@ what they show.
 - **State-dependent layout belongs here too** (see "States that affect more
   than paint" in [style_model.md](style_model.md)).
 - **Discovery doesn't need a pass cap.** Each pass that discovers something
-  records the type of a block that had none (in the process-wide type table,
-  or in a standalone type that its owner keeps), and there are only so many
-  sites, so the passes always end. If nothing changes after a discovering
-  pass, the next one takes the same paths, so it discovers nothing.
-  Development builds could report a block that's discovered on such a pass,
-  since that means the refresh observed something that isn't deterministic
-  (e.g., external state that changed between the passes). That needs a
-  definition of "nothing changed" (the system-wide dirty flag is too coarse,
-  and it's due to be replaced) and a refresh event that says why a pass is
-  incomplete. (The current cap also lets layout read the output of a pass
-  that discovered something, which discovery doesn't allow.)
+  records the type of a slot that had none, and there are only so many slots,
+  so the passes always end. (Code that made a new dynamic slot on every pass
+  would never finish. A slot that's a field of a block that's being discovered
+  is only new once more, since the next pass knows the block's type.) If
+  nothing changes after a discovering pass, the next one takes the same paths,
+  so it discovers nothing. Development builds could report a block that's
+  discovered on such a pass, since that means the refresh observed something
+  that isn't deterministic (e.g., external state that changed between the
+  passes). That needs a definition of "nothing changed" (the system-wide dirty
+  flag is too coarse, and it's due to be replaced) and a refresh event that
+  says why a pass is incomplete. (The current cap also lets layout read the
+  output of a pass that discovered something, which discovery doesn't allow.)
 - **A refresh that's repeated for a failed assumption needs a budget**, since
   assumptions can oscillate. When it runs out, the last pass's output is used.
   (Unlike a discovering pass's, it's usable, just inaccurate.) The system

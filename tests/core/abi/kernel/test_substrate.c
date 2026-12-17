@@ -2826,62 +2826,6 @@ test_substrate_discovery_ids_are_reserved(void)
 }
 
 static void
-test_substrate_standalone_block(void)
-{
-    substrate_fixture t;
-    substrate_fixture_init(&t);
-
-    alia_substrate_mount_point* root
-        = alia_test_substrate_fixture_root_mount(t.fixture);
-    alia_substrate_system* system
-        = alia_test_substrate_fixture_system(t.fixture);
-    test_state state;
-    memset(&state, 0, sizeof(state));
-    alia_substrate_block_type* type = NULL;
-    void* object = NULL;
-
-    // The first pass discovers the block's type, which goes to the owner
-    // rather than to a slot.
-    alia_substrate_field_flags_t const expected_flags[]
-        = {DISCOVERY_USE, INITIAL_USE, SUBSEQUENT_USE};
-    for (int i = 0; i != 3; ++i)
-    {
-        alia_test_substrate_fixture_reset_traversal(t.fixture, true);
-        alia_stack_reset(&t.stack);
-        alia_test_substrate_fixture_prepare_refresh_event(t.fixture, &t.ctx);
-        alia_substrate_begin_standalone_block(
-            alia_ctx_kernel(&t.ctx), root, &type, NO_SITE);
-        alia_substrate_field_use use = alia_substrate_use(
-            alia_ctx_kernel(&t.ctx), &test_object_type, NO_SITE);
-        TEST_CHECK(use.flags == expected_flags[i]);
-        if (alia_substrate_field_is_new(use))
-        {
-            ((test_object*) use.ptr)->state = &state;
-            ((test_object*) use.ptr)->id = i;
-        }
-        if (i == 1)
-            object = use.ptr;
-        if (i == 2)
-            TEST_CHECK(use.ptr == object);
-        alia_substrate_end_block(alia_ctx_kernel(&t.ctx));
-        TEST_CHECK(type != NULL);
-    }
-
-    // The discovered object was cleaned up when its traversal finished.
-    TEST_CHECK(state.count == 1);
-    TEST_CHECK(state.ids[0] == 0);
-
-    // Destroying the block uses the type's cleanups, and then the owner
-    // releases the type.
-    alia_test_substrate_fixture_cleanup_root_block(t.fixture);
-    TEST_CHECK(state.count == 2);
-    TEST_CHECK(state.ids[1] == 1);
-    alia_substrate_release_block_type(system, type);
-
-    substrate_fixture_destroy(&t);
-}
-
-static void
 test_substrate_dynamic_slot(void)
 {
     substrate_fixture t;
@@ -6284,7 +6228,6 @@ substrate_tests(void)
     test_substrate_discovery_cleanup_is_deferred();
     test_substrate_discovery_shadows_known_blocks();
     test_substrate_discovery_ids_are_reserved();
-    test_substrate_standalone_block();
     test_substrate_dynamic_slot();
     test_substrate_walk();
     test_keyed_block_moves_into_discovering_block();

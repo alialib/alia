@@ -284,8 +284,8 @@ struct substrate_harness
             context_scratch_capacity,
             alia_grow_callback_none());
 
-        alia_substrate_begin_standalone_block(
-            &ctx, &system.root_mount, &system.root_type, ALIA_SITE("root"));
+        alia_substrate_begin_block(
+            &ctx, &system.root_mount, &system.root_slot, ALIA_SITE("root"));
         content(&ctx);
         alia_substrate_end_block(&ctx);
 

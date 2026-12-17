@@ -231,10 +231,6 @@ pass the size of its field.
 passed with each use of the substrate and each block in development builds -
 See "Sites" in [inspection.md](inspection.md).
 
-**standalone block** - a block whose type belongs to its owner rather than to a
-site, for content that's dispatched dynamically (e.g., the root block) - It's
-proposed to become a block of a dynamic type.
-
 **block type slot** - where the block type of a place in the code or of some
 run-time content is kept - A **static slot** stands for a place in the code,
 and its type lives for the rest of the process. A **dynamic slot** stands for

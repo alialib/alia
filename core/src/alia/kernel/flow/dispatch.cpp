@@ -121,12 +121,12 @@ invoke_controller(ui_system& sys, event_traversal& events)
     ctx.id.metrics = alia_id_make_u64(sys.metrics_revision);
     ctx.id.paint = alia_id_make_u64(sys.paint_revision);
 
-    // The root block is standalone, since its contents are whatever the
-    // controller does.
-    alia_substrate_begin_standalone_block(
+    // The root block's slot is a dynamic one that belongs to the system, since
+    // the block's contents are whatever the controller does.
+    alia_substrate_begin_block(
         alia_ctx_kernel(&ctx),
         &sys.kernel.substrate.root_mount,
-        &sys.kernel.substrate.root_type,
+        &sys.kernel.substrate.root_slot,
         ALIA_SITE("root"));
 
     sys.in_pass = true;

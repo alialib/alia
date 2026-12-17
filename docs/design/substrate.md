@@ -401,36 +401,6 @@ Terms are in [glossary.md](glossary.md).
   - *Rejected:* marking ID fields with a null type. The entry that ends a
     table has a null type, so an ID use past the last field would match it.
 
-### Standalone blocks
-
-These are only still here for the root. Dynamic slots are about to replace them
-(see "Static and dynamic slots").
-
-- **Content that's dispatched dynamically through one site gets a standalone
-  block** (`alia_substrate_begin_standalone_block`), whose owner holds its
-  type. The root block is one, since its contents are whatever the controller
-  does, and a site that dispatches to many things (e.g., in an interpreter) is
-  another. The owner keeps the type next to the mount point and discovers it
-  once. It survives resets of the mount point, so the next instance is created
-  without discovery. The owner releases it
-  (`alia_substrate_release_block_type`) after destroying the block.
-- **A standalone block carries a pointer to its type, just before its
-  header**, and the type index in the header holds a reserved value that says
-  so. Ordinary headers stay at 16 bytes, and finding a block's type costs a
-  branch. The type can be found from the block itself, so a standalone block
-  can sit behind another block's mount point.
-- **Only the outermost block is standalone.** The blocks within it have
-  ordinary types, from their own sites.
-- **An owner that has a slot (e.g., a precompiled one) passes it instead**,
-  and the block is an ordinary block.
-- **The root block is standalone.** Its type is kept in the substrate system
-  and released when the system is reset. Creating a UI system costs one
-  discovery refresh at startup, and creating many (as the tests do) doesn't
-  grow the table.
-- *Rejected:* finding the root's type by the controller's function pointer.
-  An object-oriented controller goes through one function whose structure
-  depends on its object.
-
 ### Static and dynamic slots
 
 - **A slot is static or dynamic, and so is its type, as in C's storage
@@ -466,8 +436,8 @@ These are only still here for the root. Dynamic slots are about to replace them
   - *Rejected:* separate functions for beginning blocks of dynamic types. Every
     construct (plain, keyed, conditional, switch) would need two.
   - *Rejected:* keeping dynamic types out of the table, with a pointer to the
-    type in the slot and just before each block's header. (Standalone blocks
-    find their types that way.) Every lookup of
+    type in the slot and just before each block's header. (Standalone blocks,
+    which dynamic slots replaced, found their types that way.) Every lookup of
     a type then has to ask which kind it is, blocks have two memory layouts,
     and one parameter has to take a slot that holds an index or a pointer. What
     it avoided was managing indices and the risk of stale ones. Reference
@@ -512,6 +482,16 @@ These are only still here for the root. Dynamic slots are about to replace them
     share one. If the block that holds the slot is itself being discovered, the
     slot is in scratch memory, so what it learns is thrown away and the next
     refresh discovers the content again.
+- **The root is a mount point and a dynamic slot**, both held by the substrate
+  system, since the root's contents are whatever the controller does. Resetting
+  the system destroys both and starts with a new slot. Creating a UI system
+  costs one discovery refresh at startup, and creating many (as the tests do)
+  doesn't grow the table.
+  - *Rejected:* finding the root's type by the controller's function pointer.
+    An object-oriented controller goes through one function whose structure
+    depends on its object.
+  - *Rejected:* making the root a keyed block of a key scope. A key scope is a
+    field of a block, so the root would still need a block to hold the scope.
 - **Code whose dispatch the caller controls doesn't need dynamic slots.** A
   polymorphic C++ object can begin its own blocks with its own static slot, and
   a fixed set of choices can each have one. Dynamic slots are for content whose

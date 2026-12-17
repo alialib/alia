@@ -793,25 +793,6 @@ alia_substrate_begin_block(
     alia_substrate_block_type_slot* slot,
     alia_substrate_site site);
 
-// Begin a standalone block mounted at `mount`. A standalone block's type
-// belongs to its owner rather than to a site, so it suits content that's
-// dispatched dynamically through one place in the code (e.g., the root
-// block). `*type` holds the type. It's null until the block is discovered,
-// and it's owned by the caller, who must release it (with
-// `alia_substrate_release_block_type`) after destroying the block.
-void
-alia_substrate_begin_standalone_block(
-    alia_kernel_context* ctx,
-    alia_substrate_mount_point* mount,
-    alia_substrate_block_type** type,
-    alia_substrate_site site);
-
-// Release a standalone block type. Every block of the type must have been
-// destroyed. `type` can be null.
-void
-alia_substrate_release_block_type(
-    alia_substrate_system* system, alia_substrate_block_type* type);
-
 // End the scope of the current substrate block.
 void
 alia_substrate_end_block(alia_kernel_context* ctx);
