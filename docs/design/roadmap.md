@@ -253,6 +253,12 @@ The design is described in [platform.md](platform.md).
   For zoom, the DOM host has to stop consuming the zoom shortcuts (its key
   callback consumes every key that it recognizes), and `alia_app` has to
   resolve `ALIA_SHELL_ZOOM_DEFAULT` to off on the web. [probe] {discuss}
+- Decide which keys the DOM host leaves to the browser. It consumes every key
+  that it recognizes, so the browser's own shortcuts (e.g., F5 and Ctrl+F)
+  don't work while a UI is mounted. The host has to decide as soon as the DOM
+  event arrives, but the UI system only finds out whether anything uses a key
+  when it processes its queue. This overlaps with the zoom shortcuts (above)
+  and with passing Escape to the embedder (below). [demo:sandbox] {discuss}
 - Add a "primary" hint for large, long-lived GPU surfaces (see "A primary GPU
   surface" in [platform.md](platform.md)). This may become critical for `art`
   if the per-frame copy is noticeable on phones. [probe]
@@ -369,6 +375,11 @@ The design is described in [assets.md](assets.md).
   library or feature, merged by the build), replacing the ad hoc
   `alia_add_font_assets` manifest lists. [demo:sandbox]
 - Make builds work offline by caching downloaded fonts. [cleanup]
+- Keep failed downloads out of the font cache. The asset builder downloads
+  directly to the cached file's path, so an error page or a partial download
+  is taken for the font on the next build. It should download to a temporary
+  file, check the HTTP status and only then move the file into place.
+  [cleanup] {atomic}
 - Pin downloaded fonts (e.g., by a hash of their contents), so that an
   upstream change can't silently change them. [cleanup] {discuss}
 - Let the shell take its stock fonts as data, so that it can be built without
@@ -731,6 +742,57 @@ The design is described in [assets.md](assets.md).
   - Call `describe` only while the pass log is recording, before the effect
     runs (so that a write can show the old value) and before the pass's
     scratch arena is reset.
+- Fix arenas that overrun their pool near its cap. `pool_grow` clamps the new
+  capacity to the cap, so it can return less than was asked for, but
+  `alia_arena_handle_out_of_memory` only checks that the capacity grew, and
+  `stack_reserve` only asserts that the entry fits. Both should panic in
+  every build when the allocation still doesn't fit after growing. [cleanup]
+  {atomic}
+- Fix path IDs that collide when a block uses several mount points before
+  beginning their blocks. `block_path_segment` takes the last field that the
+  parent used to be the one that holds the block, so all of those blocks get
+  the same segment. Either the traversal has to know the index of the field
+  that holds the block, or a mount point has to be used right before its
+  block begins (checked in development builds). (See "Path IDs" in
+  [ids_and_routing.md](ids_and_routing.md).) [cleanup] {discuss}
+- Fix erased value IDs that refer to freed memory. `value_id_erased` and the
+  `post_*_erased` functions (in `signals/core.hpp`) make ID views of temporary
+  IDs, and a view of a composite ID with a long leaf (e.g., a `std::string`)
+  borrows the leaf's bytes. Decide where those bytes live: in the signal, or
+  in the pass's scratch memory (which runs no destructors, so it would need a
+  deep copy of the bytes rather than the typed ID). [cleanup] {discuss}
+- Settle when signal writes and moves evaluate their targets and sources.
+  Effects run after the pass, so anything that's resolved when an action is
+  posted can be stale by then. [cleanup]
+  - `subscript_signal` takes a pointer to its element when a write is posted,
+    so the pointer dangles if an earlier effect replaces or resizes the
+    container. {discuss}
+  - `copy_action` takes the value out of a `move` signal when the action is
+    posted, but the comments on `move` and `capture_signal_value` say that it's
+    only accessed when the effect runs. {discuss}
+- Stop `mask` and `mask_reads` from claiming that their signals are nonempty.
+  Both keep the capabilities of the signal that they wrap, so a masked signal
+  is accepted where a `nonempty_view` is required, and it can be read while it
+  has no value. [cleanup] {discuss}
+- Make `round_signal_writes` round integers. Its division truncates before the
+  rounding is applied (e.g., 17 with a step of 10 gives 10). [cleanup]
+  {atomic}
+- Record how much of the discovery pool each pass uses. A traversal allocates
+  from its own copy of the allocator, so `alia_memory_commit_bump` always sees
+  the original offset, and the pool's memory is released and committed again
+  each time it's used. [cleanup] {atomic}
+- Fix small problems in the base layer that nothing runs into yet. [cleanup]
+  - Make `alia::milliseconds` multiply in 64 bits. It overflows above 4294 ms.
+    {atomic}
+  - Keep `alia_srgb8_from_hex` from reading past the end of strings that are
+    too short. {atomic}
+  - Make `alia_id_register_type` panic in every build when the table is full.
+    It only asserts, so a release build writes past the end of the table.
+    {atomic}
+- Make every C++ API header compile on its own, and add a test that checks it.
+  Eight don't, since `alia/ui/layout/api.hpp` doesn't include
+  `alia/impl/events.hpp`. Others depend on private headers (in `core/src`)
+  through `alia/kernel/animation.hpp` and `alia/impl/events.hpp`. [cleanup]
 
 ## Component traversal
 
@@ -766,8 +828,8 @@ plans for memoization are under "What reruns when" in
   - Add dirty bits to routing table entries, marked by route ID and instance
     ID and propagated through parent links.
   - Replace the system-wide dirty flag (except for external state changes).
-  - Remove the unused `component_container` remnant in
-    `kernel/flow/traversal.h`. {atomic}
+  - Remove the unused `component_container` remnants (in `kernel/flow/` and
+    `alia/impl/events.hpp`). {atomic}
 - Add memoization. [demo:memoization]
   - Design the memoization API in C and C++. {discuss}
   - Implement memoized components as routing nodes.
@@ -850,6 +912,13 @@ plans for memoization are under "What reruns when" in
     can quantize their reads (e.g., to the column under the pointer). Heavy
     cases (e.g., a readout of the values under the pointer in an image) are
     better served by downstream components (see "Component traversal").
+- Deliver the pointer leaving the window as an event.
+  `alia_ui_enqueue_mouse_loss` changes the input state right away, so motion
+  that's still in the queue puts the pointer back inside the window when it's
+  processed, and whatever was under it stays hovered. [cleanup] {atomic}
+- Remove the disabled code in `ui/system/api.cpp` (two `#if 0` blocks and two
+  unused functions). The old focus navigation is in there, so keep that part
+  until its replacement exists, or move it to `legacy/`. [cleanup]
 
 ## Layout
 
@@ -947,6 +1016,27 @@ The layout model and its planned work are described in [layout.md](layout.md).
   substrate" in [inspection.md](inspection.md)). The detached measurement
   (`alia_layout_detached_measure`) already computes a preferred size for
   popups. [probe] {discuss}
+- Fix flows that lose all of their text when it ends with a newline (or with a
+  space that wraps). The last line then has no fragments to place, but it's
+  finished as if its first fragment were the flow's, which suppresses
+  everything that was already placed. Measurement finishes its last line the
+  same way. An empty flow reads a fragment that doesn't exist. [demo:sandbox]
+  {atomic}
+- Keep flows from starting with an empty line when their first fragment is
+  wider than they are (e.g., a flow that fills less than its minimum width).
+  `process_flow_fragment` means to wrap only if the line already has anchors,
+  but it checks after it has counted the fragment itself as one. [cleanup]
+  {atomic}
+- Make every container that's asked for its box write one. When one doesn't,
+  every box that's read after it belongs to some other node. [cleanup]
+  - Write a box for an empty block flow. {atomic}
+  - Decide what a flow nested in another flow reports, since its content can
+    span several lines. {discuss}
+- Let the growth and alignment overrides have no children, which currently
+  crashes. [cleanup] {atomic}
+- Make the alignment override apply `GROW`. It reports its child's growth and
+  drops its own, so buttons (which put their layout flags on one) can't grow.
+  [cleanup] {atomic}
 
 ## Text
 
@@ -1161,6 +1251,51 @@ The design is described in [display_lists.md](display_lists.md).
   - Have the built-in widgets supply it.
   - Decide how GPU surfaces expose accessibility.
   - Prototype ARIA attributes on DOM surfaces.
+- Settle how commands at the same Z are ordered. The design says that paint
+  order breaks Z ties, but `alia_draw_batch_surface` sorts by clip and material
+  before paint order, so overlapping commands with different materials can be
+  drawn in the wrong order (see [display_lists.md](display_lists.md)).
+  [cleanup] {discuss}
+- Fix the web host's input and scheduling. [cleanup]
+  - Handle double clicks like the Win32 host does, where the double click
+    replaces the second press. The DOM sends its event after the second
+    release, and the UI system counts it as a press, so the button stays held
+    until the next release. [demo:sandbox] {atomic}
+  - Sleep until the next timer is due. `dom_host_should_tick` treats any
+    pending timer as a reason to run, so frames run continuously until it
+    fires. {atomic}
+  - Report keys that have no mapping as unknown. They currently fall back to
+    the browser's key codes, so Delete arrives as a period. {atomic}
+  - Release the buttons that are actually held when a pointer is cancelled.
+    The host always releases the left one, so the others stay held. {atomic}
+  - Track each pointer separately. The host keeps one flag for whether it has
+    the capture, so several pointers at once can confuse it, and taps of two
+    fingers close together count as a double click. This is part of unifying
+    pointer events (see "Input and focus").
+- Fix the Win32 host's input and presentation. [cleanup]
+  - Tell right Ctrl and right Alt apart from the left ones. The scan code
+    that's passed to `MapVirtualKeyW` needs its extended prefix. {atomic}
+  - Reverse the horizontal wheel, which is the opposite of what
+    `alia/abi/ui/input/scroll.h` specifies. {atomic}
+  - Deliver double clicks of the right and middle buttons. Their second press
+    is lost, since the host only handles `WM_LBUTTONDBLCLK`. {atomic}
+  - Handle failures of `Present`, including a lost device. Its result is
+    ignored, so the window would just stop updating. Decide whether the
+    renderer can recreate its device or the app is told to. {discuss}
+- Fix the GLFW glue's right and middle buttons, which are swapped, since GLFW
+  and Alia number them differently. [cleanup] {atomic}
+- Clip user shaders in the GL renderer, as the D3D11 renderer does. [cleanup]
+  {atomic}
+- Check that GL shader programs link, and don't go on to use a shader that
+  failed to compile. (Compile errors are printed but otherwise ignored.)
+  [cleanup] {atomic}
+- Destroy the UI system before the renderer that it refers to in
+  `alia_app_destroy`. [cleanup] {atomic}
+- Initialize the UI system's DPI. It's undefined until a host sets it.
+  [cleanup] {atomic}
+- Remove `alia_msdf_measure_text_width`, which nothing uses, or make it handle
+  missing glyphs. It throws on characters that aren't in the font. [cleanup]
+  {atomic}
 
 ## UI library
 
@@ -1220,6 +1355,20 @@ The design is described in [display_lists.md](display_lists.md).
 - Switch the library's leaf widgets (e.g., the separator, checkbox and radio
   button) to `alia_layout_leaf`, which does the emit-or-consume step that each
   of them writes out by hand. [cleanup]
+- Make a scroll region acknowledge the keys that it uses, so that nested
+  regions don't all scroll on one key press. Keys that it can't use (e.g.,
+  because it's already at its end) should go on to the region around it.
+  [cleanup] {atomic}
+- Keep the space that `ALIA_SCROLL_VIEW_RESERVE_X` and `_Y` ask for when the
+  content fits. Placement starts with the reserved scrollbars and then drops
+  them, and vertical measurement leaves out the horizontal gutter. [cleanup]
+  {atomic}
+- Finish vertical sliders. [cleanup]
+  - Give them a vertical default size. They use the horizontal one. {atomic}
+  - Decide which end of a vertical slider is its minimum. Dragging puts it at
+    the top, and the arrow keys assume that it's at the bottom. {discuss}
+- Let the toggle switch take a null value, as the checkbox and the radio button
+  do. [cleanup] {atomic}
 
 ## Styling and visual effects
 
@@ -1290,6 +1439,22 @@ is in [style_model.md](style_model.md), and what exists now is in
 - Prototype MSDF text effects (thickness bias, outlines, and glows or shadows,
   which may require multiple atlases). [probe]
 - Experiment with SVG rendering. [probe]
+- Fix fades between gray and a color, which pass through unrelated hues (e.g.,
+  gray to blue goes through green), since `alia_lerp_oklch` interpolates from
+  a hue that means nothing. Toggles and radio buttons show it. Either take the
+  other color's hue when one is nearly gray (as CSS does) or interpolate in
+  OKLab, which would also change how fades between two saturated colors look.
+  [demo:sandbox] {discuss}
+- Make the color programs' contrast op find the smallest change that reaches
+  its target. It stops at the first midpoint of its search that passes, which
+  can be far past it. This changes the colors that the default themes
+  produce, so compare them before and after. [cleanup] {atomic}
+- Fix the remaining problems in the current style system, unless the rebuild
+  replaces it first. [cleanup]
+  - Apply the defaults that apps register for their own style variables, which
+    are never used. {atomic}
+  - Free the style catalog's defaults with the alignment that they were
+    allocated with. {atomic}
 
 ## Animation
 
@@ -1318,6 +1483,17 @@ The design is described in [animation.md](animation.md).
 - Animate layout changes (see "Animating layout changes" in
   [layout.md](layout.md) and the open questions in
   [animation.md](animation.md)). [probe]
+- Fix transitions that jump when they're reversed. `update_transition` has to
+  find where the curve reaches its current value, but it evaluates a curve
+  that isn't the inverse (e.g., the default one jumps from 0.80 to 0.67). Only
+  the linear curve is tested, and it hides the problem. [demo:sandbox]
+  {atomic}
+- Make a transition with no duration finish immediately. It currently hangs,
+  since the curve solver never converges on the NaN that it's given.
+  [cleanup] {atomic}
+- Bound the iterations of `solve_for_t_at_x_with_bisection_search`. It never
+  ends on a NaN or on a tolerance that's finer than a `float` can resolve.
+  [cleanup] {atomic}
 
 ## Tooling
 
@@ -1562,7 +1738,26 @@ The inspector is described in [inspection.md](inspection.md).
 - Build the platform in CI. CI only runs Linux with Clang, and `platform/`
   (with the shell), `alia_host` and `test_shell` are only configured on
   Windows and the web, so none of them are built or tested there (e.g., add
-  a Windows job or an Emscripten job). [cleanup]
+  a Windows job or an Emscripten job). The OpenGL renderer, GLFW, the
+  examples and the stock fonts are also turned off there. [cleanup]
+- Turn the development warnings on and fix what they report. Nothing calls
+  `alia_set_development_warning_flags` (in `cmake/utilities.cmake`), so neither
+  local builds nor CI go beyond the compilers' default warnings. The C ABI's
+  headers have an item of their own under "Bindings". [cleanup]
+- Fix the tests that can't catch what they're for. [cleanup]
+  - `test_events.c` sets the refresh flag itself and then checks it. {atomic}
+  - `test_c_abi.cpp` starts with both values false, so an unwanted write would
+    still pass. {atomic}
+  - `test_bit_packing.cpp` doesn't notice a field that overflows into the next
+    one, whose bit is already set. {atomic}
+  - `find_field` in `test_substrate.c` returns an invalid index when it fails,
+    which its callers go on to use. {atomic}
+- Fix the build scripts. [cleanup]
+  - Make `apply-code-styling.sh` cover `.c` and `.h` files (so all of the C
+    ABI), `platform/`, `sandboxes/`, `labs/` and `tools/`. {atomic}
+  - Make `build.bat` work from any directory. It looks for the build directory
+    in the current one. {atomic}
+  - Raise the minimum CMake version to 3.20, which C++23 needs. {atomic}
 - Add a sanitizer configuration (ASan and UBSan) to the build, and run the
   tests under it. There isn't one today. [cleanup] {atomic}
 - Fuzz the kernel with generated component programs (random trees of
@@ -1600,6 +1795,9 @@ The inspector is described in [inspection.md](inspection.md).
     containers are a natural first thing to move into the layer. (The widgets
     are thin wrappers over C ABI calls. `format` and `as_text` aren't, and
     `format` depends on `<format>`.)
+  - Take the shell and the sandboxes off the core's private headers
+    (`ui/system/object.h`, `ui/system/internal_api.h` and
+    `kernel/flow/dispatch.h`).
 - Check that `bool` is safe across the FFIs we care about, or switch to a
   fixed-width boolean type in the ABI. [cleanup] {discuss}
 - Review the friction encountered by the JS side of the web driver, since it's
@@ -1670,3 +1868,27 @@ The inspector is described in [inspection.md](inspection.md).
   each example to the documentation that explains it. Other topics are
   efficiency considerations, testing, minimal integration and real
   contribution guidelines. [probe] {discuss}
+- Bring the design documents back in line with the code. [cleanup]
+  - In [substrate.md](substrate.md), move the features that exist out of
+    "Proposals", say that only development builds check for duplicate keys
+    (the document contradicts itself), and replace the reference to
+    `if_block`, which no longer exists. {atomic}
+  - In [ids_and_routing.md](ids_and_routing.md), qualify the contract that
+    instance IDs are never reused, since each traversal starts its discovery
+    IDs over. {atomic}
+  - In [layout.md](layout.md), settle whether `SPACED` should exist. The
+    document says that nodes opt in to spacing with it, but nothing in the
+    core reads it. {discuss}
+  - In [passes_and_effects.md](passes_and_effects.md), say in the status that
+    focus changes aren't implemented. {atomic}
+- Clean up the comments and small leftovers in the code. [cleanup]
+  - Settle whether `alia_rgba` is premultiplied. `color.h` says that it is, but
+    the conversions to it don't multiply by alpha. {discuss}
+  - Fix the comments that are wrong (e.g., on `ALIA_STACK_HEADER_AREA` and on
+    `alia_ui_enqueue_key_press`) or left over (e.g., in `alia_stack_pop`),
+    along with typos (including one in the README), non-ASCII characters and
+    unused variables. {atomic}
+  - Remove `sandboxes/common/allocation_probe.h` (which never reports
+    anything), and decide whether to keep the C++ API's `function_view.hpp`,
+    `base/geometry.hpp` and `kernel/animation.hpp`, which nothing in the tree
+    includes. {discuss}
