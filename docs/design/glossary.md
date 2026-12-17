@@ -406,9 +406,16 @@ a default formula (e.g., `primary`, `roundness` or `button.fill`) - See
 **style scope** (proposed) - an extent (the whole UI, a region or one widget)
 within which some style nodes are redefined
 
-**style context** (proposed) - a named, reusable set of redefinitions of style
+**style context** (proposed) - a named, reusable set of overrides of style
 nodes (e.g., `raised`) that a region can enter - This is different from the
 `alia_style_context` that the code has now.
+
+**style override** - a redefinition of part of the style for some extent - In
+the code, it replaces a component's whole style struct
+(`alia_style_override`). In the proposed style model, it redefines individual
+style nodes, and it's qualified by its kind: theme, context, inline (written
+where it's used) or transient (e.g., while a button is hovered or fading). See
+"Nodes and scopes" in [style_model.md](style_model.md).
 
 **palette spec** - a partial description of a palette (any subset of its roles,
 given whole or channel by channel, and a lightness hint) that completion

@@ -1231,17 +1231,14 @@ is in [style_model.md](style_model.md), and what exists now is in
 
 - Rebuild the style system, following "Migration" in
   [style_model.md](style_model.md). [cleanup]
-  - Make a throwaway mock-up of a style editor as a web page, and use it to
-    fit the default formulas and settle the roles and treatments (including
-    sunken areas, the reach of a new `base`, and formulas that don't depend on
-    the mode). Test it with many palettes that weren't chosen for them.
-    [probe]
-  - Settle the steps that formulas are made of (see "Formula steps" there).
-    {discuss}
-  - Design the C ABI for declarations, edits and scopes. {discuss}
+  - Settle the steps that formulas are made of (see "Formula steps" there) and
+    what's left of the vocabulary (including sunken areas and the reach of a
+    new `base`). {discuss}
+  - Design the C ABI for declarations, overrides and scopes. {discuss}
   - Build a thin slice beside the current system (nodes, scopes, the store and
-    the button), and measure what a theme switch, `raised`, a one-off and a
-    live value cost.
+    the button), and measure what a theme switch, `raised`, an inline override
+    and a live value cost. Include a button whose contents follow it when it's
+    hovered, with a fade (see "Transient overrides" there).
   - Add a basic style viewer along with the slice: pick a widget and trace a
     value back to what it's derived from.
   - Port the other widgets and remove the current system.
@@ -1254,9 +1251,13 @@ is in [style_model.md](style_model.md), and what exists now is in
 - Design theme files, reloading them while the application runs, and an editor
   built on the style viewer (see "Theme files and the editor" in
   [style_model.md](style_model.md)). [probe] {discuss}
-- Support layout and scopes that depend on interaction states (see "States
-  that affect more than paint" in [style_model.md](style_model.md)), along
-  with the pipeline's other backward dependencies. [cleanup] {discuss}
+- Support layout that depends on interaction states, through the same transient
+  overrides as paint (see "States that affect more than paint" in
+  [style_model.md](style_model.md)), along with the pipeline's other backward
+  dependencies. [cleanup] {discuss}
+- Have `alia_palette_spec_guess_roles` prefer an accent that isn't red for the
+  primary and count very light or dark tints as grays (see "Pasted palettes"
+  in [styling.md](styling.md)). [cleanup] {atomic}
 - Mark the UI dirty when the style seeds change. `alia_style_generate_defaults`
   currently takes a new environment serial number and metrics revision but
   doesn't mark the UI dirty, unlike the other root setters. [cleanup] {atomic}
@@ -1282,7 +1283,6 @@ is in [style_model.md](style_model.md), and what exists now is in
 - Exercise the color program system more, and build better debugging tools for
   it. (The accent lightness slider in the widgets sandbox is worth revisiting
   with those tools.) [probe]
-- Add support for OKHSL hybrid programs. [probe]
 - Prototype gradient effects (linear, radial, conic, repeating and angled).
   [probe]
 - Prototype background effects (glow, color, gradients, graph paper, geometric

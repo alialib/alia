@@ -83,14 +83,14 @@ Every row is the same operation (redefining a node for a scope), so this is a
 guide and not a set of mechanisms. It runs from the widest effect to the
 narrowest:
 
-| To change | Edit | Example |
-| --------- | ---- | ------- |
+| To change | Where | Example |
+| --------- | ----- | ------- |
 | the whole UI's character | a setting or a role, in the theme | rounder corners, a different accent |
 | how one treatment looks everywhere | the treatment, in the theme | quieter soft fills |
 | every instance of a kind of component | a field of the component, in the theme | all buttons have a border |
 | a kind of region, wherever it occurs | the context, in the theme | raised panels are tinted |
-| one region | an unnamed edit around it | a danger zone in a settings page |
-| one widget | an edit passed to the call | a button without a border |
+| one region | an inline override around it | a danger zone in a settings page |
+| one widget | an inline override in the call | a button without a border |
 
 - **Documentation should present these in this order**, and each should be
   usable without understanding the ones below it.
@@ -111,8 +111,8 @@ narrowest:
 | `danger` | destructive actions and errors |
 | `focus` | focus indicators |
 
-- **Each role has a default formula**, so a palette is whatever evaluating
-  them gives in a scope. A partial palette is a set of edits.
+- **Each role has a default formula**, so a palette is whatever evaluating them
+  gives in a scope. A partial palette is a set of overrides.
 - **Formulas should read `surface` by default.** `base` is for things that
   should look the same on every panel.
 - **Any module can declare roles**, with default formulas (e.g., a development
@@ -128,10 +128,17 @@ narrowest:
 
   ```cpp
   surface = mix(base, peak, 1 - pow(0.6, elevation))
+  peak = base | lighten(0.1) | separate(base, 0.05)
   ```
 
   So nesting needs no maximum, and no fixed set of raised colors. Fractions
   work too.
+- **Raised surfaces get lighter in both modes, unless there's no room.**
+  `separate` moves `peak` the other way if it ends up too close to `base`, so
+  panels on white get darker.
+  - This leaves a cliff. Nord's `#eceff4` gets lighter panels, and
+    Catppuccin's `#eff1f5` gets darker ones. That's acceptable for a default,
+    since a theme can set `peak`.
 - **Roles that are derived from `surface` follow it** (`well`, `border` and
   `text.muted`), while `primary` and `text` don't, unless a theme's formulas
   say so.
@@ -159,6 +166,17 @@ narrowest:
   | `panel` | a surface with its border |
   | `halo` | the highlight around small controls |
 
+- **The content color is chosen first, and the fills are limited so that it
+  stays readable on them** in every state, with an operation like
+  `contrast(solid(accent).content, legibility)`.
+  - The content color then doesn't change when the fill is hovered or pressed,
+    so it can't flip between light and dark.
+  - A theme that wants white labels everywhere sets the content, and the fills
+    follow.
+  - Choosing the content to suit the resting fill doesn't work. Pressing moves
+    most fills toward the text, so the label loses its contrast.
+  - The content has to start with some contrast to spare, or the fills have no
+    room to react.
 - **Custom components reach for treatments first**, roles second and
   immediate colors last. Today, widgets repeat idioms from raw operations (the
   checkbox writes the same disabled fade four times).
@@ -176,34 +194,102 @@ narrowest:
 
 ### Pasted palettes
 
-- **Colors that are given are exact at an elevation of 0.** Roles are guessed
-  when they aren't known, as `alia_palette_spec_guess_roles` does now.
+- **Colors that are given are exact, as roles.** Treatments can still adjust
+  them. For example, a solid fill of `#2f81f7` becomes `#1f73e7`, so that it
+  can carry a white label.
+- **Roles are guessed when they aren't known**, as
+  `alia_palette_spec_guess_roles` does now, with two differences. The primary
+  is the most chromatic accent that isn't red, if there is one. Very light or
+  dark tints count as grays. (The current rule ranks accents by chroma alone
+  and has a fixed threshold for grays, so Tokyo Night's red becomes the
+  primary and its text becomes an accent.)
 - **A role that's normally derived (e.g., `well`) is stored as a difference
   from its formula**, so that it keeps following the surface.
-- **Accents keep their hue in the other mode**, and their lightness is
-  adjusted.
-- **Problems with legibility are reported**, as completion does now.
+- **Accents carry over to the other mode as they are.** The treatments adjust
+  them where they're used.
+- **Problems with legibility are reported**, as completion does now, and so is
+  a primary that looks like `danger`. The formulas don't try to fix that. It's
+  up to whoever chose the color.
 
 ### Formulas that don't depend on the mode
 
-- **The default formulas shouldn't need separate values for light and dark.**
-  Five vars do today (`MATCH_STEP`, `INVERSE_STEP`, `MATCH_CHROMA`,
-  `INVERSE_CHROMA` and `DARK_L`). A default with two values is two things to
-  tune, and a theme has to set both.
-- **The direction is already independent of the mode**, since the steps go
-  from the surface toward the text. Only the magnitudes differ.
-- **Lightness steps could become contrast targets against the surface.** This
-  would also guarantee legibility, which the goals want.
-- **Chroma could be a fraction of the gamut at that lightness and hue** (the
-  OKHSL direction).
+- **Only `base` and `text` read the mode.** Every other default formula is the
+  same in light and dark. A default with two values is two things to tune, and
+  a theme has to set both. Five vars work that way today (`MATCH_STEP`,
+  `INVERSE_STEP`, `MATCH_CHROMA`, `INVERSE_CHROMA` and `DARK_L`).
+- **What makes this work**: steps go from the surface toward the text, rather
+  than lighter or darker. Lightness is corrected near black. Tints limit
+  saturation rather than chroma. Legibility comes from contrast targets. (See
+  "Formula steps" in [style_model.md](style_model.md).)
+
+### Default formulas
+
+These are the main ones from the mock-up. They're a starting point, and the
+numbers haven't been tuned much. Lightness is corrected.
+
+```
+primary       = oklch(0.48, 0.17, 258)
+danger        = oklch(0.49, 0.2, 25)
+base          = oklch(0.94, min(chroma(primary) * 0.06, 0.012), hue(primary))
+                    | when(dark, set_lightness(0.11))
+text          = oklch(0.15, min(chroma(primary) * 0.12, 0.02), hue(primary))
+                    | when(dark, set_lightness(0.92))
+well          = surface | strengthen(-0.06)
+text.muted    = mix(surface, text, 0.66) | contrast(surface, legibility)
+border        = mix(surface, text, 0.14)
+border.strong = mix(surface, text, 0.4) | contrast(surface, 3)
+neutral       = mix(surface, text, 0.5)
+focus         = primary | contrast(surface, 3)
+
+interaction   = when(hovered, strengthen(0.05))
+                    | when(pressed, strengthen(0.1))
+ink(accent)   = accent | contrast(surface, legibility)
+
+solid(accent).content = on(accent)
+solid(accent).fill    = accent | contrast(surface, 1.5)
+                            | contrast(solid(accent).content, legibility)
+                            | when(hovered, away(solid(accent).content, 0.05))
+                            | when(pressed, away(solid(accent).content, 0.1))
+soft(accent).content  = mix(accent, text, 0.35)
+                            | contrast(tint(surface, accent, 0.18),
+                                       legibility + 1)
+soft(accent).fill     = tint(surface, accent, 0.18) | interaction
+                            | contrast(soft(accent).content, legibility)
+ghost(accent).content = ink(accent) | contrast(surface, legibility + 1)
+ghost(accent).fill    = none | when(hovered, tint(surface, accent, 0.1))
+                            | when(pressed, tint(surface, accent, 0.18))
+                            | contrast(ghost(accent).content, legibility)
+```
+
+- `legibility` is 4.5. The rules for disabled are left out.
+- `on` picks white if it has at least 3:1 contrast, and near-black otherwise.
+- `away` moves the lightness away from a color, or toward it if there's no
+  room.
+- `tint(s, a, t)` moves the lightness by `t` and the color by
+  `1 - (1 - t)^2.5`. It limits the saturation to the larger of `(1 - t)` times
+  the surface's and `1 - (1 - t)^4` times the accent's.
+- **They passed 7,834 of 7,840 contrast checks** (20 palettes in both modes, 7
+  kinds of regions and 28 checks in each). The other 6 are all in Solarized,
+  whose own text has little contrast. The checks only cover contrast. Whether
+  the results look good was judged by eye, on a sample with about ten kinds of
+  components.
+- **Known weak spots**: soft buttons react less to being pressed, since their
+  fill runs into its limit, and Material's dark danger panel is
+  still brownish, since the danger color that was used is a pale pink.
+
+### Built-in themes
+
+- The candidates are Alia's default, Tokyo Night, Ink on white (a black or
+  white accent on neutral surfaces), Nord, Rose Pine and Material. GitHub's and
+  Bootstrap's palettes work, but they're close to the default.
+- Tokyo Night only has a dark palette here, so its light mode is derived.
 
 ## Open questions
 
-- Are these the right roles and treatments? The first test is a mock-up with
-  real palettes (see "Migration" in [style_model.md](style_model.md)).
+- Are these the right roles and treatments? They were enough for the mock-up's
+  sample, but a full set of components is a larger test.
 - How do sunken areas work? A negative elevation could approach a `floor`
   color, but does something raised inside of one return to `base`?
 - How do `secondary`, `tertiary` and a longer series of colors (e.g., for
   charts) relate?
 - Is `neutral` the only source for tracks and thumbs, or do they need roles?
-- What are the built-in themes?

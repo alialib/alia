@@ -209,7 +209,7 @@ the proposals below have to cover.
     ([substrate.md](substrate.md))
   - the substrate lock in pass-specific handlers (under "UI library" in the
     roadmap)
-  - the content of style edits whose IDs match
+  - the content of style overrides whose IDs match
     ([style_model.md](style_model.md))
   - the driving thread (see "Threads")
 - **They'd share one switch and one way of reporting**, with the site of the
