@@ -742,12 +742,6 @@ The design is described in [assets.md](assets.md).
   - Call `describe` only while the pass log is recording, before the effect
     runs (so that a write can show the old value) and before the pass's
     scratch arena is reset.
-- Fix arenas that overrun their pool near its cap. `pool_grow` clamps the new
-  capacity to the cap, so it can return less than was asked for, but
-  `alia_arena_handle_out_of_memory` only checks that the capacity grew, and
-  `stack_reserve` only asserts that the entry fits. Both should panic in
-  every build when the allocation still doesn't fit after growing. [cleanup]
-  {atomic}
 - Fix path IDs that collide when a block uses several mount points before
   beginning their blocks. `block_path_segment` takes the last field that the
   parent used to be the one that holds the block, so all of those blocks get

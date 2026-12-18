@@ -4,6 +4,7 @@
 #include <alia/impl/base/prelude.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -165,14 +166,16 @@ pool_grow(
         call_exhausted(pool, bytes_requested);
     }
 
+    // `bytes_requested` counts from the caller's capacity.
+    if (bytes_requested > SIZE_MAX - existing_capacity)
+        call_exhausted(pool, bytes_requested);
+    size_t const required = existing_capacity + bytes_requested;
+
     // Another cursor may already have committed past this one. Catch up
     // before reserving another chunk, and never record a smaller prefix.
-    size_t const caller_capacity = existing_capacity;
     if (existing_capacity < pool->cursor.committed)
         existing_capacity = pool->cursor.committed;
-    if (existing_capacity > caller_capacity
-        && existing_capacity
-               >= caller_capacity + bytes_requested + ALIA_MAX_ALIGN)
+    if (existing_capacity >= required)
         return existing_capacity;
 
     size_t const quantum = commit_quantum(system);
@@ -186,7 +189,9 @@ pool_grow(
     new_capacity = align_up_size(new_capacity, quantum);
     if (new_capacity > pool->cap)
         new_capacity = pool->cap;
-    if (new_capacity <= existing_capacity)
+    // Clamping to the cap can leave less than the caller needs. Check that
+    // before committing anything.
+    if (new_capacity < required)
         call_exhausted(pool, bytes_requested);
 
     size_t const grow_bytes = new_capacity - existing_capacity;

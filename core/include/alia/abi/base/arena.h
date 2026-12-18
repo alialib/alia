@@ -9,7 +9,10 @@
 ALIA_EXTERN_C_BEGIN
 
 // in-place grow callback - `grow` returns the new capacity and must not move
-// `base`. A null `grow` makes an overflow a hard failure.
+// `base`. `bytes_requested` is the number of bytes needed beyond
+// `existing_capacity`, so `grow` must return at least `existing_capacity +
+// bytes_requested` or not return at all. A null `grow` makes an overflow a
+// hard failure.
 typedef struct alia_grow_callback
 {
     void* user;
@@ -72,7 +75,7 @@ alia_arena_offset(alia_bump_allocator const* alloc, void const* ptr)
     return (alia_offset) ((uint8_t const*) ptr - (uint8_t const*) alloc->base);
 }
 
-// Grow the bump in place.
+// Grow the bump in place so that `bytes_requested` bytes fit past its offset.
 // If this returns, the bump has enough capacity for the request.
 void
 alia_arena_handle_out_of_memory(

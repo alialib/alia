@@ -81,12 +81,21 @@ stack_reserve(alia_stack* s, uint32_t entry_end_off)
         alia_panic_now(&info);
     }
 
-    size_t const bytes_requested = size_t(entry_end_off) - size_t(s->top);
+    size_t const bytes_requested = size_t(entry_end_off) - s->capacity;
     size_t const new_capacity
         = s->grow.grow(s->grow.user, s->base, s->capacity, bytes_requested);
-    ALIA_ASSERT(new_capacity > s->capacity);
+    // A callback that breaks its contract would let the stack overrun its
+    // buffer, so this is checked in every build.
+    if (new_capacity < size_t(entry_end_off))
+    {
+        alia_panic_info info = {
+            .reason = ALIA_PANIC_OUT_OF_MEMORY,
+            .subsystem = "memory",
+            .msg = "stack grow callback returned too little",
+        };
+        alia_panic_now(&info);
+    }
     s->capacity = new_capacity;
-    ALIA_ASSERT(size_t(entry_end_off) <= s->capacity);
 }
 
 static inline uint8_t*

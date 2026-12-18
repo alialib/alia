@@ -1,9 +1,11 @@
 #include <alia/abi/base/memory.h>
 #include <alia/abi/base/stack.h>
+#include <alia/abi/panic.h>
 
 #define TEST_NO_MAIN
 #include "acutest.h"
 
+#include <setjmp.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -299,6 +301,238 @@ test_trim_retain(void)
     aligned_free_portable(storage);
 }
 
+static jmp_buf exhausted_jump;
+static int exhausted_count;
+
+// Count the exhaustion and jump out, since the handler must not return.
+static void
+catch_exhausted(void* user, alia_memory_pool_id pool, size_t needed)
+{
+    (void) user;
+    (void) pool;
+    (void) needed;
+    ++exhausted_count;
+    longjmp(exhausted_jump, 1);
+}
+
+static void
+test_bump_near_cap(void)
+{
+    alia_memory_ops ops = alia_memory_ops_system();
+    if (!ops.vm)
+        return;
+
+    // These are static so that the jump can't leave them indeterminate.
+    static void* storage;
+    static alia_memory_system* memory;
+    static alia_memory_pool_id id;
+    static alia_bump_allocator bump;
+    memory = make_system(ops, &storage);
+    alia_memory_set_exhausted_handler(memory, catch_exhausted, NULL);
+
+    id = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+    alia_memory_set_cap(memory, id, 192u * 1024u);
+
+    // This commits 128K, which leaves the cap 64K away.
+    bump = alia_memory_open_bump(memory, id);
+    (void) alia_arena_alloc(&bump, 64u * 1024u);
+    TEST_CHECK(bump.capacity == 128u * 1024u);
+
+    // Growing to the cap still leaves too little, so the pool is exhausted
+    // and nothing changes.
+    exhausted_count = 0;
+    if (setjmp(exhausted_jump) == 0)
+        (void) alia_arena_alloc(&bump, 200u * 1024u);
+    TEST_CHECK(exhausted_count == 1);
+    TEST_CHECK(bump.offset == 64u * 1024u);
+    TEST_CHECK(bump.capacity == 128u * 1024u);
+
+    // An allocation that fits exactly up to the cap succeeds.
+    exhausted_count = 0;
+    if (setjmp(exhausted_jump) == 0)
+        (void) alia_arena_alloc(&bump, 128u * 1024u);
+    TEST_CHECK(exhausted_count == 0);
+    TEST_CHECK(bump.offset == 192u * 1024u);
+    TEST_CHECK(bump.capacity == 192u * 1024u);
+    alia_memory_commit_bump(memory, id, &bump);
+    alia_memory_unregister_pool(memory, id);
+
+    // The same holds for aligned allocations, where the padding counts
+    // toward what's needed. (The cap is a multiple of ALIA_MAX_ALIGN, so
+    // padding alone can't push an allocation over it.)
+    id = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+    alia_memory_set_cap(memory, id, 192u * 1024u);
+    bump = alia_memory_open_bump(memory, id);
+    (void) alia_arena_alloc(&bump, ALIA_MIN_ALIGN);
+    exhausted_count = 0;
+    if (setjmp(exhausted_jump) == 0)
+    {
+        (void) alia_arena_alloc_aligned(&bump, 192u * 1024u, ALIA_MAX_ALIGN);
+    }
+    TEST_CHECK(exhausted_count == 1);
+    TEST_CHECK(bump.offset == ALIA_MIN_ALIGN);
+    exhausted_count = 0;
+    if (setjmp(exhausted_jump) == 0)
+    {
+        alia_offset const offset = alia_arena_alloc_aligned(
+            &bump, 192u * 1024u - ALIA_MAX_ALIGN, ALIA_MAX_ALIGN);
+        TEST_CHECK(offset == ALIA_MAX_ALIGN);
+    }
+    TEST_CHECK(exhausted_count == 0);
+    TEST_CHECK(bump.offset == 192u * 1024u);
+    TEST_CHECK(bump.capacity == 192u * 1024u);
+    alia_memory_commit_bump(memory, id, &bump);
+
+    alia_memory_system_destroy(memory);
+    aligned_free_portable(storage);
+}
+
+static void
+test_stack_near_cap(void)
+{
+    alia_memory_ops ops = alia_memory_ops_system();
+    if (!ops.vm)
+        return;
+
+    // These are static so that the jump can't leave them indeterminate.
+    static void* storage;
+    static alia_memory_system* memory;
+    static alia_memory_pool_id id;
+    static alia_stack stack;
+    memory = make_system(ops, &storage);
+    alia_memory_set_exhausted_handler(memory, catch_exhausted, NULL);
+
+    id = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_STACK, 0);
+    alia_memory_set_cap(memory, id, 192u * 1024u);
+
+    // Four 48K entries fill the pool exactly.
+    uint16_t const payload_size
+        = (uint16_t) (48u * 1024u
+                      - ALIA_MIN_ALIGNED_SIZE(
+                          sizeof(alia_stack_entry_header)));
+    stack = alia_memory_open_stack(memory, id);
+    exhausted_count = 0;
+    if (setjmp(exhausted_jump) == 0)
+    {
+        for (int i = 0; i < 4; ++i)
+            (void) alia_stack_push(&stack, payload_size, NULL);
+    }
+    TEST_CHECK(exhausted_count == 0);
+    TEST_CHECK(stack.top == 192u * 1024u);
+    TEST_CHECK(stack.capacity == 192u * 1024u);
+
+    // Anything more exhausts the pool and leaves the stack as it was.
+    exhausted_count = 0;
+    if (setjmp(exhausted_jump) == 0)
+        (void) alia_stack_push(&stack, ALIA_MIN_ALIGN, NULL);
+    TEST_CHECK(exhausted_count == 1);
+    TEST_CHECK(stack.top == 192u * 1024u);
+    alia_memory_commit_stack(memory, id, &stack);
+
+    alia_memory_system_destroy(memory);
+    aligned_free_portable(storage);
+}
+
+// amount by which `short_grow` falls short of what was requested
+static size_t grow_shortfall;
+
+// Grow by exactly `bytes_requested`, minus `grow_shortfall`.
+static size_t
+short_grow(
+    void* user, void* base, size_t existing_capacity, size_t bytes_requested)
+{
+    (void) user;
+    (void) base;
+    return existing_capacity + bytes_requested - grow_shortfall;
+}
+
+static jmp_buf panic_jump;
+
+static void
+catch_panic(void* user, alia_panic_info const* info)
+{
+    (void) user;
+    TEST_CHECK(info->reason == ALIA_PANIC_OUT_OF_MEMORY);
+    longjmp(panic_jump, 1);
+}
+
+static void
+test_grow_request_is_exact(void)
+{
+    void* buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 4096);
+    TEST_ASSERT(buffer != NULL);
+    alia_grow_callback const grow = {.user = NULL, .grow = short_grow};
+    grow_shortfall = 0;
+
+    // A grow callback that gives exactly what it's asked for is enough for
+    // an arena.
+    alia_bump_allocator bump;
+    alia_bump_allocator_bind(&bump, buffer, 64, grow);
+    (void) alia_arena_alloc(&bump, 40);
+    (void) alia_arena_alloc(&bump, 64);
+    TEST_CHECK(bump.offset == 104);
+    TEST_CHECK_(bump.capacity == 104, "capacity is %zu", bump.capacity);
+
+    // That includes the padding of an aligned allocation.
+    alia_offset const offset = alia_arena_alloc_aligned(&bump, 128, 128);
+    TEST_CHECK(offset == 128);
+    TEST_CHECK(bump.offset == 256);
+    TEST_CHECK_(bump.capacity == 256, "capacity is %zu", bump.capacity);
+
+    // The same goes for a stack.
+    alia_stack stack;
+    alia_stack_bind(&stack, buffer, 40, grow);
+    (void) alia_stack_push(&stack, 64, NULL);
+    TEST_CHECK(stack.top == 80);
+    TEST_CHECK_(stack.capacity == 80, "capacity is %zu", stack.capacity);
+    (void) alia_stack_push(&stack, 64, NULL);
+    TEST_CHECK(stack.top == 160);
+    TEST_CHECK_(stack.capacity == 160, "capacity is %zu", stack.capacity);
+
+    aligned_free_portable(buffer);
+}
+
+static void
+test_short_grow_panics(void)
+{
+    // These are static so that the jump can't leave them indeterminate.
+    static void* buffer;
+    static int panicked;
+    static alia_bump_allocator bump;
+    static alia_stack stack;
+    buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 4096);
+    TEST_ASSERT(buffer != NULL);
+    alia_grow_callback const grow = {.user = NULL, .grow = short_grow};
+    grow_shortfall = ALIA_MIN_ALIGN;
+
+    // A grow callback that grows the arena, but not enough, is caught in
+    // every build.
+    alia_bump_allocator_bind(&bump, buffer, 64, grow);
+    panicked = 0;
+    alia_set_panic_handler(catch_panic, NULL);
+    if (setjmp(panic_jump))
+        panicked = 1;
+    else
+        (void) alia_arena_alloc(&bump, 128);
+    alia_set_panic_handler(NULL, NULL);
+    TEST_CHECK(panicked);
+    TEST_CHECK(bump.offset == 0);
+
+    // The same goes for a stack.
+    alia_stack_bind(&stack, buffer, 64, grow);
+    panicked = 0;
+    alia_set_panic_handler(catch_panic, NULL);
+    if (setjmp(panic_jump))
+        panicked = 1;
+    else
+        (void) alia_stack_push(&stack, 128, NULL);
+    alia_set_panic_handler(NULL, NULL);
+    TEST_CHECK(panicked);
+    TEST_CHECK(stack.top == 0);
+
+    aligned_free_portable(buffer);
+}
+
 void
 memory_tests(void)
 {
@@ -308,4 +542,8 @@ memory_tests(void)
     test_virtual_commit_follows_use();
     test_stack_virtual_commit();
     test_trim_retain();
+    test_bump_near_cap();
+    test_stack_near_cap();
+    test_grow_request_is_exact();
+    test_short_grow_panics();
 }
