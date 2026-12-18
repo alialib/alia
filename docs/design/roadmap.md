@@ -1245,10 +1245,6 @@ The design is described in [display_lists.md](display_lists.md).
   drawn in the wrong order (see [display_lists.md](display_lists.md)).
   [cleanup] {discuss}
 - Fix the web host's input and scheduling. [cleanup]
-  - Handle double clicks like the Win32 host does, where the double click
-    replaces the second press. The DOM sends its event after the second
-    release, and the UI system counts it as a press, so the button stays held
-    until the next release. [demo:sandbox] {atomic}
   - Sleep until the next timer is due. `dom_host_should_tick` treats any
     pending timer as a reason to run, so frames run continuously until it
     fires. {atomic}

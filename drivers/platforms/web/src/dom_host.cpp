@@ -235,6 +235,37 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
         _alia_web_dom_on_pointer_move(host_ptr, pos[0], pos[1]);
     }
 
+    // Double clicks are detected by hand. Alia expects a double click to
+    // replace the second press of the pair (as WM_LBUTTONDBLCLK does on
+    // Win32), so the sequence is press, release, double click, release. The
+    // browser's `dblclick` event only arrives after the second release. Its
+    // click count isn't available here either, since `detail` is 0 for
+    // `pointerdown`, and the mouse events that carry it are suppressed by
+    // the call to `preventDefault()`.
+
+    // maximum time between the two presses of a double click, in ms
+    var DOUBLE_CLICK_TIME = 500;
+    // maximum distance between the two presses of a double click, in CSS
+    // pixels - Touch gets more slack, since fingers are imprecise.
+    var DOUBLE_CLICK_DISTANCE = 4;
+    var DOUBLE_CLICK_TOUCH_DISTANCE = 24;
+
+    // the last press that could start a double click (or null)
+    var lastPress = null;
+
+    function isDoubleClick(ev) {
+        var last = lastPress;
+        if (!last || last.button !== ev.button
+            || last.pointerType !== ev.pointerType
+            || ev.timeStamp - last.time > DOUBLE_CLICK_TIME) {
+            return false;
+        }
+        var limit = ev.pointerType === "touch"
+            ? DOUBLE_CLICK_TOUCH_DISTANCE : DOUBLE_CLICK_DISTANCE;
+        return Math.abs(ev.clientX - last.x) <= limit
+            && Math.abs(ev.clientY - last.y) <= limit;
+    }
+
     function onPointerDown(ev) {
         var pos = rootCoords(ev);
         if (interactiveAt(ev)) {
@@ -243,7 +274,16 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
             root.focus({ preventScroll: true });
             ev.preventDefault();
         }
-        _alia_web_dom_on_pointer_button(host_ptr, 1, ev.button, modMask(ev), pos[0], pos[1]);
+        // After a double click, the next press starts a new pair.
+        var kind = isDoubleClick(ev) ? 2 : 1;
+        lastPress = kind === 2 ? null : {
+            button: ev.button,
+            pointerType: ev.pointerType,
+            time: ev.timeStamp,
+            x: ev.clientX,
+            y: ev.clientY
+        };
+        _alia_web_dom_on_pointer_button(host_ptr, kind, ev.button, modMask(ev), pos[0], pos[1]);
     }
 
     function onPointerUp(ev) {
@@ -262,6 +302,7 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
     function onPointerCancel(ev) {
         var pos = rootCoords(ev);
         capturing = false;
+        lastPress = null;
         _alia_web_dom_on_pointer_button(host_ptr, 0, 0, 0, pos[0], pos[1]);
     }
 
@@ -269,12 +310,6 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
         if (ev.target === root && !capturing) {
             _alia_web_dom_on_pointer_leave(host_ptr);
         }
-    }
-
-    function onDblClick(ev) {
-        if (!interactiveAt(ev)) return;
-        var pos = rootCoords(ev);
-        _alia_web_dom_on_pointer_button(host_ptr, 2, ev.button, modMask(ev), pos[0], pos[1]);
     }
 
     // Wheel input over an embedded GPU surface is handled by Alia, since the
@@ -292,7 +327,6 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
     root.addEventListener("pointerup", onPointerUp);
     root.addEventListener("pointercancel", onPointerCancel);
     root.addEventListener("pointerleave", onPointerLeave);
-    root.addEventListener("dblclick", onDblClick);
     root.addEventListener("wheel", onWheel, { passive: false });
 
     // Report changes in the device pixel ratio (e.g., from browser zoom or
@@ -325,7 +359,6 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
             root.removeEventListener("pointerup", onPointerUp);
             root.removeEventListener("pointercancel", onPointerCancel);
             root.removeEventListener("pointerleave", onPointerLeave);
-            root.removeEventListener("dblclick", onDblClick);
             root.removeEventListener("wheel", onWheel);
             resolutionQuery.removeEventListener("change", onResolutionChange);
         }
