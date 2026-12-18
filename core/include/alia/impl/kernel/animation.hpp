@@ -14,7 +14,10 @@ struct transition_bitfield : bitfield<2>
 {
 };
 
-void
+// Start a transition toward `current_state` and return whether it's in flight.
+// A transition without a duration finishes right away (leaving the steady
+// state for `current_state` in `bits`), so this returns false for it.
+bool
 start_transition(
     alia_kernel_context* ctx,
     alia_bitref bits,
@@ -52,13 +55,19 @@ transition_between(
         }
         // steady state OFF
         case 0b10:
-            if (current_state)
-                start_transition(ctx, bits, true, transition);
-            return false_value;
-        case 0b11:
-            if (!current_state)
-                start_transition(ctx, bits, false, transition);
+            if (!current_state
+                || start_transition(ctx, bits, true, transition))
+            {
+                return false_value;
+            }
             return true_value;
+        case 0b11:
+            if (current_state
+                || start_transition(ctx, bits, false, transition))
+            {
+                return true_value;
+            }
+            return false_value;
     }
 }
 

@@ -1471,9 +1471,6 @@ The design is described in [animation.md](animation.md).
 - Animate layout changes (see "Animating layout changes" in
   [layout.md](layout.md) and the open questions in
   [animation.md](animation.md)). [probe]
-- Make a transition with no duration finish immediately. It currently hangs,
-  since the curve solver never converges on the NaN that it's given.
-  [cleanup] {atomic}
 - Bound the iterations of `solve_for_t_at_x_with_bisection_search`. It never
   ends on a NaN or on a tolerance that's finer than a `float` can resolve.
   [cleanup] {atomic}

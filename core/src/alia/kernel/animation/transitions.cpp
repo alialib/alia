@@ -11,7 +11,24 @@
 
 namespace alia { namespace impl {
 
+namespace {
+
+// Put the transition in `bits` in its steady state for `state`. If it's in
+// flight, drop its entry from the table.
 void
+finish_transition(alia_kernel_context* ctx, alia_bitref bits, bool state)
+{
+    if (alia_bitref_read_pair(bits) == 0b01)
+    {
+        alia_ctx_object(ctx)->animation.transitions.erase(
+            alia_make_animation_id(bits));
+    }
+    alia_bitref_write_pair(bits, state ? 0b11 : 0b10);
+}
+
+} // namespace
+
+bool
 start_transition(
     alia_kernel_context* ctx,
     alia_bitref bits,
@@ -19,6 +36,11 @@ start_transition(
     alia_animated_transition const& transition)
 {
     ALIA_ASSERT(ctx && alia_ctx_object(ctx));
+    if (transition.duration <= 0)
+    {
+        finish_transition(ctx, bits, current_state);
+        return false;
+    }
     auto& animation
         = alia_ctx_object(ctx)
               ->animation.transitions[alia_make_animation_id(bits)];
@@ -26,6 +48,7 @@ start_transition(
     animation.transition_end
         = alia_animation_tick_count(ctx) + transition.duration;
     alia_bitref_write_pair(bits, 0b01);
+    return true;
 }
 
 float
@@ -36,6 +59,11 @@ update_transition(
     alia_animated_transition const& transition)
 {
     ALIA_ASSERT(ctx && alia_ctx_object(ctx));
+    if (transition.duration <= 0)
+    {
+        finish_transition(ctx, bits, current_state);
+        return current_state ? 1.f : 0.f;
+    }
     auto& animation
         = alia_ctx_object(ctx)
               ->animation.transitions[alia_make_animation_id(bits)];
@@ -72,9 +100,7 @@ update_transition(
     }
     else
     {
-        alia_ctx_object(ctx)->animation.transitions.erase(
-            alia_make_animation_id(bits));
-        alia_bitref_write_pair(bits, current_state ? 0b11 : 0b10);
+        finish_transition(ctx, bits, current_state);
         return current_state ? 1.f : 0.f;
     }
 }

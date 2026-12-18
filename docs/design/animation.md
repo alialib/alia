@@ -29,6 +29,8 @@ the animation system. Terms are in [glossary.md](glossary.md).
   value**, resuming the same curve at the time where it gives that value. So
   going back only takes as long as it took to get there if the curve is
   symmetric. A curve that has overshot its end resumes from the end.
+- **A transition with no duration takes effect on the pass that sees the
+  change**, without requesting another frame.
 - **Animating layout changes isn't a feature of the layout engine**, since
   layout is frame-local and always resolves to the final layout. Movement is
   either visual-only (drawn at an interpolated box in the output pass) or

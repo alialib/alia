@@ -335,6 +335,78 @@ test_transition_reversal_curves(void)
     }
 }
 
+/* This maps `true` to 1 and `false` to 0 and uses a linear curve. */
+static float
+timed_transition_at(
+    animation_rig* rig,
+    alia_nanosecond_count duration,
+    alia_nanosecond_count tick,
+    bool state)
+{
+    rig->ctx.kernel.tick_count = tick;
+    alia_animated_transition transition;
+    transition.curve = alia_linear_curve;
+    transition.duration = duration;
+    return alia_transition_float(
+        alia_ctx_kernel(&rig->ctx),
+        &transition,
+        rig_bit(rig),
+        state,
+        1.f,
+        0.f);
+}
+
+static void
+test_transition_without_duration(void)
+{
+    animation_rig rig;
+    rig_init(&rig);
+
+    /* Every change takes effect on the pass that sees it. */
+    TEST_CHECK(timed_transition_at(&rig, 0, 0, true) == 1.f);
+    TEST_CHECK(alia_bitref_read_pair(rig_bit(&rig)) == 0x3);
+    TEST_CHECK(timed_transition_at(&rig, 0, 0, false) == 0.f);
+    TEST_CHECK(alia_bitref_read_pair(rig_bit(&rig)) == 0x2);
+    TEST_CHECK(timed_transition_at(&rig, 0, 0, true) == 1.f);
+    TEST_CHECK(alia_bitref_read_pair(rig_bit(&rig)) == 0x3);
+
+    rig_destroy(&rig);
+}
+
+static void
+test_transition_losing_its_duration(void)
+{
+    alia_nanosecond_count const second = alia_milliseconds(1000);
+    animation_rig rig;
+    rig_init(&rig);
+
+    /* A transition that's in flight when its duration becomes 0 finishes. */
+    TEST_CHECK(timed_transition_at(&rig, second, 0, true) == 1.f);
+    TEST_CHECK(timed_transition_at(&rig, second, 0, false) == 1.f);
+    TEST_CHECK(near(
+        timed_transition_at(&rig, second, alia_milliseconds(400), false),
+        0.6f));
+    TEST_CHECK(
+        timed_transition_at(&rig, 0, alia_milliseconds(500), false) == 0.f);
+    TEST_CHECK(alia_bitref_read_pair(rig_bit(&rig)) == 0x2);
+
+    /* The same goes for one that's reversed as its duration becomes 0. */
+    TEST_CHECK(
+        timed_transition_at(&rig, second, alia_milliseconds(600), true)
+        == 0.f);
+    TEST_CHECK(near(
+        timed_transition_at(&rig, second, alia_milliseconds(800), true),
+        0.2f));
+    TEST_CHECK(
+        timed_transition_at(&rig, 0, alia_milliseconds(800), false) == 0.f);
+    TEST_CHECK(alia_bitref_read_pair(rig_bit(&rig)) == 0x2);
+    TEST_CHECK(
+        timed_transition_at(&rig, second, alia_milliseconds(900), false)
+        == 0.f);
+
+    rig_destroy(&rig);
+}
+
 void
 animation_tests(void)
 {
@@ -342,4 +414,6 @@ animation_tests(void)
     test_transition();
     test_transition_reversal();
     test_transition_reversal_curves();
+    test_transition_without_duration();
+    test_transition_losing_its_duration();
 }
