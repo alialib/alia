@@ -47,22 +47,18 @@ update_transition(
             transition.curve,
             1. - float(ticks_left) / float(transition.duration),
             0.00001);
-        // Go back in the same amount of time it took to get here.
-        // In order to do this, we have to solve for the time it
-        // will take to get back here.
+        // Continue from the current value. Going the other way, the curve
+        // has to give `1 - fraction`, so resume at the time where it does.
+        // (Going back takes as long as it took to get here only if the curve
+        // is symmetric. The value is what's continuous.) `solve_for_x_at_y`
+        // clamps y to [0, 1], so if the curve has overshot past 1, the value
+        // resumes from 1 (and if it has gone below 0, it ends at 0). That's
+        // accepted.
+        float const resume_x
+            = solve_for_x_at_y(transition.curve, 1 - fraction);
         animation.transition_end
             = alia_animation_tick_count(ctx)
-            + alia_nanosecond_count(
-                  transition.duration
-                  * (1
-                     - eval_curve_at_x(
-                         unit_cubic_bezier{
-                             1 - transition.curve.p1x,
-                             1 - transition.curve.p1y,
-                             1 - transition.curve.p2x,
-                             1 - transition.curve.p2y},
-                         1 - fraction,
-                         0.00001)));
+            + alia_nanosecond_count(transition.duration * (1 - resume_x));
         animation.direction = current_state;
         return current_state ? 1.f - fraction : fraction;
     }

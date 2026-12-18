@@ -25,6 +25,10 @@ the animation system. Terms are in [glossary.md](glossary.md).
   with interpolators for floats and colors. Flares are short-lived events that
   fire and fade. Smoothers (`alia_float_smoother`) animate continuous values
   without a side table, since the component stores all their state.
+- **A transition that's reversed partway through continues from its current
+  value**, resuming the same curve at the time where it gives that value. So
+  going back only takes as long as it took to get there if the curve is
+  symmetric. A curve that has overshot its end resumes from the end.
 - **Animating layout changes isn't a feature of the layout engine**, since
   layout is frame-local and always resolves to the final layout. Movement is
   either visual-only (drawn at an interpolated box in the output pass) or

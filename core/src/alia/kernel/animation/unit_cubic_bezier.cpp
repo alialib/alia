@@ -97,4 +97,36 @@ eval_curve_at_x(unit_cubic_bezier const& curve, float x, float epsilon)
     return sample_curve_y(coeff, solve_for_t_at_x(coeff, x, epsilon));
 }
 
+float
+solve_for_x_at_y(unit_cubic_bezier const& curve, float y)
+{
+    if (y <= 0)
+        return 0;
+    if (y >= 1)
+        return 1;
+
+    // The inverse is the curve with x and y swapped, so this searches for the
+    // t at which the curve's y is `y`. A curve that overshoots isn't monotonic
+    // in y, which rules out Newton's method (since it could leave [0, 1]), but
+    // a bisection search still works. y is 0 at t = 0 and 1 at t = 1, so
+    // keeping y(lower) < y <= y(upper) keeps a crossing in [lower, upper].
+    auto coeff = compute_curve_coefficients(curve);
+    float lower = 0;
+    float upper = 1;
+    // Each iteration halves the interval, so this bound is well past float
+    // precision anywhere that matters. The search usually stops earlier,
+    // when the midpoint can't be told apart from an end.
+    for (int i = 0; i != 64; ++i)
+    {
+        float const t = (lower + upper) / 2;
+        if (t <= lower || t >= upper)
+            break;
+        if (sample_curve_y(coeff, t) < y)
+            lower = t;
+        else
+            upper = t;
+    }
+    return sample_curve_x(coeff, (lower + upper) / 2);
+}
+
 } // namespace alia

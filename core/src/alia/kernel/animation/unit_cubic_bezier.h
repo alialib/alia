@@ -39,4 +39,11 @@ float
 eval_curve_at_x(
     unit_cubic_bezier const& curve, float x, float error_tolerance);
 
+// Find the x at which a unit_cubic_bezier reaches the given y value.
+// A y at or below 0 gives 0, and a y at or above 1 gives 1. The curve doesn't
+// have to be monotonic in y. (If it reaches y more than once, any of those x
+// values can be the result.)
+float
+solve_for_x_at_y(unit_cubic_bezier const& curve, float y);
+
 } // namespace alia

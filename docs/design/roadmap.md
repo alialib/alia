@@ -1471,11 +1471,6 @@ The design is described in [animation.md](animation.md).
 - Animate layout changes (see "Animating layout changes" in
   [layout.md](layout.md) and the open questions in
   [animation.md](animation.md)). [probe]
-- Fix transitions that jump when they're reversed. `update_transition` has to
-  find where the curve reaches its current value, but it evaluates a curve
-  that isn't the inverse (e.g., the default one jumps from 0.80 to 0.67). Only
-  the linear curve is tested, and it hides the problem. [demo:sandbox]
-  {atomic}
 - Make a transition with no duration finish immediately. It currently hangs,
   since the curve solver never converges on the NaN that it's given.
   [cleanup] {atomic}

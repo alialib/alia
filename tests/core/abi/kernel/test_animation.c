@@ -196,10 +196,150 @@ test_transition_reversal(void)
     rig_destroy(&rig);
 }
 
+/* Unlike `transition_at`, this maps `true` to 1 and `false` to 0. */
+static float
+curve_transition_at(
+    animation_rig* rig,
+    alia_animation_curve curve,
+    alia_nanosecond_count tick,
+    bool state)
+{
+    rig->ctx.kernel.tick_count = tick;
+    alia_animated_transition transition;
+    transition.curve = curve;
+    transition.duration = alia_milliseconds(1000);
+    return alia_transition_float(
+        alia_ctx_kernel(&rig->ctx),
+        &transition,
+        rig_bit(rig),
+        state,
+        1.f,
+        0.f);
+}
+
+/* Start a transition away from `from` and reverse it at each of the
+ * `reversal_count` times in `reversals`. Check that the value is continuous at
+ * each reversal and that after the last one, it goes monotonically to its
+ * end and stays there. */
+static void
+check_reversals(
+    char const* curve_name,
+    alia_animation_curve curve,
+    bool from,
+    alia_nanosecond_count const* reversals,
+    unsigned reversal_count)
+{
+    animation_rig rig;
+    rig_init(&rig);
+
+    bool state = from;
+    (void) curve_transition_at(&rig, curve, 0, state);
+    state = !state;
+    (void) curve_transition_at(&rig, curve, 0, state);
+
+    bool continuous = true;
+    alia_nanosecond_count tick = 0;
+    unsigned i;
+    for (i = 0; i < reversal_count; ++i)
+    {
+        tick = reversals[i];
+        float const before = curve_transition_at(&rig, curve, tick, state);
+        state = !state;
+        float const at_reversal
+            = curve_transition_at(&rig, curve, tick, state);
+        float const after = curve_transition_at(
+            &rig, curve, tick + alia_milliseconds(1), state);
+        if (fabsf(at_reversal - before) > 0.001f
+            || fabsf(after - at_reversal) > 0.01f)
+        {
+            continuous = false;
+        }
+    }
+
+    float const end = state ? 1.f : 0.f;
+    float distance = 2.f;
+    bool monotonic = true;
+    alia_nanosecond_count const last_reversal = tick;
+    for (tick = last_reversal + alia_milliseconds(1);
+         tick <= last_reversal + alia_milliseconds(1100);
+         tick += alia_milliseconds(5))
+    {
+        float const value = curve_transition_at(&rig, curve, tick, state);
+        float const new_distance = fabsf(value - end);
+        if (new_distance > distance + 0.00001f)
+            monotonic = false;
+        distance = new_distance;
+    }
+    bool const reached_end
+        = curve_transition_at(&rig, curve, tick, state) == end;
+
+    TEST_CHECK_(
+        continuous,
+        "%s from %d, reversed at %d ms, is continuous",
+        curve_name,
+        (int) from,
+        (int) (reversals[0] / alia_milliseconds(1)));
+    TEST_CHECK_(
+        monotonic,
+        "%s from %d, reversed at %d ms, goes monotonically back",
+        curve_name,
+        (int) from,
+        (int) (reversals[0] / alia_milliseconds(1)));
+    TEST_CHECK_(
+        reached_end,
+        "%s from %d, reversed at %d ms, reaches its end",
+        curve_name,
+        (int) from,
+        (int) (reversals[0] / alia_milliseconds(1)));
+
+    rig_destroy(&rig);
+}
+
+static void
+test_transition_reversal_curves(void)
+{
+    struct
+    {
+        char const* name;
+        alia_animation_curve const* curve;
+    } const curves[] = {
+        {"default", &alia_default_curve},
+        {"linear", &alia_linear_curve},
+        {"ease in", &alia_ease_in_curve},
+        {"ease out", &alia_ease_out_curve},
+        {"ease in out", &alia_ease_in_out_curve},
+    };
+    int const reversal_times[] = {50, 200, 500, 800, 950};
+
+    unsigned c, r;
+    int from;
+    for (c = 0; c < sizeof(curves) / sizeof(curves[0]); ++c)
+    {
+        for (from = 0; from != 2; ++from)
+        {
+            for (r = 0; r < sizeof(reversal_times) / sizeof(reversal_times[0]);
+                 ++r)
+            {
+                alia_nanosecond_count const reversal
+                    = alia_milliseconds(reversal_times[r]);
+                check_reversals(
+                    curves[c].name, *curves[c].curve, from, &reversal, 1);
+            }
+
+            // Reverse twice.
+            alia_nanosecond_count const reversals[]
+                = {alia_milliseconds(600), alia_milliseconds(700)};
+            check_reversals(
+                curves[c].name, *curves[c].curve, from, reversals, 2);
+        }
+    }
+}
+
 void
 animation_tests(void)
 {
     test_flares();
     test_transition();
     test_transition_reversal();
+    test_transition_reversal_curves();
 }
