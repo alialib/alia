@@ -57,7 +57,14 @@ solve_for_t_at_x_with_bisection_search(
             lower = t;
         else
             upper = t;
-        t = (lower + upper) / 2;
+        // Stop once the interval can't be split any further, since that's as
+        // close as a `float` gets. This is what ends the search when the
+        // tolerance can't be met. (The test is written so that it also fails
+        // for NaN.)
+        float const midpoint = (lower + upper) / 2;
+        if (!(midpoint > lower && midpoint < upper))
+            return midpoint;
+        t = midpoint;
     }
 }
 
@@ -78,6 +85,10 @@ solve_for_t_at_x(
         if (std::fabs(dx) < 1e-6)
             break;
         t -= x_error / dx;
+        // Newton's method can leave the curve (or produce NaN), and it could
+        // then settle on a root of the cubic that isn't on the curve.
+        if (!(t >= 0 && t <= 1))
+            break;
     }
 
     // If that fails, fallback to a bisection search.
@@ -85,7 +96,7 @@ solve_for_t_at_x(
 }
 
 float
-eval_curve_at_x(unit_cubic_bezier const& curve, float x, float epsilon)
+eval_curve_at_x(unit_cubic_bezier const& curve, float x, float error_tolerance)
 {
     if (x <= 0)
         return 0;
@@ -94,7 +105,7 @@ eval_curve_at_x(unit_cubic_bezier const& curve, float x, float epsilon)
 
     auto coeff = compute_curve_coefficients(curve);
 
-    return sample_curve_y(coeff, solve_for_t_at_x(coeff, x, epsilon));
+    return sample_curve_y(coeff, solve_for_t_at_x(coeff, x, error_tolerance));
 }
 
 float

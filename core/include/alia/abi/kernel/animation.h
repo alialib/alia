@@ -55,7 +55,9 @@ alia_animation_process_flares(
 
 // TRANSITIONS
 
-// unit cubic bezier with endpoints at (0, 0) and (1, 1)
+// unit cubic bezier with endpoints at (0, 0) and (1, 1) - `p1x` and `p2x`
+// must be in [0, 1], so that the curve has one y for each x. (`p1y` and `p2y`
+// can be anything, so the curve can overshoot.)
 typedef struct alia_unit_cubic_bezier
 {
     float p1x;

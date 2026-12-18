@@ -7,17 +7,25 @@ namespace alia {
 using unit_cubic_bezier = alia_unit_cubic_bezier;
 
 // unit_cubic_bezier_coefficients describes a unit cubic bezier curve by the
-// coefficients in its parametric equation form.
+// coefficients in its parametric equation form: x(t) is
+// `((ax * t + bx) * t + cx) * t`, and y(t) is the same with the y
+// coefficients.
 struct unit_cubic_bezier_coefficients
 {
     float ax, ay, bx, by, cx, cy;
 };
 
+// Compute the coefficients of a curve.
 unit_cubic_bezier_coefficients
 compute_curve_coefficients(unit_cubic_bezier const& bezier);
 
-// Solve for t at a point x in a unit cubic curve.
-// This should only be called on curves that are expressible in y = f(x) form.
+// Solve for t at a point x (in [0, 1]) in a unit cubic curve.
+// This should only be called on curves that are expressible in y = f(x) form
+// (i.e., ones whose control points have x values in [0, 1]).
+// `error_tolerance` is the error that's allowed in x. If it can't be met
+// (because it's finer than a `float` can resolve, or because the curve isn't
+// expressible in that form), the result is the best t that was found.
+// The result is always in [0, 1], unless x is NaN, which gives NaN.
 float
 solve_for_t_at_x(
     unit_cubic_bezier_coefficients const& coeff,
@@ -33,8 +41,10 @@ solve_for_t_at_x_with_bisection_search(
     float error_tolerance);
 
 // Evaluate a unit_cubic_bezier at the given x value.
-// Since this is an approximation, the caller must specify a tolerance value
-// to control the error in the result.
+// Since this is an approximation, the caller must specify a tolerance value.
+// It's the error that's allowed in x (see `solve_for_t_at_x`), so the error
+// in the result is larger wherever the curve is steeper than y = x.
+// An x at or below 0 gives 0, an x at or above 1 gives 1, and NaN gives NaN.
 float
 eval_curve_at_x(
     unit_cubic_bezier const& curve, float x, float error_tolerance);

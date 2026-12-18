@@ -1467,9 +1467,14 @@ The design is described in [animation.md](animation.md).
 - Animate layout changes (see "Animating layout changes" in
   [layout.md](layout.md) and the open questions in
   [animation.md](animation.md)). [probe]
-- Bound the iterations of `solve_for_t_at_x_with_bisection_search`. It never
-  ends on a NaN or on a tolerance that's finer than a `float` can resolve.
-  [cleanup] {atomic}
+- Decide what happens to a curve whose x control points are outside [0, 1]
+  (or aren't finite). Such a curve has no single y for each x, so CSS rejects
+  it. The solver returns a point on it, which doesn't mean anything, and
+  nothing checks for it. It could be asserted, clamped or rejected where the
+  curve is given. [cleanup] {discuss}
+- Decide whether `eval_curve_at_x` needs its tolerance parameter. Every
+  caller passes 0.00001, and `solve_for_x_at_y` doesn't take one. [cleanup]
+  {discuss}
 
 ## Tooling
 
