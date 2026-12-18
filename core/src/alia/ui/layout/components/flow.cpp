@@ -81,8 +81,11 @@ struct flow_line_wrapper_state
     // between words on the same line are still part of the "anchored" part of
     // the line.)
     bool have_anchors = false;
+    // anchored fragments of the line, as the half-open range
+    // [first_anchor_index, anchor_end_index) - This is empty until a fragment
+    // that can end a line is folded in.
     int first_anchor_index = 0;
-    int last_anchor_index = 0;
+    int anchor_end_index = 0;
     float anchored_width = 0.f;
 
     alia_line_requirements line = {0};
@@ -211,7 +214,7 @@ flow_reset_line(flow_line_wrapper_state& state)
 {
     state.have_anchors = false;
     state.first_anchor_index = 0;
-    state.last_anchor_index = 0;
+    state.anchor_end_index = 0;
     state.anchored_width = 0.f;
     state.line_max_line_gap = 0.f;
     state.line_max_minimum_line_height = 0.f;
@@ -302,6 +305,7 @@ process_flow_fragment(
         // Otherwise, this is the first anchor on this line.
         state.have_anchors = true;
         state.first_anchor_index = fragment_index;
+        state.anchor_end_index = fragment_index;
     }
 
     float x_at_fragment = state.current_x;
@@ -325,6 +329,7 @@ process_flow_fragment(
             return;
         state.have_anchors = true;
         state.first_anchor_index = fragment_index;
+        state.anchor_end_index = fragment_index;
         x_at_fragment = state.current_x;
     }
 
@@ -335,7 +340,7 @@ process_flow_fragment(
     // Update the anchor tracking.
     if (!(fragment->flags & ALIA_FLOW_FRAGMENT_SUPPRESS_AT_LINE_END))
     {
-        state.last_anchor_index = fragment_index;
+        state.anchor_end_index = fragment_index + 1;
         state.anchored_width = state.current_x + end_of_run_edge_offsets;
     }
 
@@ -467,7 +472,11 @@ flow_measure_wrapped_size(
 
     for (int i = 0; i < fragment_count; ++i)
         process_flow_fragment(wrapper_ctx, state, &fragments[i], i, on_wrap);
-    on_wrap(true);
+    // A final line without anchors (e.g., after a trailing break) is no line
+    // at all, unless it's the only one, in which case the flow still gets
+    // its height. (`flow_assign_boxes` has to agree with this.)
+    if (state.have_anchors || !wrapping_has_occurred)
+        on_wrap(true);
     return wrapped;
 }
 
@@ -516,7 +525,7 @@ flow_place_line(
     alia_flow_fragment const* fragments,
     alia_flow_fragment_placement* placements,
     int first_fragment_index,
-    int last_fragment_index,
+    int end_fragment_index,
     alia_vec2f position,
     float baseline,
     float spacer_padding)
@@ -527,7 +536,7 @@ flow_place_line(
         fragments, first_fragment_index, run_stack, &run_depth);
     position.x += alia_flow_layout_run_line_start_offset(run_stack, run_depth);
 
-    for (int i = first_fragment_index; i <= last_fragment_index; ++i)
+    for (int i = first_fragment_index; i < end_fragment_index; ++i)
     {
         alia_flow_fragment const& fragment = fragments[i];
         if (alia_flow_fragment_is_control(&fragment))
@@ -635,8 +644,7 @@ flow_assign_boxes(
 
         // Count the number of expandable fragments on the line.
         int expandable_count = 0;
-        for (int i = state.first_anchor_index; i <= state.last_anchor_index;
-             ++i)
+        for (int i = state.first_anchor_index; i < state.anchor_end_index; ++i)
         {
             if (fragments[i].flags & ALIA_FLOW_FRAGMENT_EXPANDABLE)
             {
@@ -665,20 +673,22 @@ flow_assign_boxes(
             fragments,
             placements,
             state.first_anchor_index,
-            state.last_anchor_index,
+            state.anchor_end_index,
             {x_assignment_base + line_spacing.before_items, current_y},
             line_baseline,
             line_spacing.between_items);
 
-        first_suppressed_fragment_index = state.last_anchor_index + 1;
+        first_suppressed_fragment_index = state.anchor_end_index;
 
         current_y += state.line.height;
     };
 
     for (int i = 0; i < fragment_count; ++i)
         process_flow_fragment(wrapper_ctx, state, &fragments[i], i, on_wrap);
-    // Process the final line.
-    on_wrap(true);
+    // Process the final line. If nothing anchors it, there's nothing to place
+    // on it. (Its fragments are all suppressed below.)
+    if (state.have_anchors)
+        on_wrap(true);
 
     for (int i = first_suppressed_fragment_index; i < fragment_count; ++i)
     {

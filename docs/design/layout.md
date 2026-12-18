@@ -140,6 +140,10 @@ Alia has its own box model, not CSS's, with four kinds of space:
   even in a flow (where other reporting nodes may report one per line).
 - **Justification** (start, end, center, space between) applies to flow and
   block flow lines. It moves where children start, not their sizes.
+- **A flow's last line only counts if something is on it.** A trailing line
+  break doesn't add a line, and neither does a trailing space that wraps, so
+  text that ends with a newline is as tall as text that doesn't. Blank lines
+  before the end do count.
 - Containers can tell children whether they're first or last in the container
   (or in their line, for wrapping containers).
 

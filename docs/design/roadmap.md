@@ -1010,12 +1010,6 @@ The layout model and its planned work are described in [layout.md](layout.md).
   substrate" in [inspection.md](inspection.md)). The detached measurement
   (`alia_layout_detached_measure`) already computes a preferred size for
   popups. [probe] {discuss}
-- Fix flows that lose all of their text when it ends with a newline (or with a
-  space that wraps). The last line then has no fragments to place, but it's
-  finished as if its first fragment were the flow's, which suppresses
-  everything that was already placed. Measurement finishes its last line the
-  same way. An empty flow reads a fragment that doesn't exist. [demo:sandbox]
-  {atomic}
 - Keep flows from starting with an empty line when their first fragment is
   wider than they are (e.g., a flow that fills less than its minimum width).
   `process_flow_fragment` means to wrap only if the line already has anchors,

@@ -3,7 +3,11 @@
 #include <alia/abi/base/geometry/edge_offsets.h>
 #include <alia/abi/base/geometry/vec2.h>
 #include <alia/abi/ui/layout/api.h>
+#include <alia/abi/ui/layout/protocol.h>
+#include <alia/abi/ui/layout/utilities.h>
+#include <alia/impl/base/arena.hpp>
 #include <alia/impl/events.hpp>
+#include <alia/impl/ui/layout.hpp>
 #include <alia/ui/layout/api.hpp>
 
 #include <doctest/doctest.h>
@@ -463,4 +467,340 @@ TEST_CASE("layout flow edge offsets report box wrapped lines")
             }
         });
     });
+}
+
+namespace {
+
+// layout node that emits a single 10-pixel-high flow fragment with the given
+// width and flags
+struct test_fragment_node
+{
+    alia_layout_node base;
+    float width;
+    unsigned flags;
+};
+
+alia_horizontal_requirements
+test_fragment_measure_horizontal(
+    alia_measurement_context*, alia_main_axis_index, alia_layout_node* node)
+{
+    return {reinterpret_cast<test_fragment_node*>(node)->width, 0};
+}
+
+alia_vertical_requirements
+test_fragment_measure_vertical(
+    alia_measurement_context*, alia_main_axis_index, alia_layout_node*, float)
+{
+    return {10, 0, 0, 0};
+}
+
+void
+test_fragment_assign_boxes(
+    alia_placement_context* ctx,
+    alia_main_axis_index,
+    alia_layout_node*,
+    alia_box box,
+    float)
+{
+    *arena_alloc<alia_box>(ctx->arena) = box;
+}
+
+alia_flow_emission_counts
+test_fragment_count_flow_emissions(
+    alia_measurement_context*, alia_layout_node*)
+{
+    return {.fragment_count = 1};
+}
+
+void
+test_fragment_emit_flow_fragments(
+    alia_measurement_context*,
+    alia_layout_node* node,
+    alia_flow_fragment_emitter* emitter)
+{
+    auto const& fragment_node = *reinterpret_cast<test_fragment_node*>(node);
+    alia_flow_fragment fragment{};
+    fragment.kind = ALIA_FLOW_FRAGMENT_KIND_CONTENT;
+    fragment.flags = fragment_node.flags;
+    fragment.content.size = alia_vec2f_make(fragment_node.width, 10.f);
+    alia_layout_emit_flow_fragment(emitter, fragment);
+}
+
+// box that a suppressed test fragment reports
+alia_box const suppressed_box
+    = alia_box_make(alia_vec2f_make(-1.f, -1.f), alia_vec2f_make(0.f, 0.f));
+
+// Report the fragment's position (with a 1x1 size) or `suppressed_box`.
+void
+test_fragment_read_fragment_placements(
+    alia_placement_context* ctx,
+    alia_layout_node*,
+    alia_flow_fragment_reader* reader)
+{
+    auto const* placement = alia_layout_read_fragment_placement(reader);
+    *arena_alloc<alia_box>(ctx->arena)
+        = (placement->flags & ALIA_FLOW_FRAGMENT_PLACEMENT_SUPPRESSED)
+            ? suppressed_box
+            : alia_box_make(placement->position, alia_vec2f_make(1.f, 1.f));
+    alia_layout_advance_fragment(reader);
+}
+
+alia_layout_node_vtable test_fragment_vtable = {
+    test_fragment_measure_horizontal,
+    test_fragment_measure_vertical,
+    test_fragment_assign_boxes,
+    test_fragment_count_flow_emissions,
+    test_fragment_emit_flow_fragments,
+    test_fragment_read_fragment_placements,
+};
+
+void
+test_fragment(
+    ui_context ctx, float width, unsigned flags, alia_box* out = nullptr)
+{
+    if (is_refresh_event(ctx))
+    {
+        auto& emission = alia_ctx_layout(ctx)->emission;
+        auto* node = arena_alloc<test_fragment_node>(emission.arena);
+        *node = test_fragment_node{
+            .base = {.vtable = &test_fragment_vtable, .next_sibling = 0},
+            .width = width,
+            .flags = flags};
+        *emission.next_ptr = &node->base;
+        emission.next_ptr = &node->base.next_sibling;
+    }
+    else
+    {
+        alia_box const box = alia_layout_consume_box(ctx);
+        if (out)
+            *out = box;
+    }
+}
+
+// flags of a text space
+unsigned const space_flags = ALIA_FLOW_FRAGMENT_SUPPRESS_AT_LINE_EDGES;
+
+// flags of a text hard break
+unsigned const break_flags
+    = ALIA_FLOW_FRAGMENT_BREAK_AFTER | ALIA_FLOW_FRAGMENT_OMIT_FROM_BOUNDS;
+
+// Run `make_flow` inside a column and return the height of what it makes.
+template<class MakeFlow>
+float
+measure_height(float width, MakeFlow&& make_flow)
+{
+    alia_box after;
+    run_layout_case(alia_vec2f_make(width, 200.f), [&](ui_context ctx) {
+        column(ctx, [&]() {
+            make_flow(ctx);
+            test_leaf(ctx, alia_vec2f_make(1.f, 1.f), NO_FLAGS, &after);
+        });
+    });
+    return after.min.y;
+}
+
+// Run `content` inside a flow with `width` available, and return the height
+// of the flow.
+template<class Content>
+float
+flow_height(float width, Content&& content)
+{
+    return measure_height(
+        width, [&](ui_context ctx) { flow(ctx, [&]() { content(ctx); }); });
+}
+
+// Run `content` inside a flow with `options` and `width` available, and
+// return the height of the flow.
+template<class Options, class Content>
+float
+flow_height(float width, Options const& options, Content&& content)
+{
+    return measure_height(width, [&](ui_context ctx) {
+        flow(ctx, options, [&]() { content(ctx); });
+    });
+}
+
+alia_vec2f
+at(float x, float y)
+{
+    return alia_vec2f_make(x, y);
+}
+
+alia_vec2f const unit = alia_vec2f_make(1.f, 1.f);
+
+} // namespace
+
+TEST_CASE("layout flow trailing break")
+{
+    alia_box a, b, br;
+    float const height = flow_height(200.f, [&](ui_context ctx) {
+        test_fragment(ctx, 20.f, 0, &a);
+        test_fragment(ctx, 30.f, 0, &b);
+        test_fragment(ctx, 0.f, break_flags, &br);
+    });
+    CHECK(check_box_eq(a, at(0.f, 0.f), unit));
+    CHECK(check_box_eq(b, at(20.f, 0.f), unit));
+    CHECK(check_box_eq(br, at(50.f, 0.f), unit));
+    CHECK(height == 10.f);
+}
+
+TEST_CASE("layout flow two trailing breaks")
+{
+    alia_box a, br1, br2;
+    float const height = flow_height(200.f, [&](ui_context ctx) {
+        test_fragment(ctx, 20.f, 0, &a);
+        test_fragment(ctx, 0.f, break_flags, &br1);
+        test_fragment(ctx, 0.f, break_flags, &br2);
+    });
+    CHECK(check_box_eq(a, at(0.f, 0.f), unit));
+    CHECK(check_box_eq(br1, at(20.f, 0.f), unit));
+    CHECK(check_box_eq(br2, at(0.f, 10.f), unit));
+    CHECK(height == 20.f);
+}
+
+TEST_CASE("layout flow blank line")
+{
+    alia_box a, br1, br2, b;
+    float const height = flow_height(200.f, [&](ui_context ctx) {
+        test_fragment(ctx, 20.f, 0, &a);
+        test_fragment(ctx, 0.f, break_flags, &br1);
+        test_fragment(ctx, 0.f, break_flags, &br2);
+        test_fragment(ctx, 30.f, 0, &b);
+    });
+    CHECK(check_box_eq(a, at(0.f, 0.f), unit));
+    CHECK(check_box_eq(br1, at(20.f, 0.f), unit));
+    CHECK(check_box_eq(br2, at(0.f, 10.f), unit));
+    CHECK(check_box_eq(b, at(0.f, 20.f), unit));
+    CHECK(height == 30.f);
+}
+
+TEST_CASE("layout flow trailing space that wraps")
+{
+    alia_box a, b, space;
+    float const height = flow_height(50.f, [&](ui_context ctx) {
+        test_fragment(ctx, 20.f, 0, &a);
+        test_fragment(ctx, 30.f, 0, &b);
+        test_fragment(ctx, 5.f, space_flags, &space);
+    });
+    CHECK(check_box_eq(a, at(0.f, 0.f), unit));
+    CHECK(check_box_eq(b, at(20.f, 0.f), unit));
+    CHECK(alia_box_equal(space, suppressed_box));
+    CHECK(height == 10.f);
+}
+
+TEST_CASE("layout flow trailing space that fits")
+{
+    alia_box a, b, space;
+    float const height = flow_height(200.f, [&](ui_context ctx) {
+        test_fragment(ctx, 20.f, 0, &a);
+        test_fragment(ctx, 30.f, 0, &b);
+        test_fragment(ctx, 5.f, space_flags, &space);
+    });
+    CHECK(check_box_eq(a, at(0.f, 0.f), unit));
+    CHECK(check_box_eq(b, at(20.f, 0.f), unit));
+    CHECK(alia_box_equal(space, suppressed_box));
+    CHECK(height == 10.f);
+}
+
+TEST_CASE("layout flow line that ends without an anchor")
+{
+    // `x` can start a line but not end one, so the second line has a first
+    // anchor but no last one.
+    unsigned const x_flags = ALIA_FLOW_FRAGMENT_SUPPRESS_AT_LINE_END;
+
+    alia_box a, b, x;
+    run_layout_case(alia_vec2f_make(50.f, 200.f), [&](ui_context ctx) {
+        flow(ctx, [&]() {
+            test_fragment(ctx, 20.f, 0, &a);
+            test_fragment(ctx, 30.f, 0, &b);
+            test_fragment(ctx, 5.f, x_flags, &x);
+        });
+    });
+    CHECK(check_box_eq(a, at(0.f, 0.f), unit));
+    CHECK(check_box_eq(b, at(20.f, 0.f), unit));
+    CHECK(alia_box_equal(x, suppressed_box));
+
+    // The same goes for a line that's ended by a break.
+    alia_box c;
+    run_layout_case(alia_vec2f_make(50.f, 200.f), [&](ui_context ctx) {
+        flow(ctx, [&]() {
+            test_fragment(ctx, 20.f, 0, &a);
+            test_fragment(ctx, 30.f, 0, &b);
+            test_fragment(
+                ctx, 5.f, x_flags | ALIA_FLOW_FRAGMENT_BREAK_AFTER, &x);
+            test_fragment(ctx, 20.f, 0, &c);
+        });
+    });
+    CHECK(check_box_eq(a, at(0.f, 0.f), unit));
+    CHECK(check_box_eq(b, at(20.f, 0.f), unit));
+    CHECK(alia_box_equal(x, suppressed_box));
+    CHECK(check_box_eq(c, at(0.f, 20.f), unit));
+}
+
+TEST_CASE("layout flow without anchors")
+{
+    // An empty flow has no height at all, since it doesn't even apply its
+    // minimum line height.
+    CHECK(
+        flow_height(200.f, minimum_line_height(30.f), [&](ui_context) {})
+        == 0.f);
+
+    // A flow with only suppressed fragments has one (empty) line.
+    alia_box space;
+    float const height = flow_height(
+        200.f,
+        line_gap(10.f) | minimum_line_height(30.f),
+        [&](ui_context ctx) { test_fragment(ctx, 5.f, space_flags, &space); });
+    CHECK(alia_box_equal(space, suppressed_box));
+    CHECK(height == 30.f);
+}
+
+TEST_CASE("layout flow trailing lines with a line gap")
+{
+    auto const options = line_gap(10.f) | minimum_line_height(30.f);
+
+    // A trailing break doesn't add a line.
+    CHECK(
+        flow_height(
+            200.f,
+            options,
+            [&](ui_context ctx) { test_fragment(ctx, 20.f, 0); })
+        == 30.f);
+    CHECK(
+        flow_height(
+            200.f,
+            options,
+            [&](ui_context ctx) {
+                test_fragment(ctx, 20.f, 0);
+                test_fragment(ctx, 0.f, break_flags);
+            })
+        == 30.f);
+
+    // Two trailing breaks do.
+    alia_box br2;
+    CHECK(
+        flow_height(
+            200.f,
+            options,
+            [&](ui_context ctx) {
+                test_fragment(ctx, 20.f, 0);
+                test_fragment(ctx, 0.f, break_flags);
+                test_fragment(ctx, 0.f, break_flags, &br2);
+            })
+        == 70.f);
+    CHECK(check_box_eq(br2, at(0.f, 40.f), unit));
+
+    // A trailing space that wraps doesn't.
+    alia_box b;
+    CHECK(
+        flow_height(
+            50.f,
+            options,
+            [&](ui_context ctx) {
+                test_fragment(ctx, 20.f, 0);
+                test_fragment(ctx, 30.f, 0, &b);
+                test_fragment(ctx, 5.f, space_flags);
+            })
+        == 30.f);
+    CHECK(check_box_eq(b, at(20.f, 0.f), unit));
 }
