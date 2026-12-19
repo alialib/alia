@@ -156,13 +156,14 @@ Rejected:
   baselines of their text, as earlier generations of Alia did.
 - **A container reports a baseline to its parent only if it's baseline-aligned
   itself** (e.g., rows, columns, z-stacks, flows, block flows, grids,
-  `clamped` and alignment overrides). Otherwise it reports no ascent or
-  descent. So a component that wraps its content in containers of its own
-  must make them baseline-aligned for the content's baseline to get out
-  (e.g., the button's label row). Leaves, text and insets report their ascent and descent whether
-  or not they're baseline-aligned, and a row takes the largest ascent and
-  descent of all of its children, so a child that isn't baseline-aligned can
-  still move the row's baseline.
+  and `clamped`). Otherwise it reports no ascent or descent. So a component
+  that wraps its content in containers of its own must make them
+  baseline-aligned for the content's baseline to get out (e.g., the button's
+  label row). Margins, and insets without vertical alignment flags, are the
+  exceptions, since they pass on their child's. Leaves and text report
+  their ascent and descent whether or not they're baseline-aligned, and a row
+  takes the largest ascent and descent of all of its children, so a child that
+  isn't baseline-aligned can still move the row's baseline.
 - **A z-stack's layers share a baseline, as a row's children do.** A z-stack
   is at least as tall as its layers' largest ascent plus their largest
   descent, so that the layers that sit on the baseline fit together.
@@ -190,9 +191,9 @@ Rejected:
 - **Boxes can be reported back** to component code that must act on a region
   before emitting its content (e.g., drawing a background, clipping, pushing a
   nested surface). Containers do it given `REPORT_BOX` (`report_box` in C++).
-  The box reader wrapper (`alia_layout_box_reader_begin`) does it for any
-  content without changing its layout, and always reports exactly one box,
-  even in a flow (where other reporting nodes may report one per line).
+  They report exactly one box, except for flows (see "Insets, padding and
+  flows"). An inset with zero offsets does it for any content without changing
+  its layout.
 - **Justification** (start, end, center, space between) applies to flow and
   block flow lines. It moves where children start, not their sizes.
 - **A flow's last line only counts if something is on it.** A trailing line
@@ -525,7 +526,7 @@ Points so far:
 To investigate. Layout nodes capture the common case (flags, including
 `GROW`, alignment and spacing, content metrics and a container's gap). Less
 common properties are wrapper nodes with their own begin/end pairs (insets,
-custom growth factors, alignment overrides, minimum sizes, clamping). The
+margins, custom growth factors, minimum sizes, clamping). The
 intent is that they're exceptional, so their cost (an extra node and
 dispatch, and extra calls for C callers and bindings) is rarely paid and
 ordinary nodes stay small.

@@ -437,15 +437,6 @@ grid_row(ui_context ctx, alia_layout_grid_handle grid, Content&& content)
 
 template<class Content>
 void
-alignment_override(ui_context ctx, layout_flag_set flags, Content&& content)
-{
-    alia_layout_alignment_override_begin(ctx, raw_code(flags));
-    std::forward<Content>(content)();
-    alia_layout_alignment_override_end(ctx);
-}
-
-template<class Content>
-void
 growth_override(ui_context ctx, float growth, Content&& content)
 {
     alia_layout_growth_override_begin(ctx, growth);

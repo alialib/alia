@@ -971,11 +971,10 @@ The layout model and its planned work are described in [layout.md](layout.md).
   would cost to fold the common ones into ordinary nodes (see "Wrapper
   frequency" in [layout.md](layout.md)). [probe]
 - Come up with a consistent story for layout nodes that only lay out a single
-  child. The wrappers (alignment and growth overrides, minimum sizes,
-  `clamped` and the box reader) measure and place only their first child, and
-  insets do too, except in a flow, where they pass all of their children
-  through. A layout root (the main tree, a detached tree or a popup) only
-  places its first node, and Debug builds assert on any others. Content
+  child. The wrappers (insets, margins, growth overrides, minimum sizes and
+  `clamped`) measure and place only their first child. A layout root (the
+  main tree, a detached tree or a popup) only places its first node, and Debug
+  builds assert on any others. Content
   with several top-level nodes gets a column from the shell, and a button's
   content gets a row from the button, but panels (and any other component that
   takes content) will hit the same problem. It's hard to avoid in an immediate
@@ -1012,10 +1011,7 @@ The layout model and its planned work are described in [layout.md](layout.md).
 - Make every container that's asked for its box write one. When one doesn't,
   every box that's read after it belongs to some other node. An empty block
   flow is the one that's left. [cleanup] {atomic}
-- Let the growth and alignment overrides have no children, which currently
-  crashes. [cleanup] {atomic}
-- Make the alignment override apply `GROW`. It reports its child's growth and
-  drops its own, so buttons (which put their layout flags on one) can't grow.
+- Let the growth override have no children, which currently crashes.
   [cleanup] {atomic}
 
 ## Text

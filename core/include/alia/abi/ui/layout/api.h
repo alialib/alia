@@ -121,12 +121,6 @@ void
 alia_layout_margin_end(alia_ui_context* ctx);
 
 void
-alia_layout_alignment_override_begin(
-    alia_ui_context* ctx, alia_layout_flags_t flags);
-void
-alia_layout_alignment_override_end(alia_ui_context* ctx);
-
-void
 alia_layout_growth_override_begin(alia_ui_context* ctx, float growth);
 void
 alia_layout_growth_override_end(alia_ui_context* ctx);
@@ -142,22 +136,6 @@ void
 alia_layout_min_axis_size_begin(alia_ui_context* ctx, alia_vec2f min_lb);
 void
 alia_layout_min_axis_size_end(alia_ui_context* ctx);
-
-// Begin a box reader. This is a wrapper that reports the box that it's
-// assigned (which is also its child's box) back to the component code, for
-// consumption with `alia_layout_consume_box` right after this call (outside
-// refresh passes). Otherwise, it doesn't change layout: its child is measured
-// and placed just as it would be without it. The exception is in a flow, where
-// a box reader is a single fragment, so its content can't break across lines.
-// That way, it always reports exactly one box. (Other nodes that report their
-// boxes report an array of boxes in a flow.)
-//
-// Note that the box is the one that the parent assigns, which the child may
-// not fill (e.g., if it's aligned within it).
-void
-alia_layout_box_reader_begin(alia_ui_context* ctx);
-void
-alia_layout_box_reader_end(alia_ui_context* ctx);
 
 // A clamped layout caps the size assigned to its child. (A `max_size`
 // component `<= 0` means no cap on that axis.) It aligns the child within the

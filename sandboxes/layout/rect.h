@@ -121,7 +121,7 @@ do_animated_rect(
     layout_flag_set flags)
 {
     placement_hook(ctx, FILL, [&](auto outer_placement) {
-        alignment_override(ctx, flags, [&]() {
+        inset(ctx, alia_edge_offsets{}, flags, [&]() {
             placement_hook(ctx, FILL, [&](auto inner_placement) {
                 alia_vec2f inner_pos
                     = inner_placement.box.min - outer_placement.box.min;

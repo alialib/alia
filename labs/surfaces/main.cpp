@@ -82,15 +82,13 @@ padded_card(
     alia_srgba8 fill,
     alia_srgba8 border,
     float radius,
-    float padding,
+    float card_padding,
     Content&& body)
 {
     alia_instance_id const card_id
         = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
-    alia_layout_box_reader_begin(ctx);
-    if (!is_refresh_event(*ctx))
-    {
-        alia_box const box = alia_layout_consume_box(ctx);
+    alia_box box{};
+    inset(ctx, padding(card_padding) | report_box(box), FILL_X, [&] {
         if (alia_is_draw_pass(ctx))
         {
             alia_draw_box(
@@ -103,16 +101,8 @@ padded_card(
                  .border_width = 1.f,
                  .border_color = border});
         }
-    }
-    alia_layout_inset_begin(
-        ctx, alia_edge_offsets_make_uniform(padding), ALIA_FILL_X);
-    alia_layout_column_begin(ctx, ALIA_FILL_X, 10.f);
-
-    body();
-
-    alia_layout_column_end(ctx);
-    alia_layout_inset_end(ctx);
-    alia_layout_box_reader_end(ctx);
+        column(ctx, gap(10.f), std::forward<Content>(body));
+    });
 }
 
 // Draw a card as a container backdrop.

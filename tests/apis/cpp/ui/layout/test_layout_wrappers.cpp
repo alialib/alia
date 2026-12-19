@@ -10,11 +10,11 @@
 using namespace alia;
 using namespace alia::layout_test;
 
-TEST_CASE("layout alignment override")
+TEST_CASE("layout empty inset overrides alignment")
 {
     alia_box box;
     run_layout_case(alia_vec2f_make(100.f, 100.f), [&](ui_context ctx) {
-        alignment_override(ctx, ALIGN_LEFT, [&]() {
+        inset(ctx, alia_edge_offsets{}, ALIGN_LEFT, [&]() {
             test_leaf(
                 ctx,
                 alia_vec2f_make(10.f, 10.f),

@@ -102,7 +102,7 @@ TEST_CASE("layout edge offsets report box")
         leaf, alia_vec2f_make(10.f, 10.f), alia_vec2f_make(50.f, 50.f)));
 }
 
-TEST_CASE("layout box reader reports its box without changing layout")
+TEST_CASE("layout empty inset reports its box without changing layout")
 {
     alia_box box;
     alia_box leaf;
@@ -110,9 +110,10 @@ TEST_CASE("layout box reader reports its box without changing layout")
         column(ctx, [&]() {
             if (is_refresh_event(ctx))
             {
-                alia_layout_box_reader_begin(ctx);
+                alia_layout_inset_begin(
+                    ctx, alia_edge_offsets{}, ALIA_REPORT_BOX);
                 test_leaf(ctx, alia_vec2f_make(40.f, 20.f), ALIGN_RIGHT);
-                alia_layout_box_reader_end(ctx);
+                alia_layout_inset_end(ctx);
             }
             else
             {
@@ -122,8 +123,8 @@ TEST_CASE("layout box reader reports its box without changing layout")
             }
         });
     });
-    // The leaf is placed just as it would be without the reader, and the
-    // reader reports the box that the column assigns (which the leaf is
+    // The leaf is placed just as it would be without the inset, and the
+    // inset reports the box that the column assigns (which the leaf is
     // aligned within).
     CHECK(check_box_eq(
         leaf, alia_vec2f_make(60.f, 0.f), alia_vec2f_make(40.f, 20.f)));
@@ -131,10 +132,10 @@ TEST_CASE("layout box reader reports its box without changing layout")
         box, alia_vec2f_make(0.f, 0.f), alia_vec2f_make(100.f, 20.f)));
 }
 
-TEST_CASE("layout box reader reports one box in a flow")
+TEST_CASE("layout empty inset reports one box in a flow")
 {
     // The content doesn't fit next to the leading leaf, so it moves to the
-    // next line as a unit, and the reader reports a single box for it.
+    // next line as a unit, and the inset reports a single box for it.
     alia_box box;
     alia_box leaves[2];
     run_layout_case(alia_vec2f_make(50.f, 50.f), [&](ui_context ctx) {
@@ -142,12 +143,13 @@ TEST_CASE("layout box reader reports one box in a flow")
             test_leaf(ctx, alia_vec2f_make(20.f, 10.f));
             if (is_refresh_event(ctx))
             {
-                alia_layout_box_reader_begin(ctx);
+                alia_layout_inset_begin(
+                    ctx, alia_edge_offsets{}, ALIA_REPORT_BOX);
                 row(ctx, [&]() {
                     test_leaf(ctx, alia_vec2f_make(20.f, 10.f));
                     test_leaf(ctx, alia_vec2f_make(20.f, 10.f));
                 });
-                alia_layout_box_reader_end(ctx);
+                alia_layout_inset_end(ctx);
             }
             else
             {
