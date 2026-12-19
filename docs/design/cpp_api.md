@@ -314,7 +314,7 @@ rules are:
 #### Layout options and scope objects
 
 A container's layout options may expand into several nested wrapper scopes
-(e.g., `margin(8) | width(100)` opens an inset wrapper and a minimum size
+(e.g., `margin(8) | width(100)` opens a margin wrapper and a minimum size
 wrapper around the container), so a `scoped_` form has to close whatever its
 options opened. One way to handle this is to have factory functions return
 the scope object:

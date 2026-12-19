@@ -984,12 +984,6 @@ The layout model and its planned work are described in [layout.md](layout.md).
   assertion in every single-child node, and making the wrappers flags or
   options on ordinary containers (see "Wrapper frequency" in
   [layout.md](layout.md)). [cleanup] {discuss}
-- Add padding to box containers (see "Padding as a container option" in
-  [layout.md](layout.md)). [art:r1]
-  - Add a minimal box container that reports its box and takes padding.
-  - Add a `padding(...)` slot that only box containers accept, additive to
-    their style's padding (and allowed to be negative).
-  - Build panels on the box container (see "Make panels real containers").
 - Decide whether to offer `scoped_` RAII forms of containers in C++ alongside
   the lambda forms (see "Scoping" in [cpp_api.md](cpp_api.md)). Settle it as
   one convention for every construct with content (e.g., a scoped row could

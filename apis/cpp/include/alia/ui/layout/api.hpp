@@ -475,6 +475,31 @@ inset(
     alia_layout_inset_end(ctx);
 }
 
+// Emit an inset whose offsets come from `padding(...)`. Use `report_box(...)`
+// to get its box (e.g., to draw a background behind `content`).
+template<inset_container_like Container, layout_like Layout, class Content>
+void
+inset(ui_context ctx, Container container, Layout layout, Content&& content)
+{
+    apply_layout(ctx, layout, [&](layout_flag_set flags) {
+        alia_layout_flags_t begin_flags = raw_code(flags);
+        if (container.box)
+            begin_flags |= ALIA_REPORT_BOX;
+        alia_layout_inset_begin(ctx, container.padding, begin_flags);
+        if (container.box && !is_refresh_event(ctx))
+            *container.box = alia_layout_consume_box(ctx);
+        std::forward<Content>(content)();
+        alia_layout_inset_end(ctx);
+    });
+}
+
+template<inset_container_like Container, class Content>
+void
+inset(ui_context ctx, Container container, Content&& content)
+{
+    inset(ctx, container, default_layout, std::forward<Content>(content));
+}
+
 template<class Content>
 void
 min_size_constraint(ui_context ctx, alia_vec2f min_size, Content&& content)

@@ -68,7 +68,7 @@ TEST_CASE("layout growth override")
         leaf2, alia_vec2f_make(100.f, 0.f), alia_vec2f_make(200.f, 100.f)));
 }
 
-TEST_CASE("layout edge offsets with flags")
+TEST_CASE("layout inset with flags")
 {
     alia_box box;
     run_layout_case(alia_vec2f_make(100.f, 100.f), [&](ui_context ctx) {
@@ -81,7 +81,7 @@ TEST_CASE("layout edge offsets with flags")
             });
     });
     CHECK(check_box_eq(
-        box, alia_vec2f_make(10.f, 10.f), alia_vec2f_make(80.f, 80.f)));
+        box, alia_vec2f_make(10.f, 10.f), alia_vec2f_make(50.f, 80.f)));
 }
 
 TEST_CASE("layout min size inside row")

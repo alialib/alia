@@ -85,7 +85,12 @@ TEST_CASE("typed container packs record their slots")
     static_assert(!flow_container_like<decltype(report_box(box))>);
     static_assert(!flow_container_like<decltype(report_box(box) | gap(1.f))>);
     static_assert(!container_like<decltype(report_boxes(boxes))>);
+    static_assert(!inset_container_like<decltype(report_boxes(boxes))>);
     static_assert(!grid_container_like<decltype(report_boxes(boxes))>);
+    // Insets only take padding and `report_box`.
+    static_assert(
+        inset_container_like<decltype(padding(1.f) | report_box(box))>);
+    static_assert(!inset_container_like<decltype(padding(1.f) | gap(1.f))>);
 
     flow_container_options const boxed = padding(4.f) | gap(3.f);
     CHECK(boxed.padding.left == 4.f);

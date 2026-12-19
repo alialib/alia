@@ -342,9 +342,6 @@ alia_button_begin(
     // stretch in columns (containers fill when no alignment is set) and so
     // that their labels line up with neighboring text in rows. Callers can
     // still pass FILL.
-    // Alignment and GROW live on an outer override, so the insets are pure
-    // insets (margin = leaf spacing, padding = chrome, REPORT_BOX on
-    // padding).
     ALIA_ASSERT((layout_flags & ALIA_DEFAULT_X_ALIGNMENT_MASK) == 0);
     ALIA_ASSERT((layout_flags & ALIA_DEFAULT_Y_ALIGNMENT_MASK) == 0);
     layout_flags |= ALIA_DEFAULT_ALIGN_LEFT | ALIA_DEFAULT_BASELINE_Y;
@@ -355,19 +352,16 @@ alia_button_begin(
     alia_edge_offsets const padding
         = alia_edge_offsets_make_xy(style->padding_x, style->padding_y);
 
-    alia_layout_alignment_override_begin(ctx, layout_flags);
-    alia_layout_inset_begin(ctx, margin, 0);
+    // The outer inset places the button (and its spacing) and the inner one is
+    // the button's box. The row is baseline-aligned so that it passes the
+    // label's baseline out to the button's parent.
+    alia_layout_inset_begin(ctx, margin, layout_flags);
     alia_layout_inset_begin(ctx, padding, ALIA_REPORT_BOX);
-    // Row keeps label/content as one flow fragment so REPORT_BOX is a single
-    // box (insets alone pass children through to the outer flow). The row is
-    // baseline-aligned so that it passes the label's baseline out to the
-    // button's parent.
     alia_layout_row_begin(ctx, ALIA_BASELINE_Y, 0.f);
 
     if (!is_refresh_event(*ctx))
     {
-        alia_layout_box_array const boxes = alia_layout_consume_box_array(ctx);
-        scope.box = boxes.count > 0 ? boxes.boxes[0] : alia_box{};
+        scope.box = alia_layout_consume_box(ctx);
 
         alia_interaction_status_t const interaction_status
             = alia_element_get_interaction_status(
@@ -422,7 +416,6 @@ alia_button_end(alia_ui_context* ctx)
     alia_layout_row_end(ctx);
     alia_layout_inset_end(ctx);
     alia_layout_inset_end(ctx);
-    alia_layout_alignment_override_end(ctx);
     ALIA_END_CORE_COMPONENT(alia_ctx_kernel(ctx));
 
     if (!is_refresh_event(*ctx))

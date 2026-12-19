@@ -360,6 +360,23 @@ concept flow_container_like
    || std::same_as<std::decay_t<T>, container_layout_flag_set>
    || detail::is_flow_container_spec_v<std::decay_t<T>>;
 
+namespace detail {
+
+template<class T>
+inline constexpr bool is_inset_container_spec_v = false;
+
+template<unsigned Slots>
+inline constexpr bool is_inset_container_spec_v<container_spec<Slots>>
+    = (Slots & ~(container_slot::padding | container_slot::report_box)) == 0;
+
+} // namespace detail
+
+// concept for types that can be passed as options for an inset, which only has
+// padding and a box to report
+template<class T>
+concept inset_container_like
+    = detail::is_inset_container_spec_v<std::decay_t<T>>;
+
 // container-policy options for a grid - Column and row gaps will land here.
 struct grid_options
 {

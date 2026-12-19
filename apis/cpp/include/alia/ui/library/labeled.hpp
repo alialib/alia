@@ -32,8 +32,8 @@ labeled_bool_control(
 
             // The label is part of the control (clicking it toggles the
             // control), so it can't be selected.
-            alia_layout_inset_begin(
-                ctx, alia_edge_offsets{0, spacing, spacing, spacing}, 0);
+            alia_layout_margin_begin(
+                ctx, alia_edge_offsets{0, spacing, spacing, spacing});
             alia_text_selection_push(ctx, ALIA_TEXT_SELECTION_NONE);
             alia_text(
                 ctx,
@@ -41,7 +41,7 @@ labeled_bool_control(
                 alia_text_literal(label),
                 nullptr);
             alia_text_selection_pop(ctx);
-            alia_layout_inset_end(ctx);
+            alia_layout_margin_end(ctx);
 
             alia_element_box_region(
                 ctx, id, &row_box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);

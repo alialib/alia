@@ -1,7 +1,6 @@
 #include <alia/abi/base/geometry/box.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/api.h>
-#include <alia/abi/ui/layout/utilities/flow.h>
 #include <alia/abi/ui/layout/utilities/placement.h>
 #include <alia/impl/base/arena.hpp>
 #include <alia/impl/base/stack.hpp>
@@ -9,7 +8,14 @@
 #include <alia/impl/events.hpp>
 #include <alia/impl/ui/layout.hpp>
 
+#include <algorithm>
+
 using namespace alia::operators;
+
+// An inset is a box with its child inside of it. It's transparent to layout
+// where its flags don't say otherwise: without any, it fills the region that
+// it's assigned, and it passes on its child's growth factor and baseline. It
+// uses the default flow behavior, so it's always a single box.
 
 namespace alia {
 
@@ -19,6 +25,25 @@ struct inset_layout_node
     alia_edge_offsets offsets;
 };
 
+struct inset_scratch
+{
+    // These are for the inset as a whole (including its offsets).
+    float min_width = 0.f;
+    float min_height = 0.f;
+    float ascent = 0.f;
+};
+
+// Is the inset's vertical placement up to its parent (and its child), rather
+// than set by its own flags?
+static bool
+inset_has_transparent_y(
+    inset_layout_node const& inset, alia_main_axis_index main_axis)
+{
+    return (alia_resolve_alignment_flags(inset.container.flags, main_axis)
+            & ALIA_Y_ALIGNMENT_MASK)
+        == 0;
+}
+
 alia_horizontal_requirements
 inset_measure_horizontal(
     alia_measurement_context* ctx,
@@ -26,19 +51,20 @@ inset_measure_horizontal(
     alia_layout_node* node)
 {
     auto& inset = *reinterpret_cast<inset_layout_node*>(node);
-    float const total_offset = inset.offsets.left + inset.offsets.right;
-    if (inset.container.first_child == nullptr)
+    auto& scratch = claim_scratch<inset_scratch>(ctx->scratch);
+    alia_horizontal_requirements x = {.min_size = 0.f, .growth_factor = 0.f};
+    if (inset.container.first_child)
     {
-        return alia_horizontal_requirements{
-            .min_size = total_offset,
-            .growth_factor
-            = alia_resolve_growth_factor(inset.container.flags)};
+        x = alia_measure_horizontal(
+            ctx, main_axis, inset.container.first_child);
     }
-    auto const child_x
-        = alia_measure_horizontal(ctx, main_axis, inset.container.first_child);
-    return alia_horizontal_requirements{
-        .min_size = child_x.min_size + total_offset,
-        .growth_factor = child_x.growth_factor};
+    // (The offsets can be negative.)
+    x.min_size = (std::max)(
+        0.f, x.min_size + inset.offsets.left + inset.offsets.right);
+    if ((inset.container.flags & ALIA_GROW) != 0)
+        x.growth_factor = alia_resolve_growth_factor(inset.container.flags);
+    scratch.min_width = x.min_size;
+    return x;
 }
 
 alia_vertical_requirements
@@ -49,25 +75,33 @@ inset_measure_vertical(
     float assigned_width)
 {
     auto& inset = *reinterpret_cast<inset_layout_node*>(node);
-    float const total_offset = inset.offsets.top + inset.offsets.bottom;
-    if (inset.container.first_child == nullptr)
+    auto& scratch = use_scratch<inset_scratch>(ctx->scratch);
+    alia_vertical_requirements y = {
+        .min_size = 0.f, .growth_factor = 0.f, .ascent = 0.f, .descent = 0.f};
+    if (inset.container.first_child)
     {
-        return alia_vertical_requirements{
-            .min_size = total_offset,
-            .growth_factor = alia_resolve_growth_factor(inset.container.flags),
-            .ascent = inset.offsets.top,
-            .descent = inset.offsets.bottom};
+        auto const x = alia_resolve_container_x(
+            alia_resolve_alignment_flags(inset.container.flags, main_axis),
+            assigned_width,
+            scratch.min_width);
+        y = alia_measure_vertical(
+            ctx,
+            main_axis,
+            inset.container.first_child,
+            x.size - inset.offsets.left - inset.offsets.right);
     }
-    auto const child_y = alia_measure_vertical(
-        ctx,
-        main_axis,
-        inset.container.first_child,
-        assigned_width - inset.offsets.left - inset.offsets.right);
-    return alia_vertical_requirements{
-        .min_size = child_y.min_size + total_offset,
-        .growth_factor = child_y.growth_factor,
-        .ascent = child_y.ascent + inset.offsets.top,
-        .descent = child_y.descent + inset.offsets.bottom};
+    y.min_size = (std::max)(
+        0.f, y.min_size + inset.offsets.top + inset.offsets.bottom);
+    y.ascent += inset.offsets.top;
+    y.descent += inset.offsets.bottom;
+    if ((inset.container.flags & ALIA_GROW) != 0)
+        y.growth_factor = alia_resolve_growth_factor(inset.container.flags);
+    scratch.min_height = y.min_size;
+    scratch.ascent = y.ascent;
+    return inset_has_transparent_y(inset, main_axis)
+             ? y
+             : alia_mask_reported_vertical_requirements(
+                   inset.container.flags, main_axis, y);
 }
 
 void
@@ -79,214 +113,42 @@ inset_assign_boxes(
     float baseline)
 {
     auto& inset = *reinterpret_cast<inset_layout_node*>(node);
+    auto& scratch = use_scratch<inset_scratch>(ctx->scratch);
+
+    alia_box const placement = alia_resolve_container_box(
+        alia_resolve_alignment_flags(inset.container.flags, main_axis),
+        box.size,
+        baseline,
+        {scratch.min_width, scratch.min_height},
+        scratch.ascent);
+    alia_box const inset_box
+        = {.min = box.min + placement.min, .size = placement.size};
 
     if ((inset.container.flags & ALIA_REPORT_BOX) != 0)
-    {
-        uint32_t* count = arena_alloc<uint32_t>(ctx->arena);
-        *count = 1;
-        alia_box* boxes = arena_alloc_array<alia_box>(ctx->arena, *count);
-        boxes[0] = box;
-    }
+        *arena_alloc<alia_box>(ctx->arena) = inset_box;
 
-    auto const child_box = alia_box{
-        .min = box.min + alia_vec2f{inset.offsets.left, inset.offsets.top},
-        .size = box.size
-              - alia_vec2f{
-                  inset.offsets.left + inset.offsets.right,
-                  inset.offsets.top + inset.offsets.bottom}};
-
-    if (inset.container.first_child != nullptr)
+    if (inset.container.first_child)
     {
+        float const inset_baseline
+            = inset_has_transparent_y(inset, main_axis)
+                ? baseline
+                : scratch.ascent;
         alia_assign_boxes(
             ctx,
             main_axis,
             inset.container.first_child,
-            child_box,
-            baseline - inset.offsets.top);
+            alia_box_shrink(inset_box, inset.offsets),
+            inset_baseline - inset.offsets.top);
     }
-}
-
-typedef struct inset_flow_scratch
-{
-    int child_fragment_count = 0;
-} inset_flow_scratch;
-
-alia_flow_emission_counts
-inset_count_flow_emissions(
-    alia_measurement_context* ctx, alia_layout_node* node)
-{
-    auto& inset = *reinterpret_cast<inset_layout_node*>(node);
-    alia_flow_emission_counts totals = {0};
-    int child_count = 0;
-    for (alia_layout_node* child = inset.container.first_child;
-         child != nullptr;
-         child = child->next_sibling)
-    {
-        ++child_count;
-        totals = alia_flow_emission_counts_add(
-            totals, alia_count_flow_emissions(ctx, child));
-    }
-    return alia_flow_emission_counts_add_control_fragments(
-        totals,
-        alia_flow_inter_child_gap_count(child_count)
-            + alia_flow_run_scope_control_count());
-}
-
-void
-inset_emit_flow_fragments(
-    alia_measurement_context* ctx,
-    alia_layout_node* node,
-    alia_flow_fragment_emitter* emitter)
-{
-    auto& inset = *reinterpret_cast<inset_layout_node*>(node);
-    auto& scratch = claim_scratch<inset_flow_scratch>(ctx->scratch);
-    int const start_fragment = emitter->fragment_count;
-    alia_flow_emit_run_push_control(emitter, inset.offsets);
-    bool first_child = true;
-    for (alia_layout_node* child = inset.container.first_child;
-         child != nullptr;
-         child = child->next_sibling, first_child = false)
-    {
-        if (!first_child)
-            alia_flow_emit_gap_control(emitter, emitter->child_gap);
-        alia_emit_flow_fragments(ctx, child, emitter);
-    }
-    alia_flow_emit_run_pop_control(emitter);
-    scratch.child_fragment_count = emitter->fragment_count - start_fragment;
-}
-
-static alia_box
-make_fragment_box(
-    alia_flow_fragment const* fragment,
-    alia_flow_fragment_placement const* placement)
-{
-    alia_flow_fragment_content_payload const* content
-        = alia_flow_fragment_content(fragment);
-    alia_vec2f const min
-        = {placement->position.x,
-           placement->position.y + placement->baseline - content->ascent};
-    return alia_box_make(min, content->size);
-}
-
-static void
-report_flow_line_boxes(
-    alia_placement_context* ctx,
-    alia_flow_fragment const* fragments,
-    alia_flow_fragment_placement const* placements,
-    int start,
-    int end)
-{
-    bool have_line = false;
-    alia_box line_box = {};
-    float line_y = 0.f;
-
-    uint32_t* box_count = arena_alloc<uint32_t>(ctx->arena);
-    *box_count = 0;
-
-    auto flush_line = [&]() {
-        if (!have_line)
-            return;
-        alia_box* reported_box = arena_alloc<alia_box>(ctx->arena);
-        *reported_box = line_box;
-        ++*box_count;
-        have_line = false;
-    };
-
-    struct run_stack_state
-    {
-        alia_flow_layout_run_frame stack[ALIA_FLOW_LAYOUT_RUN_STACK_CAPACITY];
-        int depth = 0;
-    } run_state;
-    alia_flow_layout_run_stack_seed_root(run_state.stack, &run_state.depth);
-
-    for (int i = start; i < end; ++i)
-    {
-        alia_flow_fragment const& fragment = fragments[i];
-        alia_flow_fragment_placement const& placement = placements[i];
-
-        switch (fragment.kind)
-        {
-            case ALIA_FLOW_FRAGMENT_KIND_RUN_PUSH:
-                alia_flow_layout_run_push_frame(
-                    run_state.stack, &run_state.depth, fragment.run.offsets);
-                continue;
-            case ALIA_FLOW_FRAGMENT_KIND_RUN_POP:
-                alia_flow_layout_run_pop_frame(
-                    run_state.stack, &run_state.depth);
-                continue;
-            default:
-                break;
-        }
-
-        if (!(fragment.flags & ALIA_FLOW_FRAGMENT_OMIT_FROM_BOUNDS)
-            && !alia_flow_fragment_is_control(&fragment)
-            && !(placement.flags & ALIA_FLOW_FRAGMENT_PLACEMENT_SUPPRESSED))
-        {
-            float const active_left
-                = run_state.stack[run_state.depth - 1].total_left;
-            float const active_right
-                = run_state.stack[run_state.depth - 1].total_right;
-            alia_box fragment_box = make_fragment_box(&fragment, &placement);
-            fragment_box.min.x -= active_left;
-            fragment_box.size.x += active_left + active_right;
-            if (have_line && placement.position.y != line_y)
-                flush_line();
-
-            if (!have_line)
-            {
-                line_box = fragment_box;
-                line_y = placement.position.y;
-                have_line = true;
-            }
-            else
-            {
-                line_box = alia_box_union(line_box, fragment_box);
-            }
-        }
-    }
-
-    flush_line();
-}
-
-void
-inset_read_fragment_placements(
-    alia_placement_context* ctx,
-    alia_layout_node* node,
-    alia_flow_fragment_reader* reader)
-{
-    auto& inset = *reinterpret_cast<inset_layout_node*>(node);
-    auto& scratch = use_scratch<inset_flow_scratch>(ctx->scratch);
-    int const start = reader->index;
-    int const end = start + scratch.child_fragment_count;
-
-    if ((inset.container.flags & ALIA_REPORT_BOX) != 0)
-    {
-        report_flow_line_boxes(
-            ctx, reader->fragments, reader->placements, start, end);
-    }
-
-    alia_layout_skip_flow_run_push_fragment(reader);
-
-    bool first_child = true;
-    for (alia_layout_node* child = inset.container.first_child;
-         child != nullptr;
-         child = child->next_sibling, first_child = false)
-    {
-        if (!first_child)
-            alia_layout_skip_flow_gap_fragment(reader);
-        alia_layout_read_fragment_placements(ctx, child, reader);
-    }
-
-    alia_layout_skip_flow_run_pop_fragment(reader);
 }
 
 alia_layout_node_vtable inset_vtable
     = {inset_measure_horizontal,
        inset_measure_vertical,
        inset_assign_boxes,
-       inset_count_flow_emissions,
-       inset_emit_flow_fragments,
-       inset_read_fragment_placements};
+       alia_default_count_flow_emissions,
+       alia_default_emit_flow_fragments,
+       alia_default_read_fragment_placements};
 
 } // namespace alia
 

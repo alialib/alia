@@ -92,10 +92,7 @@ TEST_CASE("layout edge offsets report box")
         }
         else
         {
-            alia_layout_box_array const boxes
-                = alia_layout_consume_box_array(ctx);
-            CHECK(boxes.count == 1);
-            outer = boxes.boxes[0];
+            outer = alia_layout_consume_box(ctx);
             test_leaf(ctx, alia_vec2f_make(50.f, 50.f), FILL, &leaf);
         }
     });

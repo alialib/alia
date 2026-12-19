@@ -503,6 +503,56 @@ TEST_CASE("text: each range of text is drawn with its own part")
     }
 }
 
+TEST_CASE("text: a margin doesn't keep text in a flow in one piece")
+{
+    fake_text_engine engine;
+    engine.base.vtable = &fake_text_engine_vtable;
+    engine.base.surface_kinds = alia_surface_kind_bit(ALIA_SURFACE_KIND_GPU);
+
+    enum class wrapper
+    {
+        margin,
+        inset
+    };
+    auto const draw_count = [&](wrapper around) {
+        text_test_rig rig([&](alia_ui_context* ctx) {
+            alia_edge_offsets const offsets
+                = alia_edge_offsets_make_uniform(4.f);
+            alia_layout_flow_begin(
+                ctx, ALIA_FILL_X, alia_edge_offsets{}, 0.f, 0.f, 0.f);
+            if (around == wrapper::margin)
+                alia_layout_margin_begin(ctx, offsets);
+            else
+                alia_layout_inset_begin(ctx, offsets, 0);
+            alia_text(
+                ctx,
+                0,
+                alia_text_input_signal_make(
+                    "one\ntwo\nthree",
+                    ALIA_TEXT_LENGTH_NULL_TERMINATED,
+                    alia_id_view{}),
+                nullptr);
+            if (around == wrapper::margin)
+                alia_layout_margin_end(ctx);
+            else
+                alia_layout_inset_end(ctx);
+            alia_layout_flow_end(ctx);
+        });
+        alia_typeface_id const typeface
+            = alia_register_typeface(rig.ui, &engine.base, nullptr);
+        alia_ui_set_default_font(
+            rig.ui, ALIA_SURFACE_KIND_GPU, alia_font{typeface, 12.f});
+        engine.draws.clear();
+        alia_ui_mark_dirty(rig.ui);
+        alia_ui_system_update(rig.ui);
+        return engine.draws.size();
+    };
+
+    CHECK(draw_count(wrapper::margin) == 3);
+    // An inset is always one box.
+    CHECK(draw_count(wrapper::inset) == 1);
+}
+
 TEST_CASE("text: engines can draw ranges as text runs")
 {
     fake_text_engine engine;

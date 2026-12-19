@@ -90,15 +90,35 @@ alia_layout_grid_row_end(alia_ui_context* ctx);
 
 // WRAPPERS
 
-// An inset adds space around its child. It's the building block for both
-// margins and padding. Which one it acts as depends only on whether it sits
-// outside or inside the box that a component reads back (see
-// `ALIA_REPORT_BOX`).
+// Begin an inset, which is a box with its child inside of it. `offsets` are
+// the distances from the edges of the box to the child. (They can be
+// negative.)
+//
+// `flags` places the box (and `ALIA_GROW` makes it grow). Where `flags`
+// doesn't say otherwise, the box fills the region that its parent assigns to
+// it and passes on its child's growth factor and baseline.
+//
+// This is the building block for padding. To draw behind some content, put it
+// in an inset and ask for the box (with `ALIA_REPORT_BOX`). That always gives
+// one box, even in a flow, since an inset never breaks across lines. (For
+// padding around content that does, use a nested flow. For space outside of a
+// component's box, use a margin.)
 void
 alia_layout_inset_begin(
     alia_ui_context* ctx, alia_edge_offsets offsets, alia_layout_flags_t flags);
 void
 alia_layout_inset_end(alia_ui_context* ctx);
+
+// Begin a margin, which adds space around its child. `offsets` are the amounts
+// to add on each side. (They can be negative.)
+//
+// Unlike an inset, a margin isn't a box, and it doesn't otherwise change how
+// its child behaves. If the child breaks across lines in a flow (like text),
+// it still does, and all four sides apply to each line that it's on.
+void
+alia_layout_margin_begin(alia_ui_context* ctx, alia_edge_offsets offsets);
+void
+alia_layout_margin_end(alia_ui_context* ctx);
 
 void
 alia_layout_alignment_override_begin(

@@ -45,11 +45,10 @@ Alia has its own box model, not CSS's, with four kinds of space:
   It's hit-testable, and backgrounds and borders surround it. The component
   chooses it, usually from its style (e.g., a button's `padding_x` and
   `padding_y`), since it's part of how the component looks.
-- **Margin and padding are the same wrapper**, an inset node
-  (`alia_layout_inset_begin`). Which one it is depends on where the component
-  reads its box back (`ALIA_REPORT_BOX` or a box reader): insets outside that
-  box act as margin, and insets inside it act as padding. A panel is a box
-  reader around an inset holding its padding.
+- **Margin and padding are separate wrappers** (`alia_layout_margin_begin` and
+  `alia_layout_inset_begin`), since they differ in a flow. Padding belongs to
+  a box, so an inset is always one box. A margin is only space around whatever
+  its child is (see "Insets, padding and flows").
 
 ### Containers
 
@@ -79,6 +78,61 @@ Alia has its own box model, not CSS's, with four kinds of space:
   between them (e.g., `if (wide) row else column` needs `ALIA_IF`).
   Development builds check this, and release builds don't, like every other
   substrate rule.
+
+### Insets, padding and flows
+
+- **An inset is always a single box**, inside of a flow or not. It applies its
+  own alignment flags and `GROW`, and the box that it reports is the one that
+  it ends up in. An inset without flags fills its space and passes on its
+  child's growth and baseline.
+- **A margin isn't a box, and it never changes how its child behaves.** It has
+  no flags and no box to report. In a flow, a child that breaks across lines
+  (e.g., text) still does, with all four sides of the margin on each line that
+  it's on. A child that doesn't break has the margin around it.
+- **A flow with padding is the inline version.** Inside another flow, a flow
+  adds its content to the outer flow's lines, so it can start in the middle of
+  one line and end in the middle of another. All four sides of its padding
+  apply on every line that it's on, so each line's box is complete (as with
+  `box-decoration-break: clone` in CSS). Anywhere else, it has its padding
+  around all of its lines, like an ordinary block.
+- **A flow reports a list of boxes** (`alia_layout_consume_box_array`), one for
+  each line that it has content on when it's nested and exactly one otherwise.
+  In C++, that's `report_boxes`, and `report_box` on a flow fails to compile.
+  Whoever wants a single box around a flow puts it in an inset, which also
+  keeps it in one piece.
+- **In a flow, only text and nested flows break across lines.** Everything else
+  is placed as a unit. Margins and growth overrides take on their child's
+  behavior. Wrapping text in an inset (or giving it a size) keeps it in one
+  piece, at its minimum width, since that asks for a box.
+- **Options cost nothing unless they're used.** A nested flow adds a pair of
+  markers to the outer flow's content if it has padding or reports its boxes,
+  and another pair if it has a line gap or a minimum line height.
+- **Only insets, flows and the components that draw a box take padding.** In
+  C++, the typed option packs enforce it, so padding on a row or column fails
+  to compile. Margin can go on anything, since it's a wrapper around the call.
+- **The padding option of a component that draws a box adds to its own**,
+  mirroring how margin adds to spacing. The component's style keeps the
+  baseline, so an adjustment like "a little roomier" keeps its meaning across
+  themes. Negative padding eats into the style's, and content may overlap the
+  border if the caller asks, but the box never gets a negative size. Wanting
+  an exact value is overriding the style, which is a separate request.
+- **To draw a box around content, put an inset that reports its box around the
+  container that lays the content out.** An inset only takes one child, and
+  keeping the two separate lets the content be a row, a column or anything
+  else.
+
+Rejected:
+
+- **An inset that becomes part of the lines in a flow.** The same call then
+  means different things depending on where it is, components that expect one
+  box get several, and the top and bottom of it are lost.
+- **Using an inset for margins.** Text with a margin would stop wrapping.
+- **One box around all of a nested flow's lines.** It covers parts of the lines
+  that belong to the content around the flow, so drawing it is rarely right.
+- **A dedicated inline inset.** It would need the same markers as a nested flow
+  with padding, so it wouldn't be any cheaper.
+- **A column with padding built in.** It saves a node, but every other container
+  would want the same.
 
 ### Sizing and alignment
 
@@ -122,9 +176,10 @@ Alia has its own box model, not CSS's, with four kinds of space:
 - **Baseline-aligned children are centered as a group when their row (or
   z-stack) is taller than they are** (unless it has a
   `BASELINE_GROUP_ALIGN_*` flag). That suits rows that are meant to be
-  taller than their content (e.g., a toolbar of fixed height). A row at the top level of an app would get the
-  whole window and put its text in the middle, which the shell's root column
-  prevents (see "Resolution"), so it doesn't call for a different default.
+  taller than their content (e.g., a toolbar of fixed height). A row at the
+  top level of an app would get the whole window and put its text in the
+  middle, which the shell's root column prevents (see "Resolution"), so it
+  doesn't call for a different default.
 - **A baseline-aligned container reports where its group's baseline lands in
   its minimum height** as its ascent (and the rest of that height as its
   descent), since that's the height it gets. So a row or a z-stack that's
@@ -233,29 +288,6 @@ Implemented.
   those written for the other. (See "Natural sizes" for the alternative.)
 
 ## Proposals
-
-### Padding as a container option
-
-- **Only box containers take padding**: containers that draw or hit-test
-  their box (e.g., panels, cards and probably scroll regions). Margin can go on
-  anything, since it's an inset around the call.
-- **In C++, a box container's `padding(...)` option (like `gap(...)`) adds to
-  its style's padding**, mirroring how margin adds to spacing. The style keeps
-  the baseline, so an adjustment like "a little roomier" keeps its meaning
-  across themes. Negative padding eats into the style's. The content box is
-  clamped at zero size, but content may overlap the border if the caller asks.
-  Wanting an exact value is overriding the style, which is a separate
-  request.
-- **The typed option packs enforce it**, as grids reject packs with flags. A
-  box container accepts the padding slot, and padding on a row or column
-  fails to compile.
-- **No C ABI change or extra nodes are needed**, since box containers already
-  make an inset for their style's padding and can add the caller's into it.
-- **Code that reads a box back usually builds its own drawn container**, so
-  instead of giving plain containers padding for that case, the library offers
-  a minimal box container that reports its box and takes padding but draws
-  nothing. Panels and other box containers build on it, so reading a box back
-  and drawing in it always goes through something that knows about padding.
 
 ### Natural sizes
 
@@ -501,9 +533,7 @@ ordinary nodes stay small.
 The alternative is folding them into every node (e.g., a layout spec with
 presence bits and optional trailing fields, passed to every begin and emit
 call). Each container would be one begin/end pair again, but nodes would be
-bigger and more complex. Some wrappers stay regardless, since they're
-structural (e.g., insets in a flow, which wrap with their content and can
-produce multiple boxes).
+bigger and more complex.
 
 Before changing anything, measure how often wrappers occur in realistic UIs
 (e.g., the widget gallery) and which ones, and what folding the common ones in

@@ -453,7 +453,7 @@ apply_layout(ui_context ctx, layout_spec<Slots> const& spec, Fn&& fn)
         flags = flags & ~AXIS_RELATIVE_SIZE;
 
     if constexpr (has_margin)
-        alia_layout_inset_begin(ctx, spec.margin, 0);
+        alia_layout_margin_begin(ctx, spec.margin);
     if constexpr (has_growth)
         alia_layout_growth_override_begin(ctx, spec.growth);
     if constexpr (has_size)
@@ -477,7 +477,7 @@ apply_layout(ui_context ctx, layout_spec<Slots> const& spec, Fn&& fn)
     if constexpr (has_growth)
         alia_layout_growth_override_end(ctx);
     if constexpr (has_margin)
-        alia_layout_inset_end(ctx);
+        alia_layout_margin_end(ctx);
 }
 
 template<class Fn>
@@ -499,7 +499,7 @@ void
 apply_layout(ui_context ctx, layout_options const& layout, Fn&& fn)
 {
     if (layout.has_margin())
-        alia_layout_inset_begin(ctx, layout.margin, 0);
+        alia_layout_margin_begin(ctx, layout.margin);
     if (layout.has_growth())
         alia_layout_growth_override_begin(ctx, layout.growth);
 
@@ -532,7 +532,7 @@ apply_layout(ui_context ctx, layout_options const& layout, Fn&& fn)
     if (layout.has_growth())
         alia_layout_growth_override_end(ctx);
     if (layout.has_margin())
-        alia_layout_inset_end(ctx);
+        alia_layout_margin_end(ctx);
 }
 
 } // namespace alia
