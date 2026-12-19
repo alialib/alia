@@ -22,6 +22,7 @@ add_executable(test_core_abi
     ui/drawing/test_draw_ids.c
     ui/layout/test_placement.c
     ui/layout/test_line.c
+    ui/layout/test_sharing.c
     ui/layout/test_popup.c
     ui/layout/test_layout_detached.c
     ui/styling/test_environment.c

@@ -2,9 +2,8 @@
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/utilities/line.h>
 #include <alia/abi/ui/layout/utilities/placement.h>
+#include <alia/abi/ui/layout/utilities/sharing.h>
 #include <alia/impl/ui/layout.hpp>
-
-#include <algorithm>
 
 using namespace alia::operators;
 
@@ -15,7 +14,8 @@ using row_layout_node = alia_layout_container;
 struct row_scratch
 {
     std::uint32_t child_count = 0;
-    float total_width = 0, total_growth = 0;
+    // (The minimum and starting sizes include the gaps.)
+    alia_layout_sharing_totals totals = {};
     alia_line_requirements line = {};
 };
 
@@ -36,18 +36,25 @@ row_measure_horizontal(
     alia_horizontal_requirements* x_requirements
         = arena_alloc_array<alia_horizontal_requirements>(
             ctx->scratch, scratch.child_count);
+    alia_layout_sharing_totals totals = {};
     for (alia_layout_node* child = row.first_child; child != nullptr;
          child = child->next_sibling)
     {
         auto const child_x
             = alia_measure_horizontal(ctx, ALIA_MAIN_AXIS_X, child);
         *x_requirements++ = child_x;
-        scratch.total_width += child_x.min_size;
-        scratch.total_growth += child_x.growth_factor;
+        alia_layout_sharing_totals_add(
+            &totals,
+            child_x.min_size,
+            child_x.natural_size,
+            child_x.growth_factor);
     }
-    scratch.total_width += alia_layout_gap_total(row.gap, scratch.child_count);
+    alia_layout_sharing_totals_add_fixed(
+        &totals, alia_layout_gap_total(row.gap, scratch.child_count));
+    scratch.totals = totals;
     return alia_horizontal_requirements{
-        .min_size = scratch.total_width,
+        .min_size = totals.min_size,
+        .natural_size = totals.min_size,
         .growth_factor = alia_resolve_growth_factor(row.flags)};
 }
 
@@ -67,21 +74,21 @@ row_measure_vertical(
     auto const placement = alia_resolve_container_x(
         alia_resolve_alignment_flags(row.flags, main_axis),
         assigned_width,
-        scratch.total_width);
-    float const total_extra_space
-        = (std::max) (0.f, placement.size - scratch.total_width);
-    // TODO: Figure out how to handle 0 total growth.
-    float const one_over_total_growth
-        = 1.0f / (std::max) (0.00001f, scratch.total_growth);
+        scratch.totals.min_size);
+    alia_layout_sharing_terms const terms
+        = alia_layout_share_space(&scratch.totals, placement.size);
     alia_line_requirements line = {};
     for (alia_layout_node* child = row.first_child; child != nullptr;
          child = child->next_sibling)
     {
         auto const child_x = *x_requirements++;
-        float const extra_space = total_extra_space * child_x.growth_factor
-                                * one_over_total_growth;
+        float const child_width = alia_layout_shared_size(
+            terms,
+            child_x.min_size,
+            child_x.natural_size,
+            child_x.growth_factor);
         auto const child_y = alia_measure_vertical(
-            ctx, ALIA_MAIN_AXIS_X, child, child_x.min_size + extra_space);
+            ctx, ALIA_MAIN_AXIS_X, child, child_width);
         alia_layout_line_fold_in_child(&line, &child_y);
     }
     alia_layout_line_finalize_height(&line);
@@ -93,6 +100,7 @@ row_measure_vertical(
             row.flags, line.height, line.ascent, line.descent);
     return alia_vertical_requirements{
         .min_size = line.height,
+        .natural_size = line.height,
         .growth_factor = alia_resolve_growth_factor(row.flags),
         .ascent = row_ascent,
         .descent = line.height - row_ascent,
@@ -117,7 +125,7 @@ row_assign_boxes(
         alia_resolve_alignment_flags(row.flags, main_axis),
         box.size,
         baseline,
-        {scratch.total_width, scratch.line.height},
+        {scratch.totals.min_size, scratch.line.height},
         alia_resolve_baseline(
             row.flags,
             scratch.line.height,
@@ -129,11 +137,8 @@ row_assign_boxes(
         reported_box->min = box.min + placement.min;
         reported_box->size = placement.size;
     }
-    float const total_extra_space
-        = (std::max) (0.f, placement.size.x - scratch.total_width);
-    // TODO: Figure out how to handle 0 total growth.
-    float const one_over_total_growth
-        = 1.0f / (std::max) (0.00001f, scratch.total_growth);
+    alia_layout_sharing_terms const terms
+        = alia_layout_share_space(&scratch.totals, placement.size.x);
     float current_x = box.min.x + placement.min.x;
     float const baseline_in_row = alia_resolve_baseline(
         row.flags,
@@ -144,16 +149,19 @@ row_assign_boxes(
          child = child->next_sibling)
     {
         auto const child_x = *x_requirements++;
-        float const extra_space = total_extra_space * child_x.growth_factor
-                                * one_over_total_growth;
+        float const child_width = alia_layout_shared_size(
+            terms,
+            child_x.min_size,
+            child_x.natural_size,
+            child_x.growth_factor);
         alia_assign_boxes(
             ctx,
             ALIA_MAIN_AXIS_X,
             child,
             {.min = {current_x, box.min.y + placement.min.y},
-             .size = {child_x.min_size + extra_space, placement.size.y}},
+             .size = {child_width, placement.size.y}},
             baseline_in_row);
-        current_x += child_x.min_size + extra_space + row.gap;
+        current_x += child_width + row.gap;
     }
 }
 

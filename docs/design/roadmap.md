@@ -960,11 +960,13 @@ The layout model and its planned work are described in [layout.md](layout.md).
 - Implement layout assumptions, with hysteresis, cycle detection and an
   iteration cap (see "Layout assumptions" in [layout.md](layout.md)).
   [demo:layout-assumptions]
-- Add natural sizes to the layout node protocol, so that content can shrink
-  from the size it would like toward its minimum (see "Natural sizes" in
-  [layout.md](layout.md)). Consider maximum sizes and aspect ratios at the
-  same time. This is best settled before the protocol has outside users.
+- Finish adding natural sizes to layout, so that content can shrink from the
+  size it would like toward its minimum (see "Natural sizes" in
+  [layout.md](layout.md), which has the design, its migration steps and the
+  open questions). This is best settled before the protocol has outside users.
   [probe] {discuss}
+  - Let the labels of labeled controls wrap when there's no room for them.
+  - Add text that truncates with an ellipsis.
 - Measure how often layout wrapper nodes occur in realistic UIs and what it
   would cost to fold the common ones into ordinary nodes (see "Wrapper
   frequency" in [layout.md](layout.md)). [probe]

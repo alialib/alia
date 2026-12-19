@@ -22,7 +22,9 @@ growth_override_measure_horizontal(
     auto const child_x = alia_measure_horizontal(
         ctx, main_axis, override.container.first_child);
     return alia_horizontal_requirements{
-        .min_size = child_x.min_size, .growth_factor = override.growth};
+        .min_size = child_x.min_size,
+        .natural_size = child_x.natural_size,
+        .growth_factor = override.growth};
 }
 
 alia_vertical_requirements
@@ -37,6 +39,7 @@ growth_override_measure_vertical(
         ctx, main_axis, override.container.first_child, assigned_width);
     return alia_vertical_requirements{
         .min_size = child_y.min_size,
+        .natural_size = child_y.natural_size,
         .growth_factor = override.growth,
         .ascent = child_y.ascent,
         .descent = child_y.descent,

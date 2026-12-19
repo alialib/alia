@@ -127,7 +127,7 @@ scroll_region_measure_horizontal(
 {
     auto& n = *reinterpret_cast<scroll_region_layout_node*>(node);
     auto& d = *n.data;
-    alia_horizontal_requirements child = {0.f, 0.f};
+    alia_horizontal_requirements child = {};
     if (n.base.first_child)
         child = alia_measure_horizontal(ctx, main_axis, n.base.first_child);
 
@@ -140,6 +140,7 @@ scroll_region_measure_horizontal(
     d.measured_size.x = child.min_size;
     return {
         .min_size = required,
+        .natural_size = required,
         .growth_factor = alia_resolve_growth_factor(n.base.flags)};
 }
 
@@ -172,6 +173,7 @@ scroll_region_measure_vertical(
     // neighbors, and the region reports none.
     return {
         .min_size = required,
+        .natural_size = required,
         .growth_factor = alia_resolve_growth_factor(n.base.flags)};
 }
 

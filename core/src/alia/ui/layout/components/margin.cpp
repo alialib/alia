@@ -31,7 +31,7 @@ margin_measure_horizontal(
     alia_layout_node* node)
 {
     auto& margin = *reinterpret_cast<margin_layout_node*>(node);
-    alia_horizontal_requirements x = {.min_size = 0.f, .growth_factor = 0.f};
+    alia_horizontal_requirements x = {};
     if (margin.container.first_child)
     {
         x = alia_measure_horizontal(
@@ -40,6 +40,8 @@ margin_measure_horizontal(
     // (The offsets can be negative.)
     x.min_size = (std::max)(
         0.f, x.min_size + margin.offsets.left + margin.offsets.right);
+    x.natural_size = (std::max)(
+        0.f, x.natural_size + margin.offsets.left + margin.offsets.right);
     return x;
 }
 
@@ -51,7 +53,7 @@ margin_measure_vertical(
     float assigned_width)
 {
     auto& margin = *reinterpret_cast<margin_layout_node*>(node);
-    alia_vertical_requirements y = {.min_size = 0.f, .growth_factor = 0.f};
+    alia_vertical_requirements y = {};
     if (margin.container.first_child)
     {
         y = alia_measure_vertical(
@@ -62,6 +64,8 @@ margin_measure_vertical(
     }
     y.min_size = (std::max)(
         0.f, y.min_size + margin.offsets.top + margin.offsets.bottom);
+    y.natural_size = (std::max)(
+        0.f, y.natural_size + margin.offsets.top + margin.offsets.bottom);
     y.ascent += margin.offsets.top;
     y.descent += margin.offsets.bottom;
     return y;

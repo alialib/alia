@@ -12,7 +12,10 @@ alia_measure_horizontal(
     alia_main_axis_index main_axis,
     alia_layout_node* node)
 {
-    return node->vtable->measure_horizontal(ctx, main_axis, node);
+    alia_horizontal_requirements const x
+        = node->vtable->measure_horizontal(ctx, main_axis, node);
+    ALIA_ASSERT(!(x.natural_size < x.min_size));
+    return x;
 }
 
 static inline alia_vertical_requirements
@@ -22,8 +25,10 @@ alia_measure_vertical(
     alia_layout_node* node,
     float assigned_width)
 {
-    return node->vtable->measure_vertical(
-        ctx, main_axis, node, assigned_width);
+    alia_vertical_requirements const y
+        = node->vtable->measure_vertical(ctx, main_axis, node, assigned_width);
+    ALIA_ASSERT(!(y.natural_size < y.min_size));
+    return y;
 }
 
 static inline void

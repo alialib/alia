@@ -46,11 +46,16 @@ clamped_measure_horizontal(
     {
         scratch.horizontal = alia_horizontal_requirements{
             .min_size = 0.f,
+            .natural_size = 0.f,
             .growth_factor = alia_resolve_growth_factor(node.flags)};
         return scratch.horizontal;
     }
     scratch.horizontal
         = alia_measure_horizontal(ctx, main_axis, node.container.first_child);
+    scratch.horizontal.natural_size = clamped_axis_size(
+        scratch.horizontal.natural_size,
+        node.max_size.x,
+        scratch.horizontal.min_size);
     scratch.horizontal.growth_factor = alia_resolve_growth_factor(node.flags);
     return scratch.horizontal;
 }
@@ -68,6 +73,7 @@ clamped_measure_vertical(
     {
         scratch.vertical = alia_vertical_requirements{
             .min_size = 0.f,
+            .natural_size = 0.f,
             .growth_factor = alia_resolve_growth_factor(node.flags)};
         return scratch.vertical;
     }
@@ -75,6 +81,10 @@ clamped_measure_vertical(
         assigned_width, node.max_size.x, scratch.horizontal.min_size);
     scratch.vertical = alia_measure_vertical(
         ctx, main_axis, node.container.first_child, content_width);
+    scratch.vertical.natural_size = clamped_axis_size(
+        scratch.vertical.natural_size,
+        node.max_size.y,
+        scratch.vertical.min_size);
     scratch.vertical.growth_factor = alia_resolve_growth_factor(node.flags);
     scratch.vertical.baseline_role = alia_resolve_baseline_role(
         node.flags, main_axis, scratch.vertical.baseline_role);

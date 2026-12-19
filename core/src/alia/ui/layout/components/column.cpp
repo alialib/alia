@@ -3,6 +3,7 @@
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/utilities/placement.h>
+#include <alia/abi/ui/layout/utilities/sharing.h>
 #include <alia/impl/ui/layout.hpp>
 
 #include <algorithm>
@@ -15,7 +16,8 @@ struct column_scratch
 {
     std::uint32_t child_count = 0;
     float max_width = 0;
-    float total_height = 0, total_growth = 0;
+    // (The minimum and starting sizes include the gaps.)
+    alia_layout_sharing_totals totals = {};
     float baseline = 0;
 };
 
@@ -47,6 +49,7 @@ column_measure_horizontal(
     }
     return alia_horizontal_requirements{
         .min_size = scratch.max_width,
+        .natural_size = scratch.max_width,
         .growth_factor = alia_resolve_growth_factor(column.flags)};
 }
 
@@ -66,6 +69,7 @@ column_measure_vertical(
         alia_resolve_alignment_flags(column.flags, main_axis),
         assigned_width,
         scratch.max_width);
+    alia_layout_sharing_totals totals = {};
     alia_vertical_requirements* requirement_i = y_requirements;
     for (alia_layout_node* child = column.first_child; child != nullptr;
          child = child->next_sibling)
@@ -73,11 +77,15 @@ column_measure_vertical(
         auto const child_y = alia_measure_vertical(
             ctx, ALIA_MAIN_AXIS_Y, child, assignment.size);
         *requirement_i++ = child_y;
-        scratch.total_height += child_y.min_size;
-        scratch.total_growth += child_y.growth_factor;
+        alia_layout_sharing_totals_add(
+            &totals,
+            child_y.min_size,
+            child_y.natural_size,
+            child_y.growth_factor);
     }
-    scratch.total_height
-        += alia_layout_gap_total(column.gap, scratch.child_count);
+    alia_layout_sharing_totals_add_fixed(
+        &totals, alia_layout_gap_total(column.gap, scratch.child_count));
+    scratch.totals = totals;
     // A column's baseline is that of its first child.
     alia_baseline_role baseline_role = ALIA_BASELINE_ROLE_NONE;
     if (scratch.child_count > 0)
@@ -86,10 +94,11 @@ column_measure_vertical(
         baseline_role = y_requirements->baseline_role;
     }
     return alia_vertical_requirements{
-        .min_size = scratch.total_height,
+        .min_size = totals.min_size,
+        .natural_size = totals.min_size,
         .growth_factor = alia_resolve_growth_factor(column.flags),
         .ascent = scratch.baseline,
-        .descent = scratch.total_height - scratch.baseline,
+        .descent = totals.min_size - scratch.baseline,
         .baseline_role = alia_resolve_baseline_role(
             column.flags, main_axis, baseline_role)};
 }
@@ -111,7 +120,7 @@ column_assign_boxes(
         alia_resolve_alignment_flags(column.flags, main_axis),
         box.size,
         baseline,
-        {scratch.max_width, scratch.total_height},
+        {scratch.max_width, scratch.totals.min_size},
         scratch.baseline);
     if ((column.flags & ALIA_REPORT_BOX) != 0)
     {
@@ -119,18 +128,18 @@ column_assign_boxes(
         reported_box->min = box.min + assignment.min;
         reported_box->size = assignment.size;
     }
-    float const total_extra_space
-        = (std::max) (0.f, assignment.size.y - scratch.total_height);
-    // TODO: Figure out how to handle 0 total growth.
-    float const total_growth = (std::max) (0.00001f, scratch.total_growth);
+    alia_layout_sharing_terms const terms
+        = alia_layout_share_space(&scratch.totals, assignment.size.y);
     float current_y = box.min.y + assignment.min.y;
     for (alia_layout_node* child = column.first_child; child != nullptr;
          child = child->next_sibling)
     {
         auto const child_y = *y_requirements++;
-        float const extra_space
-            = total_extra_space * child_y.growth_factor / total_growth;
-        float const assigned_height = child_y.min_size + extra_space;
+        float const assigned_height = alia_layout_shared_size(
+            terms,
+            child_y.min_size,
+            child_y.natural_size,
+            child_y.growth_factor);
         alia_assign_boxes(
             ctx,
             ALIA_MAIN_AXIS_Y,

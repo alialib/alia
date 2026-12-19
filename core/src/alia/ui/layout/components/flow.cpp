@@ -523,8 +523,10 @@ flow_measure_horizontal(
     }
     scratch.max_fragment_width = max_fragment_width;
 
+    float const width = flow_padded_width(flow, max_fragment_width);
     return alia_horizontal_requirements{
-        .min_size = flow_padded_width(flow, max_fragment_width),
+        .min_size = width,
+        .natural_size = width,
         .growth_factor = alia_resolve_growth_factor(flow.flags)};
 }
 
@@ -623,6 +625,7 @@ flow_measure_vertical(
 
     return alia_vertical_requirements{
         .min_size = height,
+        .natural_size = height,
         .growth_factor = alia_resolve_growth_factor(flow.flags),
         .ascent = ascent,
         .descent = height - ascent,

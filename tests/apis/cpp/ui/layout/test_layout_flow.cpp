@@ -667,14 +667,15 @@ alia_horizontal_requirements
 test_fragment_measure_horizontal(
     alia_measurement_context*, alia_main_axis_index, alia_layout_node* node)
 {
-    return {reinterpret_cast<test_fragment_node*>(node)->width, 0};
+    float const width = reinterpret_cast<test_fragment_node*>(node)->width;
+    return {.min_size = width, .natural_size = width, .growth_factor = 0};
 }
 
 alia_vertical_requirements
 test_fragment_measure_vertical(
     alia_measurement_context*, alia_main_axis_index, alia_layout_node*, float)
 {
-    return {10, 0, 0, 0};
+    return {.min_size = 10, .natural_size = 10, .growth_factor = 0};
 }
 
 void

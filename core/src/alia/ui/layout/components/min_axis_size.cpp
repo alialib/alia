@@ -36,12 +36,16 @@ min_axis_size_measure_horizontal(
     if (!node.container.first_child)
     {
         return alia_horizontal_requirements{
-            .min_size = min_xy.x, .growth_factor = 0.f};
+            .min_size = min_xy.x,
+            .natural_size = min_xy.x,
+            .growth_factor = 0.f};
     }
     auto const child_x
         = alia_measure_horizontal(ctx, main_axis, node.container.first_child);
+    float const w = (std::max) (min_xy.x, child_x.min_size);
     return alia_horizontal_requirements{
-        .min_size = (std::max) (min_xy.x, child_x.min_size),
+        .min_size = w,
+        .natural_size = w,
         .growth_factor = child_x.growth_factor};
 }
 
@@ -58,12 +62,14 @@ min_axis_size_measure_vertical(
     {
         float const h = min_xy.y;
         return alia_vertical_requirements{
-            .min_size = h, .growth_factor = 0.f};
+            .min_size = h, .natural_size = h, .growth_factor = 0.f};
     }
     auto const child_y = alia_measure_vertical(
         ctx, main_axis, node.container.first_child, assigned_width);
+    float const h = (std::max) (min_xy.y, child_y.min_size);
     return alia_vertical_requirements{
-        .min_size = (std::max) (min_xy.y, child_y.min_size),
+        .min_size = h,
+        .natural_size = h,
         .growth_factor = child_y.growth_factor,
         .ascent = child_y.ascent,
         .descent = child_y.descent,

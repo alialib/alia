@@ -2,6 +2,7 @@
 #include <alia/abi/ui/layout/utilities/emission.h>
 #include <alia/abi/ui/layout/utilities/line.h>
 #include <alia/abi/ui/layout/utilities/placement.h>
+#include <alia/abi/ui/layout/utilities/sharing.h>
 #include <alia/impl/base/stack.hpp>
 #include <alia/impl/events.hpp>
 #include <alia/impl/ui/layout.hpp>
@@ -75,6 +76,7 @@ block_flow_measure_horizontal(
 
     return alia_horizontal_requirements{
         .min_size = max_child_width,
+        .natural_size = max_child_width,
         .growth_factor = alia_resolve_growth_factor(block_flow.flags)};
 }
 
@@ -94,19 +96,16 @@ block_flow_measure_line_vertical(
     int child_count,
     alia_layout_node* line_start_child,
     block_flow_child_scratch* child_scratch,
-    float extra_space,
-    float line_growth,
+    alia_layout_sharing_terms terms,
     float minimum_line_height)
 {
     alia_line_requirements line = {0};
     alia_layout_node* child = line_start_child;
-    float const growth_scale
-        = line_growth > 0 ? extra_space / line_growth : 0.f;
     for (int i = 0; i < child_count; ++i)
     {
         auto& cs = child_scratch[i];
-        float const assigned_width
-            = cs.x.min_size + cs.x.growth_factor * growth_scale;
+        float const assigned_width = alia_layout_shared_size(
+            terms, cs.x.min_size, cs.x.natural_size, cs.x.growth_factor);
         cs.assigned_width = assigned_width;
         auto const child_y = alia_measure_vertical(
             ctx, ALIA_MAIN_AXIS_X, child, assigned_width);
@@ -138,7 +137,8 @@ block_flow_measure_vertical(
 
     float overall_height = 0, overall_ascent = 0;
     alia_baseline_role baseline_role = ALIA_BASELINE_ROLE_NONE;
-    float current_x_offset = 0, line_growth = 0;
+    // totals for the current line, including its gaps
+    alia_layout_sharing_totals line_totals = {};
     bool wrapping_has_occurred = false;
     alia_layout_node* line_start_child = block_flow.first_child;
     int child_index = 0, line_start_index = 0;
@@ -149,7 +149,7 @@ block_flow_measure_vertical(
     {
         auto const& cs = child_scratch[child_index];
         if (child_index > line_start_index
-            && current_x_offset + current_gap + cs.x.min_size
+            && line_totals.min_size + current_gap + cs.x.min_size
                    > assignment.size)
         {
             int const line_child_count = child_index - line_start_index;
@@ -158,8 +158,7 @@ block_flow_measure_vertical(
                 line_child_count,
                 line_start_child,
                 child_scratch + line_start_index,
-                assignment.size - current_x_offset,
-                line_growth,
+                alia_layout_share_space(&line_totals, assignment.size),
                 block_flow.minimum_line_height);
 
             overall_height += current_line_gap;
@@ -173,15 +172,18 @@ block_flow_measure_vertical(
             }
             overall_height += line.height;
 
-            current_x_offset = 0;
-            line_growth = 0;
+            line_totals = {};
             line_start_index = child_index;
             line_start_child = child;
             current_gap = 0;
         }
 
-        current_x_offset += current_gap + cs.x.min_size;
-        line_growth += cs.x.growth_factor;
+        alia_layout_sharing_totals_add_fixed(&line_totals, current_gap);
+        alia_layout_sharing_totals_add(
+            &line_totals,
+            cs.x.min_size,
+            cs.x.natural_size,
+            cs.x.growth_factor);
         ++child_index;
         current_gap = block_flow.gap;
     }
@@ -193,8 +195,7 @@ block_flow_measure_vertical(
             line_child_count,
             line_start_child,
             child_scratch + line_start_index,
-            assignment.size - current_x_offset,
-            line_growth,
+            alia_layout_share_space(&line_totals, assignment.size),
             block_flow.minimum_line_height);
 
         overall_height += current_line_gap;
@@ -213,6 +214,7 @@ block_flow_measure_vertical(
 
     return alia_vertical_requirements{
         .min_size = overall_height,
+        .natural_size = overall_height,
         .growth_factor = alia_resolve_growth_factor(block_flow.flags),
         .ascent = overall_ascent,
         .descent = overall_height - overall_ascent,
@@ -329,7 +331,9 @@ block_flow_assign_boxes(
             current_gap = 0;
         }
 
-        wrapping_x_offset += current_gap + cs.x.min_size;
+        // (This is added up in the same order as it is in measurement.)
+        wrapping_x_offset += current_gap;
+        wrapping_x_offset += cs.x.min_size;
         alia_layout_line_fold_in_child(&line, &cs.y);
         assignment_x_offset += current_gap + cs.assigned_width;
         current_gap = block_flow.gap;

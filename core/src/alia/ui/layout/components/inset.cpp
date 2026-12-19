@@ -52,7 +52,7 @@ inset_measure_horizontal(
 {
     auto& inset = *reinterpret_cast<inset_layout_node*>(node);
     auto& scratch = claim_scratch<inset_scratch>(ctx->scratch);
-    alia_horizontal_requirements x = {.min_size = 0.f, .growth_factor = 0.f};
+    alia_horizontal_requirements x = {};
     if (inset.container.first_child)
     {
         x = alia_measure_horizontal(
@@ -61,6 +61,8 @@ inset_measure_horizontal(
     // (The offsets can be negative.)
     x.min_size = (std::max)(
         0.f, x.min_size + inset.offsets.left + inset.offsets.right);
+    x.natural_size = (std::max)(
+        0.f, x.natural_size + inset.offsets.left + inset.offsets.right);
     if ((inset.container.flags & ALIA_GROW) != 0)
         x.growth_factor = alia_resolve_growth_factor(inset.container.flags);
     scratch.min_width = x.min_size;
@@ -76,7 +78,7 @@ inset_measure_vertical(
 {
     auto& inset = *reinterpret_cast<inset_layout_node*>(node);
     auto& scratch = use_scratch<inset_scratch>(ctx->scratch);
-    alia_vertical_requirements y = {.min_size = 0.f, .growth_factor = 0.f};
+    alia_vertical_requirements y = {};
     if (inset.container.first_child)
     {
         auto const x = alia_resolve_container_x(
@@ -91,6 +93,8 @@ inset_measure_vertical(
     }
     y.min_size = (std::max)(
         0.f, y.min_size + inset.offsets.top + inset.offsets.bottom);
+    y.natural_size = (std::max)(
+        0.f, y.natural_size + inset.offsets.top + inset.offsets.bottom);
     y.ascent += inset.offsets.top;
     y.descent += inset.offsets.bottom;
     if ((inset.container.flags & ALIA_GROW) != 0)

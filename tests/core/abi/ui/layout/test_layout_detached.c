@@ -31,6 +31,7 @@ shrinkable_measure_horizontal(
     (void) node;
     alia_horizontal_requirements requirements;
     requirements.min_size = 40.f;
+    requirements.natural_size = 40.f;
     requirements.growth_factor = 0.f;
     return requirements;
 }
@@ -50,6 +51,7 @@ shrinkable_measure_vertical(
                            : shrinkable_minimum_height;
     alia_vertical_requirements requirements;
     requirements.min_size = height;
+    requirements.natural_size = height;
     requirements.growth_factor = 0.f;
     requirements.ascent = height;
     requirements.descent = 0.f;

@@ -34,6 +34,7 @@ zstack_measure_horizontal(
     }
     return alia_horizontal_requirements{
         .min_size = scratch.max_width,
+        .natural_size = scratch.max_width,
         .growth_factor = alia_resolve_growth_factor(zstack.flags)};
 }
 
@@ -69,6 +70,7 @@ zstack_measure_vertical(
         zstack.flags, line.height, line.ascent, line.descent);
     return alia_vertical_requirements{
         .min_size = line.height,
+        .natural_size = line.height,
         .growth_factor = alia_resolve_growth_factor(zstack.flags),
         .ascent = stack_ascent,
         .descent = line.height - stack_ascent,

@@ -25,7 +25,9 @@ flow_spring_measure_horizontal(
     (void) main_axis;
     auto& spring = *reinterpret_cast<layout_flow_spring_node*>(node);
     return alia_horizontal_requirements{
-        .min_size = spring.min_width, .growth_factor = 0.f};
+        .min_size = spring.min_width,
+        .natural_size = spring.min_width,
+        .growth_factor = 0.f};
 }
 
 alia_vertical_requirements
@@ -39,7 +41,7 @@ flow_spring_measure_vertical(
     (void) main_axis;
     (void) node;
     (void) assigned_width;
-    return alia_vertical_requirements{.min_size = 0.f, .growth_factor = 0.f};
+    return alia_vertical_requirements{};
 }
 
 void

@@ -93,8 +93,10 @@ text_measure_horizontal(
     (void) main_axis;
     auto& text = *reinterpret_cast<text_layout_node*>(node);
     float const spacing = text_effective_spacing(text);
+    float const width = text_measure_total_width(text) + spacing * 2;
     return alia_horizontal_requirements{
-        .min_size = text_measure_total_width(text) + spacing * 2,
+        .min_size = width,
+        .natural_size = width,
         .growth_factor = alia_resolve_growth_factor(text.flags)};
 }
 
@@ -111,6 +113,7 @@ text_measure_vertical(
     float const spacing = text_effective_spacing(text);
     return alia_vertical_requirements{
         .min_size = text.line_height + spacing * 2,
+        .natural_size = text.line_height + spacing * 2,
         .growth_factor = alia_resolve_growth_factor(text.flags),
         .ascent = text.ascender + spacing,
         .descent = -text.descender + spacing,

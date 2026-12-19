@@ -52,6 +52,8 @@ placement_tests(void);
 void
 line_tests(void);
 void
+sharing_tests(void);
+void
 popup_tests(void);
 void
 layout_detached_tests(void);
@@ -85,6 +87,7 @@ TEST_LIST = {
     {"abi_headers", abi_headers_tests},
     {"ui/layout/placement", placement_tests},
     {"ui/layout/line", line_tests},
+    {"ui/layout/sharing", sharing_tests},
     {"ui/layout/popup", popup_tests},
     {"ui/layout/detached", layout_detached_tests},
     {"ui/styling/environment", environment_tests},

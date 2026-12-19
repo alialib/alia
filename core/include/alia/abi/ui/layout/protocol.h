@@ -39,6 +39,9 @@ typedef struct alia_layout_node
 typedef struct alia_horizontal_requirements
 {
     float min_size;
+    // size that the node would like if there's room - This is never less than
+    // `min_size`. A node that can't shrink reports the same value for both.
+    float natural_size;
     float growth_factor;
 } alia_horizontal_requirements;
 
@@ -57,6 +60,9 @@ typedef uint8_t alia_baseline_role;
 typedef struct alia_vertical_requirements
 {
     float min_size;
+    // size that the node would like at its assigned width, if there's room -
+    // This is never less than `min_size`.
+    float natural_size;
     float growth_factor;
     // distances from the baseline to the edges of the node (at its minimum
     // size)

@@ -314,24 +314,187 @@ Implemented.
 
 ### Natural sizes
 
-Direction agreed. To design.
+Agreed, including that growing children start from their minimum, and partly
+implemented. The protocol has natural sizes, and containers share space by
+them. But every node still reports its minimum as its natural size (or passes
+on its child's), so nothing shrinks yet. The questions at the end are still
+open.
 
-- **A node's requirements on an axis are a minimum and a growth factor**, so
-  a node can't say "I'd like 300, but I can make do with 50". That rules out
-  truncated labels (with an ellipsis), tabs and breadcrumbs that squeeze,
-  file lists, and table columns that share space according to their content.
-- **Requirements would carry a natural size along with the minimum.**
-  Containers give children their natural sizes when there's room and shrink
-  them toward their minimums when there isn't. The cost is a float per node
-  per axis.
-- **The concept is already present as a mode.** Detached trees measure a
-  preferred size by setting `measure_preferred_size` in the measurement
-  context and measuring again. A natural size in the requirements would
-  replace that mode and its second measurement.
-- **This should be settled before the node protocol has outside users**,
-  since every node's vtable implements it (`alia/abi/ui/layout/protocol.h`).
-  Maximum sizes and aspect ratios (see "Open questions") should be considered
-  at the same time, since they change the same structures.
+With only a minimum and a growth factor on each axis, a node can't say "I'd
+like 300, but I can make do with 50". That rules out truncated labels (with an
+ellipsis), tabs and breadcrumbs that squeeze, file lists, and table columns
+that share space according to their content. It's also why text can't wrap by
+default. A flow's minimum width is its widest word, so it breaks after every
+word unless something else gives it more.
+
+#### Requirements
+
+- **Both axes carry a natural size** (`natural_size`) **between the minimum
+  and the growth factor.** It's never less than the minimum. (Debug builds
+  assert that where nodes are dispatched.) A node that can't shrink
+  reports the same value for both.
+- **The natural height is the one at the assigned width**, like the minimum
+  height. Wrapped text can't shrink vertically, so the two only differ for
+  scroll regions and whatever contains them.
+- **A node that's aligned by its baseline doesn't shrink vertically** (it
+  reports its natural height as its minimum). Its ascent and descent only hold
+  for one height, and it doesn't stretch today either.
+- It doesn't add passes or measurements. The horizontal requirements are 12
+  bytes rather than 8 and the vertical ones 24 rather than 20. Nodes don't
+  store them, but rows, columns, grids and block flows keep their children's
+  in scratch space. In the layout benchmarks, carrying the sizes and sharing
+  by them made resolving the application screens 2 to 4% slower (and up to 13%
+  for rows of growing leaves).
+
+#### Sharing space
+
+This applies to rows, columns, grid columns and the lines of block flows.
+
+- **A child starts from its natural size, or from its minimum if it grows.**
+  If there's space left over, it's divided by growth factor, as today. If
+  there isn't enough, each child gives up the same fraction of the difference
+  between its starting size and its minimum.
+- **Growing children start from their minimum because their size is meant to
+  come from the space, not from their content.** That's what `GROW` does
+  today, so it keeps its meaning. Starting from the natural size (as CSS does
+  with `flex-grow: 1` alone) lets long text squeeze its neighbors. With a
+  sidebar that would like 200 (and can shrink to 60) and a growing article
+  whose text is 5000 wide on one line, the sidebar gets 84 of 1000.
+- **No child reaches its minimum before the others do**, so this is a single
+  step with one ratio. There are no shrink factors.
+- **No child gets less than its minimum**, even if the children don't fit.
+  They overflow instead.
+- The containers all do this through `alia/abi/ui/layout/utilities/sharing.h`,
+  both for measuring and for placing.
+- **A container that doesn't fill its slot gets its natural size, limited to
+  the slot** (but at least its minimum). Today it gets its minimum.
+
+#### What nodes report
+
+| Node                                       | Minimum                                                  | Natural                           |
+| ------------------------------------------ | -------------------------------------------------------- | --------------------------------- |
+| leaf, text outside of a flow               | its size                                                 | the same                          |
+| row (width), column (height)               | sum of the minimums                                      | sum of the natural sizes          |
+| row (height), column (width), z-stack      | largest minimum                                          | largest natural size              |
+| grid column                                | largest minimum                                          | largest natural size              |
+| flow, block flow (width)                   | widest unbreakable piece                                 | widest line with only hard breaks |
+| scroll region (along an axis that scrolls) | `minimum_length`                                         | the content's natural size        |
+| `min_size`, `min_axis_size`                | the larger of the specified size and the child's minimum | the same                          |
+| `clamped`                                  | the child's minimum                                      | the child's, limited to the cap   |
+| collapsible (height)                       | the visible part of the child's natural height           | the same                          |
+| inset, margin, growth override             | the child's (plus offsets)                               | the child's (plus offsets)        |
+
+- **`width(340)` makes both sizes 340** (or the child's minimum, if that's
+  larger). That's the size it gives today. If the child's natural size could
+  exceed it, every sidebar with a paragraph in it would become as wide as the
+  paragraph on one line.
+- **A scroll region's content gets its natural height, but only its minimum
+  width** (or the viewport's size, if that's larger). Content should wrap or
+  truncate before it scrolls sideways, but there's nothing to gain from
+  squeezing it vertically when it can scroll.
+
+#### Atomic children of flows
+
+- **A child that a flow treats as a unit** (e.g., a row) **gets its natural
+  width, limited to the width of the flow** (like a CSS inline block). Today
+  it gets its minimum.
+- **The flow should measure the heights of these children after it knows its
+  own width.** Today it does so while it collects fragments, which only works
+  because their widths are already final (they're always the minimum). But
+  nothing uses those heights until the flow breaks its lines, so measuring
+  them can move there. The flow limits the child's natural width to the width
+  that's available and measures the height that results.
+- Each child is still measured once per axis, so nesting flows and rows in
+  each other stays linear in their depth. The alternative is to keep measuring
+  early and measure the children that don't fit again, which makes the cost of
+  nesting grow with the square of the depth.
+- **The flow needs a way back to the child** when it breaks its lines: the
+  child's node and where its scratch space starts. That either goes in the
+  fragment (which makes every word of text bigger too) or in a separate array
+  for atomic children. That's undecided.
+
+#### Rounding
+
+- **A flow that gets exactly its natural width must not wrap.** In 32-bit
+  floats, adding the offsets of nested insets to a width and subtracting them
+  again can come back slightly too small (3% of the time for three insets in
+  a quick model, by up to 0.0003 pixels). Flows would allow a small tolerance
+  (e.g., 1/64 of a pixel) when deciding whether a fragment fits.
+- When everything fits, children get their natural sizes as they are, not as
+  the result of the shrinking formula.
+
+#### What it replaces
+
+- **`measure_preferred_size` goes away.** It only affects scroll regions, so
+  a popup's preferred width is as narrow as its text can wrap. Detached trees
+  would use the root's natural size.
+- **`alia_layout_detached_measure` needs a maximum size**, since text that
+  would like to be on one line can be wider than the window, and the height
+  depends on the width that it really gets.
+- **Labels of labeled controls wrap by default**, and `FILL_X` only decides
+  how far the control's box extends.
+
+#### Maximum sizes and aspect ratios
+
+- **An aspect ratio doesn't need a field.** It's a wrapper that reports a
+  height for the width it's assigned. It can't derive a width from a height,
+  since widths are resolved first.
+- **A maximum only needs a field if containers redistribute the space that a
+  child can't use** (see "Planned work"). Without that, `clamped` limits the
+  natural size that it passes on, and that's enough. With it, the requirements
+  need a maximum size too, so that the container knows when a child stops
+  growing, and dividing the space can take several rounds.
+
+#### What would change in existing layouts
+
+Only flows and scroll regions have different minimum and natural sizes, so
+nothing else changes by itself.
+
+- A flow that doesn't grow, or a container with one in it, gets wider if
+  there's room. That takes space from its growing siblings.
+- A scroll region that doesn't grow is as tall as its content if there's room,
+  rather than `minimum_length`.
+- A flow with long text beside a growing sibling, with neither a width nor
+  `GROW`, takes nearly all of the space. Today it's as narrow as its widest
+  word, so both need a width.
+
+#### Rejected
+
+- **Shrink factors** (CSS `flex-shrink`). They make it possible for children
+  to reach their minimums at different times, which takes iteration, and the
+  minimums already say what can give way.
+- **Keeping the mode in the measurement context.** It takes a second
+  measurement of the whole subtree to know both sizes, and at every level that
+  needs them.
+
+#### Migration
+
+Every step can be checked by comparing the sandboxes before and after it.
+
+1. Have flows and scroll regions report natural sizes (with the tolerance),
+   and make containers report theirs and use them for their own size. This is
+   the step that moves things.
+2. Let the atomic children of flows shrink.
+3. Replace `measure_preferred_size`.
+4. Make labels wrap by default. Then add truncated text, which is a separate
+   feature (the engine has to draw the ellipsis) that this makes possible.
+
+#### Open questions
+
+- Should the widest children shrink first, rather than all of them by the same
+  fraction? It would keep short tabs and columns readable for longer, but it
+  needs the children sorted or several rounds.
+- Should text have an ambient maximum natural width (a comfortable line
+  length)? It would give popups, tooltips and unsized sidebars a sensible
+  width without a `clamped` around each of them.
+- Should the maximum size (see "Maximum sizes and aspect ratios") be added in
+  the same change? It's another float per axis, and the planned redistribution
+  needs it, but nothing uses it yet.
+- Should there be a C++ option for a natural width that can shrink (e.g.,
+  "200 if there's room")? `width` can't express it.
+- Two growing flows split a row evenly even if one needs less than its half
+  and the other wraps. Is that right when the row was given exactly its
+  natural width?
 
 ### Container additions
 

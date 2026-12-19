@@ -49,6 +49,7 @@ leaf_measure_horizontal(
     alia_vec2f const size = leaf_absolute_size(leaf, main_axis);
     return alia_horizontal_requirements{
         .min_size = size.x + spacing * 2,
+        .natural_size = size.x + spacing * 2,
         .growth_factor = alia_resolve_growth_factor(leaf.flags)};
 }
 
@@ -72,6 +73,7 @@ leaf_measure_vertical(
         = leaf.content.ascent != 0.f || leaf.content.descent != 0.f;
     return alia_vertical_requirements{
         .min_size = size.y + spacing * 2,
+        .natural_size = size.y + spacing * 2,
         .growth_factor = alia_resolve_growth_factor(leaf.flags),
         .ascent = leaf.content.ascent + spacing,
         .descent = leaf.content.descent + spacing,
