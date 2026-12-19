@@ -37,7 +37,7 @@ radio_button(
     ui_context ctx, Signal const& value, char const* label, Layout layout = {})
 {
     return detail::labeled_bool_control(ctx, label, layout, [&] {
-        return radio_button(ctx, value, CENTER_Y);
+        return radio_button(ctx, value);
     });
 }
 
@@ -70,7 +70,7 @@ radio_button(
     Layout layout = {})
 {
     return detail::labeled_bool_control(ctx, label, layout, [&] {
-        return radio_button(ctx, selected, std::move(index), CENTER_Y);
+        return radio_button(ctx, selected, std::move(index));
     });
 }
 

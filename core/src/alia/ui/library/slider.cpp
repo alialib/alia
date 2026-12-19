@@ -356,11 +356,16 @@ alia_slider(
     alia_event_category const category = get_event_category(*ctx);
     if (category == ALIA_CATEGORY_REFRESH)
     {
-        alia_layout_leaf_emit(
-            ctx,
-            alia_layout_content_metrics_make(
-                {style->layout_width, style->layout_height}),
-            layout_flags);
+        alia_vec2f const size = {style->layout_width, style->layout_height};
+        if (vertical)
+        {
+            alia_layout_leaf_emit(
+                ctx, alia_layout_content_metrics_make(size), layout_flags);
+        }
+        else
+        {
+            alia_layout_control_leaf_emit(ctx, size, layout_flags);
+        }
         return base_id;
     }
 

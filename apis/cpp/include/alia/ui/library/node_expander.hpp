@@ -31,9 +31,8 @@ node_expander(
     char const* label,
     Layout layout = {})
 {
-    return detail::labeled_bool_control(ctx, label, layout, [&] {
-        return node_expander(ctx, expanded, CENTER_Y);
-    });
+    return detail::labeled_bool_control(
+        ctx, label, layout, [&] { return node_expander(ctx, expanded); });
 }
 
 } // namespace alia

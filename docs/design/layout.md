@@ -151,9 +151,21 @@ Rejected:
   caller absolute flags, then caller cross-axis flags, then default absolute,
   then default cross-axis. With no alignment at all, a container fills its
   slot and a leaf goes to the top left.
-- **Text and inline controls default to baseline alignment** (`text` and
-  `button` set `DEFAULT_BASELINE_Y`), so a row of them lines up on the
-  baselines of their text, as earlier generations of Alia did.
+- **Text and inline controls default to baseline alignment** (they set
+  `DEFAULT_BASELINE_Y`), so a row of them lines up on the baselines of their
+  text, as earlier generations of Alia did.
+- **Controls without text report where a line of text would sit beside them**
+  (checkboxes, radio buttons, toggle switches, node expanders and horizontal
+  sliders, through `alia_layout_control_leaf_emit`). Their baseline is half of
+  the active font's cap height below their middle, so the middle of the
+  control lines up with the middle of the text's capital letters. A labeled
+  control therefore lines up with the first line of its label. Vertical
+  sliders have no baseline.
+  - Rejected: centering the control and the label in their row. It looks the
+    same for a single line, but the control ends up beside the middle of a
+    longer label.
+  - Rejected: a fixed baseline for each control, as earlier generations of
+    Alia had. It's only right for one size of font.
 - **A node reports where its baseline is separately from whether it's aligned
   by it** (its baseline role: none, available or aligned). Its own alignment
   flags decide the second part.

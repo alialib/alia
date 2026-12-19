@@ -1,6 +1,7 @@
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/styling/context_api.h>
+#include <alia/abi/ui/text.h>
 
 #include <alia/impl/events.hpp>
 #include <alia/impl/ui/layout.hpp>
@@ -137,6 +138,22 @@ alia_layout_leaf_emit(
             = {alia_px(ctx, content.size.x), alia_px(ctx, content.size.y)},
             .ascent = alia_px(ctx, content.ascent),
             .descent = alia_px(ctx, content.descent)}};
+}
+
+void
+alia_layout_control_leaf_emit(
+    alia_ui_context* ctx, alia_vec2f size, alia_layout_flags_t flags)
+{
+    alia_resolved_font const* font = alia_ctx_style(ctx)->text.font;
+    float const cap_height = font ? font->metrics.cap_height : 0.f;
+    float const ascent = (size.y + cap_height) * 0.5f;
+    alia_layout_leaf_emit(
+        ctx,
+        alia_layout_content_metrics{
+            .size = size, .ascent = ascent, .descent = size.y - ascent},
+        (flags & ALIA_DEFAULT_Y_ALIGNMENT_MASK) != 0
+            ? flags
+            : flags | ALIA_DEFAULT_BASELINE_Y);
 }
 
 bool

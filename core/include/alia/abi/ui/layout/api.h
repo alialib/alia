@@ -156,6 +156,19 @@ alia_layout_leaf_emit(
     alia_layout_content_metrics content,
     alia_layout_flags_t flags);
 
+// Emit a leaf node for a control that lines up with text (e.g., a checkbox).
+// `size` is in logical pixels.
+// This must be called on refresh passes (and ONLY on refresh passes).
+//
+// The control is baseline-aligned (`ALIA_BASELINE_Y`) unless `flags` gives it
+// a Y alignment. Its baseline is where a line of text has to sit for the
+// middle of its capital letters to line up with the middle of the control.
+// That depends on the active font. (Without one, it's the middle of the
+// control.)
+void
+alia_layout_control_leaf_emit(
+    alia_ui_context* ctx, alia_vec2f size, alia_layout_flags_t flags);
+
 // Emit a leaf node on refresh passes, or consume its box on other passes. On
 // refresh passes, return false. On other passes, store the leaf's box in `box`
 // and return true. This is the whole layout protocol for a leaf, so custom

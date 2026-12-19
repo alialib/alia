@@ -287,10 +287,9 @@ alia_toggle_switch(
     alia_event_category const category = get_event_category(*ctx);
     if (category == ALIA_CATEGORY_REFRESH)
     {
-        alia_layout_leaf_emit(
+        alia_layout_control_leaf_emit(
             ctx,
-            alia_layout_content_metrics_make(
-                alia_vec2f{style->layout_width, style->layout_height}),
+            alia_vec2f{style->layout_width, style->layout_height},
             layout_flags);
         return id;
     }

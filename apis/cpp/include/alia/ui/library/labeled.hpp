@@ -12,9 +12,11 @@
 
 namespace alia { namespace detail {
 
-// Emit a single-line labeled bool control.
+// Emit a labeled bool control.
 // `layout` applies to the outer row (the composite).
-// The leaf control should use `CENTER_Y` for vertical alignment.
+// The leaf control should be baseline-aligned (which is the default for
+// controls), so that it lines up with the label. The composite is
+// baseline-aligned as well, unless `layout` says otherwise.
 // Label wrapping is not supported here.
 template<layout_like Layout = layout_options, class Control>
 alia_element_id
@@ -26,7 +28,7 @@ labeled_bool_control(
     float const spacing = alia_spacing_active(ctx);
     row(ctx,
         report_box(row_box),
-        add_default_x_alignment(layout, ALIGN_LEFT),
+        add_default_alignment(layout, ALIGN_LEFT, BASELINE_Y),
         [&]() {
             id = std::forward<Control>(control)();
 
@@ -35,11 +37,7 @@ labeled_bool_control(
             alia_layout_margin_begin(
                 ctx, alia_edge_offsets{0, spacing, spacing, spacing});
             alia_text_selection_push(ctx, ALIA_TEXT_SELECTION_NONE);
-            alia_text(
-                ctx,
-                raw_code(FLUSH | CENTER_Y),
-                alia_text_literal(label),
-                nullptr);
+            alia_text(ctx, raw_code(FLUSH), alia_text_literal(label), nullptr);
             alia_text_selection_pop(ctx);
             alia_layout_margin_end(ctx);
 

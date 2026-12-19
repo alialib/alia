@@ -28,9 +28,8 @@ alia_element_id
 toggle_switch(
     ui_context ctx, Signal const& value, char const* label, Layout layout = {})
 {
-    return detail::labeled_bool_control(ctx, label, layout, [&] {
-        return toggle_switch(ctx, value, CENTER_Y);
-    });
+    return detail::labeled_bool_control(
+        ctx, label, layout, [&] { return toggle_switch(ctx, value); });
 }
 
 } // namespace alia
