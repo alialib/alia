@@ -81,9 +81,6 @@ typedef struct alia_placement_context
 typedef struct alia_measurement_context
 {
     alia_bump_allocator scratch;
-    // If this is set, we are measuring the preferred size of the tree rather
-    // than the minimum size.
-    bool measure_preferred_size;
 } alia_measurement_context;
 
 typedef struct alia_line_requirements

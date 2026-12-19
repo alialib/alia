@@ -17,6 +17,40 @@ struct popup_candidate
     alia_vec2f available_size;
 };
 
+// the placements that a popup can have, in order of preference
+struct popup_candidates
+{
+    popup_candidate list[4];
+};
+
+popup_candidates
+get_candidates(alia_box anchor, alia_box bounds)
+{
+    alia_vec2f const bounds_max = bounds.min + bounds.size;
+    alia_vec2f const anchor_max = anchor.min + anchor.size;
+
+    float const start_width = bounds_max.x - anchor.min.x;
+    float const end_width = anchor_max.x - bounds.min.x;
+    float const below_height = bounds_max.y - anchor_max.y;
+    float const above_height = anchor.min.y - bounds.min.y;
+
+    auto const candidate = [&](bool below, bool start) {
+        return popup_candidate{
+            below,
+            start,
+            zero_clamp(
+                alia_vec2f_make(
+                    start ? start_width : end_width,
+                    below ? below_height : above_height),
+                bounds.size)};
+    };
+    return {
+        {candidate(true, true),
+         candidate(true, false),
+         candidate(false, true),
+         candidate(false, false)}};
+}
+
 float
 coverage(alia_vec2f preferred, popup_candidate const& candidate)
 {
@@ -39,6 +73,15 @@ clamped_size(
 
 extern "C" {
 
+alia_vec2f
+alia_popup_max_size(alia_box anchor, alia_box bounds)
+{
+    alia_vec2f size = {0.f, 0.f};
+    for (auto const& candidate : get_candidates(anchor, bounds).list)
+        size = alia_vec2f_max(size, candidate.available_size);
+    return size;
+}
+
 alia_box
 alia_popup_place(
     alia_box anchor,
@@ -46,42 +89,16 @@ alia_popup_place(
     alia_vec2f min_size,
     alia_box bounds)
 {
-    alia_vec2f const bounds_size = bounds.size;
-    alia_vec2f const bounds_max = bounds.min + bounds_size;
+    alia_vec2f const bounds_max = bounds.min + bounds.size;
     alia_vec2f const anchor_max = anchor.min + anchor.size;
 
-    popup_candidate const candidates[4] = {
-        {true,
-         true,
-         zero_clamp(
-             alia_vec2f_make(
-                 bounds_max.x - anchor.min.x, bounds_max.y - anchor_max.y),
-             bounds_size)},
-        {true,
-         false,
-         zero_clamp(
-             alia_vec2f_make(
-                 anchor_max.x - bounds.min.x, bounds_max.y - anchor_max.y),
-             bounds_size)},
-        {false,
-         true,
-         zero_clamp(
-             alia_vec2f_make(
-                 bounds_max.x - anchor.min.x, anchor.min.y - bounds.min.y),
-             bounds_size)},
-        {false,
-         false,
-         zero_clamp(
-             alia_vec2f_make(
-                 anchor_max.x - bounds.min.x, anchor.min.y - bounds.min.y),
-             bounds_size)},
-    };
+    popup_candidates const candidates = get_candidates(anchor, bounds);
 
     int best = 0;
     float best_score = -1.f;
     for (int i = 0; i != 4; ++i)
     {
-        float const score = coverage(preferred_size, candidates[i]);
+        float const score = coverage(preferred_size, candidates.list[i]);
         if (score > best_score)
         {
             best_score = score;
@@ -89,7 +106,7 @@ alia_popup_place(
         }
     }
 
-    popup_candidate const& chosen = candidates[best];
+    popup_candidate const& chosen = candidates.list[best];
     alia_vec2f const size = clamped_size(preferred_size, min_size, chosen);
     alia_vec2f p = alia_vec2f_make(
         chosen.start ? anchor.min.x : anchor_max.x - size.x,

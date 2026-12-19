@@ -131,9 +131,8 @@ scroll_region_measure_horizontal(
     if (n.base.first_child)
         child = alia_measure_horizontal(ctx, main_axis, n.base.first_child);
 
-    float required = child.min_size;
-    if ((d.flags & ALIA_SCROLL_VIEW_X) && !ctx->measure_preferred_size)
-        required = d.minimum_length;
+    float required
+        = (d.flags & ALIA_SCROLL_VIEW_X) ? d.minimum_length : child.min_size;
     float natural = child.natural_size;
     if (d.flags & ALIA_SCROLL_VIEW_RESERVE_Y)
     {
@@ -167,9 +166,8 @@ scroll_region_measure_vertical(
         child = alia_measure_vertical(
             ctx, main_axis, n.base.first_child, child_width);
 
-    float required = child.min_size;
-    if ((d.flags & ALIA_SCROLL_VIEW_Y) && !ctx->measure_preferred_size)
-        required = d.minimum_length;
+    float const required
+        = (d.flags & ALIA_SCROLL_VIEW_Y) ? d.minimum_length : child.min_size;
 
     // There's nothing to gain from squeezing the content vertically if it can
     // scroll.

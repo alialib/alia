@@ -945,9 +945,12 @@ do_pass_overlay(
     // The overlay doesn't change local coordinates, so the bounds are in local
     // coordinates.
     alia_box const bounds = alia_geometry_push_overlay(ctx);
-    alia_vec2f const size = alia_layout_detached_measure(ctx, detached.ptr);
-    alia_layout_detached_assign(ctx, detached.ptr, size);
     float const inset = alia_px(ctx, k_overlay_inset);
+    alia_vec2f const size = alia_layout_detached_measure(
+        ctx,
+        detached.ptr,
+        {bounds.size.x - inset * 2, bounds.size.y - inset * 2});
+    alia_layout_detached_assign(ctx, detached.ptr, size);
     // The overlay is anchored to the bottom right corner, so that it grows
     // upward. This keeps the worst frame and the strip (at the bottom) still
     // while the latest frame changes.

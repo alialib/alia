@@ -44,7 +44,8 @@ struct surface_rig
 
     surface_rig(surface_rig const&) = delete;
     surface_rig&
-    operator=(surface_rig const&) = delete;
+    operator=(surface_rig const&)
+        = delete;
 };
 
 // scratch arena for geometry clip-box storage
@@ -69,7 +70,8 @@ struct scratch_rig
 
     scratch_rig(scratch_rig const&) = delete;
     scratch_rig&
-    operator=(scratch_rig const&) = delete;
+    operator=(scratch_rig const&)
+        = delete;
 };
 
 } // namespace
@@ -181,4 +183,88 @@ TEST_CASE("popup places content, resets clip, and raises z")
     layout_test_fixture_run_spatial(fixture, ui);
 
     layout_test_fixture_destroy(fixture);
+}
+
+TEST_CASE("popup is as tall as its content needs at the width that it gets")
+{
+    alia_vec2i const surface_size = alia_vec2i_make(200, 150);
+    surface_rig surface(surface_size);
+    scratch_rig scratch;
+
+    // Lay out a popup with ten 30x10 leaves that wrap, anchored to a 40x20 box
+    // at (`anchor_x`, 20), and return its box and that of the last leaf (both
+    // relative to the surface).
+    struct result
+    {
+        alia_box popup;
+        alia_box last;
+    };
+    auto const place = [&](float anchor_x) {
+        layout_test_fixture* fixture = layout_test_fixture_create();
+        REQUIRE(fixture != nullptr);
+        result placed = {};
+        auto ui = [&](alia_ui_context* ctx) {
+            bool const refresh = alia_layout_context_is_refresh(ctx);
+            if (!refresh)
+            {
+                ctx->system = surface.system;
+                *alia_ctx_scratch(alia_ctx_kernel(ctx)) = scratch.bump;
+                alia_ctx_geometry(ctx)->surface_box = alia_box_make(
+                    alia_vec2f_make(0.f, 0.f),
+                    alia_vec2i_to_vec2f(surface_size));
+            }
+            alia_box const anchor = alia_box_make(
+                alia_vec2f_make(anchor_x, 20.f), alia_vec2f_make(40.f, 20.f));
+            alia::popup(alia::ui_context{ctx}, anchor, [&] {
+                alia_layout_inset_begin(
+                    ctx, alia_edge_offsets{}, ALIA_REPORT_BOX);
+                if (!refresh)
+                {
+                    placed.popup = alia_box_translate(
+                        alia_layout_consume_box(ctx),
+                        alia_ctx_geometry(ctx)->offset);
+                }
+                alia_layout_flow_begin(
+                    ctx, 0, alia_edge_offsets{}, 0.f, 0.f, 0.f);
+                for (int i = 0; i != 10; ++i)
+                {
+                    if (refresh)
+                    {
+                        alia_layout_leaf_emit(
+                            ctx,
+                            alia_layout_content_metrics{
+                                .size = alia_vec2f_make(30.f, 10.f)},
+                            0);
+                    }
+                    else
+                    {
+                        placed.last = alia_box_translate(
+                            alia_layout_consume_box(ctx),
+                            alia_ctx_geometry(ctx)->offset);
+                    }
+                }
+                alia_layout_flow_end(ctx);
+                alia_layout_inset_end(ctx);
+            });
+        };
+        layout_test_fixture_run_refresh(fixture, ui);
+        layout_test_fixture_resolve(fixture, alia_vec2f_make(0.f, 0.f));
+        layout_test_fixture_run_spatial(fixture, ui);
+        layout_test_fixture_destroy(fixture);
+        return placed;
+    };
+    auto const check_box = [](alia_box box, alia_vec2f min, alia_vec2f size) {
+        CHECK(alia_box_equal(box, alia_box_make(min, size)));
+    };
+
+    // At the left edge, there's room for 6 leaves on each line.
+    result placed = place(0.f);
+    check_box(placed.popup, {0.f, 40.f}, {200.f, 20.f});
+    check_box(placed.last, {90.f, 50.f}, {30.f, 10.f});
+
+    // In the middle, the popup can't use all of the surface. There's more room
+    // to the left of the anchor's end, enough for 4 leaves.
+    placed = place(90.f);
+    check_box(placed.popup, {0.f, 40.f}, {130.f, 30.f});
+    check_box(placed.last, {30.f, 60.f}, {30.f, 10.f});
 }

@@ -3,6 +3,7 @@
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/layout/api.h>
+#include <alia/abi/ui/layout/detached.h>
 #include <alia/abi/ui/library.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/input_processing.h>
@@ -618,4 +619,49 @@ TEST_CASE(
     // It doesn't get smaller than its minimum.
     run(60, 1000.f);
     CHECK(next.min.y == doctest::Approx(20.f));
+}
+
+TEST_CASE("scroll region: in a detached tree, it asks for its content's size")
+{
+    alia_layout_detached detached = {};
+    alia_vec2f natural;
+    alia_vec2f limited;
+    alia_vec2f minimum;
+    scroll_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
+        if (!alia_is_refresh_pass(alia_ctx_kernel(ctx)))
+        {
+            natural = alia_layout_detached_measure(
+                ctx, &detached, {10000.f, 10000.f});
+            limited
+                = alia_layout_detached_measure(ctx, &detached, {300.f, 200.f});
+            minimum
+                = alia_layout_detached_measure(ctx, &detached, {10.f, 10.f});
+            alia_layout_detached_assign(ctx, &detached, limited);
+        }
+        alia_layout_detached_begin(ctx, &detached);
+        alia_scroll_region_config const config
+            = {.flags = ALIA_SCROLL_VIEW_Y,
+               .gutter = 10.f,
+               .minimum_length = 20.f,
+               .line_size = 40.f,
+               .scroll_sensitivity = 1.f,
+               .native_scrollbars = nullptr};
+        alia_scroll_region_begin(
+            ctx, alia_scroll_region_use(ctx), ALIA_DEFAULT_LAYOUT, &config);
+        alia_box box;
+        alia_layout_leaf(
+            ctx,
+            alia_layout_content_metrics_make({100.f, 1000.f}),
+            ALIA_FLUSH,
+            &box);
+        alia_scroll_region_end(ctx);
+        alia_layout_detached_end(ctx);
+    });
+    rig.frame();
+    CHECK(natural.x == doctest::Approx(100.f));
+    CHECK(natural.y == doctest::Approx(1000.f));
+    CHECK(limited.x == doctest::Approx(100.f));
+    CHECK(limited.y == doctest::Approx(200.f));
+    CHECK(minimum.x == doctest::Approx(100.f));
+    CHECK(minimum.y == doctest::Approx(20.f));
 }

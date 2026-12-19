@@ -25,8 +25,8 @@
 // The view has a fixed minimum height, and it scrolls within that. It grows
 // to fill any extra height that its frame has (e.g., when a post expands the
 // demo). So the height that the demo asks its page for doesn't depend on what
-// the view shows. (A scroll view's minimum height is all that layout reports,
-// so a view that asked for the height of its content couldn't also scroll.)
+// the view shows. (Without that height, it would ask for enough room to show
+// all of its content.)
 // Its scrollbars are Alia's own, drawn over the edges of the rows, so that
 // they don't take width from the columns when they appear.
 //

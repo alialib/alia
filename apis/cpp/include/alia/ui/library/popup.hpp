@@ -18,6 +18,9 @@ namespace alia {
 // within the current surface, assigns that size, emits it as an overlay (so
 // that it escapes enclosing clips and scroll containers), and raises the
 // z-order by one layer.
+// The content gets its natural size if there's room next to the anchor. (So a
+// paragraph takes as much of the surface's width as it can use unless the
+// content limits it.)
 // `min_size` is a floor in the same space as `anchor`. A non-positive
 // component means no floor on that axis.
 template<class Content>
@@ -42,7 +45,8 @@ popup(ui_context ctx, alia_box anchor, alia_vec2f min_size, Content&& content)
     // The overlay doesn't change local coordinates, so the anchor and the
     // surface bounds are both in local coordinates here.
     alia_box const bounds = alia_geometry_push_overlay(ctx);
-    alia_vec2f const preferred = alia_layout_detached_measure(ctx, data.ptr);
+    alia_vec2f const preferred = alia_layout_detached_measure(
+        ctx, data.ptr, alia_popup_max_size(anchor, bounds));
     alia_box const placed
         = alia_popup_place(anchor, preferred, min_size, bounds);
     alia_layout_detached_assign(ctx, data.ptr, placed.size);

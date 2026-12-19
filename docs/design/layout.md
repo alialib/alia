@@ -255,12 +255,15 @@ Implemented.
   from the main one. Its persistent state (`alia_layout_detached`) lives in
   the substrate, and its content is bracketed by `alia_layout_detached_begin`
   and `alia_layout_detached_end`. On refresh, the content emits into the
-  detached tree. On later passes, the owner measures its preferred size
-  (`alia_layout_detached_measure`), decides how much space to give it and
+  detached tree. On later passes, the owner measures the size that it would
+  like (`alia_layout_detached_measure`), decides how much space to give it and
   assigns it (`alia_layout_detached_assign`), which resolves the tree into its
-  own region of the placement arena once per placement generation. The
-  preferred size differs from the minimum in that shrinkable content (e.g., a
-  scroll view) reports its content's size.
+  own region of the placement arena once per placement generation.
+- **A detached tree is measured within a maximum size.** It gets its natural
+  size (see "Natural sizes") if that fits. Otherwise, it's as large as the
+  maximum allows, but at least its minimum. The measured height only holds for
+  the measured width, so the maximum should be the space that's really
+  available, not (for example) the whole window.
 - **Detached trees nest, and they're resolved after the main layout**, so
   their placement can depend on main layout boxes (e.g., the box of the
   widget that opened them).
@@ -268,6 +271,10 @@ Implemented.
   preferred size next to an anchor within bounds. It tries four placements
   (below or above, aligned to the anchor's start or end) and picks the one
   covering the most of the preferred size, subject to a minimum size.
+  `alia_popup_max_size` gives the most room that any of them has on each axis,
+  which is the maximum to measure the content with. The popup then always gets
+  the width that its height was measured at (or its minimum size, if that's
+  wider).
 - **The C++ `popup` helper** (`alia/ui/library/popup.hpp`) combines a detached
   tree, `alia_popup_place`, an overlay (escaping enclosing clips and scroll
   containers) and a raised Z layer. A dropdown is a `popup` anchored to its
@@ -319,9 +326,9 @@ Implemented.
 ### Natural sizes
 
 Agreed, including that growing children start from their minimum, and mostly
-implemented. Every node reports its natural size, and containers share space
-by them and size themselves by them. What's left is under "Migration", and the
-questions at the end are still open.
+implemented. Every node reports its natural size, and containers and popups
+use them. What's left is under "Migration", and the questions at the end are
+still open.
 
 With only a minimum and a growth factor on each axis, a node can't say "I'd
 like 300, but I can make do with 50". That ruled out truncated labels (with an
@@ -446,14 +453,14 @@ This applies to rows, columns, grid columns and the lines of block flows.
 
 #### What it replaces
 
-- **`measure_preferred_size` goes away.** It only affects scroll regions, so
-  a popup's preferred width is as narrow as its text can wrap. Detached trees
-  would use the root's natural size.
-- **`alia_layout_detached_measure` needs a maximum size**, since text that
-  would like to be on one line can be wider than the window, and the height
-  depends on the width that it really gets.
-- **Labels of labeled controls wrap by default**, and `FILL_X` only decides
-  how far the control's box extends.
+- **A separate mode for measuring the preferred sizes of detached trees.** It
+  only affected scroll regions, so a popup was as narrow as its text could
+  wrap. Now a popup with a paragraph in it is as wide as the paragraph is on
+  one line, up to the space beside its anchor, unless its content limits that
+  (e.g., with `clamped`).
+- **Labels that never wrap.** Labels of labeled controls would wrap
+  by default (planned), and `FILL_X` would only decide how far the control's
+  box extends.
 
 #### Maximum sizes and aspect ratios
 
@@ -493,9 +500,9 @@ their slots.)
 
 Every step can be checked by comparing the sandboxes before and after it.
 
-1. Replace `measure_preferred_size`.
-2. Make labels wrap by default. Then add truncated text, which is a separate
-   feature (the engine has to draw the ellipsis) that this makes possible.
+1. Make labels wrap by default.
+2. Add truncated text, which is a separate feature (the engine has to draw the
+   ellipsis) that this makes possible.
 
 #### Open questions
 

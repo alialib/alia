@@ -6,6 +6,15 @@
 
 ALIA_EXTERN_C_BEGIN
 
+// Get the largest size that `alia_popup_place` can give to a popup on each
+// axis. `anchor` and `bounds` are in surface space.
+//
+// This is meant to be the maximum size when measuring the popup's content (see
+// `alia_layout_detached_measure`). If the preferred size is within it, the
+// popup is never narrower than that, so the height that was measured holds.
+alia_vec2f
+alia_popup_max_size(alia_box anchor, alia_box bounds);
+
 // Place a popup on one side of `anchor`, inside `bounds`.
 // Return the placement box.
 //

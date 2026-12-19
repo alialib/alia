@@ -22,23 +22,27 @@ struct detached_placement_scope
 };
 
 alia_vec2f
-measure_detached_size(alia_layout_system* system, alia_layout_node* root)
+measure_detached_size(
+    alia_layout_system* system, alia_layout_node* root, alia_vec2f max_size)
 {
     alia_offset scratch_high_water = 0;
     alia_measurement_context ctx{};
-    ctx.measure_preferred_size = true;
     ctx.scratch = alia_memory_open_bump(system->memory, system->scratch_pool);
     alia_horizontal_requirements const horizontal
         = alia_measure_horizontal(&ctx, ALIA_MAIN_AXIS_X, root);
 
-    float const width = horizontal.min_size;
+    float const width = alia_layout_fit_size(
+        horizontal.min_size, horizontal.natural_size, max_size.x);
 
     rewind_layout_scratch(ctx.scratch, scratch_high_water);
     alia_vertical_requirements const vertical
         = alia_measure_vertical(&ctx, ALIA_MAIN_AXIS_X, root, width);
     commit_layout_scratch(system, ctx.scratch, scratch_high_water);
 
-    return {.x = width, .y = vertical.min_size};
+    return {
+        .x = width,
+        .y = alia_layout_fit_size(
+            vertical.min_size, vertical.natural_size, max_size.y)};
 }
 
 } // namespace
@@ -47,7 +51,7 @@ extern "C" {
 
 alia_vec2f
 alia_layout_detached_measure(
-    alia_ui_context* ctx, alia_layout_detached* detached)
+    alia_ui_context* ctx, alia_layout_detached* detached, alia_vec2f max_size)
 {
     ALIA_ASSERT(ctx);
     ALIA_ASSERT(detached);
@@ -57,7 +61,8 @@ alia_layout_detached_measure(
     if (!detached->root)
         return {0.f, 0.f};
 
-    return measure_detached_size(alia_ctx_layout(ctx)->system, detached->root);
+    return measure_detached_size(
+        alia_ctx_layout(ctx)->system, detached->root, max_size);
 }
 
 void

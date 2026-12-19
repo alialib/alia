@@ -285,8 +285,9 @@ against it.
     The DOM host sends it when it opens, if the app gives a title (and it
     also makes it the page's title).
   - `preferred_height` - `{type: "preferred_height", height}`, where
-    `height` is the height of the app's content, in CSS pixels (rounded up
-    to a whole pixel) - The DOM host sends it whenever the height changes.
+    `height` is the natural height of the app's content, in CSS pixels
+    (rounded up to a whole pixel) - Content that scrolls counts in full (unless
+    it's given a height). The DOM host sends it whenever the height changes.
   - `escape` - `{type: "escape"}`, which says that the app got an Escape key
     press that nothing in it used, so that the embedder can close whatever
     it has open (e.g., an expanded demo) - It's only sent when the app is

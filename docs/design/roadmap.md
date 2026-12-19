@@ -312,7 +312,7 @@ The design is described in [platform.md](platform.md).
   would also suit desktop hosts). [demo:sandbox] {discuss}
 - Fit a desktop window to its content when the app gives it no size (see
   "The window's size" in [platform.md](platform.md)). This needs a width to
-  fit at (from the app, or from a natural width once there's such a thing).
+  fit at (from the app, or the content's natural width).
   For now, such a window gets a default size. [cleanup] {discuss}
 - Consider Inter for the stock sans and bold sans in place of Roboto (see
   "Stock fonts" in [platform.md](platform.md)). It's designed for UI text and
@@ -962,9 +962,8 @@ The layout model and its planned work are described in [layout.md](layout.md).
   [demo:layout-assumptions]
 - Finish adding natural sizes to layout (see "Natural sizes" in
   [layout.md](layout.md), which has the design, the migration steps that are
-  left and the open questions). What's left is using natural sizes for popups,
-  along with the items below. This is best settled before the protocol has
-  outside users. [probe] {discuss}
+  left and the open questions). The open questions are best settled before the
+  protocol has outside users. [probe] {discuss}
   - Let the labels of labeled controls wrap when there's no room for them.
   - Add text that truncates with an ellipsis.
 - Measure how often layout wrapper nodes occur in realistic UIs and what it
@@ -994,15 +993,11 @@ The layout model and its planned work are described in [layout.md](layout.md).
   `column(ctx, gap(8) | margin(8))` works. The packs already track the slots
   that they fill, so a function can reject the slots that it doesn't use with
   a `static_assert` (as grids already do for flags). [cleanup]
-- Give layout a preferred size alongside the minimum, so that a scroll view
-  can ask for the size of its content while still accepting less. Layout
-  only reports minimums, and a scroll view's has to be small, so an app whose
-  content scrolls can't fit its frame to that content (see `preferred_height`
-  under "Embedding on the web" in [platform.md](platform.md)). The blog's
-  substrate view reserves a fixed height for now (see "Presenting the
-  substrate" in [inspection.md](inspection.md)). The detached measurement
-  (`alia_layout_detached_measure`) already computes a preferred size for
-  popups. [probe] {discuss}
+- Decide if the blog's substrate view should fit its frame to its content now
+  that a scroll view can ask for that (see `preferred_height` under "Embedding
+  on the web" in [platform.md](platform.md)). It reserves a fixed height
+  instead, which keeps the post from moving when nodes are expanded.
+  [demo:sandbox] {discuss}
 - Keep flows from starting with an empty line when their first fragment is
   wider than they are (e.g., a flow that fills less than its minimum width).
   `process_flow_fragment` means to wrap only if the line already has anchors,

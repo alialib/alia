@@ -31,8 +31,9 @@ typedef struct alia_layout_detached
 //     alia_layout_detached_end(ctx);
 //
 //   After the main layout resolve, on non-refresh passes:
-//     alia_vec2f preferred = alia_layout_detached_measure(ctx, &detached);
-//     alia_vec2f assigned = /* clamp / place using preferred */;
+//     alia_vec2f size
+//         = alia_layout_detached_measure(ctx, &detached, available);
+//     alia_vec2f assigned = /* place using size */;
 //     alia_layout_detached_assign(ctx, &detached, assigned);
 //     alia_layout_detached_begin(ctx, &detached);
 //       /* consume placement boxes */
@@ -42,13 +43,19 @@ typedef struct alia_layout_detached
 // called once per placement generation. Further calls in the same generation
 // are no-ops. Nesting is supported.
 
-// Measure the *preferred* size of the detached tree.
-// (The "preferred" size differs from the normal minimum size in that
-// shrinkable widgets (e.g., scrollviews) will report their actual content
-// size.)
+// Measure the size that the detached tree would like if it can be at most
+// `max_size`.
+//
+// That's its natural size if it fits. Otherwise, it's as large as `max_size`
+// allows, but never smaller than its minimum, so the result can still exceed
+// `max_size`. The height is the one that the content needs at the resulting
+// width, so it's only right if that's the width that the tree is assigned. For
+// this reason, `max_size` should be the space that's really available.
 alia_vec2f
 alia_layout_detached_measure(
-    alia_ui_context* ctx, alia_layout_detached* detached);
+    alia_ui_context* ctx,
+    alia_layout_detached* detached,
+    alia_vec2f max_size);
 
 // Assign the detached tree into the shared placement arena at (0, 0) with
 // `size`.

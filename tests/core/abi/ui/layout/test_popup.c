@@ -99,9 +99,44 @@ test_raises_the_size_to_the_minimum_and_still_clamps_it(void)
     check_box(clamped, 350.f, 60.f, 50.f, 10.f);
 }
 
+static void
+test_max_size_is_the_most_that_placement_gives(void)
+{
+    // There's more room to the left (of the anchor's end) and below.
+    alia_box const anchor = box(300.f, 100.f, 80.f, 20.f);
+    alia_vec2f const max_size = alia_popup_max_size(anchor, surface);
+    TEST_CHECK(max_size.x == 380.f);
+    TEST_CHECK(max_size.y == 180.f);
+    // Something that size gets all of it.
+    check_box(
+        alia_popup_place(anchor, max_size, alia_vec2f_make(0.f, 0.f), surface),
+        0.f,
+        120.f,
+        380.f,
+        180.f);
+    // So does something that's as wide but shorter, on either side.
+    check_box(
+        alia_popup_place(
+            anchor,
+            alia_vec2f_make(380.f, 50.f),
+            alia_vec2f_make(0.f, 0.f),
+            surface),
+        0.f,
+        120.f,
+        380.f,
+        50.f);
+
+    // An anchor that's outside of the bounds doesn't add any room.
+    alia_vec2f const outside
+        = alia_popup_max_size(box(-50.f, 400.f, 20.f, 20.f), surface);
+    TEST_CHECK(outside.x == 400.f);
+    TEST_CHECK(outside.y == 300.f);
+}
+
 void
 popup_tests(void)
 {
+    test_max_size_is_the_most_that_placement_gives();
     test_prefers_below_start_when_it_fits();
     test_flips_to_end_when_start_cannot_cover_the_width();
     test_flips_above_when_below_covers_less_of_the_height();

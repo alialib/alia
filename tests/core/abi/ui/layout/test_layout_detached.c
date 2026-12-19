@@ -11,6 +11,9 @@
 #define TEST_NO_MAIN
 #include "acutest.h"
 
+// maximum size for measuring trees without really limiting them
+static alia_vec2f const no_limit = {10000.f, 10000.f};
+
 static float const shrinkable_content_height = 80.f;
 static float const shrinkable_minimum_height = 20.f;
 
@@ -46,14 +49,12 @@ shrinkable_measure_vertical(
     (void) axis;
     (void) node;
     (void) assigned_width;
-    float const height = ctx->measure_preferred_size
-                           ? shrinkable_content_height
-                           : shrinkable_minimum_height;
+    (void) ctx;
     alia_vertical_requirements requirements;
-    requirements.min_size = height;
-    requirements.natural_size = height;
+    requirements.min_size = shrinkable_minimum_height;
+    requirements.natural_size = shrinkable_content_height;
     requirements.growth_factor = 0.f;
-    requirements.ascent = height;
+    requirements.ascent = shrinkable_content_height;
     requirements.descent = 0.f;
     return requirements;
 }
@@ -147,7 +148,8 @@ separate_ui(alia_ui_context* ctx, void* user)
     alia_layout_row_begin(ctx, ALIA_DEFAULT_LAYOUT, 0.f);
     if (!alia_layout_context_is_refresh(ctx))
     {
-        state->preferred = alia_layout_detached_measure(ctx, &state->data);
+        state->preferred
+            = alia_layout_detached_measure(ctx, &state->data, no_limit);
         alia_layout_detached_assign(ctx, &state->data, state->preferred);
     }
     alia_layout_detached_begin(ctx, &state->data);
@@ -197,7 +199,8 @@ intrinsic_ui(alia_ui_context* ctx, void* user)
     intrinsic_state* state = (intrinsic_state*) user;
     if (!alia_layout_context_is_refresh(ctx))
     {
-        state->preferred = alia_layout_detached_measure(ctx, &state->data);
+        state->preferred
+            = alia_layout_detached_measure(ctx, &state->data, no_limit);
         alia_layout_detached_assign(
             ctx, &state->data, alia_vec2f_make(50.f, 40.f));
     }
@@ -233,6 +236,9 @@ typedef struct shrinkable_state
 {
     alia_layout_detached data;
     alia_vec2f preferred;
+    // size when it's limited to 60 pixels tall and to 10
+    alia_vec2f limited;
+    alia_vec2f minimum;
     bool overflow;
 } shrinkable_state;
 
@@ -248,7 +254,12 @@ shrinkable_ui(alia_ui_context* ctx, void* user)
         return;
     }
 
-    state->preferred = alia_layout_detached_measure(ctx, &state->data);
+    state->preferred
+        = alia_layout_detached_measure(ctx, &state->data, no_limit);
+    state->limited = alia_layout_detached_measure(
+        ctx, &state->data, alia_vec2f_make(100.f, 60.f));
+    state->minimum = alia_layout_detached_measure(
+        ctx, &state->data, alia_vec2f_make(10.f, 10.f));
     alia_layout_detached_assign(
         ctx, &state->data, alia_vec2f_make(40.f, 30.f));
 }
@@ -267,6 +278,10 @@ test_measure_reports_content_size_for_shrinkable_widgets(void)
 
     TEST_CHECK(near(state.preferred.x, 40.f));
     TEST_CHECK(near(state.preferred.y, shrinkable_content_height));
+    TEST_CHECK(near(state.limited.x, 40.f));
+    TEST_CHECK(near(state.limited.y, 60.f));
+    TEST_CHECK(near(state.minimum.x, 40.f));
+    TEST_CHECK(near(state.minimum.y, shrinkable_minimum_height));
     TEST_CHECK(state.overflow);
 
     layout_fixture_destroy(fixture);
@@ -284,7 +299,8 @@ caller_size_ui(alia_ui_context* ctx, void* user)
     caller_size_state* state = (caller_size_state*) user;
     if (!alia_layout_context_is_refresh(ctx))
     {
-        alia_vec2f preferred = alia_layout_detached_measure(ctx, &state->data);
+        alia_vec2f preferred
+            = alia_layout_detached_measure(ctx, &state->data, no_limit);
         TEST_CHECK(near(preferred.x, 30.f));
         alia_layout_detached_assign(
             ctx, &state->data, alia_vec2f_make(80.f, 40.f));
@@ -333,7 +349,7 @@ nesting_ui(alia_ui_context* ctx, void* user)
     if (!alia_layout_context_is_refresh(ctx))
     {
         state->outer_preferred
-            = alia_layout_detached_measure(ctx, &state->outer);
+            = alia_layout_detached_measure(ctx, &state->outer, no_limit);
         alia_layout_detached_assign(
             ctx, &state->outer, state->outer_preferred);
     }
@@ -343,7 +359,7 @@ nesting_ui(alia_ui_context* ctx, void* user)
     if (!alia_layout_context_is_refresh(ctx))
     {
         state->inner_preferred
-            = alia_layout_detached_measure(ctx, &state->inner);
+            = alia_layout_detached_measure(ctx, &state->inner, no_limit);
         alia_layout_detached_assign(
             ctx, &state->inner, state->inner_preferred);
     }
