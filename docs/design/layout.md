@@ -103,7 +103,8 @@ Alia has its own box model, not CSS's, with four kinds of space:
 - **In a flow, only text and nested flows break across lines.** Everything else
   is placed as a unit. Margins and growth overrides take on their child's
   behavior. Wrapping text in an inset (or giving it a size) keeps it in one
-  piece, at its minimum width, since that asks for a box.
+  piece, since that asks for a box. (See "Atomic children of flows" for how
+  wide these are.)
 - **Options cost nothing unless they're used.** A nested flow adds a pair of
   markers to the outer flow's content if it has padding or reports its boxes,
   and another pair if it has a line gap or a minimum line height.
@@ -386,7 +387,8 @@ This applies to rows, columns, grid columns and the lines of block flows.
 | row (height), column (width), z-stack      | largest minimum                                          | largest natural size              |
 | grid column                                | largest minimum                                          | largest natural size              |
 | flow, block flow (width)                   | widest unbreakable piece                                 | widest line with only hard breaks |
-| flow, block flow (height)                  | the lines at the assigned width                          | the same (using the natural heights of a block flow's children) |
+| flow (height)                              | the lines at the assigned width                          | the same                          |
+| block flow (height)                        | the lines, using the children's minimums                 | the lines, using their natural heights |
 | scroll region (along an axis that scrolls) | `minimum_length`                                         | the content's natural size        |
 | `min_size`, `min_axis_size`                | the larger of the specified size and the child's minimum | the same                          |
 | `clamped`                                  | the child's minimum                                      | the child's, limited to the cap   |
@@ -409,22 +411,23 @@ This applies to rows, columns, grid columns and the lines of block flows.
 #### Atomic children of flows
 
 - **A child that a flow treats as a unit** (e.g., a row) **gets its natural
-  width, limited to the width of the flow** (like a CSS inline block). Today
-  it still gets its minimum.
-- **The flow should measure the heights of these children after it knows its
-  own width.** Today it does so while it collects fragments, which only works
-  because their widths are already final (they're always the minimum). But
-  nothing uses those heights until the flow breaks its lines, so measuring
-  them can move there. The flow limits the child's natural width to the width
-  that's available and measures the height that results.
+  width, limited to the width of the flow** (like a CSS inline block). It wraps
+  rather than shrinking, so it only shrinks if it doesn't fit on a line by
+  itself. It always gets its natural height.
+- **The flow measures the heights of these children once it knows its own
+  width.** Nothing uses them until it breaks its lines. Children whose minimum
+  and natural widths are the same are measured while the flow collects
+  fragments, since their widths are already settled.
 - Each child is still measured once per axis, so nesting flows and rows in
   each other stays linear in their depth. The alternative is to keep measuring
   early and measure the children that don't fit again, which makes the cost of
   nesting grow with the square of the depth.
-- **The flow needs a way back to the child** when it breaks its lines: the
-  child's node and where its scratch space starts. That either goes in the
-  fragment (which makes every word of text bigger too) or in a separate array
-  for atomic children. That's undecided.
+- **The way back to the child is a record that it leaves in the scratch
+  space** (`alia_flow_flexible_child`: the child's node, its two widths and
+  where its scratch space starts). The flow keeps a linked list of them, so
+  there's nothing to count in advance, and only children that can shrink have
+  one. Rejected: putting it in the fragment, which makes every word of text
+  bigger.
 
 #### Rounding
 
@@ -490,9 +493,8 @@ their slots.)
 
 Every step can be checked by comparing the sandboxes before and after it.
 
-1. Let the atomic children of flows shrink.
-2. Replace `measure_preferred_size`.
-3. Make labels wrap by default. Then add truncated text, which is a separate
+1. Replace `measure_preferred_size`.
+2. Make labels wrap by default. Then add truncated text, which is a separate
    feature (the engine has to draw the ellipsis) that this makes possible.
 
 #### Open questions

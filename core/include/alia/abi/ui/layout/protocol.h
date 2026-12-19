@@ -147,7 +147,10 @@ enum
     X((1u << 1), EXPANDABLE)                                                  \
     X((1u << 2), SUPPRESS_AT_LINE_START)                                      \
     X((1u << 3), SUPPRESS_AT_LINE_END)                                        \
-    X((1u << 4), BREAK_AFTER)
+    X((1u << 4), BREAK_AFTER)                                                 \
+    /* FLEXIBLE: The fragment is for a child whose width depends on the */    \
+    /* width of the flow (see `alia_flow_flexible_child`). */                 \
+    X((1u << 5), FLEXIBLE)
 
 // clang-format off
 enum
@@ -202,11 +205,35 @@ typedef struct alia_flow_fragment
     };
 } alia_flow_fragment;
 
+// `alia_flow_flexible_child` represents a child that a flow places as a single
+// fragment, but whose minimum and natural widths differ. It gets its natural
+// width, limited to the width of the flow, so its height can't be measured
+// until the flow knows its own width. Until then, its fragment has its natural
+// width and no height.
+//
+// These live in the layout scratch space, after that of the child itself.
+typedef struct alia_flow_flexible_child
+{
+    alia_layout_node* node;
+    // where the child's scratch space starts
+    alia_arena_marker scratch;
+    float min_width;
+    float natural_width;
+    // total horizontal padding of the runs that the child is in - The flow
+    // fills this in.
+    float run_padding;
+    int fragment_index;
+    // next one within the same flow, in the same order as their fragments
+    struct alia_flow_flexible_child* next;
+} alia_flow_flexible_child;
+
 typedef struct alia_flow_fragment_emitter
 {
     alia_flow_fragment* fragments;
     // number of fragments emitted so far
     int fragment_count;
+    // where to link in the next flexible child
+    alia_flow_flexible_child** next_flexible_child;
 } alia_flow_fragment_emitter;
 
 typedef uint32_t alia_flow_fragment_placement_flags;

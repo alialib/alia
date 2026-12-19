@@ -962,10 +962,9 @@ The layout model and its planned work are described in [layout.md](layout.md).
   [demo:layout-assumptions]
 - Finish adding natural sizes to layout (see "Natural sizes" in
   [layout.md](layout.md), which has the design, the migration steps that are
-  left and the open questions). What's left is letting the atomic children of
-  flows shrink and using natural sizes for popups, along with the items below.
-  This is best settled before the protocol has outside users.
-  [probe] {discuss}
+  left and the open questions). What's left is using natural sizes for popups,
+  along with the items below. This is best settled before the protocol has
+  outside users. [probe] {discuss}
   - Let the labels of labeled controls wrap when there's no room for them.
   - Add text that truncates with an ellipsis.
 - Measure how often layout wrapper nodes occur in realistic UIs and what it

@@ -23,6 +23,33 @@ alia_default_emit_flow_fragments(
 {
     auto const marker = alia_arena_mark(&ctx->scratch);
     auto horizontal = alia_measure_horizontal(ctx, ALIA_MAIN_AXIS_X, node);
+
+    if (horizontal.natural_size > horizontal.min_size)
+    {
+        // The flow has to measure the height once it knows its own width.
+        auto* child
+            = alia::arena_alloc<alia_flow_flexible_child>(ctx->scratch);
+        *child = alia_flow_flexible_child{
+            .node = node,
+            .scratch = marker,
+            .min_width = horizontal.min_size,
+            .natural_width = horizontal.natural_size,
+            .run_padding = 0.f,
+            .fragment_index = emitter->fragment_count,
+            .next = nullptr};
+        *emitter->next_flexible_child = child;
+        emitter->next_flexible_child = &child->next;
+        alia_layout_emit_flow_fragment(
+            emitter,
+            alia_flow_fragment{
+                .flags = ALIA_FLOW_FRAGMENT_FLEXIBLE,
+                .kind = ALIA_FLOW_FRAGMENT_KIND_CONTENT,
+                .content = alia_layout_content_metrics{
+                    .size = alia_vec2f_make(horizontal.natural_size, 0.f)}});
+        return;
+    }
+
+    // Otherwise, the child's width is already settled.
     alia_arena_jump(&ctx->scratch, marker);
     auto vertical = alia_measure_vertical(
         ctx, ALIA_MAIN_AXIS_X, node, horizontal.min_size);
@@ -34,7 +61,7 @@ alia_default_emit_flow_fragments(
             .baseline_role = vertical.baseline_role,
             .content = alia_layout_content_metrics{
                 .size
-                = alia_vec2f_make(horizontal.min_size, vertical.min_size),
+                = alia_vec2f_make(horizontal.min_size, vertical.natural_size),
                 .ascent = vertical.ascent,
                 .descent = vertical.descent}});
 }
@@ -55,6 +82,10 @@ alia_default_read_fragment_placements(
         node,
         alia_box{placement->position, content->size},
         placement->baseline);
+    // Step over what `alia_default_emit_flow_fragments` left in the scratch
+    // space.
+    if (fragment->flags & ALIA_FLOW_FRAGMENT_FLEXIBLE)
+        alia::arena_alloc<alia_flow_flexible_child>(ctx->scratch);
 }
 
 } // extern "C"

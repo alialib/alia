@@ -75,6 +75,8 @@ struct flow_scratch
     // width of the widest line if lines only break where they have to
     float max_line_width = 0;
     // (Neither of these includes the flow's own padding.)
+    // the children whose widths depend on the flow's
+    alia_flow_flexible_child* first_flexible_child = nullptr;
     alia_arena_marker scratch_end = {};
 };
 
@@ -500,7 +502,9 @@ flow_measure_horizontal(
 
     // Invoke the children to emit their fragments.
     alia_flow_fragment_emitter emitter
-        = {.fragments = fragments, .fragment_count = 0};
+        = {.fragments = fragments,
+           .fragment_count = 0,
+           .next_flexible_child = &scratch.first_flexible_child};
     flow_emit_content_fragments(ctx, flow, &emitter);
 
     // Mark the end of the scratch space for this overall node.
@@ -513,6 +517,7 @@ flow_measure_horizontal(
     float max_fragment_width = 0;
     float max_line_width = 0;
     bool have_anchors = false;
+    alia_flow_flexible_child* flexible_child = scratch.first_flexible_child;
     alia_flow_layout_run_frame run_stack[ALIA_FLOW_LAYOUT_RUN_STACK_CAPACITY];
     int run_depth = 0;
     alia_flow_layout_run_stack_seed_root(run_stack, &run_depth);
@@ -533,11 +538,22 @@ flow_measure_horizontal(
                 if (have_anchors)
                     current_x += fragment.gap.gap;
                 break;
-            case ALIA_FLOW_FRAGMENT_KIND_CONTENT:
+            case ALIA_FLOW_FRAGMENT_KIND_CONTENT: {
+                float min_width = fragment.content.size.x;
+                if (fragment.flags & ALIA_FLOW_FRAGMENT_FLEXIBLE)
+                {
+                    ALIA_ASSERT(
+                        flexible_child && flexible_child->fragment_index == i);
+                    min_width = flexible_child->min_width;
+                    flexible_child->run_padding
+                        = alia_flow_layout_content_horizontal_extent(
+                            0.f, run_stack, run_depth);
+                    flexible_child = flexible_child->next;
+                }
                 max_fragment_width = alia_max(
                     max_fragment_width,
                     alia_flow_layout_content_horizontal_extent(
-                        fragment.content.size.x, run_stack, run_depth));
+                        min_width, run_stack, run_depth));
                 if (!have_anchors
                     && (fragment.flags
                         & ALIA_FLOW_FRAGMENT_SUPPRESS_AT_LINE_START))
@@ -561,6 +577,7 @@ flow_measure_horizontal(
                         run_stack, run_depth);
                 }
                 break;
+            }
             default:
                 break;
         }
@@ -586,6 +603,36 @@ flow_fitted_width(
         flow_padded_width(flow, scratch.max_fragment_width),
         flow_padded_width(flow, scratch.max_line_width),
         available_width);
+}
+
+// Measure the flexible children at the widths that they get when the flow's
+// content is `available_width` wide, and complete their fragments. This moves
+// the scratch pointer.
+static void
+flow_measure_flexible_children(
+    alia_measurement_context* ctx,
+    flow_scratch const& scratch,
+    alia_flow_fragment* fragments,
+    float available_width)
+{
+    for (alia_flow_flexible_child const* child = scratch.first_flexible_child;
+         child != nullptr;
+         child = child->next)
+    {
+        float const width = alia_layout_fit_size(
+            child->min_width,
+            child->natural_width,
+            available_width - child->run_padding);
+        alia_arena_jump(&ctx->scratch, child->scratch);
+        alia_vertical_requirements const y
+            = alia_measure_vertical(ctx, ALIA_MAIN_AXIS_X, child->node, width);
+        alia_flow_fragment& fragment = fragments[child->fragment_index];
+        fragment.baseline_role = y.baseline_role;
+        fragment.content = alia_layout_content_metrics{
+            .size = alia_vec2f_make(width, y.natural_size),
+            .ascent = y.ascent,
+            .descent = y.descent};
+    }
 }
 
 struct flow_wrapped_size
@@ -662,22 +709,22 @@ flow_measure_vertical(
     alia_flow_fragment* fragments = arena_alloc_array<alia_flow_fragment>(
         ctx->scratch, scratch.fragment_count);
 
-    // We don't actually invoke the children at all during this step, so we
-    // need to jump over the scratch space that they would have used.
-    // (Note that we are also jumping over the fragment placements since we
-    // don't need them here either.)
-    alia_arena_jump(&ctx->scratch, scratch.scratch_end);
-
     auto const assignment = alia_resolve_container_x(
         alia_resolve_alignment_flags(flow.flags, main_axis),
         assigned_width,
         flow_fitted_width(flow, scratch, assigned_width));
 
+    float const content_width
+        = assignment.size - flow.padding.left - flow.padding.right;
+
+    // Most children were already measured when they emitted their fragments,
+    // so this has to jump over the scratch space that they'd use. (That also
+    // jumps over the fragment placements, which aren't needed here either.)
+    flow_measure_flexible_children(ctx, scratch, fragments, content_width);
+    alia_arena_jump(&ctx->scratch, scratch.scratch_end);
+
     auto const wrapped = flow_measure_wrapped_size(
-        flow.flags,
-        fragments,
-        scratch.fragment_count,
-        assignment.size - flow.padding.left - flow.padding.right);
+        flow.flags, fragments, scratch.fragment_count, content_width);
     float const height = flow_padded_height(flow, wrapped.height);
     float const ascent = wrapped.ascent + flow.padding.top;
 

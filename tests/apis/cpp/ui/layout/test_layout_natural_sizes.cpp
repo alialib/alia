@@ -413,3 +413,111 @@ TEST_CASE("block flow breaks its lines by the sizes that children start from")
     CHECK(check_box_near(boxes[1], {0.f, 20.f}, {60.f, 20.f}));
     CHECK(check_box_near(boxes[2], {0.f, 40.f}, {60.f, 20.f}));
 }
+
+TEST_CASE("child that a flow can't break gets its natural width")
+{
+    alia_box flexible;
+    alia_box fixed;
+    alia_box next;
+    auto const run = [&](float width) {
+        run_layout_case({width, 300.f}, [&](ui_context ctx) {
+            column(ctx, [&]() {
+                flow(ctx, [&]() {
+                    test_leaf(ctx, {50.f, 10.f}, NO_FLAGS, &fixed);
+                    flexible_leaf(
+                        ctx, {20.f, 10.f}, {100.f, 30.f}, 0.f, &flexible);
+                });
+                test_leaf(ctx, {10.f, 10.f}, NO_FLAGS, &next);
+            });
+        });
+    };
+    // Both children fit on one line.
+    run(200.f);
+    CHECK(flexible.size.x == 100.f);
+    CHECK(flexible.min.x == 50.f);
+    CHECK(flexible.min.y == 0.f);
+    CHECK(next.min.y == 30.f);
+    // The child wraps rather than shrinking.
+    run(120.f);
+    CHECK(check_box_eq(flexible, {0.f, 10.f}, {100.f, 30.f}));
+    CHECK(next.min.y == 40.f);
+    // It only shrinks if it doesn't fit on a line by itself.
+    run(60.f);
+    CHECK(check_box_eq(flexible, {0.f, 10.f}, {60.f, 30.f}));
+    // It's never smaller than its minimum.
+    run(10.f);
+    CHECK(check_box_eq(flexible, {0.f, 10.f}, {20.f, 30.f}));
+}
+
+TEST_CASE("wrapped content in a child of a flow is as tall as its width needs")
+{
+    // The column's width depends on the flow's, and so does its height.
+    alia_box leaves[3];
+    alia_box beside;
+    alia_box next;
+    auto const run = [&](float width) {
+        run_layout_case({width, 300.f}, [&](ui_context ctx) {
+            column(ctx, [&]() {
+                flow(ctx, padding(5.f), [&]() {
+                    column(ctx, margin(10.f), [&]() {
+                        flow(ctx, [&]() {
+                            for (auto& leaf : leaves)
+                                test_leaf(ctx, {30.f, 10.f}, NO_FLAGS, &leaf);
+                        });
+                    });
+                    test_leaf(ctx, {20.f, 10.f}, NO_FLAGS, &beside);
+                });
+                test_leaf(ctx, {10.f, 10.f}, NO_FLAGS, &next);
+            });
+        });
+    };
+    run(300.f);
+    CHECK(check_box_eq(leaves[2], {75.f, 15.f}, {30.f, 10.f}));
+    CHECK(beside.min.x == 115.f);
+    CHECK(next.min.y == 40.f);
+    // The column is exactly as wide as what's left inside of the padding and
+    // margin, so its content is on two lines and nothing fits beside it.
+    run(100.f);
+    CHECK(check_box_eq(leaves[1], {45.f, 15.f}, {30.f, 10.f}));
+    CHECK(check_box_eq(leaves[2], {15.f, 25.f}, {30.f, 10.f}));
+    CHECK(check_box_eq(beside, {5.f, 45.f}, {20.f, 10.f}));
+    CHECK(next.min.y == 60.f);
+    run(60.f);
+    CHECK(check_box_eq(leaves[2], {15.f, 35.f}, {30.f, 10.f}));
+    CHECK(next.min.y == 70.f);
+}
+
+TEST_CASE("flexible and fixed children of a flow can be mixed")
+{
+    // Every other child leaves something extra in the scratch space, which has
+    // to be stepped over when the boxes are assigned.
+    alia_box boxes[8];
+    alia_box last;
+    run_layout_case({100.f, 300.f}, [&](ui_context ctx) {
+        row(ctx, [&]() {
+            flow(ctx, [&]() {
+                for (int i = 0; i != 8; ++i)
+                {
+                    row(ctx, [&]() {
+                        float const natural = i % 2 == 0 ? 20.f : 25.f;
+                        flexible_leaf(
+                            ctx,
+                            {20.f, 10.f},
+                            {natural, 10.f},
+                            0.f,
+                            &boxes[i]);
+                    });
+                }
+            });
+            test_leaf(ctx, {10.f, 10.f}, NO_FLAGS, &last);
+        });
+    });
+    for (int i = 0; i != 8; ++i)
+    {
+        CHECK(check_box_eq(
+            boxes[i],
+            {float(i % 4 / 2 * 45 + i % 2 * 20), float(i / 4 * 10)},
+            {i % 2 == 0 ? 20.f : 25.f, 10.f}));
+    }
+    CHECK(last.min.x == 90.f);
+}
