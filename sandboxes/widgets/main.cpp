@@ -538,6 +538,14 @@ do_checkbox_demo(ui_context ctx)
     checkbox(ctx, use_state(ctx, true), "Initially Checked");
     checkbox(ctx, disable_writes(use_state(ctx, false)), "Disabled/Unchecked");
     checkbox(ctx, disable_writes(use_state(ctx, true)), "Disabled/Checked");
+    // This one doesn't have room for its label on one line.
+    clamped(ctx, {280, 0}, ALIGN_LEFT, [&]() {
+        checkbox(
+            ctx,
+            use_state(ctx, false),
+            "A longer label that wraps within the width that the checkbox is "
+            "given");
+    });
 }
 
 void

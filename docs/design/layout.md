@@ -162,6 +162,10 @@ Rejected:
   control lines up with the middle of the text's capital letters. A labeled
   control therefore lines up with the first line of its label. Vertical
   sliders have no baseline.
+  - The label is a single line if there's room for it, and it wraps otherwise
+    (see "Natural sizes"). The control is just wide enough for its label
+    unless it's told to fill its width (`FILL_X`), which makes it respond to
+    the pointer over that whole width.
   - Rejected: centering the control and the label in their row. It looks the
     same for a single line, but the control ends up beside the middle of a
     longer label.
@@ -333,9 +337,9 @@ still open.
 With only a minimum and a growth factor on each axis, a node can't say "I'd
 like 300, but I can make do with 50". That ruled out truncated labels (with an
 ellipsis), tabs and breadcrumbs that squeeze, file lists, and table columns
-that share space according to their content. It's also why text can't wrap by
-default. A flow's minimum width is its widest word, so it breaks after every
-word unless something else gives it more.
+that share space according to their content. It's also why text couldn't wrap by
+default. A flow's minimum width is its widest word, so it broke after every
+word unless something else gave it more.
 
 #### Requirements
 
@@ -458,9 +462,10 @@ This applies to rows, columns, grid columns and the lines of block flows.
   wrap. Now a popup with a paragraph in it is as wide as the paragraph is on
   one line, up to the space beside its anchor, unless its content limits that
   (e.g., with `clamped`).
-- **Labels that never wrap.** Labels of labeled controls would wrap
-  by default (planned), and `FILL_X` would only decide how far the control's
-  box extends.
+- **Labels that only wrap on request.** When a label that could wrap was only
+  guaranteed the width of its widest word, whatever gave the control its width
+  had to ask for wrapping. Now labels of labeled controls always can, and
+  `FILL_X` only decides how far the control's box extends.
 
 #### Maximum sizes and aspect ratios
 
@@ -498,11 +503,8 @@ their slots.)
 
 #### Migration
 
-Every step can be checked by comparing the sandboxes before and after it.
-
-1. Make labels wrap by default.
-2. Add truncated text, which is a separate feature (the engine has to draw the
-   ellipsis) that this makes possible.
+The only step left is to add truncated text, which is a separate feature (the
+engine has to draw the ellipsis) that this makes possible.
 
 #### Open questions
 

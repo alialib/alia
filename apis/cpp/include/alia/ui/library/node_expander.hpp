@@ -23,6 +23,7 @@ node_expander(ui_context ctx, Signal const& expanded, Layout layout = {})
 }
 
 // Emit a node expander with an associated label. The two share a hit region.
+// The label wraps if there isn't enough room for it on one line.
 template<binding_of<bool> Signal, layout_like Layout = layout_options>
 alia_element_id
 node_expander(

@@ -31,6 +31,7 @@ radio_button(ui_context ctx, Signal const& value, Layout layout = {})
 }
 
 // Emit a radio button with an associated label. The two share a hit region.
+// The label wraps if there isn't enough room for it on one line.
 template<binding_of<bool> Signal, layout_like Layout = layout_options>
 alia_element_id
 radio_button(
@@ -58,6 +59,7 @@ radio_button(
 
 // Emit a labeled radio button for `index` within the `selected` group.
 // The button and its label share a hit region.
+// The label wraps if there isn't enough room for it on one line.
 template<class Selected, class Index, layout_like Layout = layout_options>
     requires view_signal<Selected> && sink_signal<Selected>
           && (!layout_like<std::remove_cvref_t<Index>>)

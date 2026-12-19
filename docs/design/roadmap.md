@@ -964,7 +964,6 @@ The layout model and its planned work are described in [layout.md](layout.md).
   [layout.md](layout.md), which has the design, the migration steps that are
   left and the open questions). The open questions are best settled before the
   protocol has outside users. [probe] {discuss}
-  - Let the labels of labeled controls wrap when there's no room for them.
   - Add text that truncates with an ellipsis.
 - Measure how often layout wrapper nodes occur in realistic UIs and what it
   would cost to fold the common ones into ordinary nodes (see "Wrapper

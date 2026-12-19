@@ -115,15 +115,15 @@ paragraph(alia_ui_context* ctx, char const* content, alia_layout_flags_t flags)
     alia_layout_flow_end(ctx);
 }
 
-// Emit something that's laid out like a labeled checkbox with a label that can
-// wrap. (The label has ten words.)
+// Emit something that's laid out like a labeled checkbox. (The label has ten
+// words.)
 void
 labeled_control(alia_ui_context* ctx)
 {
-    alia_layout_row_begin(ctx, ALIA_FILL_X, 0.f);
+    alia_layout_row_begin(ctx, ALIA_ALIGN_LEFT | ALIA_BASELINE_Y, 0.f);
     control(ctx);
     alia_layout_margin_begin(ctx, alia_edge_offsets{0.f, 4.f, 4.f, 4.f});
-    paragraph(ctx, ten_words, ALIA_GROW | ALIA_BASELINE_Y);
+    paragraph(ctx, ten_words, ALIA_BASELINE_Y);
     alia_layout_margin_end(ctx);
     alia_layout_row_end(ctx);
 }

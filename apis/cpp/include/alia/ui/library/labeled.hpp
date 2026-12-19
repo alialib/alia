@@ -15,9 +15,13 @@ namespace alia { namespace detail {
 // Emit a labeled bool control.
 // `layout` applies to the outer row (the composite).
 // The leaf control should be baseline-aligned (which is the default for
-// controls), so that it lines up with the label. The composite is
-// baseline-aligned as well, unless `layout` says otherwise.
-// Label wrapping is not supported here.
+// controls), so that it lines up with the first line of the label. The
+// composite is baseline-aligned as well, unless `layout` says otherwise.
+//
+// The label is a single line if there's room for it, and it wraps otherwise.
+// The composite is just wide enough for the label unless `layout` has it fill
+// its width (`FILL_X`), which makes it respond to the pointer over that whole
+// width.
 template<layout_like Layout = layout_options, class Control>
 alia_element_id
 labeled_bool_control(
@@ -36,9 +40,12 @@ labeled_bool_control(
             // control), so it can't be selected.
             alia_layout_margin_begin(
                 ctx, alia_edge_offsets{0, spacing, spacing, spacing});
+            alia_layout_flow_begin(
+                ctx, raw_code(BASELINE_Y), alia_edge_offsets{}, 0.f, 0.f, 0.f);
             alia_text_selection_push(ctx, ALIA_TEXT_SELECTION_NONE);
             alia_text(ctx, raw_code(FLUSH), alia_text_literal(label), nullptr);
             alia_text_selection_pop(ctx);
+            alia_layout_flow_end(ctx);
             alia_layout_margin_end(ctx);
 
             alia_element_box_region(

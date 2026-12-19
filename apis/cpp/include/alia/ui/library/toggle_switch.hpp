@@ -23,6 +23,7 @@ toggle_switch(ui_context ctx, Signal const& value, Layout layout = {})
 }
 
 // Emit a toggle switch with an associated label. The two share a hit region.
+// The label wraps if there isn't enough room for it on one line.
 template<binding_of<bool> Signal, layout_like Layout = layout_options>
 alia_element_id
 toggle_switch(
