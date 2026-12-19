@@ -1284,3 +1284,203 @@ TEST_CASE("DOM driver moves nodes out of clip containers that go away")
             .kind
         == ALIA_DOM_NODE_CLIP);
 }
+
+// Check how a container is stacked when a component draws a box and has an
+// interaction region of its own, emits the container on top of it, and then
+// draws an accent over the container. `content_plane` is the plane that the
+// container's content draws on.
+static void
+check_container_stacking(bool scroll, alia_z_index content_plane)
+{
+    CAPTURE(scroll);
+    CAPTURE(content_plane);
+
+    alia_element_id panel = ALIA_ELEMENT_ID_NONE;
+    alia_element_id target = ALIA_ELEMENT_ID_NONE;
+    alia_element_id popup = ALIA_ELEMENT_ID_NONE;
+    alia_srgba8 const box_color = {1, 0, 0, 255};
+    alia_srgba8 const content_color = {2, 0, 0, 255};
+    alia_srgba8 const accent_color = {3, 0, 0, 255};
+    alia_srgba8 const popup_color = {4, 0, 0, 255};
+
+    dom_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
+        alia_instance_id const base
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
+        panel = alia_element_id_make(base, 0, 0);
+        target = alia_element_id_make(base, 1, 0);
+        popup = alia_element_id_make(base, 2, 0);
+        alia_element_id const scroll_id = alia_element_id_make(base, 3, 0);
+        if (alia::is_refresh_event(*ctx))
+            return;
+
+        bool const draw = alia_is_draw_pass(ctx);
+        alia_box const panel_box = {{10.f, 10.f}, {200.f, 150.f}};
+        alia_box const viewport = {{20.f, 20.f}, {180.f, 100.f}};
+        alia_element_box_region(
+            ctx, panel, &panel_box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);
+        if (draw)
+        {
+            alia_draw_rounded_box(
+                ctx,
+                {base, 10},
+                alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
+                panel_box,
+                box_color,
+                0.f);
+        }
+
+        if (scroll)
+        {
+            alia::test::push_scroll_scope(
+                ctx,
+                scroll_id,
+                viewport,
+                {180.f, 400.f},
+                {0.f, 0.f},
+                2,
+                &k_native_scrollbars);
+        }
+        else
+        {
+            alia_geometry_push_clip_box(
+                ctx, alia_draw_id_make(base, 11), viewport);
+            alia_geometry_push_translation(ctx, viewport.min);
+        }
+        alia_box const target_box = {{0.f, 0.f}, {60.f, 60.f}};
+        alia_element_box_region(
+            ctx, target, &target_box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);
+        if (draw)
+        {
+            alia_draw_rounded_box(
+                ctx,
+                {base, 12},
+                alia_z(ctx, content_plane),
+                target_box,
+                content_color,
+                0.f);
+        }
+        if (scroll)
+        {
+            alia::test::pop_scroll_scope(ctx);
+        }
+        else
+        {
+            alia_geometry_pop_translation(ctx);
+            alia_geometry_pop_clip_box(ctx);
+        }
+
+        if (draw)
+        {
+            alia_draw_rounded_box(
+                ctx,
+                {base, 13},
+                alia_z(ctx, ALIA_Z_PLANE_ACCENT),
+                {{20.f, 20.f}, {20.f, 20.f}},
+                accent_color,
+                0.f);
+        }
+
+        alia_geometry_push_overlay(ctx);
+        alia_geometry_push_z_offset(ctx, ALIA_Z_LAYER_SPACING);
+        alia_box const popup_box = {{60.f, 20.f}, {20.f, 20.f}};
+        alia_element_box_region(
+            ctx, popup, &popup_box, ALIA_Z_PLANE_CONTENT, ALIA_REGION_MOUSE);
+        if (draw)
+        {
+            alia_draw_rounded_box(
+                ctx,
+                {base, 14},
+                alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
+                popup_box,
+                popup_color,
+                0.f);
+        }
+        alia_geometry_pop_z(ctx);
+        alia_geometry_pop_overlay(ctx);
+    });
+    rig.step_frame();
+
+    // Get the red channel of the frontmost paint node at a point.
+    auto front_color = [&](float x, float y) {
+        for (fake_dom_hit const& hit : rig.doc.nodes_at(x, y))
+        {
+            if (hit.kind == ALIA_DOM_NODE_PAINT)
+                return int(rig.doc.nodes.at(hit.node).paint.fill_color.r);
+        }
+        return 0;
+    };
+    CHECK(front_color(15.f, 15.f) == 1);
+    CHECK(front_color(50.f, 50.f) == 2);
+    CHECK(front_color(25.f, 25.f) == 3);
+    CHECK(front_color(65.f, 25.f) == 4);
+
+    auto hot_at = [&](float x, float y) {
+        rig.pointer_move(x, y);
+        rig.step_frame();
+        return rig.ui->input.hot_element;
+    };
+    CHECK(alia_element_id_equal(hot_at(50.f, 50.f), target));
+    // An accent doesn't block input.
+    CHECK(alia_element_id_equal(hot_at(25.f, 25.f), target));
+    CHECK(alia_element_id_equal(hot_at(65.f, 25.f), popup));
+    // This is over the container, but not over anything in it.
+    CHECK(alia_element_id_equal(hot_at(150.f, 90.f), panel));
+
+    // In front of the box, the browser must find the scroll container before
+    // the panel, or it wouldn't scroll it there.
+    if (scroll)
+    {
+        auto const hits = rig.doc.nodes_at(150.f, 90.f);
+        REQUIRE(!hits.empty());
+        CHECK(hits.front().kind == ALIA_DOM_NODE_SCROLL_VIEW);
+    }
+}
+
+TEST_CASE("DOM driver stacks scroll containers over the boxes around them")
+{
+    // Whatever plane the content is on, it must stay in front of the box.
+    check_container_stacking(true, ALIA_Z_PLANE_SHADOW);
+    check_container_stacking(true, ALIA_Z_PLANE_BACKGROUND);
+    check_container_stacking(true, ALIA_Z_PLANE_CONTENT);
+}
+
+TEST_CASE("DOM driver stacks clipped content among the content outside it")
+{
+    // Clipped content is stacked by its own Z indices (as it is on a GPU
+    // surface), so a shadow in it would go under the box.
+    check_container_stacking(false, ALIA_Z_PLANE_BACKGROUND);
+    check_container_stacking(false, ALIA_Z_PLANE_CONTENT);
+}
+
+TEST_CASE("DOM driver stacks popups over embedded GPU surfaces")
+{
+    dom_test_rig rig({300, 200}, [&](alia_ui_context* ctx) {
+        alia_instance_id const base
+            = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
+        if (alia::is_refresh_event(*ctx))
+            return;
+        alia_geometry_push_surface(
+            ctx, base, {{10.f, 10.f}, {200.f, 150.f}}, ALIA_SURFACE_KIND_GPU);
+        alia_geometry_pop_surface(ctx);
+        alia_geometry_push_overlay(ctx);
+        alia_geometry_push_z_offset(ctx, ALIA_Z_LAYER_SPACING);
+        if (alia_is_draw_pass(ctx))
+        {
+            alia_draw_rounded_box(
+                ctx,
+                {base, 1},
+                alia_z(ctx, ALIA_Z_PLANE_BACKGROUND),
+                {{20.f, 20.f}, {50.f, 50.f}},
+                {1, 0, 0, 255},
+                0.f);
+        }
+        alia_geometry_pop_z(ctx);
+        alia_geometry_pop_overlay(ctx);
+    });
+    rig.step_frame();
+
+    auto const hits = rig.doc.nodes_at(30.f, 30.f);
+    REQUIRE(hits.size() == 2);
+    CHECK(hits[0].kind == ALIA_DOM_NODE_PAINT);
+    CHECK(hits[1].kind == ALIA_DOM_NODE_SURFACE);
+}

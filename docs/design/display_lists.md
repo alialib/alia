@@ -318,6 +318,19 @@ Goals:
   DOM. The web DOM host (`drivers/platforms/web`) applies the ops to the real
   DOM, hit-tests with `elementFromPoint`, forwards input and draws GPU
   surfaces into their canvases.
+- **Z order works as it does on a GPU surface, except that a scroll container
+  is stacked as a unit.**
+  - A clip container isn't a CSS stacking context, so clipped content is
+    stacked among the nodes outside it. (That's why the host positions clip
+    containers with `left` and `top` rather than a transform.)
+  - A scroll container has to be a stacking context, since the browser draws
+    its scrollbars at the container's own place in the order. It goes on the
+    CONTENT plane of the layer that it was opened in, so it's above the boxes
+    that its ancestors draw and below their accents. Its contents can't go
+    under or over anything outside it on their own.
+  - Within a layer, hit regions, scroll containers and GPU surfaces go above
+    everything on the planes below ACCENT that's only drawn. This keeps hit
+    regions above selectable text.
 - **GPU surfaces become `<canvas>` elements in the DOM tree.** The browser
   positions, clips, scrolls and composites them, so scrolling a list with
   canvases doesn't redraw them. The native layer manages canvases as it likes

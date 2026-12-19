@@ -204,79 +204,97 @@ struct fake_dom_document
         }
     }
 
+    // Get the nodes at a point (in surface coordinates) from front to back,
+    // stacked the way a browser would stack them: Z indices are only compared
+    // within a stacking context, and ties go to the node that comes later in
+    // the tree. Scroll containers are stacking contexts (and their contents
+    // are in front of them). Clip containers aren't, so their contents are
+    // stacked among the nodes outside them, and they aren't reported.
+    std::vector<fake_dom_hit>
+    nodes_at(float surface_x, float surface_y) const
+    {
+        std::vector<fake_dom_hit> result;
+        stack_context(
+            ALIA_DOM_ROOT_NODE_ID, {surface_x, surface_y}, result);
+        return result;
+    }
+
     // Simulate browser hit-testing on `HIT_REGION` and `SURFACE` nodes in the
-    // fake DOM (honoring scroll container viewports and `scroll_offset`).
+    // fake DOM.
     fake_dom_hit
     hit_test(float surface_x, float surface_y) const
     {
-        fake_dom_hit best;
-        int32_t best_z = INT32_MIN;
-        hit_test_rec(
-            ALIA_DOM_ROOT_NODE_ID, surface_x, surface_y, best, best_z);
-        return best;
+        for (fake_dom_hit const& hit : nodes_at(surface_x, surface_y))
+        {
+            if (hit.kind == ALIA_DOM_NODE_SURFACE
+                || (hit.kind == ALIA_DOM_NODE_HIT_REGION
+                    && (nodes.at(hit.node).hit_flags & ALIA_REGION_MOUSE)
+                           != 0))
+            {
+                return hit;
+            }
+        }
+        return {};
     }
 
  private:
+    // Add the nodes in the stacking context of `context_id` that contain
+    // `point` (which is in that node's content coordinates) to `result`, from
+    // front to back.
     void
-    hit_test_rec(
-        alia_dom_node_id container_id,
-        float local_x,
-        float local_y,
-        fake_dom_hit& best,
-        int32_t& best_z) const
+    stack_context(
+        alia_dom_node_id context_id,
+        alia_vec2f point,
+        std::vector<fake_dom_hit>& result) const
     {
-        fake_dom_node const& container = nodes.at(container_id);
-        for (alia_dom_node_id const cid : container.children)
+        std::vector<fake_dom_hit> members;
+        collect_members(context_id, point, members);
+        std::stable_sort(
+            members.begin(),
+            members.end(),
+            [&](fake_dom_hit const& a, fake_dom_hit const& b) {
+                return nodes.at(a.node).z_index < nodes.at(b.node).z_index;
+            });
+        for (auto i = members.rbegin(); i != members.rend(); ++i)
         {
-            fake_dom_node const& child = nodes.at(cid);
-            if (child.has_clip
-                && !alia_box_contains(child.clip, {local_x, local_y}))
+            fake_dom_node const& node = nodes.at(i->node);
+            if (node.kind == ALIA_DOM_NODE_SCROLL_VIEW)
+            {
+                for (alia_dom_node_id const content : node.children)
+                {
+                    stack_context(
+                        content,
+                        {i->local.x + node.scroll_offset.x,
+                         i->local.y + node.scroll_offset.y},
+                        result);
+                }
+            }
+            result.push_back(*i);
+        }
+    }
+
+    // Collect the nodes that contain `point` and belong to the same stacking
+    // context as the children of `container_id`, in tree order.
+    void
+    collect_members(
+        alia_dom_node_id container_id,
+        alia_vec2f point,
+        std::vector<fake_dom_hit>& members) const
+    {
+        for (alia_dom_node_id const id : nodes.at(container_id).children)
+        {
+            fake_dom_node const& node = nodes.at(id);
+            if ((node.has_clip && !alia_box_contains(node.clip, point))
+                || !alia_box_contains(node.bounds, point))
             {
                 continue;
             }
-
-            if (child.kind == ALIA_DOM_NODE_HIT_REGION
-                || child.kind == ALIA_DOM_NODE_SURFACE)
-            {
-                bool const accepts
-                    = child.kind == ALIA_DOM_NODE_SURFACE
-                   || (child.hit_flags & ALIA_REGION_MOUSE) != 0;
-                if (accepts
-                    && alia_box_contains(child.bounds, {local_x, local_y})
-                    && child.z_index >= best_z)
-                {
-                    best_z = child.z_index;
-                    best.node = cid;
-                    best.kind = child.kind;
-                    best.local
-                        = {local_x - child.bounds.min.x,
-                           local_y - child.bounds.min.y};
-                }
-            }
-            else if (child.kind == ALIA_DOM_NODE_SCROLL_VIEW)
-            {
-                if (!alia_box_contains(child.bounds, {local_x, local_y}))
-                    continue;
-                float const in_vp_x = local_x - child.bounds.min.x;
-                float const in_vp_y = local_y - child.bounds.min.y;
-                float const content_x = in_vp_x + child.scroll_offset.x;
-                float const content_y = in_vp_y + child.scroll_offset.y;
-                for (alia_dom_node_id const sc : child.children)
-                    hit_test_rec(sc, content_x, content_y, best, best_z);
-            }
-            else if (
-                child.kind == ALIA_DOM_NODE_CLIP
-                || child.kind == ALIA_DOM_NODE_SCROLL_CONTENT)
-            {
-                if (child.kind == ALIA_DOM_NODE_CLIP
-                    && !alia_box_contains(child.bounds, {local_x, local_y}))
-                {
-                    continue;
-                }
-                float const nested_x = local_x - child.bounds.min.x;
-                float const nested_y = local_y - child.bounds.min.y;
-                hit_test_rec(cid, nested_x, nested_y, best, best_z);
-            }
+            alia_vec2f const local
+                = {point.x - node.bounds.min.x, point.y - node.bounds.min.y};
+            if (node.kind == ALIA_DOM_NODE_CLIP)
+                collect_members(id, local, members);
+            else
+                members.push_back({id, node.kind, local});
         }
     }
 };

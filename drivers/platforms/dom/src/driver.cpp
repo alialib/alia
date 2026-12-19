@@ -19,9 +19,35 @@
 
 namespace {
 
-// elevation boost so transparent interactive hit overlays sit above paint
-// layers inside the same stacking container (`ALIA_Z_STEP_LAYER` is 1 << 16).
-constexpr int32_t k_hit_region_z_bias = 1 << 20;
+// what a node is for, as far as its CSS `z-index` is concerned
+enum class node_role
+{
+    // only drawn (or, for selectable text, also selected by the browser)
+    paint,
+    // takes pointer input for Alia (or contains nodes that do)
+    interactive,
+};
+
+// Convert an Alia Z index to a CSS `z-index`.
+//
+// Each Z layer is split into two halves, one for the planes below ACCENT and
+// one for ACCENT and up, and within each half, interactive nodes go above
+// everything that's only drawn. This keeps hit regions above any selectable
+// text that they cover. It also gives nodes that are both seen and interacted
+// with (scroll containers and GPU surfaces) a place that's above the hit
+// regions and fills that they're drawn on but still below accents and higher
+// layers.
+constexpr int32_t
+css_z_index(alia_z_index z, node_role role)
+{
+    constexpr int32_t half = ALIA_Z_PLANE_ACCENT;
+    static_assert(ALIA_Z_LAYER_SPACING == 2 * half);
+    return (z / half) * (2 * half) + z % half
+         + (role == node_role::interactive ? half : 0);
+}
+
+// marker for a container that hasn't presented anything with a Z index
+constexpr uint32_t no_z = UINT32_MAX;
 
 // Stable identity for a retained DOM child within a container.
 enum class item_kind : uint8_t
@@ -348,6 +374,10 @@ struct alia_dom_driver
     // instead.)
     uint32_t walk_counter = 0;
 
+    // lowest Z index that's been presented so far within the innermost scroll
+    // container being walked (or `no_z`)
+    uint32_t lowest_z = no_z;
+
     // number of live nodes (excluding the host root)
     uint32_t live_node_count = 0;
 
@@ -468,8 +498,14 @@ sync_bounds(
 }
 
 void
-sync_z_index(alia_dom_driver& p, retained_dom_node& node, int32_t z_index)
+sync_z_index(
+    alia_dom_driver& p,
+    retained_dom_node& node,
+    alia_z_index z,
+    node_role role)
 {
+    p.lowest_z = (std::min) (p.lowest_z, uint32_t(z));
+    int32_t const z_index = css_z_index(z, role);
     if (!node.has_z_index || node.z_index != z_index)
     {
         node.has_z_index = true;
@@ -1080,7 +1116,7 @@ present_text_run_command(
         ALIA_ELEMENT_ID_NONE);
     retained_dom_node& node = node_at(p, id);
     sync_bounds(p, node, local_box);
-    sync_z_index(p, node, static_cast<int32_t>(header.z));
+    sync_z_index(p, node, header.z, node_role::paint);
     sync_text(p, node, alia_text_run_bytes(&run), run.length);
     sync_text_style(
         p,
@@ -1139,7 +1175,7 @@ present_draw_command(
         ALIA_ELEMENT_ID_NONE);
     retained_dom_node& node = node_at(p, id);
     sync_bounds(p, node, local_box);
-    sync_z_index(p, node, static_cast<int32_t>(header.z));
+    sync_z_index(p, node, header.z, node_role::paint);
     sync_paint_style(p, node, extract_paint_style(prim));
 }
 
@@ -1166,8 +1202,7 @@ present_hit_element(
         p, container_id, key, ALIA_DOM_NODE_HIT_REGION, element.element_id);
     retained_dom_node& node = node_at(p, id);
     sync_bounds(p, node, local_box);
-    sync_z_index(
-        p, node, static_cast<int32_t>(element.z) + k_hit_region_z_bias);
+    sync_z_index(p, node, element.z, node_role::interactive);
     sync_hit_region(p, node, element.flags);
 }
 
@@ -1254,6 +1289,8 @@ present_scroll_scope(
 
     // The scroll scope opens the content frame, whose origin is the top-left
     // corner of the content container.
+    uint32_t const outer_lowest_z = p.lowest_z;
+    p.lowest_z = no_z;
     walk_scope(
         p,
         list,
@@ -1263,6 +1300,23 @@ present_scroll_scope(
 
     finish_container(p, content_id);
     finish_container(p, scroll_id);
+
+    // A scroll container is a stacking context, so it's stacked as a unit. It
+    // goes where the emulated one's scroll region would: on the CONTENT plane
+    // of the layer that it was opened in. The display list doesn't record that
+    // layer, so use the lowest one that the content is in. (Content can raise
+    // its own Z base, but it has no reason to lower it.)
+    if (p.lowest_z != no_z)
+    {
+        uint32_t const layer
+            = p.lowest_z - p.lowest_z % ALIA_Z_LAYER_SPACING;
+        sync_z_index(
+            p,
+            node_at(p, scroll_id),
+            alia_z_index(layer + ALIA_Z_PLANE_CONTENT),
+            node_role::interactive);
+    }
+    p.lowest_z = (std::min) (p.lowest_z, outer_lowest_z);
 }
 
 void
@@ -1326,9 +1380,7 @@ present_surface_placeholder(
         surface.id);
     retained_dom_node& node = node_at(p, id);
     sync_bounds(p, node, bounds);
-    // The surface takes pointer input, so it sits with the hit regions.
-    sync_z_index(
-        p, node, static_cast<int32_t>(surface.z) + k_hit_region_z_bias);
+    sync_z_index(p, node, surface.z, node_role::interactive);
 }
 
 void
@@ -1443,6 +1495,7 @@ apply_display_list(alia_dom_driver& p, alia_display_list const& list)
     size_t const ops_before = p.ops.size();
     ++p.walk_counter;
     p.last_slow_path_count = 0;
+    p.lowest_z = no_z;
     collect_deactivations(p, list);
 
     container_frame const root_container = {

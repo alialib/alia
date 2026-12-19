@@ -408,23 +408,36 @@ EM_JS(int, alia_js_dom_hit_test, (int mount_id, float x, float y, void* out), {
     var rect = m.root.getBoundingClientRect();
     var cx = rect.left + x;
     var cy = rect.top + y;
-    var el = document.elementFromPoint(cx, cy);
-    if (!el || !m.root.contains(el)) return 0;
-    for (var cur = el; cur && cur !== m.root; cur = cur.parentElement) {
-        if (cur.dataset && cur.dataset.aliaNative === "1") {
-            return 0;
+    // Test a single element. Return -1 if it's something that only the browser
+    // cares about (a scroll container or selectable text).
+    function test(el) {
+        if (!el || !m.root.contains(el)) return 0;
+        for (var cur = el; cur && cur !== m.root; cur = cur.parentElement) {
+            if (cur.dataset && cur.dataset.aliaNative === "1") {
+                return 0;
+            }
+            if (cur._aliaHitNodeId) {
+                HEAP32[out >> 2] = cur._aliaHitNodeId;
+                return 1;
+            }
+            if (cur._aliaSurfaceNodeId) {
+                var r = cur.getBoundingClientRect();
+                HEAP32[out >> 2] = cur._aliaSurfaceNodeId;
+                HEAPF32[(out >> 2) + 1] = cx - r.left;
+                HEAPF32[(out >> 2) + 2] = cy - r.top;
+                return 2;
+            }
         }
-        if (cur._aliaHitNodeId) {
-            HEAP32[out >> 2] = cur._aliaHitNodeId;
-            return 1;
-        }
-        if (cur._aliaSurfaceNodeId) {
-            var r = cur.getBoundingClientRect();
-            HEAP32[out >> 2] = cur._aliaSurfaceNodeId;
-            HEAPF32[(out >> 2) + 1] = cx - r.left;
-            HEAPF32[(out >> 2) + 2] = cy - r.top;
-            return 2;
-        }
+        return el === m.root ? 0 : -1;
+    }
+    var result = test(document.elementFromPoint(cx, cy));
+    if (result >= 0) return result;
+    // The topmost element isn't an Alia element, so look underneath it (e.g.,
+    // for a clickable panel that has a scroll view in it).
+    var stack = document.elementsFromPoint(cx, cy);
+    for (var i = 1; i < stack.length; ++i) {
+        result = test(stack[i]);
+        if (result >= 0) return result;
     }
     return 0;
 });
@@ -470,6 +483,7 @@ EM_JS(void, alia_js_dom_create_node, (int mount_id, uint32_t node_id, int node_k
         s.overflow = "hidden";
         s.pointerEvents = "none";
         s.userSelect = "none";
+        el._aliaIsClip = true;
     } else if (node_kind === 6) {
         // ALIA_DOM_NODE_SURFACE
         s.pointerEvents = "auto";
@@ -532,6 +546,13 @@ EM_JS(void, alia_js_dom_set_bounds, (int mount_id, uint32_t node_id, float x, fl
     // A text node's box spans the font's ascender and descender, so a line
     // height that matches it puts the baseline where Alia expects it.
     if (el._aliaIsText) s.lineHeight = h + "px";
+    // A transform would make a clip container a stacking context, but its
+    // contents have to be stacked among the nodes outside it.
+    if (el._aliaIsClip) {
+        s.left = x + "px";
+        s.top = y + "px";
+        return;
+    }
     var rot = el._aliaRotDeg || 0;
     s.transform = rot !== 0
         ? ("translate3d(" + x + "px," + y + "px,0) rotate(" + rot + "deg)")

@@ -1215,6 +1215,10 @@ The design is described in [display_lists.md](display_lists.md).
   - Style the scrollbars with `::-webkit-scrollbar` rules that read the colors
     from CSS variables. Note that those rules change the scrollbar's
     thickness, so the gutter must be measured with them in place.
+- Record a Z index in `alia_display_scroll`, as `alia_display_surface` does.
+  The DOM driver stacks a scroll container as a unit, and it currently has to
+  infer the container's layer from the lowest Z index in its content. [cleanup]
+  {discuss}
 - Decide whether the DOM renderer should destroy the nodes of deactivated
   blocks before the walk (see "Open questions" in
   [display_lists.md](display_lists.md)). [cleanup] {discuss}

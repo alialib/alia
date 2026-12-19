@@ -52,7 +52,10 @@ enum
     ALIA_DOM_NODE_SCROLL_VIEW = 3,
     // inner sizing spacer inside a scroll container (`0..content_size`)
     ALIA_DOM_NODE_SCROLL_CONTENT = 4,
-    // clip container (`overflow: hidden`) for an `ALIA_SCOPE_KIND_CLIP`
+    // clip container (`overflow: hidden`) for an `ALIA_SCOPE_KIND_CLIP` - The
+    // host must not make this a stacking context (e.g., by giving it a
+    // `transform`), since its contents are stacked among the nodes outside
+    // it. It never gets a Z index.
     ALIA_DOM_NODE_CLIP = 5,
     // placeholder for an embedded GPU surface (e.g., a `<canvas>`)
     ALIA_DOM_NODE_SURFACE = 6,
