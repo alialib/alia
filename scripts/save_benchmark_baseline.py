@@ -1,12 +1,12 @@
-"""Build the substrate benchmarks at every code placement and save them.
+"""Build the benchmarks at every code placement and save them.
 
-Build `alia_substrate_benchmark_placements` (the substrate benchmarks plus
+Build each suite (the substrate's benchmarks or the layout system's, plus
 their variants with other code layouts) in the hardened and unhardened
-release configurations, and copy each configuration's executables into a
+release configurations, and copy each combination's executables into a
 directory of their own (with their PDBs) under `build/benchmark_baselines`:
 
-    build/benchmark_baselines/substrate-<label>-hardened/
-    build/benchmark_baselines/substrate-<label>-unhardened/
+    build/benchmark_baselines/<suite>-<label>-hardened/
+    build/benchmark_baselines/<suite>-<label>-unhardened/
 
 The label defaults to the short hash of the commit that's checked out, with
 `-dirty` added if the working tree has changes. `compare_benchmarks.py` takes
@@ -15,6 +15,10 @@ these directories in place of single executables.
 Typical use, after committing a change:
 
     python scripts/save_benchmark_baseline.py
+
+or while working on layout:
+
+    python scripts/save_benchmark_baseline.py --suites layout --configs Release
 
 This is Windows-only, like the padded variants (which need MSVC).
 """
@@ -31,7 +35,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # configurations to build, with the name that each one's set is saved under
 CONFIGS = {"Release": "hardened", "ReleaseUnhardened": "unhardened"}
 
-TARGET = "alia_substrate_benchmark_placements"
+# suites to build, with the executable of each one (without its variants) and
+# the target that builds it along with them
+SUITES = {
+    "layout": ("alia_benchmarks", "alia_benchmark_placements"),
+    "substrate": (
+        "alia_substrate_benchmarks",
+        "alia_substrate_benchmark_placements",
+    ),
+}
 
 
 def default_label():
@@ -48,13 +60,40 @@ def default_label():
     return label
 
 
-def build(config):
-    """Build the benchmark variants in `config`, or exit if that fails."""
-    print(f"building {TARGET} ({config})", file=sys.stderr)
+def build(target, config):
+    """Build `target` in `config`, or exit if that fails."""
+    print(f"building {target} ({config})", file=sys.stderr)
     script = os.path.join(ROOT, "scripts", "build.bat")
-    result = subprocess.run(["cmd", "/c", script, TARGET, config], cwd=ROOT)
+    result = subprocess.run(["cmd", "/c", script, target, config], cwd=ROOT)
     if result.returncode != 0:
         sys.exit(f"The {config} build failed.")
+
+
+def save(suite, config, label):
+    """Build `suite` in `config`, and save its executables under `label`."""
+    name, target = SUITES[suite]
+    build(target, config)
+    build_dir = os.path.join(ROOT, "build", config)
+    executables = sorted(
+        glob.glob(os.path.join(build_dir, f"{name}.exe"))
+        + glob.glob(os.path.join(build_dir, f"{name}_placement*.exe"))
+    )
+    if len(executables) < 2:
+        sys.exit(f"{build_dir} doesn't have the variants with other layouts.")
+    destination = os.path.join(
+        ROOT, "build", "benchmark_baselines", f"{suite}-{label}-{CONFIGS[config]}"
+    )
+    if os.path.exists(destination):
+        shutil.rmtree(destination)
+    os.makedirs(destination)
+    for executable in executables:
+        shutil.copy2(executable, destination)
+        # The PDBs come too, so that the saved builds can be disassembled with
+        # their symbols.
+        pdb = os.path.splitext(executable)[0] + ".pdb"
+        if os.path.exists(pdb):
+            shutil.copy2(pdb, destination)
+    print(f"saved {len(executables)} executables in {destination}")
 
 
 def main():
@@ -72,34 +111,19 @@ def main():
         default=list(CONFIGS),
         help="configurations to build and save (default: all of them)",
     )
+    parser.add_argument(
+        "--suites",
+        nargs="+",
+        choices=sorted(SUITES),
+        default=sorted(SUITES),
+        help="suites to build and save (default: all of them)",
+    )
     args = parser.parse_args()
     label = args.label or default_label()
 
     for config in args.configs:
-        build(config)
-        build_dir = os.path.join(ROOT, "build", config)
-        executables = sorted(
-            glob.glob(os.path.join(build_dir, "alia_substrate_benchmarks.exe"))
-            + glob.glob(
-                os.path.join(build_dir, "alia_substrate_benchmarks_placement*.exe")
-            )
-        )
-        if len(executables) < 2:
-            sys.exit(f"{build_dir} doesn't have the variants with other layouts.")
-        destination = os.path.join(
-            ROOT, "build", "benchmark_baselines", f"substrate-{label}-{CONFIGS[config]}"
-        )
-        if os.path.exists(destination):
-            shutil.rmtree(destination)
-        os.makedirs(destination)
-        for executable in executables:
-            shutil.copy2(executable, destination)
-            # The PDBs come too, so that the saved builds can be disassembled
-            # with their symbols.
-            pdb = os.path.splitext(executable)[0] + ".pdb"
-            if os.path.exists(pdb):
-                shutil.copy2(pdb, destination)
-        print(f"saved {len(executables)} executables in {destination}")
+        for suite in args.suites:
+            save(suite, config, label)
 
 
 if __name__ == "__main__":

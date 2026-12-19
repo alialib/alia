@@ -23,7 +23,11 @@
 namespace {
 
 size_t const stack_buffer_size = 64 * 1024;
-size_t const substrate_scratch_capacity = 16 * 1024;
+
+// capacity of the substrate's scratch memory - This doesn't grow like a real
+// system's does, so it has to be enough for the discovery of any UI that's
+// run through a fixture. That takes some for each field in the root block.
+size_t const substrate_scratch_capacity = 256 * 1024;
 
 // size of the fallback type for the root block - This is used when a spatial
 // pass runs before any refresh pass has discovered the root block's type. It's
@@ -85,6 +89,8 @@ struct layout_fixture
 
     float spacing = 0.f;
     alia_geometry_context geometry = {.scale = 1.f};
+    // active font - Its engine is null if there is none.
+    alia_resolved_font font = {};
 
     alia_event_traversal event_traversal = {};
     alia_event refresh_event = {};
@@ -162,7 +168,11 @@ wire_context(layout_fixture& fixture, bool refresh)
             .tick_count = 0,
         },
         .system = nullptr,
-        .style = {.spacing = fixture.spacing, .environment = nullptr},
+        .style
+        = {.text
+           = {.font = fixture.font.typeface.engine ? &fixture.font : nullptr},
+           .spacing = fixture.spacing,
+           .environment = nullptr},
         .geometry = fixture.geometry,
         .input = nullptr,
         .layout = &fixture.layout_context,
@@ -326,6 +336,13 @@ layout_fixture_set_scale(layout_fixture* fixture, float scale)
         return;
     fixture->geometry.scale = scale;
     fixture->context.geometry.scale = scale;
+}
+
+void
+layout_fixture_set_font(layout_fixture* fixture, alia_resolved_font font)
+{
+    if (fixture)
+        fixture->font = font;
 }
 
 void

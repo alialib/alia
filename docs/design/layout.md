@@ -537,8 +537,7 @@ Points so far:
 - Consider per-side flushness for spacing.
 - Review the layout flag values.
 - Streamline the dispatch of layout nodes.
-- Review the legacy layout system for missing capabilities, and flesh out the
-  layout benchmarks.
+- Review the legacy layout system for missing capabilities.
 - Implement layout assumptions, starting with assigned widths (responsive
   containers) and visible regions (virtualization).
 - Scale `inset` values, which currently aren't scaled.

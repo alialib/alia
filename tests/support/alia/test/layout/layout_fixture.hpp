@@ -5,6 +5,7 @@
 #include <alia/abi/base/memory.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/layout/system.h>
+#include <alia/abi/ui/text.h>
 
 #ifdef __cplusplus
 #include <type_traits>
@@ -48,6 +49,12 @@ layout_fixture_set_spacing(struct layout_fixture* fixture, float spacing);
 
 void
 layout_fixture_set_scale(struct layout_fixture* fixture, float scale);
+
+// Set the active font. (There's none by default.) The font's text engine has
+// to outlive the fixture.
+void
+layout_fixture_set_font(
+    struct layout_fixture* fixture, alia_resolved_font font);
 
 void
 layout_fixture_run_refresh_impl(

@@ -3,6 +3,7 @@
 #include "nanobench.h"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 
 inline bool
@@ -12,8 +13,9 @@ benchmark_smoke_mode()
     return value != nullptr && value[0] != '\0' && value[0] != '0';
 }
 
+// Make a suite whose benchmarks run at least `min_iterations` times per epoch.
 inline ankerl::nanobench::Bench
-make_bench()
+make_bench(uint64_t min_iterations = 100)
 {
     ankerl::nanobench::Bench bench;
     if (benchmark_smoke_mode())
@@ -28,7 +30,7 @@ make_bench()
         // its code and data landed than on the noise within it, so it's
         // better to spend time on more runs with other layouts (see
         // `scripts/compare_benchmarks.py`).
-        bench.minEpochIterations(100);
+        bench.minEpochIterations(min_iterations);
     }
     return bench;
 }

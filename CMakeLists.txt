@@ -355,82 +355,52 @@ if(ALIA_ENABLE_TESTING)
 endif()
 
 if(ALIA_ENABLE_BENCHMARKS)
-    add_executable(alia_benchmarks
-        ${ALIA_SOURCE_DIR}/benchmarks/layout.cpp)
-    target_link_libraries(alia_benchmarks PRIVATE alia_layout_fixture)
-    target_include_directories(alia_benchmarks PRIVATE
-        ${ALIA_SOURCE_DIR}/benchmarks)
-    if (MSVC)
-        target_link_options(alia_benchmarks PRIVATE
-            $<$<CONFIG:RelWithDebInfo>:/PROFILE>)
-    endif()
-    if(ALIA_ENABLE_TESTING)
-        add_test(
-            NAME alia_benchmarks_smoke
-            COMMAND alia_benchmarks)
-        set_tests_properties(alia_benchmarks_smoke PROPERTIES
-            ENVIRONMENT ALIA_BENCHMARK_SMOKE=1)
-    endif()
-
-    # The substrate benchmarks drive the substrate directly, so they need the
-    # core's internal headers. They're compiled once, so that the variants
-    # below share them.
-    add_library(alia_substrate_benchmarks_objects OBJECT
-        ${ALIA_SOURCE_DIR}/benchmarks/substrate.cpp)
-    target_link_libraries(alia_substrate_benchmarks_objects PUBLIC alia_core)
-    target_include_directories(alia_substrate_benchmarks_objects PRIVATE
-        ${ALIA_SOURCE_DIR}/benchmarks
-        ${ALIA_SOURCE_DIR}/core/src)
-    add_executable(alia_substrate_benchmarks
-        $<TARGET_OBJECTS:alia_substrate_benchmarks_objects>)
-    target_link_libraries(alia_substrate_benchmarks PRIVATE alia_core)
-    if (MSVC)
-        target_link_options(alia_substrate_benchmarks PRIVATE
-            $<$<CONFIG:RelWithDebInfo>:/PROFILE>)
-    endif()
-
-    # Variants of the substrate benchmarks with their code laid out
-    # differently - Where hot code happens to land changes its speed by
-    # several percent (and sometimes far more), so
-    # `scripts/compare_benchmarks.py` compares two builds at several layouts
-    # rather than at one. Each variant puts its functions in a different
-    # random order (from `scripts/shuffle_link_order.py`, which reads the
-    # map of `alia_substrate_benchmarks`) and moves all of its code by some
-    # padding (see `benchmarks/code_padding.asm`). The linker can only order
-    # functions with external linkage, so the others (e.g., `use_field` and
-    # the scenarios themselves) keep their order and only move by the
-    # padding.
-    # `alia_substrate_benchmark_placements` builds them all, with
-    # `alia_substrate_benchmarks` as the one with the linker's own layout.
-    # This is only implemented for MSVC.
+    # Where hot code happens to land changes its speed by several percent (and
+    # sometimes far more), so `scripts/compare_benchmarks.py` compares two
+    # builds at several code layouts rather than at one. This adds variants of
+    # the benchmark executable `target` with their code laid out differently.
+    # Each variant puts its functions in a different random order (from
+    # `scripts/shuffle_link_order.py`, which reads the map of `target`) and
+    # moves all of its code by some padding (see
+    # `benchmarks/code_padding.asm`). The linker can only order functions with
+    # external linkage, so the others (e.g., the substrate's `use_field` and
+    # the scenarios themselves) keep their order and only move by the padding.
+    # `set_name` is a target that builds them all, with `target` as the one
+    # with the linker's own layout. The variants are made from the objects of
+    # `<target>_objects` and link to the remaining arguments.
+    # This is only implemented for MSVC. Elsewhere, it does nothing.
     if (MSVC)
         find_package(Python3 COMPONENTS Interpreter)
     endif()
     if (MSVC AND Python3_Interpreter_FOUND)
         enable_language(ASM_MASM)
         set(ALIA_BENCHMARK_PLACEMENTS 9 CACHE STRING
-            "number of variants of the substrate benchmarks with other code layouts")
-        set(map ${CMAKE_BINARY_DIR}/alia_substrate_benchmarks.map)
-        target_link_options(alia_substrate_benchmarks PRIVATE /MAP:${map})
-        add_custom_target(alia_substrate_benchmark_placements)
-        add_dependencies(alia_substrate_benchmark_placements
-            alia_substrate_benchmarks)
+            "number of variants of each benchmark executable with other code layouts")
+    endif()
+    function(alia_add_benchmark_placements target set_name)
+        if (NOT MSVC OR NOT Python3_Interpreter_FOUND)
+            return()
+        endif()
+        set(map ${CMAKE_BINARY_DIR}/${target}.map)
+        target_link_options(${target} PRIVATE /MAP:${map})
+        add_custom_target(${set_name})
+        add_dependencies(${set_name} ${target})
         foreach(placement RANGE 1 ${ALIA_BENCHMARK_PLACEMENTS})
-            set(variant alia_substrate_benchmarks_placement${placement})
+            set(variant ${target}_placement${placement})
             set(order ${CMAKE_BINARY_DIR}/${variant}.order)
             add_custom_command(
                 OUTPUT ${order}
                 COMMAND Python3::Interpreter
                     ${ALIA_SOURCE_DIR}/scripts/shuffle_link_order.py
                     ${map} ${placement} ${order}
-                DEPENDS alia_substrate_benchmarks
+                DEPENDS ${target}
                     ${ALIA_SOURCE_DIR}/scripts/shuffle_link_order.py
                 COMMENT "Shuffling the function order of ${variant}")
             add_executable(${variant}
-                $<TARGET_OBJECTS:alia_substrate_benchmarks_objects>
+                $<TARGET_OBJECTS:${target}_objects>
                 ${ALIA_SOURCE_DIR}/benchmarks/code_padding.asm
                 ${order})
-            target_link_libraries(${variant} PRIVATE alia_core)
+            target_link_libraries(${variant} PRIVATE ${ARGN})
             # The padding is a multiple of 16 bytes (the alignment of
             # functions) up to 4 KiB. Stepping through that range 97 slots at
             # a time varies it within cache lines as well as across them.
@@ -441,15 +411,44 @@ if(ALIA_ENABLE_BENCHMARKS)
                 /ORDER:@${order}
                 /MAP:${CMAKE_BINARY_DIR}/${variant}.map)
             set_property(TARGET ${variant} APPEND PROPERTY LINK_DEPENDS ${order})
-            add_dependencies(alia_substrate_benchmark_placements ${variant})
+            add_dependencies(${set_name} ${variant})
         endforeach()
-    endif()
+    endfunction()
 
-    if(ALIA_ENABLE_TESTING)
-        add_test(
-            NAME alia_substrate_benchmarks_smoke
-            COMMAND alia_substrate_benchmarks)
-        set_tests_properties(alia_substrate_benchmarks_smoke PROPERTIES
-            ENVIRONMENT ALIA_BENCHMARK_SMOKE=1)
-    endif()
+    # Add a benchmark executable. `source` is its only source file, and the
+    # remaining arguments are the libraries that it links to. It also gets the
+    # core's internal headers, a test that runs it quickly, and its variants
+    # with other code layouts.
+    function(alia_add_benchmarks target set_name source)
+        # The objects are compiled once, so that the variants share them.
+        add_library(${target}_objects OBJECT ${source})
+        target_link_libraries(${target}_objects PUBLIC ${ARGN})
+        target_include_directories(${target}_objects PRIVATE
+            ${ALIA_SOURCE_DIR}/benchmarks
+            ${ALIA_SOURCE_DIR}/core/src)
+        add_executable(${target} $<TARGET_OBJECTS:${target}_objects>)
+        target_link_libraries(${target} PRIVATE ${ARGN})
+        if (MSVC)
+            target_link_options(${target} PRIVATE
+                $<$<CONFIG:RelWithDebInfo>:/PROFILE>)
+        endif()
+        alia_add_benchmark_placements(${target} ${set_name} ${ARGN})
+        if(ALIA_ENABLE_TESTING)
+            add_test(NAME ${target}_smoke COMMAND ${target})
+            set_tests_properties(${target}_smoke PROPERTIES
+                ENVIRONMENT ALIA_BENCHMARK_SMOKE=1)
+        endif()
+    endfunction()
+
+    # the layout benchmarks
+    alia_add_benchmarks(
+        alia_benchmarks
+        alia_benchmark_placements
+        ${ALIA_SOURCE_DIR}/benchmarks/layout.cpp
+        alia_layout_fixture alia_core)
+    alia_add_benchmarks(
+        alia_substrate_benchmarks
+        alia_substrate_benchmark_placements
+        ${ALIA_SOURCE_DIR}/benchmarks/substrate.cpp
+        alia_core)
 endif()

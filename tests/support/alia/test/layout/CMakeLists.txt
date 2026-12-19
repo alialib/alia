@@ -1,6 +1,5 @@
 add_library(alia_layout_fixture STATIC
-    layout_fixture.cpp
-    scenarios.c)
+    layout_fixture.cpp)
 
 target_include_directories(alia_layout_fixture PUBLIC
     ${PROJECT_SOURCE_DIR}/tests/support)

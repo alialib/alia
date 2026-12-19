@@ -9,8 +9,8 @@ anonymous namespaces), so it puts those after the ordered ones, in their usual
 order. The functions of the C and C++ runtimes are left out, since those
 aren't built to be ordered.
 
-The substrate benchmarks' variants use this to lay out the same code in
-different ways (see `alia_substrate_benchmark_placements` in CMakeLists.txt).
+The benchmarks' variants use this to lay out the same code in different ways
+(see `alia_add_benchmark_placements` in CMakeLists.txt).
 
     python scripts/shuffle_link_order.py <map> <seed> <order file>
 """

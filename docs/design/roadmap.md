@@ -1657,7 +1657,10 @@ The inspector is described in [inspection.md](inspection.md).
     type table a static array. The test suites fit in a limit of 255 (as
     checked by hand), but the substrate benchmarks don't, since they discover
     the same static slots over and over.
-- Flesh out the benchmarks and keep them separate from the tests. [cleanup]
+- Add benchmarks of what the substrate and layout suites don't cover: drawing
+  and input handling, and the layout of scroll regions, collapsibles and
+  detached trees (which need a UI system, unlike the layout fixture).
+  [cleanup]
 - Add a keyed table benchmark modeled on js-framework-benchmark: a table of
   1,000 keyed rows built from the widget library, with its operations
   (create, replace all, append, update every tenth row, select, swap two
