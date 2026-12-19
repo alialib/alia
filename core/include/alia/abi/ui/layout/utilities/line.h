@@ -11,6 +11,7 @@ static inline void
 alia_layout_line_reset(alia_line_requirements* line)
 {
     line->height = 0;
+    line->natural_height = 0;
     line->ascent = 0;
     line->descent = 0;
     line->baseline_role = ALIA_BASELINE_ROLE_NONE;
@@ -43,6 +44,7 @@ alia_layout_line_fold_in_child(
     alia_line_requirements* line, alia_vertical_requirements const* child)
 {
     line->height = alia_max(line->height, child->min_size);
+    line->natural_height = alia_max(line->natural_height, child->natural_size);
     alia_layout_line_fold_in_baseline(
         line, child->baseline_role, child->ascent, child->descent);
 }
@@ -60,6 +62,7 @@ static inline void
 alia_layout_line_finalize_height(alia_line_requirements* line)
 {
     line->height = alia_layout_line_final_height(line);
+    line->natural_height = alia_max(line->natural_height, line->height);
 }
 
 static inline void
@@ -68,6 +71,7 @@ alia_layout_line_finalize_height_with_minimum(
 {
     alia_layout_line_finalize_height(line);
     line->height = alia_max(line->height, minimum_line_height);
+    line->natural_height = alia_max(line->natural_height, line->height);
 }
 
 typedef struct alia_layout_line_justification_spacing

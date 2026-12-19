@@ -567,3 +567,55 @@ TEST_CASE("scroll view: its content gets a baseline of its own")
         = box_in_view(ALIA_GROW | ALIA_BASELINE_GROUP_ALIGN_TOP);
     CHECK(top.min.y == doctest::Approx(10.f));
 }
+
+TEST_CASE(
+    "scroll region: without growth, it's as tall as its content or the "
+    "space that's left")
+{
+    alia_box inside;
+    alia_box next;
+    auto const run = [&](int height, float content_height) {
+        scroll_test_rig rig({300, height}, [&](alia_ui_context* ctx) {
+            alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 0.f);
+            alia_scroll_region_config const config
+                = {.flags = ALIA_SCROLL_VIEW_Y,
+                   .gutter = 10.f,
+                   .minimum_length = 20.f,
+                   .line_size = 40.f,
+                   .scroll_sensitivity = 1.f,
+                   .native_scrollbars = nullptr};
+            alia_scroll_region_begin(
+                ctx,
+                alia_scroll_region_use(ctx),
+                ALIA_DEFAULT_LAYOUT,
+                &config);
+            alia_layout_leaf(
+                ctx,
+                alia_layout_content_metrics_make({100.f, content_height}),
+                ALIA_FILL | ALIA_FLUSH,
+                &inside);
+            alia_scroll_region_end(ctx);
+            alia_layout_leaf(
+                ctx,
+                alia_layout_content_metrics_make({100.f, 50.f}),
+                ALIA_FLUSH,
+                &next);
+            alia_layout_column_end(ctx);
+        });
+        rig.frame();
+        rig.frame();
+    };
+    // The content fits, so there's no scrollbar either.
+    run(200, 80.f);
+    CHECK(inside.size.y == doctest::Approx(80.f));
+    CHECK(inside.size.x == doctest::Approx(300.f));
+    CHECK(next.min.y == doctest::Approx(80.f));
+    // The content keeps its height and scrolls in what's left.
+    run(200, 1000.f);
+    CHECK(inside.size.y == doctest::Approx(1000.f));
+    CHECK(inside.size.x == doctest::Approx(290.f));
+    CHECK(next.min.y == doctest::Approx(150.f));
+    // It doesn't get smaller than its minimum.
+    run(60, 1000.f);
+    CHECK(next.min.y == doctest::Approx(20.f));
+}

@@ -34,7 +34,7 @@ alia_layout_placement_current_generation(alia_layout_system const* system);
 // placement arena. Assigns `root` into a box at (0, 0) with size
 // `available_space`. Returns the start of the placement region for later
 // consumption. If `required_height` isn't null, it receives the height that
-// `root` needs at the width of `available_space`.
+// `root` would like (its natural height) at the width of `available_space`.
 // `root` must be a single node (i.e., it must have no siblings). Content with
 // several top-level nodes must put them in a container. Debug builds check
 // this.

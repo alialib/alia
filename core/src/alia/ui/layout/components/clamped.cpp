@@ -88,6 +88,10 @@ clamped_measure_vertical(
     scratch.vertical.growth_factor = alia_resolve_growth_factor(node.flags);
     scratch.vertical.baseline_role = alia_resolve_baseline_role(
         node.flags, main_axis, scratch.vertical.baseline_role);
+    scratch.vertical.min_size = alia_resolve_min_height(
+        scratch.vertical.baseline_role,
+        scratch.vertical.min_size,
+        scratch.vertical.natural_size);
     return scratch.vertical;
 }
 

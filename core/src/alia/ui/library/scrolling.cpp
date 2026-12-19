@@ -134,13 +134,18 @@ scroll_region_measure_horizontal(
     float required = child.min_size;
     if ((d.flags & ALIA_SCROLL_VIEW_X) && !ctx->measure_preferred_size)
         required = d.minimum_length;
+    float natural = child.natural_size;
     if (d.flags & ALIA_SCROLL_VIEW_RESERVE_Y)
+    {
         required += d.gutter[1];
+        natural += d.gutter[1];
+    }
 
+    // Content should wrap or shrink before it scrolls sideways.
     d.measured_size.x = child.min_size;
     return {
         .min_size = required,
-        .natural_size = required,
+        .natural_size = (std::max) (required, natural),
         .growth_factor = alia_resolve_growth_factor(n.base.flags)};
 }
 
@@ -166,14 +171,17 @@ scroll_region_measure_vertical(
     if ((d.flags & ALIA_SCROLL_VIEW_Y) && !ctx->measure_preferred_size)
         required = d.minimum_length;
 
-    d.measured_size.y = child.min_size;
+    // There's nothing to gain from squeezing the content vertically if it can
+    // scroll.
+    d.measured_size.y
+        = (d.flags & ALIA_SCROLL_VIEW_Y) ? child.natural_size : child.min_size;
     d.measured_ascent = child.ascent;
     d.measured_descent = child.descent;
     // The content scrolls, so its baseline means nothing to the region's
     // neighbors, and the region reports none.
     return {
         .min_size = required,
-        .natural_size = required,
+        .natural_size = (std::max) (required, child.natural_size),
         .growth_factor = alia_resolve_growth_factor(n.base.flags)};
 }
 
@@ -202,6 +210,9 @@ scroll_region_assign_boxes(
             size.y -= d.gutter[0];
         return size;
     };
+    auto overflows = [](float content_length, float view_length) {
+        return content_length > view_length + ALIA_LAYOUT_FIT_TOLERANCE;
+    };
     alia_vec2f view_size = view_size_for(vertical_on, horizontal_on);
     bool changed = true;
     for (int i = 0; i != 2 && changed; ++i)
@@ -209,15 +220,16 @@ scroll_region_assign_boxes(
         changed = false;
 
         bool const needs_vertical = (d.flags & ALIA_SCROLL_VIEW_Y) != 0
-                                 && d.measured_size.y > view_size.y;
+                                 && overflows(d.measured_size.y, view_size.y);
         if (needs_vertical != vertical_on)
         {
             vertical_on = needs_vertical;
             changed = true;
         }
 
-        bool const needs_horizontal = (d.flags & ALIA_SCROLL_VIEW_X) != 0
-                                   && d.measured_size.x > view_size.x;
+        bool const needs_horizontal
+            = (d.flags & ALIA_SCROLL_VIEW_X) != 0
+           && overflows(d.measured_size.x, view_size.x);
         if (needs_horizontal != horizontal_on)
         {
             horizontal_on = needs_horizontal;

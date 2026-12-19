@@ -64,8 +64,9 @@ typedef struct alia_vertical_requirements
     // This is never less than `min_size`.
     float natural_size;
     float growth_factor;
-    // distances from the baseline to the edges of the node (at its minimum
-    // size)
+    // distances from the baseline to the edges of the node (at its natural
+    // size) - A node that's aligned by its baseline can't shrink without
+    // invalidating these, so it reports its natural size as its minimum.
     float ascent;
     float descent;
     alia_baseline_role baseline_role;
@@ -87,7 +88,9 @@ typedef struct alia_measurement_context
 
 typedef struct alia_line_requirements
 {
+    // height that the line's children need and the height that they'd like
     float height;
+    float natural_height;
     // the largest ascent and descent of the children that are aligned by their
     // baselines - If there are none, these are from the first child that has a
     // baseline.

@@ -64,7 +64,7 @@ alia_layout_placement_resolve(
     alia_vertical_requirements const vertical = alia_measure_vertical(
         &measurement, ALIA_MAIN_AXIS_X, root, available_space.x);
     if (required_height)
-        *required_height = vertical.min_size;
+        *required_height = vertical.natural_size;
 
     alia_placement_context placement;
     placement.scratch = measurement.scratch;

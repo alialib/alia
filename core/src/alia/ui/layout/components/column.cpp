@@ -15,7 +15,8 @@ namespace alia {
 struct column_scratch
 {
     std::uint32_t child_count = 0;
-    float max_width = 0;
+    // the largest requirements of any child
+    float min_width = 0, natural_width = 0;
     // (The minimum and starting sizes include the gaps.)
     alia_layout_sharing_totals totals = {};
     float baseline = 0;
@@ -45,11 +46,13 @@ column_measure_horizontal(
     {
         auto const child_x
             = alia_measure_horizontal(ctx, ALIA_MAIN_AXIS_Y, child);
-        scratch.max_width = (std::max) (scratch.max_width, child_x.min_size);
+        scratch.min_width = (std::max) (scratch.min_width, child_x.min_size);
+        scratch.natural_width
+            = (std::max) (scratch.natural_width, child_x.natural_size);
     }
     return alia_horizontal_requirements{
-        .min_size = scratch.max_width,
-        .natural_size = scratch.max_width,
+        .min_size = scratch.min_width,
+        .natural_size = scratch.natural_width,
         .growth_factor = alia_resolve_growth_factor(column.flags)};
 }
 
@@ -68,7 +71,8 @@ column_measure_vertical(
     auto const assignment = alia_resolve_container_x(
         alia_resolve_alignment_flags(column.flags, main_axis),
         assigned_width,
-        scratch.max_width);
+        alia_layout_fit_size(
+            scratch.min_width, scratch.natural_width, assigned_width));
     alia_layout_sharing_totals totals = {};
     alia_vertical_requirements* requirement_i = y_requirements;
     for (alia_layout_node* child = column.first_child; child != nullptr;
@@ -85,7 +89,6 @@ column_measure_vertical(
     }
     alia_layout_sharing_totals_add_fixed(
         &totals, alia_layout_gap_total(column.gap, scratch.child_count));
-    scratch.totals = totals;
     // A column's baseline is that of its first child.
     alia_baseline_role baseline_role = ALIA_BASELINE_ROLE_NONE;
     if (scratch.child_count > 0)
@@ -93,14 +96,17 @@ column_measure_vertical(
         scratch.baseline = y_requirements->ascent;
         baseline_role = y_requirements->baseline_role;
     }
+    baseline_role
+        = alia_resolve_baseline_role(column.flags, main_axis, baseline_role);
+    scratch.totals = totals;
     return alia_vertical_requirements{
-        .min_size = totals.min_size,
-        .natural_size = totals.min_size,
+        .min_size = alia_resolve_min_height(
+            baseline_role, totals.min_size, totals.natural_size),
+        .natural_size = totals.natural_size,
         .growth_factor = alia_resolve_growth_factor(column.flags),
         .ascent = scratch.baseline,
-        .descent = totals.min_size - scratch.baseline,
-        .baseline_role = alia_resolve_baseline_role(
-            column.flags, main_axis, baseline_role)};
+        .descent = totals.natural_size - scratch.baseline,
+        .baseline_role = baseline_role};
 }
 
 void
@@ -120,7 +126,12 @@ column_assign_boxes(
         alia_resolve_alignment_flags(column.flags, main_axis),
         box.size,
         baseline,
-        {scratch.max_width, scratch.totals.min_size},
+        {alia_layout_fit_size(
+             scratch.min_width, scratch.natural_width, box.size.x),
+         alia_layout_fit_size(
+             scratch.totals.min_size,
+             scratch.totals.natural_size,
+             box.size.y)},
         scratch.baseline);
     if ((column.flags & ALIA_REPORT_BOX) != 0)
     {

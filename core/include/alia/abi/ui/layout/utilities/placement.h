@@ -14,6 +14,24 @@ typedef struct alia_layout_axis_placement
     float size;
 } alia_layout_axis_placement;
 
+// FITTING
+
+// amount (in physical pixels) that content can exceed its space by and still
+// count as fitting - Sizes are added up on the way up the tree and taken apart
+// again on the way down, and rounding can make the result slightly smaller
+// than it was. Without a tolerance, text that's given exactly its natural
+// width could wrap.
+#define ALIA_LAYOUT_FIT_TOLERANCE (1.f / 64.f)
+
+// Get the size that a node takes in `available_space` if it doesn't fill it.
+// That's its natural size if there's room, and it's never less than its
+// minimum.
+static inline float
+alia_layout_fit_size(float min_size, float natural_size, float available_space)
+{
+    return alia_max(min_size, alia_min(natural_size, available_space));
+}
+
 // CONTAINER PLACEMENT - If no alignment flags are set, the node will be
 // stretched to fill its assigned region.
 
@@ -136,6 +154,15 @@ alia_participates_in_parent_baseline_alignment(
     return (alia_resolve_alignment_flags(flags, main_axis)
             & ALIA_Y_ALIGNMENT_MASK)
         == ALIA_BASELINE_Y;
+}
+
+// Get the minimum height that a node with this baseline role should report.
+// (See `alia_vertical_requirements`.)
+static inline float
+alia_resolve_min_height(
+    alia_baseline_role role, float min_height, float natural_height)
+{
+    return role == ALIA_BASELINE_ROLE_ALIGNED ? natural_height : min_height;
 }
 
 // Get the baseline role that a node with `flags` should report to its parent.

@@ -389,7 +389,7 @@ with estimated filler - See [virtualization.md](virtualization.md).
 serves as the scroll position of a virtual container - See
 [virtualization.md](virtualization.md).
 
-**natural size** (proposed) - the size that a layout node would like on an
+**natural size** - the size that a layout node would like on an
 axis, as opposed to the minimum that it can make do with - See "Natural
 sizes" in [layout.md](layout.md).
 

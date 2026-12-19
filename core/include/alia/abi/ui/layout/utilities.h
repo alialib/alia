@@ -7,5 +7,6 @@
 #include <alia/abi/ui/layout/utilities/flow.h>
 #include <alia/abi/ui/layout/utilities/line.h>
 #include <alia/abi/ui/layout/utilities/placement.h>
+#include <alia/abi/ui/layout/utilities/sharing.h>
 
 #endif // ALIA_LAYOUT_UTILITIES_H

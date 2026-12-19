@@ -960,10 +960,11 @@ The layout model and its planned work are described in [layout.md](layout.md).
 - Implement layout assumptions, with hysteresis, cycle detection and an
   iteration cap (see "Layout assumptions" in [layout.md](layout.md)).
   [demo:layout-assumptions]
-- Finish adding natural sizes to layout, so that content can shrink from the
-  size it would like toward its minimum (see "Natural sizes" in
-  [layout.md](layout.md), which has the design, its migration steps and the
-  open questions). This is best settled before the protocol has outside users.
+- Finish adding natural sizes to layout (see "Natural sizes" in
+  [layout.md](layout.md), which has the design, the migration steps that are
+  left and the open questions). What's left is letting the atomic children of
+  flows shrink and using natural sizes for popups, along with the items below.
+  This is best settled before the protocol has outside users.
   [probe] {discuss}
   - Let the labels of labeled controls wrap when there's no room for them.
   - Add text that truncates with an ellipsis.

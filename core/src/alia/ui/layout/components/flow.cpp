@@ -70,8 +70,11 @@ flow_needs_run_scope(flow_layout_node const& flow)
 struct flow_scratch
 {
     int fragment_count = 0;
-    // (This doesn't include the flow's own padding.)
+    // width of the widest fragment (with the padding of the runs that it's in)
     float max_fragment_width = 0;
+    // width of the widest line if lines only break where they have to
+    float max_line_width = 0;
+    // (Neither of these includes the flow's own padding.)
     alia_arena_marker scratch_end = {};
 };
 
@@ -368,6 +371,17 @@ process_flow_control_fragment(
         &state);
 }
 
+// Can the fragment hang over the end of its line? Spaces and explicit breaks
+// can, since they're invisible there. If they wrapped instead, a space at the
+// end of a full line would leave the break after it on a line of its own.
+static bool
+flow_fragment_can_hang(alia_flow_fragment const& fragment)
+{
+    return (fragment.flags & ALIA_FLOW_FRAGMENT_OMIT_FROM_BOUNDS) != 0
+        || (fragment.flags & ALIA_FLOW_FRAGMENT_SUPPRESS_AT_LINE_EDGES)
+               == ALIA_FLOW_FRAGMENT_SUPPRESS_AT_LINE_EDGES;
+}
+
 template<class OnWrap>
 void
 process_flow_fragment(
@@ -406,7 +420,8 @@ process_flow_fragment(
     // guard against floating point imprecision errors.)
     if (state.have_anchors
         && x_at_fragment + fragment_width + end_of_run_edge_offsets
-               > ctx.available_width)
+               > ctx.available_width + ALIA_LAYOUT_FIT_TOLERANCE
+        && !flow_fragment_can_hang(*fragment))
     {
         flow_finalize_line(state, &state.line);
         on_wrap(false);
@@ -491,10 +506,13 @@ flow_measure_horizontal(
     // Mark the end of the scratch space for this overall node.
     scratch.scratch_end = alia_arena_mark(&ctx->scratch);
 
-    // Compute the maximum fragment width.
+    // Compute the maximum widths of any fragment and of any line. (The latter
+    // has to add up widths as `process_flow_fragment` does.)
     // TODO: Add a flag that bypasses this computation and allows the flow to
     // be smaller than its largest fragment.
     float max_fragment_width = 0;
+    float max_line_width = 0;
+    bool have_anchors = false;
     alia_flow_layout_run_frame run_stack[ALIA_FLOW_LAYOUT_RUN_STACK_CAPACITY];
     int run_depth = 0;
     alia_flow_layout_run_stack_seed_root(run_stack, &run_depth);
@@ -511,23 +529,63 @@ flow_measure_horizontal(
             case ALIA_FLOW_FRAGMENT_KIND_RUN_POP:
                 alia_flow_layout_run_pop(run_stack, &run_depth, &current_x);
                 break;
+            case ALIA_FLOW_FRAGMENT_KIND_GAP:
+                if (have_anchors)
+                    current_x += fragment.gap.gap;
+                break;
             case ALIA_FLOW_FRAGMENT_KIND_CONTENT:
                 max_fragment_width = alia_max(
                     max_fragment_width,
                     alia_flow_layout_content_horizontal_extent(
                         fragment.content.size.x, run_stack, run_depth));
+                if (!have_anchors
+                    && (fragment.flags
+                        & ALIA_FLOW_FRAGMENT_SUPPRESS_AT_LINE_START))
+                {
+                    break;
+                }
+                have_anchors = true;
+                current_x += fragment.content.size.x;
+                if (!flow_fragment_can_hang(fragment))
+                {
+                    max_line_width = alia_max(
+                        max_line_width,
+                        current_x
+                            + alia_flow_layout_run_total_right(
+                                run_stack, run_depth));
+                }
+                if (fragment.flags & ALIA_FLOW_FRAGMENT_BREAK_AFTER)
+                {
+                    have_anchors = false;
+                    current_x = alia_flow_layout_run_line_start_offset(
+                        run_stack, run_depth);
+                }
                 break;
             default:
                 break;
         }
     }
     scratch.max_fragment_width = max_fragment_width;
+    scratch.max_line_width = alia_max(max_line_width, max_fragment_width);
 
-    float const width = flow_padded_width(flow, max_fragment_width);
     return alia_horizontal_requirements{
-        .min_size = width,
-        .natural_size = width,
+        .min_size = flow_padded_width(flow, scratch.max_fragment_width),
+        .natural_size = flow_padded_width(flow, scratch.max_line_width),
         .growth_factor = alia_resolve_growth_factor(flow.flags)};
+}
+
+// Get the width that the flow takes in `available_width` if it doesn't fill
+// it.
+static float
+flow_fitted_width(
+    flow_layout_node const& flow,
+    flow_scratch const& scratch,
+    float available_width)
+{
+    return alia_layout_fit_size(
+        flow_padded_width(flow, scratch.max_fragment_width),
+        flow_padded_width(flow, scratch.max_line_width),
+        available_width);
 }
 
 struct flow_wrapped_size
@@ -613,7 +671,7 @@ flow_measure_vertical(
     auto const assignment = alia_resolve_container_x(
         alia_resolve_alignment_flags(flow.flags, main_axis),
         assigned_width,
-        flow_padded_width(flow, scratch.max_fragment_width));
+        flow_fitted_width(flow, scratch, assigned_width));
 
     auto const wrapped = flow_measure_wrapped_size(
         flow.flags,
@@ -721,9 +779,7 @@ flow_assign_boxes(
     alia_layout_flags_t const flags
         = alia_resolve_alignment_flags(flow.flags, main_axis);
     auto const x_placement = alia_resolve_container_x(
-        flags,
-        box.size.x,
-        flow_padded_width(flow, scratch.max_fragment_width));
+        flags, box.size.x, flow_fitted_width(flow, scratch, box.size.x));
     // Wrap at the assigned width before resolving Y so the flow's own
     // alignment uses its actual height.
     auto const wrapped = flow_measure_wrapped_size(

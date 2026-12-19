@@ -203,7 +203,7 @@ Rejected:
   middle, which the shell's root column prevents (see "Resolution"), so it
   doesn't call for a different default.
 - **A baseline-aligned container reports where its group's baseline lands in
-  its minimum height** as its ascent (and the rest of that height as its
+  its natural height** as its ascent (and the rest of that height as its
   descent), since that's the height it gets. So a row, a grid row or a z-stack
   that's taller than its group (because of a child that isn't
   baseline-aligned) still lines up with its neighbors, and so does a flow or a
@@ -224,11 +224,14 @@ Rejected:
   before the end do count.
 - Containers can tell children whether they're first or last in the container
   (or in their line, for wrapping containers).
+- **Nodes have a natural size as well as a minimum**, and containers shrink
+  their children from one toward the other when there isn't enough space (see
+  "Natural sizes").
 
 ### Resolution
 
 - **Layout nodes are emitted into a frame-local buffer and resolved offline**
-  in three phases: measure horizontal requirements (minimum size and growth),
+  in three phases: measure horizontal requirements (sizes and growth),
   assign widths and measure the resulting vertical requirements (which lets
   text wrap), and assign 2D boxes. Later passes consume the placements by
   walking the same structure.
@@ -308,20 +311,19 @@ Implemented.
 - **Shrinking behind a compile-time option.** Layout nodes are written by
   third parties against the node protocol, so an option that changes what the
   protocol means would split widgets into those written for one setting and
-  those written for the other. (See "Natural sizes" for the alternative.)
+  those written for the other. (Natural sizes are part of the protocol instead.)
 
 ## Proposals
 
 ### Natural sizes
 
-Agreed, including that growing children start from their minimum, and partly
-implemented. The protocol has natural sizes, and containers share space by
-them. But every node still reports its minimum as its natural size (or passes
-on its child's), so nothing shrinks yet. The questions at the end are still
-open.
+Agreed, including that growing children start from their minimum, and mostly
+implemented. Every node reports its natural size, and containers share space
+by them and size themselves by them. What's left is under "Migration", and the
+questions at the end are still open.
 
 With only a minimum and a growth factor on each axis, a node can't say "I'd
-like 300, but I can make do with 50". That rules out truncated labels (with an
+like 300, but I can make do with 50". That ruled out truncated labels (with an
 ellipsis), tabs and breadcrumbs that squeeze, file lists, and table columns
 that share space according to their content. It's also why text can't wrap by
 default. A flow's minimum width is its widest word, so it breaks after every
@@ -344,7 +346,9 @@ word unless something else gives it more.
   store them, but rows, columns, grids and block flows keep their children's
   in scratch space. In the layout benchmarks, carrying the sizes and sharing
   by them made resolving the application screens 2 to 4% slower (and up to 13%
-  for rows of growing leaves).
+  for rows of growing leaves). Reporting the real natural sizes added another
+  5 to 7% for the application screens and 8 to 9% for paragraphs, since flows
+  add up the widths of their lines an extra time.
 
 #### Sharing space
 
@@ -367,7 +371,11 @@ This applies to rows, columns, grid columns and the lines of block flows.
 - The containers all do this through `alia/abi/ui/layout/utilities/sharing.h`,
   both for measuring and for placing.
 - **A container that doesn't fill its slot gets its natural size, limited to
-  the slot** (but at least its minimum). Today it gets its minimum.
+  the slot** (but at least its minimum).
+- **Block flows put a child on a line if the size that it starts from fits.**
+  Children wrap rather than shrinking, so a child only shrinks if it's too wide
+  to fit on a line by itself. The lines share the height if there isn't enough
+  of it.
 
 #### What nodes report
 
@@ -378,6 +386,7 @@ This applies to rows, columns, grid columns and the lines of block flows.
 | row (height), column (width), z-stack      | largest minimum                                          | largest natural size              |
 | grid column                                | largest minimum                                          | largest natural size              |
 | flow, block flow (width)                   | widest unbreakable piece                                 | widest line with only hard breaks |
+| flow, block flow (height)                  | the lines at the assigned width                          | the same (using the natural heights of a block flow's children) |
 | scroll region (along an axis that scrolls) | `minimum_length`                                         | the content's natural size        |
 | `min_size`, `min_axis_size`                | the larger of the specified size and the child's minimum | the same                          |
 | `clamped`                                  | the child's minimum                                      | the child's, limited to the cap   |
@@ -387,7 +396,11 @@ This applies to rows, columns, grid columns and the lines of block flows.
 - **`width(340)` makes both sizes 340** (or the child's minimum, if that's
   larger). That's the size it gives today. If the child's natural size could
   exceed it, every sidebar with a paragraph in it would become as wide as the
-  paragraph on one line.
+  paragraph on one line. An axis without a specified size (here, the height)
+  passes on both of the child's sizes.
+- **The height that the UI reports to its host** (`alia_ui_content_height`)
+  **is its natural height**, so an embedded app asks for enough room to show
+  all of its scrolling content.
 - **A scroll region's content gets its natural height, but only its minimum
   width** (or the viewport's size, if that's larger). Content should wrap or
   truncate before it scrolls sideways, but there's nothing to gain from
@@ -397,7 +410,7 @@ This applies to rows, columns, grid columns and the lines of block flows.
 
 - **A child that a flow treats as a unit** (e.g., a row) **gets its natural
   width, limited to the width of the flow** (like a CSS inline block). Today
-  it gets its minimum.
+  it still gets its minimum.
 - **The flow should measure the heights of these children after it knows its
   own width.** Today it does so while it collects fragments, which only works
   because their widths are already final (they're always the minimum). But
@@ -418,8 +431,13 @@ This applies to rows, columns, grid columns and the lines of block flows.
 - **A flow that gets exactly its natural width must not wrap.** In 32-bit
   floats, adding the offsets of nested insets to a width and subtracting them
   again can come back slightly too small (3% of the time for three insets in
-  a quick model, by up to 0.0003 pixels). Flows would allow a small tolerance
-  (e.g., 1/64 of a pixel) when deciding whether a fragment fits.
+  a quick model, by up to 0.0003 pixels). Flows, block flows and scroll
+  regions allow a small tolerance (1/64 of a pixel) when deciding whether
+  something fits.
+- **Spaces and line breaks hang over the end of a full line** rather than
+  wrapping. They don't count toward the natural width either. If they wrapped,
+  a space before a line break would add a blank line whenever the text before
+  it just fit.
 - When everything fits, children get their natural sizes as they are, not as
   the result of the shrinking formula.
 
@@ -445,18 +463,19 @@ This applies to rows, columns, grid columns and the lines of block flows.
   need a maximum size too, so that the container knows when a child stops
   growing, and dividing the space can take several rounds.
 
-#### What would change in existing layouts
+#### Consequences
 
-Only flows and scroll regions have different minimum and natural sizes, so
-nothing else changes by itself.
+Only flows, block flows and scroll regions have different minimum and natural
+sizes, so nothing else shrinks by itself. (None of the sandboxes or labs
+depended on the difference. Their flows and scroll regions all grow or fill
+their slots.)
 
-- A flow that doesn't grow, or a container with one in it, gets wider if
-  there's room. That takes space from its growing siblings.
+- A flow that doesn't grow, or a container with one in it, is as wide as its
+  text if there's room. That takes space from its growing siblings.
 - A scroll region that doesn't grow is as tall as its content if there's room,
   rather than `minimum_length`.
 - A flow with long text beside a growing sibling, with neither a width nor
-  `GROW`, takes nearly all of the space. Today it's as narrow as its widest
-  word, so both need a width.
+  `GROW`, takes nearly all of the space, so it needs one of them.
 
 #### Rejected
 
@@ -471,12 +490,9 @@ nothing else changes by itself.
 
 Every step can be checked by comparing the sandboxes before and after it.
 
-1. Have flows and scroll regions report natural sizes (with the tolerance),
-   and make containers report theirs and use them for their own size. This is
-   the step that moves things.
-2. Let the atomic children of flows shrink.
-3. Replace `measure_preferred_size`.
-4. Make labels wrap by default. Then add truncated text, which is a separate
+1. Let the atomic children of flows shrink.
+2. Replace `measure_preferred_size`.
+3. Make labels wrap by default. Then add truncated text, which is a separate
    feature (the engine has to draw the ellipsis) that this makes possible.
 
 #### Open questions

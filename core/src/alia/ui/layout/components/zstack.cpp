@@ -12,7 +12,8 @@ using zstack_layout_node = alia_layout_container;
 
 struct zstack_scratch
 {
-    float max_width = 0;
+    // the largest requirements of any layer
+    float min_width = 0, natural_width = 0;
     // The layers share a baseline, as the children on a line do.
     alia_line_requirements line = {};
 };
@@ -30,11 +31,13 @@ zstack_measure_horizontal(
          child = child->next_sibling)
     {
         auto const child_x = alia_measure_horizontal(ctx, main_axis, child);
-        scratch.max_width = (std::max) (scratch.max_width, child_x.min_size);
+        scratch.min_width = (std::max) (scratch.min_width, child_x.min_size);
+        scratch.natural_width
+            = (std::max) (scratch.natural_width, child_x.natural_size);
     }
     return alia_horizontal_requirements{
-        .min_size = scratch.max_width,
-        .natural_size = scratch.max_width,
+        .min_size = scratch.min_width,
+        .natural_size = scratch.natural_width,
         .growth_factor = alia_resolve_growth_factor(zstack.flags)};
 }
 
@@ -51,7 +54,8 @@ zstack_measure_vertical(
     auto const assignment = alia_resolve_container_x(
         alia_resolve_alignment_flags(zstack.flags, main_axis),
         assigned_width,
-        scratch.max_width);
+        alia_layout_fit_size(
+            scratch.min_width, scratch.natural_width, assigned_width));
 
     alia_line_requirements line = {};
     for (alia_layout_node* child = zstack.first_child; child != nullptr;
@@ -62,20 +66,23 @@ zstack_measure_vertical(
         alia_layout_line_fold_in_child(&line, &child_y);
     }
     alia_layout_line_finalize_height(&line);
+    alia_baseline_role const baseline_role = alia_resolve_baseline_role(
+        zstack.flags, main_axis, line.baseline_role);
+    line.height = alia_resolve_min_height(
+        baseline_role, line.height, line.natural_height);
     scratch.line = line;
 
-    // A baseline-aligned stack gets its minimum height, so its baseline is
+    // A baseline-aligned stack gets its natural height, so its baseline is
     // where the layers' baseline group lands in that.
     float const stack_ascent = alia_resolve_baseline(
-        zstack.flags, line.height, line.ascent, line.descent);
+        zstack.flags, line.natural_height, line.ascent, line.descent);
     return alia_vertical_requirements{
         .min_size = line.height,
-        .natural_size = line.height,
+        .natural_size = line.natural_height,
         .growth_factor = alia_resolve_growth_factor(zstack.flags),
         .ascent = stack_ascent,
-        .descent = line.height - stack_ascent,
-        .baseline_role = alia_resolve_baseline_role(
-            zstack.flags, main_axis, line.baseline_role)};
+        .descent = line.natural_height - stack_ascent,
+        .baseline_role = baseline_role};
 }
 
 void
@@ -89,14 +96,19 @@ zstack_assign_boxes(
     auto& zstack = *reinterpret_cast<zstack_layout_node*>(node);
     auto& scratch = use_scratch<zstack_scratch>(ctx->scratch);
 
+    alia_vec2f const fitted_size
+        = {alia_layout_fit_size(
+               scratch.min_width, scratch.natural_width, box.size.x),
+           alia_layout_fit_size(
+               scratch.line.height, scratch.line.natural_height, box.size.y)};
     auto const placement = alia_resolve_container_box(
         alia_resolve_alignment_flags(zstack.flags, main_axis),
         box.size,
         baseline,
-        {scratch.max_width, scratch.line.height},
+        fitted_size,
         alia_resolve_baseline(
             zstack.flags,
-            scratch.line.height,
+            fitted_size.y,
             scratch.line.ascent,
             scratch.line.descent));
     if ((zstack.flags & ALIA_REPORT_BOX) != 0)

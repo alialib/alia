@@ -268,3 +268,148 @@ TEST_CASE("growing child of a block flow never gets less than its minimum")
     });
     CHECK(check_box_eq(box, {0.f, 0.f}, {40.f, 10.f}));
 }
+
+TEST_CASE("aligned containers get their natural sizes, limited to their space")
+{
+    alia_box boxes[4];
+    auto const run = [&](alia_vec2f space) {
+        auto const leaf = [&](ui_context ctx, alia_box* out) {
+            flexible_leaf(ctx, {20.f, 10.f}, {100.f, 60.f}, 0.f, out);
+        };
+        auto const flags = ALIGN_LEFT | ALIGN_TOP;
+        run_layout_case(space, [&](ui_context ctx) {
+            zstack(ctx, [&]() {
+                row(ctx, flags, [&]() { leaf(ctx, &boxes[0]); });
+                column(ctx, flags, [&]() { leaf(ctx, &boxes[1]); });
+                zstack(ctx, flags, [&]() { leaf(ctx, &boxes[2]); });
+                block_flow(ctx, flags, [&]() { leaf(ctx, &boxes[3]); });
+            });
+        });
+    };
+    run({300.f, 300.f});
+    for (auto const& box : boxes)
+        CHECK(check_box_eq(box, {0.f, 0.f}, {100.f, 60.f}));
+    run({50.f, 30.f});
+    for (auto const& box : boxes)
+        CHECK(check_box_near(box, {0.f, 0.f}, {50.f, 30.f}));
+    run({5.f, 5.f});
+    for (auto const& box : boxes)
+        CHECK(check_box_eq(box, {0.f, 0.f}, {20.f, 10.f}));
+}
+
+TEST_CASE("containers report their children's natural sizes")
+{
+    // Each container is beside something that can't shrink, so it only gets
+    // its natural width if it asks for it.
+    alia_box box;
+    alia_box next;
+    auto const leaf = [&](ui_context ctx) {
+        flexible_leaf(ctx, {20.f, 10.f}, {100.f, 60.f}, 0.f, &box);
+    };
+    auto const check_container = [&](auto make_container) {
+        run_layout_case({300.f, 300.f}, [&](ui_context ctx) {
+            row(ctx, [&]() {
+                make_container(ctx);
+                test_leaf(ctx, {10.f, 10.f}, NO_FLAGS, &next);
+            });
+        });
+        CHECK(box.size.x == 100.f);
+        CHECK(next.min.x == 100.f);
+        run_layout_case({300.f, 300.f}, [&](ui_context ctx) {
+            column(ctx, [&]() {
+                make_container(ctx);
+                test_leaf(ctx, {10.f, 10.f}, NO_FLAGS, &next);
+            });
+        });
+        CHECK(box.size.y == 60.f);
+        CHECK(next.min.y == 60.f);
+    };
+    check_container([&](ui_context ctx) { row(ctx, [&]() { leaf(ctx); }); });
+    check_container([&](ui_context ctx) {
+        column(ctx, [&]() { leaf(ctx); });
+    });
+    check_container([&](ui_context ctx) {
+        zstack(ctx, [&]() { leaf(ctx); });
+    });
+    check_container([&](ui_context ctx) {
+        block_flow(ctx, [&]() { leaf(ctx); });
+    });
+    check_container([&](ui_context ctx) {
+        grid(ctx, [&](alia_layout_grid_handle g) {
+            grid_row(ctx, g, [&]() { leaf(ctx); });
+        });
+    });
+}
+
+TEST_CASE("node that's aligned by its baseline doesn't shrink vertically")
+{
+    alia_box box;
+    alia_box next;
+    run_layout_case({100.f, 30.f}, [&](ui_context ctx) {
+        column(ctx, [&]() {
+            row(ctx, BASELINE_Y, [&]() {
+                flexible_leaf(ctx, {20.f, 10.f}, {20.f, 60.f}, 0.f, &box);
+            });
+            test_leaf(ctx, {10.f, 10.f}, NO_FLAGS, &next);
+        });
+    });
+    CHECK(box.size.y == 60.f);
+    CHECK(next.min.y == 60.f);
+}
+
+TEST_CASE("specified size is the natural size on its own axis only")
+{
+    alia_box box;
+    alia_box next;
+    run_layout_case({300.f, 300.f}, [&](ui_context ctx) {
+        column(ctx, [&]() {
+            column(ctx, ALIGN_LEFT | width(40.f), [&]() {
+                flexible_leaf(ctx, {20.f, 10.f}, {100.f, 60.f}, 0.f, &box);
+            });
+            test_leaf(ctx, {10.f, 10.f}, NO_FLAGS, &next);
+        });
+    });
+    CHECK(box.size.y == 60.f);
+    CHECK(next.min.y == 60.f);
+    run_layout_case({300.f, 300.f}, [&](ui_context ctx) {
+        row(ctx, [&]() {
+            column(ctx, width(40.f), [&]() {
+                flexible_leaf(ctx, {20.f, 10.f}, {100.f, 60.f}, 0.f, &box);
+            });
+            test_leaf(ctx, {10.f, 10.f}, NO_FLAGS, &next);
+        });
+    });
+    CHECK(box.size.x == 40.f);
+    CHECK(next.min.x == 40.f);
+}
+
+TEST_CASE("block flow breaks its lines by the sizes that children start from")
+{
+    alia_box boxes[3];
+    auto const run = [&](alia_vec2f space, float growth) {
+        run_layout_case(space, [&](ui_context ctx) {
+            block_flow(ctx, [&]() {
+                for (auto& box : boxes)
+                {
+                    flexible_leaf(
+                        ctx, {40.f, 10.f}, {90.f, 30.f}, growth, &box);
+                }
+            });
+        });
+    };
+    // Children that don't grow wrap rather than shrink.
+    run({200.f, 200.f}, 0.f);
+    CHECK(check_box_eq(boxes[1], {90.f, 0.f}, {90.f, 30.f}));
+    CHECK(check_box_eq(boxes[2], {0.f, 30.f}, {90.f, 30.f}));
+    // A child that has a line to itself shrinks if it has to.
+    run({60.f, 200.f}, 0.f);
+    CHECK(check_box_eq(boxes[0], {0.f, 0.f}, {60.f, 30.f}));
+    CHECK(check_box_eq(boxes[1], {0.f, 30.f}, {60.f, 30.f}));
+    // Children that grow wrap at their minimums.
+    run({150.f, 200.f}, 1.f);
+    CHECK(check_box_eq(boxes[2], {100.f, 0.f}, {50.f, 30.f}));
+    // If there isn't enough height, the lines share it.
+    run({60.f, 60.f}, 0.f);
+    CHECK(check_box_near(boxes[1], {0.f, 20.f}, {60.f, 20.f}));
+    CHECK(check_box_near(boxes[2], {0.f, 40.f}, {60.f, 20.f}));
+}

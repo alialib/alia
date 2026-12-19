@@ -42,10 +42,13 @@ min_axis_size_measure_horizontal(
     }
     auto const child_x
         = alia_measure_horizontal(ctx, main_axis, node.container.first_child);
+    // A size that's specified is the natural size too, so that (for example) a
+    // sidebar with a paragraph in it doesn't become as wide as the paragraph
+    // is on one line. Zero means that there's no size for that axis.
     float const w = (std::max) (min_xy.x, child_x.min_size);
     return alia_horizontal_requirements{
         .min_size = w,
-        .natural_size = w,
+        .natural_size = min_xy.x > 0.f ? w : child_x.natural_size,
         .growth_factor = child_x.growth_factor};
 }
 
@@ -69,7 +72,7 @@ min_axis_size_measure_vertical(
     float const h = (std::max) (min_xy.y, child_y.min_size);
     return alia_vertical_requirements{
         .min_size = h,
-        .natural_size = h,
+        .natural_size = min_xy.y > 0.f ? h : child_y.natural_size,
         .growth_factor = child_y.growth_factor,
         .ascent = child_y.ascent,
         .descent = child_y.descent,

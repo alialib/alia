@@ -54,7 +54,7 @@ row_measure_horizontal(
     scratch.totals = totals;
     return alia_horizontal_requirements{
         .min_size = totals.min_size,
-        .natural_size = totals.min_size,
+        .natural_size = totals.natural_size,
         .growth_factor = alia_resolve_growth_factor(row.flags)};
 }
 
@@ -74,7 +74,10 @@ row_measure_vertical(
     auto const placement = alia_resolve_container_x(
         alia_resolve_alignment_flags(row.flags, main_axis),
         assigned_width,
-        scratch.totals.min_size);
+        alia_layout_fit_size(
+            scratch.totals.min_size,
+            scratch.totals.natural_size,
+            assigned_width));
     alia_layout_sharing_terms const terms
         = alia_layout_share_space(&scratch.totals, placement.size);
     alia_line_requirements line = {};
@@ -87,25 +90,27 @@ row_measure_vertical(
             child_x.min_size,
             child_x.natural_size,
             child_x.growth_factor);
-        auto const child_y = alia_measure_vertical(
-            ctx, ALIA_MAIN_AXIS_X, child, child_width);
+        auto const child_y
+            = alia_measure_vertical(ctx, ALIA_MAIN_AXIS_X, child, child_width);
         alia_layout_line_fold_in_child(&line, &child_y);
     }
     alia_layout_line_finalize_height(&line);
+    alia_baseline_role const baseline_role
+        = alia_resolve_baseline_role(row.flags, main_axis, line.baseline_role);
+    line.height = alia_resolve_min_height(
+        baseline_role, line.height, line.natural_height);
     scratch.line = line;
-    // A baseline-aligned row gets its minimum height, so its baseline is
+    // A baseline-aligned row gets its natural height, so its baseline is
     // where its children's baseline group lands in that.
-    float const row_ascent
-        = alia_resolve_baseline(
-            row.flags, line.height, line.ascent, line.descent);
+    float const row_ascent = alia_resolve_baseline(
+        row.flags, line.natural_height, line.ascent, line.descent);
     return alia_vertical_requirements{
         .min_size = line.height,
-        .natural_size = line.height,
+        .natural_size = line.natural_height,
         .growth_factor = alia_resolve_growth_factor(row.flags),
         .ascent = row_ascent,
-        .descent = line.height - row_ascent,
-        .baseline_role = alia_resolve_baseline_role(
-            row.flags, main_axis, line.baseline_role)};
+        .descent = line.natural_height - row_ascent,
+        .baseline_role = baseline_role};
 }
 
 void
@@ -121,14 +126,19 @@ row_assign_boxes(
     alia_horizontal_requirements* x_requirements
         = arena_alloc_array<alia_horizontal_requirements>(
             ctx->scratch, scratch.child_count);
+    alia_vec2f const fitted_size = {
+        alia_layout_fit_size(
+            scratch.totals.min_size, scratch.totals.natural_size, box.size.x),
+        alia_layout_fit_size(
+            scratch.line.height, scratch.line.natural_height, box.size.y)};
     auto const placement = alia_resolve_container_box(
         alia_resolve_alignment_flags(row.flags, main_axis),
         box.size,
         baseline,
-        {scratch.totals.min_size, scratch.line.height},
+        fitted_size,
         alia_resolve_baseline(
             row.flags,
-            scratch.line.height,
+            fitted_size.y,
             scratch.line.ascent,
             scratch.line.descent));
     if ((row.flags & ALIA_REPORT_BOX) != 0)

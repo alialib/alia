@@ -55,9 +55,10 @@ alia_ui_surface_set_dpi(alia_ui_system* ui, float dpi);
 float
 alia_ui_surface_get_dpi(alia_ui_system* ui);
 
-// Get the height that the UI's content needs (in surface pixels) at the
+// Get the natural height of the UI's content (in surface pixels) at the
 // surface's current width, as of the last layout. This is what a host needs
-// to fit its surface to the content.
+// to fit its surface to the content. (Content that can shrink or scroll
+// doesn't have to get all of it.)
 float
 alia_ui_content_height(alia_ui_system* ui);
 
@@ -97,9 +98,9 @@ alia_style_environment const*
 alia_ui_style_environment(alia_ui_system const* ui);
 
 // Set the root palette of `ui` to a copy of `palette`. If this changes it, the
-// root palette gets a new serial number, the next pass sees a new paint ID, and
-// `ui` is marked dirty (so that it's refreshed before the next input event or
-// draw). This must not be called during a pass. (Changes from inside the UI
+// root palette gets a new serial number, the next pass sees a new paint ID,
+// and `ui` is marked dirty (so that it's refreshed before the next input event
+// or draw). This must not be called during a pass. (Changes from inside the UI
 // belong in actions or other effects.)
 void
 alia_ui_set_palette(alia_ui_system* ui, alia_palette const* palette);

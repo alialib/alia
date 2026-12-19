@@ -29,7 +29,9 @@ struct inset_scratch
 {
     // These are for the inset as a whole (including its offsets).
     float min_width = 0.f;
+    float natural_width = 0.f;
     float min_height = 0.f;
+    float natural_height = 0.f;
     float ascent = 0.f;
 };
 
@@ -59,13 +61,16 @@ inset_measure_horizontal(
             ctx, main_axis, inset.container.first_child);
     }
     // (The offsets can be negative.)
-    x.min_size = (std::max)(
-        0.f, x.min_size + inset.offsets.left + inset.offsets.right);
-    x.natural_size = (std::max)(
-        0.f, x.natural_size + inset.offsets.left + inset.offsets.right);
+    x.min_size
+        = (std::max) (0.f,
+                      x.min_size + inset.offsets.left + inset.offsets.right);
+    x.natural_size = (std::max) (0.f,
+                                 x.natural_size + inset.offsets.left
+                                     + inset.offsets.right);
     if ((inset.container.flags & ALIA_GROW) != 0)
         x.growth_factor = alia_resolve_growth_factor(inset.container.flags);
     scratch.min_width = x.min_size;
+    scratch.natural_width = x.natural_size;
     return x;
 }
 
@@ -84,17 +89,20 @@ inset_measure_vertical(
         auto const x = alia_resolve_container_x(
             alia_resolve_alignment_flags(inset.container.flags, main_axis),
             assigned_width,
-            scratch.min_width);
+            alia_layout_fit_size(
+                scratch.min_width, scratch.natural_width, assigned_width));
         y = alia_measure_vertical(
             ctx,
             main_axis,
             inset.container.first_child,
             x.size - inset.offsets.left - inset.offsets.right);
     }
-    y.min_size = (std::max)(
-        0.f, y.min_size + inset.offsets.top + inset.offsets.bottom);
-    y.natural_size = (std::max)(
-        0.f, y.natural_size + inset.offsets.top + inset.offsets.bottom);
+    y.min_size
+        = (std::max) (0.f,
+                      y.min_size + inset.offsets.top + inset.offsets.bottom);
+    y.natural_size = (std::max) (0.f,
+                                 y.natural_size + inset.offsets.top
+                                     + inset.offsets.bottom);
     y.ascent += inset.offsets.top;
     y.descent += inset.offsets.bottom;
     if ((inset.container.flags & ALIA_GROW) != 0)
@@ -103,8 +111,11 @@ inset_measure_vertical(
     {
         y.baseline_role = alia_resolve_baseline_role(
             inset.container.flags, main_axis, y.baseline_role);
+        y.min_size = alia_resolve_min_height(
+            y.baseline_role, y.min_size, y.natural_size);
     }
     scratch.min_height = y.min_size;
+    scratch.natural_height = y.natural_size;
     scratch.ascent = y.ascent;
     return y;
 }
@@ -124,7 +135,10 @@ inset_assign_boxes(
         alia_resolve_alignment_flags(inset.container.flags, main_axis),
         box.size,
         baseline,
-        {scratch.min_width, scratch.min_height},
+        {alia_layout_fit_size(
+             scratch.min_width, scratch.natural_width, box.size.x),
+         alia_layout_fit_size(
+             scratch.min_height, scratch.natural_height, box.size.y)},
         scratch.ascent);
     alia_box const inset_box
         = {.min = box.min + placement.min, .size = placement.size};

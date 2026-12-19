@@ -266,18 +266,27 @@ TEST_CASE("layout block flow wraps against resolved width")
 {
     alia_box leaf1;
     alia_box leaf2;
-    run_layout_case(alia_vec2f_make(100.f, 50.f), [&](ui_context ctx) {
-        block_flow(ctx, CENTER_X, [&]() {
-            test_leaf(ctx, alia_vec2f_make(40.f, 10.f), NO_FLAGS, &leaf1);
-            test_leaf(ctx, alia_vec2f_make(40.f, 10.f), NO_FLAGS, &leaf2);
+    auto const run = [&](float width) {
+        run_layout_case(alia_vec2f_make(width, 50.f), [&](ui_context ctx) {
+            block_flow(ctx, CENTER_X, [&]() {
+                test_leaf(ctx, alia_vec2f_make(40.f, 10.f), NO_FLAGS, &leaf1);
+                test_leaf(ctx, alia_vec2f_make(40.f, 10.f), NO_FLAGS, &leaf2);
+            });
         });
-    });
-    // Shrink-wrapped content width is 40, so the children wrap even though
-    // the assigned box is 100 wide.
+    };
+    // Both children fit on a line, so the block flow is 80 wide, and that's
+    // what's centered.
+    run(100.f);
     CHECK(check_box_eq(
-        leaf1, alia_vec2f_make(30.f, 0.f), alia_vec2f_make(40.f, 10.f)));
+        leaf1, alia_vec2f_make(10.f, 0.f), alia_vec2f_make(40.f, 10.f)));
     CHECK(check_box_eq(
-        leaf2, alia_vec2f_make(30.f, 10.f), alia_vec2f_make(40.f, 10.f)));
+        leaf2, alia_vec2f_make(50.f, 0.f), alia_vec2f_make(40.f, 10.f)));
+    // Otherwise, it takes all of the width and wraps.
+    run(70.f);
+    CHECK(check_box_eq(
+        leaf1, alia_vec2f_make(0.f, 0.f), alia_vec2f_make(40.f, 10.f)));
+    CHECK(check_box_eq(
+        leaf2, alia_vec2f_make(0.f, 10.f), alia_vec2f_make(40.f, 10.f)));
 }
 
 TEST_CASE("block flow puts its line gap between all of its lines")
@@ -524,8 +533,12 @@ TEST_CASE("nested flow applies its padding to each line")
             flow(
                 ctx,
                 report_boxes(boxes)
-                    | padding(alia_edge_offsets{
-                        .left = 4.f, .right = 4.f, .top = 3.f, .bottom = 2.f}),
+                    | padding(
+                        alia_edge_offsets{
+                            .left = 4.f,
+                            .right = 4.f,
+                            .top = 3.f,
+                            .bottom = 2.f}),
                 [&]() {
                     if (!is_refresh_event(ctx))
                     {
@@ -987,4 +1000,106 @@ TEST_CASE("layout flow trailing lines with a line gap")
             })
         == 30.f);
     CHECK(check_box_eq(b, at(20.f, 0.f), unit));
+}
+
+TEST_CASE("layout flow space that overflows before a break")
+{
+    // The space hangs over the end of the line, so the break is still on it.
+    alia_box a, space, br, b;
+    float const height = flow_height(50.f, [&](ui_context ctx) {
+        test_fragment(ctx, 48.f, 0, &a);
+        test_fragment(ctx, 5.f, space_flags, &space);
+        test_fragment(ctx, 0.f, break_flags, &br);
+        test_fragment(ctx, 30.f, 0, &b);
+    });
+    CHECK(check_box_eq(a, at(0.f, 0.f), unit));
+    CHECK(br.min.y == 0.f);
+    CHECK(check_box_eq(b, at(0.f, 10.f), unit));
+    CHECK(height == 20.f);
+}
+
+TEST_CASE("flow is as wide as its widest line if there's room")
+{
+    alia_box a, b, c, next;
+    auto const run = [&](float width) {
+        run_layout_case(alia_vec2f_make(width, 100.f), [&](ui_context ctx) {
+            row(ctx, [&]() {
+                flow(ctx, [&]() {
+                    test_fragment(ctx, 20.f, 0, &a);
+                    test_fragment(ctx, 5.f, space_flags);
+                    test_fragment(ctx, 30.f, 0, &b);
+                    // The space before the break doesn't count.
+                    test_fragment(ctx, 5.f, space_flags);
+                    test_fragment(ctx, 0.f, break_flags);
+                    test_fragment(ctx, 40.f, 0, &c);
+                });
+                test_leaf(ctx, {10.f, 10.f}, FILL | GROW, &next);
+            });
+        });
+    };
+    run(200.f);
+    CHECK(check_box_eq(b, at(25.f, 0.f), unit));
+    CHECK(check_box_eq(c, at(0.f, 10.f), unit));
+    CHECK(check_box_eq(next, {55.f, 0.f}, {145.f, 100.f}));
+    // There's just enough room.
+    run(65.f);
+    CHECK(check_box_eq(b, at(25.f, 0.f), unit));
+    CHECK(check_box_eq(next, {55.f, 0.f}, {10.f, 100.f}));
+    // The flow gives way before its neighbor does, down to its widest
+    // fragment.
+    run(60.f);
+    CHECK(check_box_eq(b, at(0.f, 10.f), unit));
+    CHECK(check_box_eq(c, at(0.f, 20.f), unit));
+    CHECK(check_box_eq(next, {50.f, 0.f}, {10.f, 100.f}));
+    run(30.f);
+    CHECK(check_box_eq(next, {40.f, 0.f}, {10.f, 100.f}));
+}
+
+TEST_CASE("flow's natural width includes padding and gaps")
+{
+    alia_box a, b, c, next;
+    run_layout_case(alia_vec2f_make(300.f, 100.f), [&](ui_context ctx) {
+        row(ctx, [&]() {
+            flow(ctx, gap(3.f) | padding(4.f), [&]() {
+                test_fragment(ctx, 20.f, 0, &a);
+                flow(ctx, padding(6.f), [&]() {
+                    test_fragment(ctx, 30.f, 0, &b);
+                });
+                test_fragment(ctx, 40.f, 0, &c);
+            });
+            test_leaf(ctx, {10.f, 10.f}, NO_FLAGS, &next);
+        });
+    });
+    CHECK(a.min.x == 4.f);
+    CHECK(b.min.x == 4.f + 20.f + 3.f + 6.f);
+    CHECK(c.min.x == b.min.x + 30.f + 6.f + 3.f);
+    CHECK(next.min.x == c.min.x + 40.f + 4.f);
+}
+
+TEST_CASE("flow that gets its natural width doesn't wrap")
+{
+    // The insets' offsets don't have exact representations, so adding them up
+    // and subtracting them again doesn't always yield the same width.
+    for (int i = 0; i != 500; ++i)
+    {
+        float const x = float(i) * 0.37f + 0.1f;
+        alia_box last;
+        run_layout_case(alia_vec2f_make(4000.f, 100.f), [&](ui_context ctx) {
+            row(ctx, [&]() {
+                for (int j = 0; j != 3; ++j)
+                {
+                    alia_layout_inset_begin(
+                        ctx, alia_edge_offsets_make_uniform(x * 0.3f), 0);
+                }
+                flow(ctx, [&]() {
+                    test_fragment(ctx, x * 7.f, 0);
+                    test_fragment(ctx, x, 0);
+                    test_fragment(ctx, x * 3.f, 0, &last);
+                });
+                for (int j = 0; j != 3; ++j)
+                    alia_layout_inset_end(ctx);
+            });
+        });
+        CHECK(last.min.x > x * 8.f);
+    }
 }

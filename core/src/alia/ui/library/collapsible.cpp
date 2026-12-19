@@ -77,7 +77,9 @@ collapsible_measure_vertical(
     alia_vertical_requirements child = alia_measure_vertical(
         ctx, main_axis, n.base.first_child, assigned_width);
 
-    d.content_height = child.min_size;
+    // The content slides rather than shrinking, so it's always laid out at its
+    // natural height.
+    d.content_height = child.natural_size;
     float const visible_height = d.content_height * d.expansion;
     return {
         .min_size = visible_height,

@@ -26,6 +26,7 @@ ALIA_EXTERN_C_BEGIN
 typedef struct alia_layout_sharing_totals
 {
     float min_size;
+    float natural_size;
     // the sizes that the children start from
     float starting_size;
     float growth_factor;
@@ -41,6 +42,14 @@ typedef struct alia_layout_sharing_terms
     float shrinkage;
 } alia_layout_sharing_terms;
 
+// Get the size that a child with these requirements starts from.
+static inline float
+alia_layout_starting_size(
+    float min_size, float natural_size, float growth_factor)
+{
+    return growth_factor > 0.f ? min_size : natural_size;
+}
+
 // Add a child with these requirements to `totals`.
 static inline void
 alia_layout_sharing_totals_add(
@@ -50,7 +59,9 @@ alia_layout_sharing_totals_add(
     float growth_factor)
 {
     totals->min_size += min_size;
-    totals->starting_size += growth_factor > 0.f ? min_size : natural_size;
+    totals->natural_size += natural_size;
+    totals->starting_size
+        += alia_layout_starting_size(min_size, natural_size, growth_factor);
     totals->growth_factor += growth_factor;
 }
 
@@ -60,6 +71,7 @@ alia_layout_sharing_totals_add_fixed(
     alia_layout_sharing_totals* totals, float size)
 {
     totals->min_size += size;
+    totals->natural_size += size;
     totals->starting_size += size;
 }
 
