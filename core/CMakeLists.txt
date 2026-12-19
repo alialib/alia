@@ -1,3 +1,34 @@
+# These are the files that define layout nodes, along with everything that nodes
+# call while layout is resolved. They're compiled as a single unit in optimized
+# builds (see below).
+set(ALIA_CORE_LAYOUT_SOURCES
+    src/alia/ui/text/layout.cpp
+    src/alia/ui/layout/components/column.cpp
+    src/alia/ui/layout/components/flow.cpp
+    src/alia/ui/layout/components/grid.cpp
+    src/alia/ui/layout/components/block_flow.cpp
+    src/alia/ui/layout/components/row.cpp
+    src/alia/ui/layout/components/zstack.cpp
+    src/alia/ui/layout/components/growth_override.cpp
+    src/alia/ui/layout/components/min_size.cpp
+    src/alia/ui/layout/components/min_axis_size.cpp
+    src/alia/ui/layout/components/clamped.cpp
+    src/alia/ui/layout/components/inset.cpp
+    src/alia/ui/layout/components/margin.cpp
+    src/alia/ui/layout/components/leaf.cpp
+    src/alia/ui/layout/components/flow_spring.cpp
+    src/alia/ui/layout/components/placement.cpp
+    src/alia/ui/layout/system.cpp
+    src/alia/ui/layout/placement.cpp
+    src/alia/ui/layout/detached.cpp
+    src/alia/ui/layout/popup.cpp
+    src/alia/ui/layout/utilities/defaults.cpp
+    src/alia/ui/layout/utilities/emission.cpp
+    src/alia/ui/layout/utilities/line.cpp
+    src/alia/ui/layout/utilities/placement.cpp
+    src/alia/ui/library/scrolling.cpp
+    src/alia/ui/library/collapsible.cpp)
+
 add_library(alia_core STATIC
     src/alia/base/arena.cpp
     src/alia/base/clock.cpp
@@ -29,43 +60,17 @@ add_library(alia_core STATIC
     src/alia/ui/drawing/shader.cpp
     src/alia/ui/msdf.cpp
     src/alia/ui/text/system.cpp
-    src/alia/ui/text/layout.cpp
     src/alia/ui/animation.cpp
     src/alia/ui/input/pointer.cpp
     src/alia/ui/display/elements.cpp
     src/alia/ui/input/touch_gesture.cpp
     src/alia/ui/input/elements.cpp
     src/alia/ui/input/keyboard.cpp
-    src/alia/ui/layout/components/column.cpp
-    src/alia/ui/layout/components/flow.cpp
-    src/alia/ui/layout/components/grid.cpp
-    src/alia/ui/layout/components/block_flow.cpp
-    src/alia/ui/layout/components/row.cpp
-    src/alia/ui/layout/components/zstack.cpp
-    src/alia/ui/layout/components/growth_override.cpp
-    src/alia/ui/layout/components/min_size.cpp
-    src/alia/ui/layout/components/min_axis_size.cpp
-    src/alia/ui/layout/components/clamped.cpp
-    src/alia/ui/layout/components/inset.cpp
-    src/alia/ui/layout/components/margin.cpp
-    src/alia/ui/layout/components/leaf.cpp
-    src/alia/ui/layout/components/flow_spring.cpp
-    src/alia/ui/layout/components/placement.cpp
-    src/alia/ui/layout/system.cpp
-    src/alia/ui/layout/placement.cpp
-    src/alia/ui/layout/detached.cpp
-    src/alia/ui/layout/popup.cpp
-    src/alia/ui/layout/utilities/defaults.cpp
-    src/alia/ui/layout/utilities/emission.cpp
-    src/alia/ui/layout/utilities/line.cpp
-    src/alia/ui/layout/utilities/placement.cpp
     src/alia/ui/library/radio_button.cpp
     src/alia/ui/library/checkbox.cpp
     src/alia/ui/library/slider.cpp
     src/alia/ui/library/toggle_switch.cpp
     src/alia/ui/library/node_expander.cpp
-    src/alia/ui/library/scrolling.cpp
-    src/alia/ui/library/collapsible.cpp
     src/alia/ui/library/nested_surface.cpp
     src/alia/ui/library/button.cpp
     src/alia/ui/library/separator.cpp
@@ -84,7 +89,23 @@ add_library(alia_core STATIC
     src/alia/ui/styling/environment.cpp
     src/alia/ui/geometry.cpp
     src/alia/ui/icons.cpp
-    src/alia/ui/context_ids.cpp)
+    src/alia/ui/context_ids.cpp
+    ${ALIA_CORE_LAYOUT_SOURCES})
+
+# Compile the layout code as a single unit, so that the small functions that
+# nodes share can be inlined into them. This makes resolving layout several
+# percent faster. Debug builds still compile each file on its own, which keeps
+# rebuilds short and checks that each one includes what it uses. (Older
+# versions of CMake can't limit this to a group of files.)
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug"
+        AND NOT CMAKE_VERSION VERSION_LESS 3.18)
+    set_target_properties(alia_core PROPERTIES
+        UNITY_BUILD ON
+        UNITY_BUILD_MODE GROUP)
+    set_source_files_properties(${ALIA_CORE_LAYOUT_SOURCES} PROPERTIES
+        UNITY_GROUP layout)
+endif()
+
 target_include_directories(alia_core PUBLIC
     include)
 # `ALIA_DEVELOPMENT` has to be the same for all of the code that's linked

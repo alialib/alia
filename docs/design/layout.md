@@ -247,6 +247,17 @@ Rejected:
   shrink always use it.) Otherwise, the height from the last measurement is
   reused if the flow gets the width that it was measured at. Since every label
   that can wrap is in a flow, the single line is the common case.
+- **The core's layout code is compiled as a single unit in optimized builds**
+  (through CMake's unity builds), so that the helpers that nodes share can be
+  inlined into them. With MSVC, that made resolving the benchmarks up to 15%
+  faster (4 to 6% for the application screens). Debug builds compile each file
+  on its own.
+  - *Rejected:* compiling the whole core as a single unit. With MSVC, that lost
+    the gain in resolving the application screens, and it made refreshing them
+    10% slower and their spatial passes 22% slower. It barely changed the
+    substrate's benchmarks. Link-time code generation had similar costs (6%
+    and 16%), although it made the substrate's keyed scenarios 13% faster.
+    Neither has been measured with other compilers.
 - **Content that depends on its own layout results** (e.g., responsive
   containers, virtual lists) would be handled by layout assumptions, which are
   a proposal (see "Layout assumptions").
