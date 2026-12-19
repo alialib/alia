@@ -279,6 +279,25 @@ TEST_CASE("layout block flow wraps against resolved width")
         leaf2, alia_vec2f_make(30.f, 10.f), alia_vec2f_make(40.f, 10.f)));
 }
 
+TEST_CASE("block flow puts its line gap between all of its lines")
+{
+    alia_box boxes[3];
+    alia_box next;
+    run_layout_case(alia_vec2f_make(50.f, 100.f), [&](ui_context ctx) {
+        column(ctx, [&]() {
+            block_flow(ctx, line_gap(5.f), [&]() {
+                for (auto& box : boxes)
+                    test_leaf(ctx, {40.f, 10.f}, NO_FLAGS, &box);
+            });
+            test_leaf(ctx, {40.f, 10.f}, NO_FLAGS, &next);
+        });
+    });
+    CHECK(boxes[0].min.y == 0.f);
+    CHECK(boxes[1].min.y == 15.f);
+    CHECK(boxes[2].min.y == 30.f);
+    CHECK(next.min.y == 40.f);
+}
+
 TEST_CASE("layout flow incomplete line justify")
 {
     alia_box leaf1;

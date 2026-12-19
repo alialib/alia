@@ -277,7 +277,6 @@ block_flow_assign_boxes(
     alia_layout_node* line_start_child = block_flow.first_child;
     int child_index = 0, line_start_index = 0;
     float current_gap = 0;
-    float current_line_gap = 0;
     for (alia_layout_node* child = block_flow.first_child; child != nullptr;
          child = child->next_sibling)
     {
@@ -309,13 +308,12 @@ block_flow_assign_boxes(
                 child_scratch + line_start_index);
 
             assignment_x_offset = 0;
-            assignment_y += current_line_gap + line.height;
+            assignment_y += line.height + block_flow.line_gap;
             alia_layout_line_reset(&line);
             line_start_index = child_index;
             line_start_child = child;
             wrapping_x_offset = 0;
             current_gap = 0;
-            current_line_gap = block_flow.line_gap;
         }
 
         wrapping_x_offset += current_gap + cs.x.min_size;
