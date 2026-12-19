@@ -67,6 +67,29 @@ flow_needs_run_scope(flow_layout_node const& flow)
         || !alia_edge_offsets_equal(flow.padding, alia_edge_offsets{});
 }
 
+// the line that a flow's fragments make up if it's wide enough for all of them
+struct flow_single_line
+{
+    // Can there be one? (This is false if there are explicit breaks, if
+    // nothing anchors the line or if its height depends on more than its
+    // fragments.)
+    bool possible = false;
+    // the same as in `flow_line_wrapper_state`
+    int first_anchor_index = 0;
+    int anchor_end_index = 0;
+    float anchored_width = 0.f;
+    alia_line_requirements line = {};
+};
+
+// result of breaking a flow's fragments into lines (without its own padding)
+struct flow_wrapped_size
+{
+    float height = 0.f;
+    // baseline of the first line
+    float ascent = 0.f;
+    alia_baseline_role baseline_role = ALIA_BASELINE_ROLE_NONE;
+};
+
 struct flow_scratch
 {
     int fragment_count = 0;
@@ -77,6 +100,12 @@ struct flow_scratch
     // (Neither of these includes the flow's own padding.)
     // the children whose widths depend on the flow's
     alia_flow_flexible_child* first_flexible_child = nullptr;
+    flow_single_line single_line;
+    // what the last vertical measurement came up with and the content width
+    // that it was for - Assigning boxes starts from these if the flow gets the
+    // width that it was measured at (as it almost always does).
+    float measured_content_width = 0.f;
+    flow_wrapped_size measured_size;
     alia_arena_marker scratch_end = {};
 };
 
@@ -510,8 +539,9 @@ flow_measure_horizontal(
     // Mark the end of the scratch space for this overall node.
     scratch.scratch_end = alia_arena_mark(&ctx->scratch);
 
-    // Compute the maximum widths of any fragment and of any line. (The latter
-    // has to add up widths as `process_flow_fragment` does.)
+    // Compute the maximum widths of any fragment and of any line, and work out
+    // what it looks like if it's all on one line. (The latter two have to
+    // treat fragments as `process_flow_fragment` does.)
     // TODO: Add a flag that bypasses this computation and allows the flow to
     // be smaller than its largest fragment.
     float max_fragment_width = 0;
@@ -522,6 +552,9 @@ flow_measure_horizontal(
     int run_depth = 0;
     alia_flow_layout_run_stack_seed_root(run_stack, &run_depth);
     float current_x = 0.f;
+    // The heights of flexible children aren't known yet.
+    bool can_be_single_line = scratch.first_flexible_child == nullptr;
+    flow_single_line single_line;
     for (int i = 0; i < totals.fragment_count; ++i)
     {
         auto const& fragment = fragments[i];
@@ -536,7 +569,17 @@ flow_measure_horizontal(
                 break;
             case ALIA_FLOW_FRAGMENT_KIND_GAP:
                 if (have_anchors)
+                {
                     current_x += fragment.gap.gap;
+                    single_line.anchored_width
+                        = current_x
+                        + alia_flow_layout_run_total_right(
+                              run_stack, run_depth);
+                }
+                break;
+            case ALIA_FLOW_FRAGMENT_KIND_CONTEXT_PUSH:
+                // This can make lines taller than their fragments.
+                can_be_single_line = false;
                 break;
             case ALIA_FLOW_FRAGMENT_KIND_CONTENT: {
                 float min_width = fragment.content.size.x;
@@ -560,8 +603,26 @@ flow_measure_horizontal(
                 {
                     break;
                 }
+                if (!have_anchors)
+                {
+                    single_line.first_anchor_index = i;
+                    single_line.anchor_end_index = i;
+                }
                 have_anchors = true;
                 current_x += fragment.content.size.x;
+                flow_fold_in_fragment(
+                    &single_line.line,
+                    fragment,
+                    run_stack[run_depth - 1].total);
+                if (!(fragment.flags
+                      & ALIA_FLOW_FRAGMENT_SUPPRESS_AT_LINE_END))
+                {
+                    single_line.anchor_end_index = i + 1;
+                    single_line.anchored_width
+                        = current_x
+                        + alia_flow_layout_run_total_right(
+                              run_stack, run_depth);
+                }
                 if (!flow_fragment_can_hang(fragment))
                 {
                     max_line_width = alia_max(
@@ -573,6 +634,7 @@ flow_measure_horizontal(
                 if (fragment.flags & ALIA_FLOW_FRAGMENT_BREAK_AFTER)
                 {
                     have_anchors = false;
+                    can_be_single_line = false;
                     current_x = alia_flow_layout_run_line_start_offset(
                         run_stack, run_depth);
                 }
@@ -584,6 +646,12 @@ flow_measure_horizontal(
     }
     scratch.max_fragment_width = max_fragment_width;
     scratch.max_line_width = alia_max(max_line_width, max_fragment_width);
+    if (can_be_single_line && have_anchors)
+    {
+        single_line.possible = true;
+        alia_layout_line_finalize_height(&single_line.line);
+        scratch.single_line = single_line;
+    }
 
     return alia_horizontal_requirements{
         .min_size = flow_padded_width(flow, scratch.max_fragment_width),
@@ -635,21 +703,52 @@ flow_measure_flexible_children(
     }
 }
 
-struct flow_wrapped_size
+// Get the width that's left for the content of a flow that's `width` wide.
+static float
+flow_content_width(flow_layout_node const& flow, float width)
 {
-    float height = 0.f;
-    // baseline of the first line
-    float ascent = 0.f;
-    alia_baseline_role baseline_role = ALIA_BASELINE_ROLE_NONE;
-};
+    return width - flow.padding.left - flow.padding.right;
+}
+
+// Does all of the flow's content go on a single line?
+static bool
+flow_has_single_line(flow_scratch const& scratch, float content_width)
+{
+    return scratch.single_line.possible
+        && scratch.max_line_width <= content_width + ALIA_LAYOUT_FIT_TOLERANCE;
+}
+
+// Get the ascent that a flow reports if this is its first line.
+static float
+flow_first_line_ascent(
+    alia_layout_flags_t flags, alia_line_requirements const& line)
+{
+    // If the line is taller than its baseline group, this is where the group
+    // lands in it. Content that isn't aligned by its baseline is at the top of
+    // the line.
+    return line.baseline_role == ALIA_BASELINE_ROLE_ALIGNED
+             ? alia_resolve_baseline(
+                   flags, line.height, line.ascent, line.descent)
+             : line.ascent;
+}
 
 static flow_wrapped_size
 flow_measure_wrapped_size(
     alia_layout_flags_t flags,
+    flow_scratch const& scratch,
     alia_flow_fragment const* fragments,
-    int fragment_count,
     float available_width)
 {
+    if (flow_has_single_line(scratch, available_width))
+    {
+        alia_line_requirements const& line = scratch.single_line.line;
+        return flow_wrapped_size{
+            .height = line.height,
+            .ascent = flow_first_line_ascent(flags, line),
+            .baseline_role = line.baseline_role};
+    }
+
+    int const fragment_count = scratch.fragment_count;
     flow_line_wrapper_context wrapper_ctx
         = {.fragments = fragments,
            .fragment_count = fragment_count,
@@ -669,17 +768,7 @@ flow_measure_wrapped_size(
         current_line_gap = state.line_max_line_gap;
         if (!wrapping_has_occurred)
         {
-            // If the line is taller than its baseline group, this is where
-            // the group lands in it. Content that isn't aligned by its
-            // baseline is at the top of the line.
-            wrapped.ascent
-                = state.line.baseline_role == ALIA_BASELINE_ROLE_ALIGNED
-                    ? alia_resolve_baseline(
-                          flags,
-                          state.line.height,
-                          state.line.ascent,
-                          state.line.descent)
-                    : state.line.ascent;
+            wrapped.ascent = flow_first_line_ascent(flags, state.line);
             wrapped.baseline_role = state.line.baseline_role;
             wrapping_has_occurred = true;
         }
@@ -714,8 +803,7 @@ flow_measure_vertical(
         assigned_width,
         flow_fitted_width(flow, scratch, assigned_width));
 
-    float const content_width
-        = assignment.size - flow.padding.left - flow.padding.right;
+    float const content_width = flow_content_width(flow, assignment.size);
 
     // Most children were already measured when they emitted their fragments,
     // so this has to jump over the scratch space that they'd use. (That also
@@ -724,7 +812,9 @@ flow_measure_vertical(
     alia_arena_jump(&ctx->scratch, scratch.scratch_end);
 
     auto const wrapped = flow_measure_wrapped_size(
-        flow.flags, fragments, scratch.fragment_count, content_width);
+        flow.flags, scratch, fragments, content_width);
+    scratch.measured_content_width = content_width;
+    scratch.measured_size = wrapped;
     float const height = flow_padded_height(flow, wrapped.height);
     float const ascent = wrapped.ascent + flow.padding.top;
 
@@ -806,53 +896,69 @@ flow_place_line(
     }
 }
 
-void
-flow_assign_boxes(
-    alia_placement_context* ctx,
-    alia_main_axis_index main_axis,
-    alia_layout_node* node,
-    alia_box box,
-    float baseline)
+// Mark the fragments in the half-open range [start, end) as not being on any
+// line.
+static void
+flow_suppress_fragments(
+    alia_flow_fragment_placement* placements, int start, int end)
 {
-    auto& flow = *flow_from_node(node);
-    auto& scratch = use_scratch<flow_scratch>(ctx->scratch);
-
-    alia_flow_fragment* fragments = arena_alloc_array<alia_flow_fragment>(
-        ctx->scratch, scratch.fragment_count);
-    alia_flow_fragment_placement* placements
-        = arena_alloc_array<alia_flow_fragment_placement>(
-            ctx->scratch, scratch.fragment_count);
-
-    alia_layout_flags_t const flags
-        = alia_resolve_alignment_flags(flow.flags, main_axis);
-    auto const x_placement = alia_resolve_container_x(
-        flags, box.size.x, flow_fitted_width(flow, scratch, box.size.x));
-    // Wrap at the assigned width before resolving Y so the flow's own
-    // alignment uses its actual height.
-    auto const wrapped = flow_measure_wrapped_size(
-        flow.flags,
-        fragments,
-        scratch.fragment_count,
-        x_placement.size - flow.padding.left - flow.padding.right);
-    auto const y_placement = alia_resolve_container_y(
-        flags,
-        box.size.y,
-        baseline,
-        flow_padded_height(flow, wrapped.height),
-        wrapped.ascent + flow.padding.top);
-    alia_box const outer_box
-        = {{box.min.x + x_placement.offset, box.min.y + y_placement.offset},
-           {x_placement.size, y_placement.size}};
-    alia_box const content_box = alia_box_shrink(outer_box, flow.padding);
-
-    if ((flow.flags & ALIA_REPORT_BOX) != 0)
+    for (int i = start; i < end; ++i)
     {
-        *arena_alloc<uint32_t>(ctx->arena) = 1;
-        *arena_alloc<alia_box>(ctx->arena) = outer_box;
+        placements[i]
+            = {.flags = ALIA_FLOW_FRAGMENT_PLACEMENT_SUPPRESSED,
+               .position = {0, 0},
+               .baseline = 0.f};
     }
+}
 
-    int const fragment_count = scratch.fragment_count;
+// Place a flow's fragments when they all go on a single line.
+static void
+flow_place_single_line(
+    alia_layout_flags_t flags,
+    flow_scratch const& scratch,
+    alia_flow_fragment const* fragments,
+    alia_flow_fragment_placement* placements,
+    alia_box content_box)
+{
+    flow_single_line const& single = scratch.single_line;
+    // The line is also the last one, so it's justified as an incomplete line.
+    // That never puts space between items, so their number doesn't matter.
+    alia_layout_line_justification_spacing const spacing
+        = alia_layout_justify_line(
+            alia_layout_justify_flags_for_incomplete_line(flags),
+            content_box.size.x - single.anchored_width,
+            1);
 
+    flow_run_cursor cursor;
+    alia_flow_layout_run_stack_seed_root(cursor.stack, &cursor.depth);
+
+    flow_suppress_fragments(placements, 0, single.first_anchor_index);
+    flow_place_line(
+        fragments,
+        placements,
+        cursor,
+        single.first_anchor_index,
+        single.anchor_end_index,
+        {content_box.min.x + spacing.before_items, content_box.min.y},
+        alia_resolve_baseline(
+            flags,
+            single.line.height,
+            single.line.ascent,
+            single.line.descent),
+        spacing.between_items);
+    flow_suppress_fragments(
+        placements, single.anchor_end_index, scratch.fragment_count);
+}
+
+// Break a flow's fragments into lines, and place them.
+static void
+flow_place_lines(
+    alia_layout_flags_t flags,
+    alia_flow_fragment const* fragments,
+    int fragment_count,
+    alia_flow_fragment_placement* placements,
+    alia_box content_box)
+{
     flow_line_wrapper_context wrapper_ctx
         = {.fragments = fragments,
            .fragment_count = fragment_count,
@@ -874,15 +980,10 @@ flow_assign_boxes(
         current_y += current_line_gap;
         current_line_gap = state.line_max_line_gap;
 
-        for (int i = first_suppressed_fragment_index;
-             i < state.first_anchor_index;
-             ++i)
-        {
-            placements[i]
-                = {.flags = ALIA_FLOW_FRAGMENT_PLACEMENT_SUPPRESSED,
-                   .position = {0, 0},
-                   .baseline = 0.f};
-        }
+        flow_suppress_fragments(
+            placements,
+            first_suppressed_fragment_index,
+            state.first_anchor_index);
 
         // Count the number of expandable fragments on the line.
         int expandable_count = 0;
@@ -898,18 +999,15 @@ flow_assign_boxes(
         alia_layout_line_justification_spacing line_spacing
             = alia_layout_justify_line(
                 is_explicit_break
-                    ? alia_layout_justify_flags_for_incomplete_line(flow.flags)
-                    : flow.flags,
+                    ? alia_layout_justify_flags_for_incomplete_line(flags)
+                    : flags,
                 content_box.size.x - state.anchored_width,
                 // +1 because this parameter represents the number of items,
                 // not the expandable spaces between them.
                 expandable_count + 1);
 
         float const line_baseline = alia_resolve_baseline(
-            flow.flags,
-            state.line.height,
-            state.line.ascent,
-            state.line.descent);
+            flags, state.line.height, state.line.ascent, state.line.descent);
 
         flow_place_line(
             fragments,
@@ -933,18 +1031,75 @@ flow_assign_boxes(
     if (state.have_anchors)
         on_wrap(true);
 
-    for (int i = first_suppressed_fragment_index; i < fragment_count; ++i)
+    flow_suppress_fragments(
+        placements, first_suppressed_fragment_index, fragment_count);
+}
+
+void
+flow_assign_boxes(
+    alia_placement_context* ctx,
+    alia_main_axis_index main_axis,
+    alia_layout_node* node,
+    alia_box box,
+    float baseline)
+{
+    auto& flow = *flow_from_node(node);
+    auto& scratch = use_scratch<flow_scratch>(ctx->scratch);
+
+    alia_flow_fragment* fragments = arena_alloc_array<alia_flow_fragment>(
+        ctx->scratch, scratch.fragment_count);
+    alia_flow_fragment_placement* placements
+        = arena_alloc_array<alia_flow_fragment_placement>(
+            ctx->scratch, scratch.fragment_count);
+
+    alia_layout_flags_t const flags
+        = alia_resolve_alignment_flags(flow.flags, main_axis);
+    auto const x_placement = alia_resolve_container_x(
+        flags, box.size.x, flow_fitted_width(flow, scratch, box.size.x));
+    // Wrap at the assigned width before resolving Y so the flow's own
+    // alignment uses its actual height.
+    float const content_width = flow_content_width(flow, x_placement.size);
+    auto const wrapped
+        = content_width == scratch.measured_content_width
+            ? scratch.measured_size
+            : flow_measure_wrapped_size(
+                  flow.flags, scratch, fragments, content_width);
+    auto const y_placement = alia_resolve_container_y(
+        flags,
+        box.size.y,
+        baseline,
+        flow_padded_height(flow, wrapped.height),
+        wrapped.ascent + flow.padding.top);
+    alia_box const outer_box
+        = {{box.min.x + x_placement.offset, box.min.y + y_placement.offset},
+           {x_placement.size, y_placement.size}};
+    alia_box const content_box = alia_box_shrink(outer_box, flow.padding);
+
+    if ((flow.flags & ALIA_REPORT_BOX) != 0)
     {
-        placements[i]
-            = {.flags = ALIA_FLOW_FRAGMENT_PLACEMENT_SUPPRESSED,
-               .position = {0, 0},
-               .baseline = 0.f};
+        *arena_alloc<uint32_t>(ctx->arena) = 1;
+        *arena_alloc<alia_box>(ctx->arena) = outer_box;
+    }
+
+    if (flow_has_single_line(scratch, content_width))
+    {
+        flow_place_single_line(
+            flow.flags, scratch, fragments, placements, content_box);
+    }
+    else
+    {
+        flow_place_lines(
+            flow.flags,
+            fragments,
+            scratch.fragment_count,
+            placements,
+            content_box);
     }
 
     alia_flow_fragment_reader reader
         = {.fragments = fragments,
            .placements = placements,
-           .fragment_count = fragment_count,
+           .fragment_count = scratch.fragment_count,
            .index = 0};
     flow_read_content_placements(ctx, flow, &reader);
 }

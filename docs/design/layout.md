@@ -240,6 +240,13 @@ Rejected:
   assign widths and measure the resulting vertical requirements (which lets
   text wrap), and assign 2D boxes. Later passes consume the placements by
   walking the same structure.
+- **Flows only break lines when they have to.** A flow works out what its
+  content looks like on a single line while it adds up its widths, so if the
+  content fits, measuring and placing it skip the line breaker. (Flows with a
+  line gap, a minimum line height, explicit breaks or children that can
+  shrink always use it.) Otherwise, the height from the last measurement is
+  reused if the flow gets the width that it was measured at. Since every label
+  that can wrap is in a flow, the single line is the common case.
 - **Content that depends on its own layout results** (e.g., responsive
   containers, virtual lists) would be handled by layout assumptions, which are
   a proposal (see "Layout assumptions").
@@ -360,7 +367,10 @@ word unless something else gave it more.
   by them made resolving the application screens 2 to 4% slower (and up to 13%
   for rows of growing leaves). Reporting the real natural sizes added another
   5 to 7% for the application screens and 8 to 9% for paragraphs, since flows
-  add up the widths of their lines an extra time.
+  add up the widths of their lines an extra time. Since then, flows have
+  learned to skip the line breaker (see "Resolution"), so paragraphs and the
+  table screen resolve faster than they did before natural sizes, and the
+  dashboard screen is about as fast as it was.
 
 #### Sharing space
 

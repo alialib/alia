@@ -1103,3 +1103,91 @@ TEST_CASE("flow that gets its natural width doesn't wrap")
         CHECK(last.min.x > x * 8.f);
     }
 }
+
+TEST_CASE(
+    "layout flow content on one line goes where the line breaker puts it")
+{
+    // Flows skip the line breaker if all of their content fits on one line.
+    // A flow with a minimum line height doesn't, so one that's too small to
+    // matter gives us something to compare with.
+    struct result
+    {
+        alia_box flow;
+        alia_box fragments[6];
+        alia_box leaf;
+        alia_box after;
+    };
+    auto const lay_out = [](float width,
+                            alia_layout_flags_t flags,
+                            alia_edge_offsets padding,
+                            float minimum_line_height) {
+        result r;
+        run_layout_case(alia_vec2f_make(width, 200.f), [&](ui_context ctx) {
+            column(ctx, [&]() {
+                alia_layout_flow_begin(
+                    ctx,
+                    flags | ALIA_REPORT_BOX,
+                    padding,
+                    3.f,
+                    0.f,
+                    minimum_line_height);
+                if (!is_refresh_event(ctx))
+                {
+                    alia_layout_box_array const boxes
+                        = alia_layout_consume_box_array(ctx);
+                    REQUIRE(boxes.count == 1);
+                    r.flow = boxes.boxes[0];
+                }
+                test_fragment(ctx, 5.f, space_flags, &r.fragments[0]);
+                test_fragment(ctx, 20.f, 0, &r.fragments[1]);
+                test_fragment(ctx, 5.f, space_flags, &r.fragments[2]);
+                alia_layout_flow_begin(
+                    ctx, 0, {.left = 7.f, .right = 2.f}, 1.f, 0.f, 0.f);
+                test_fragment(ctx, 30.f, 0, &r.fragments[3]);
+                test_fragment(
+                    ctx, 4.f, ALIA_FLOW_FRAGMENT_EXPANDABLE, &r.fragments[4]);
+                alia_layout_flow_end(ctx);
+                test_leaf(
+                    ctx, alia_vec2f_make(10.f, 25.f), BASELINE_Y, &r.leaf);
+                test_fragment(ctx, 5.f, space_flags, &r.fragments[5]);
+                alia_layout_flow_end(ctx);
+                test_leaf(ctx, alia_vec2f_make(1.f, 1.f), NO_FLAGS, &r.after);
+            });
+        });
+        return r;
+    };
+    auto const check_same = [](alia_box a, alia_box b) {
+        CHECK(check_box_eq(a, b.min, b.size));
+    };
+
+    alia_layout_flags_t const all_flags[]
+        = {ALIA_DEFAULT_LAYOUT,
+           ALIA_ALIGN_LEFT,
+           ALIA_CENTER_X,
+           ALIA_FILL_X | ALIA_JUSTIFY_END,
+           ALIA_FILL_X | ALIA_JUSTIFY_CENTER,
+           ALIA_FILL_X | ALIA_JUSTIFY_SPACE_BETWEEN};
+    alia_edge_offsets const all_padding[]
+        = {{}, {.left = 6.f, .right = 8.f, .top = 2.f, .bottom = 4.f}};
+    for (alia_layout_flags_t flags : all_flags)
+    {
+        for (alia_edge_offsets padding : all_padding)
+        {
+            // This includes widths that the content only just fits in and ones
+            // that it doesn't fit in.
+            for (float width = 60.f; width <= 160.f; width += 1.f)
+            {
+                CAPTURE(flags);
+                CAPTURE(padding.left);
+                CAPTURE(width);
+                result const a = lay_out(width, flags, padding, 0.f);
+                result const b = lay_out(width, flags, padding, 1.f);
+                check_same(a.flow, b.flow);
+                for (int i = 0; i != 6; ++i)
+                    check_same(a.fragments[i], b.fragments[i]);
+                check_same(a.leaf, b.leaf);
+                check_same(a.after, b.after);
+            }
+        }
+    }
+}

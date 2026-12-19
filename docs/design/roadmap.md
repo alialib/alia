@@ -968,6 +968,20 @@ The layout model and its planned work are described in [layout.md](layout.md).
 - Measure how often layout wrapper nodes occur in realistic UIs and what it
   would cost to fold the common ones into ordinary nodes (see "Wrapper
   frequency" in [layout.md](layout.md)). [probe]
+- Make layout nodes smaller by giving them a type index instead of a vtable
+  pointer and 32-bit offsets instead of pointers to each other. In a prototype
+  (with MSVC), nodes took about 20% less memory in the application screens and
+  refreshing those was 12 to 26% faster. Resolving was 0 to 5% slower, so the
+  point isn't faster dispatch. The index should look up a table of functions,
+  since a `switch` over the types was 2 to 32% slower than vtables. Offsets
+  would also let a subtree be copied or retained as a block (see "Separating
+  layout from refresh" in [layout.md](layout.md)). [probe] {discuss}
+  - Decide how custom nodes work (e.g., one index that's reserved for nodes
+    that carry a vtable pointer of their own, so that nothing has to be
+    registered).
+  - Decide what offsets are relative to. The layout contexts could carry the
+    base address of the node arena, but the root of a detached tree is stored
+    outside of it.
 - Come up with a consistent story for layout nodes that only lay out a single
   child. The wrappers (insets, margins, growth overrides, minimum sizes and
   `clamped`) measure and place only their first child. A layout root (the
