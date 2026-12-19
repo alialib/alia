@@ -39,8 +39,7 @@ flow_spring_measure_vertical(
     (void) main_axis;
     (void) node;
     (void) assigned_width;
-    return alia_vertical_requirements{
-        .min_size = 0.f, .growth_factor = 0.f, .ascent = 0.f, .descent = 0.f};
+    return alia_vertical_requirements{.min_size = 0.f, .growth_factor = 0.f};
 }
 
 void

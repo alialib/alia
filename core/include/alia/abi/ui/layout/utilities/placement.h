@@ -138,21 +138,20 @@ alia_participates_in_parent_baseline_alignment(
         == ALIA_BASELINE_Y;
 }
 
-// `ascent` and `descent` should be 0 for children that don't participate in
-// baseline alignment. This function is used to mask those values (when
-// appropriate) when reporting vertical requirements to a parent.
-static inline alia_vertical_requirements
-alia_mask_reported_vertical_requirements(
+// Get the baseline role that a node with `flags` should report to its parent.
+// `content_role` only has to say whether the node's content has a baseline
+// (i.e., that it isn't `ALIA_BASELINE_ROLE_NONE`).
+static inline alia_baseline_role
+alia_resolve_baseline_role(
     alia_layout_flags_t flags,
     alia_main_axis_index main_axis,
-    alia_vertical_requirements requirements)
+    alia_baseline_role content_role)
 {
-    if (!alia_participates_in_parent_baseline_alignment(flags, main_axis))
-    {
-        requirements.ascent = 0.f;
-        requirements.descent = 0.f;
-    }
-    return requirements;
+    if (alia_participates_in_parent_baseline_alignment(flags, main_axis))
+        return ALIA_BASELINE_ROLE_ALIGNED;
+    return content_role != ALIA_BASELINE_ROLE_NONE
+             ? ALIA_BASELINE_ROLE_AVAILABLE
+             : ALIA_BASELINE_ROLE_NONE;
 }
 
 ALIA_EXTERN_C_END

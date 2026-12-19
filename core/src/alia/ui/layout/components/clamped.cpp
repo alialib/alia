@@ -68,9 +68,7 @@ clamped_measure_vertical(
     {
         scratch.vertical = alia_vertical_requirements{
             .min_size = 0.f,
-            .growth_factor = alia_resolve_growth_factor(node.flags),
-            .ascent = 0.f,
-            .descent = 0.f};
+            .growth_factor = alia_resolve_growth_factor(node.flags)};
         return scratch.vertical;
     }
     float const content_width = clamped_axis_size(
@@ -78,8 +76,9 @@ clamped_measure_vertical(
     scratch.vertical = alia_measure_vertical(
         ctx, main_axis, node.container.first_child, content_width);
     scratch.vertical.growth_factor = alia_resolve_growth_factor(node.flags);
-    return alia_mask_reported_vertical_requirements(
-        node.flags, main_axis, scratch.vertical);
+    scratch.vertical.baseline_role = alia_resolve_baseline_role(
+        node.flags, main_axis, scratch.vertical.baseline_role);
+    return scratch.vertical;
 }
 
 void

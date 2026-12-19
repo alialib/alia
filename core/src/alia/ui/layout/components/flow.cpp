@@ -331,30 +331,22 @@ flow_read_content_placements(
         alia_layout_skip_flow_context_pop_fragment(reader);
 }
 
-// Does the content of a fragment sit on its line's baseline? (Content that
-// doesn't is at the top of the line.)
-static bool
-flow_content_has_baseline(alia_flow_fragment_content_payload const& content)
-{
-    return content.ascent != 0.f || content.descent != 0.f;
-}
-
 // Fold a fragment into the requirements of its line. `padding` is the total
 // padding of the runs that it's in.
 static void
 flow_fold_in_fragment(
     alia_line_requirements* line,
-    alia_flow_fragment_content_payload const& content,
+    alia_flow_fragment const& fragment,
     alia_edge_offsets const& padding)
 {
+    alia_flow_fragment_content_payload const& content = fragment.content;
     line->height = alia_max(
         line->height, content.size.y + padding.top + padding.bottom);
-    if (flow_content_has_baseline(content))
-    {
-        line->ascent = alia_max(line->ascent, content.ascent + padding.top);
-        line->descent
-            = alia_max(line->descent, content.descent + padding.bottom);
-    }
+    alia_layout_line_fold_in_baseline(
+        line,
+        fragment.baseline_role,
+        content.ascent + padding.top,
+        content.descent + padding.bottom);
 }
 
 static void
@@ -430,9 +422,7 @@ process_flow_fragment(
     }
 
     flow_fold_in_fragment(
-        &state.line,
-        fragment->content,
-        state.run_stack[state.run_depth - 1].total);
+        &state.line, *fragment, state.run_stack[state.run_depth - 1].total);
 
     state.current_x = x_at_fragment + fragment_width;
 
@@ -541,7 +531,9 @@ flow_measure_horizontal(
 struct flow_wrapped_size
 {
     float height = 0.f;
+    // baseline of the first line
     float ascent = 0.f;
+    alia_baseline_role baseline_role = ALIA_BASELINE_ROLE_NONE;
 };
 
 static flow_wrapped_size
@@ -570,6 +562,7 @@ flow_measure_wrapped_size(
         if (!wrapping_has_occurred)
         {
             wrapped.ascent = state.line.ascent;
+            wrapped.baseline_role = state.line.baseline_role;
             wrapping_has_occurred = true;
         }
         wrapped.height += state.line.height;
@@ -616,14 +609,13 @@ flow_measure_vertical(
     float const height = flow_padded_height(flow, wrapped.height);
     float const ascent = wrapped.ascent + flow.padding.top;
 
-    return alia_mask_reported_vertical_requirements(
-        flow.flags,
-        main_axis,
-        alia_vertical_requirements{
-            .min_size = height,
-            .growth_factor = alia_resolve_growth_factor(flow.flags),
-            .ascent = ascent,
-            .descent = height - ascent});
+    return alia_vertical_requirements{
+        .min_size = height,
+        .growth_factor = alia_resolve_growth_factor(flow.flags),
+        .ascent = ascent,
+        .descent = height - ascent,
+        .baseline_role = alia_resolve_baseline_role(
+            flow.flags, main_axis, wrapped.baseline_role)};
 }
 
 // position within the fragment stream, along with the runs that are active
@@ -917,9 +909,12 @@ flow_report_run_boxes(
             continue;
 
         alia_flow_fragment_content_payload const& content = fragment.content;
-        float const y_offset = flow_content_has_baseline(content)
-                                 ? placement.baseline - content.ascent
-                                 : 0.f;
+        // Content that isn't aligned by its baseline is at the top of the
+        // line.
+        float const y_offset
+            = fragment.baseline_role == ALIA_BASELINE_ROLE_ALIGNED
+                ? placement.baseline - content.ascent
+                : 0.f;
         alia_box const box = alia_box_expand(
             alia_box{
                 placement.position + alia_vec2f{0.f, y_offset}, content.size},

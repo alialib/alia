@@ -1,5 +1,6 @@
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/geometry/api.h>
+#include <alia/abi/ui/layout/utilities/line.h>
 #include <alia/abi/ui/layout/utilities/placement.h>
 #include <alia/impl/ui/layout.hpp>
 
@@ -15,7 +16,7 @@ struct row_scratch
 {
     std::uint32_t child_count = 0;
     float total_width = 0, total_growth = 0;
-    float height = 0, ascent = 0, descent = 0;
+    alia_line_requirements line = {};
 };
 
 alia_horizontal_requirements
@@ -72,7 +73,7 @@ row_measure_vertical(
     // TODO: Figure out how to handle 0 total growth.
     float const one_over_total_growth
         = 1.0f / (std::max) (0.00001f, scratch.total_growth);
-    float height = 0, ascent = 0, descent = 0;
+    alia_line_requirements line = {};
     for (alia_layout_node* child = row.first_child; child != nullptr;
          child = child->next_sibling)
     {
@@ -81,25 +82,22 @@ row_measure_vertical(
                                 * one_over_total_growth;
         auto const child_y = alia_measure_vertical(
             ctx, ALIA_MAIN_AXIS_X, child, child_x.min_size + extra_space);
-        height = (std::max) (height, child_y.min_size);
-        ascent = (std::max) (ascent, child_y.ascent);
-        descent = (std::max) (descent, child_y.descent);
+        alia_layout_line_fold_in_child(&line, &child_y);
     }
-    scratch.height = (std::max) (height, ascent + descent);
-    scratch.ascent = ascent;
-    scratch.descent = descent;
+    alia_layout_line_finalize_height(&line);
+    scratch.line = line;
     // A baseline-aligned row gets its minimum height, so its baseline is
     // where its children's baseline group lands in that.
     float const row_ascent
-        = alia_resolve_baseline(row.flags, scratch.height, ascent, descent);
-    return alia_mask_reported_vertical_requirements(
-        row.flags,
-        main_axis,
-        alia_vertical_requirements{
-            .min_size = scratch.height,
-            .growth_factor = alia_resolve_growth_factor(row.flags),
-            .ascent = row_ascent,
-            .descent = scratch.height - row_ascent});
+        = alia_resolve_baseline(
+            row.flags, line.height, line.ascent, line.descent);
+    return alia_vertical_requirements{
+        .min_size = line.height,
+        .growth_factor = alia_resolve_growth_factor(row.flags),
+        .ascent = row_ascent,
+        .descent = line.height - row_ascent,
+        .baseline_role = alia_resolve_baseline_role(
+            row.flags, main_axis, line.baseline_role)};
 }
 
 void
@@ -119,9 +117,12 @@ row_assign_boxes(
         alia_resolve_alignment_flags(row.flags, main_axis),
         box.size,
         baseline,
-        {scratch.total_width, scratch.height},
+        {scratch.total_width, scratch.line.height},
         alia_resolve_baseline(
-            row.flags, scratch.height, scratch.ascent, scratch.descent));
+            row.flags,
+            scratch.line.height,
+            scratch.line.ascent,
+            scratch.line.descent));
     if ((row.flags & ALIA_REPORT_BOX) != 0)
     {
         alia_box* reported_box = arena_alloc<alia_box>(ctx->arena);
@@ -135,7 +136,10 @@ row_assign_boxes(
         = 1.0f / (std::max) (0.00001f, scratch.total_growth);
     float current_x = box.min.x + placement.min.x;
     float const baseline_in_row = alia_resolve_baseline(
-        row.flags, placement.size.y, scratch.ascent, scratch.descent);
+        row.flags,
+        placement.size.y,
+        scratch.line.ascent,
+        scratch.line.descent);
     for (alia_layout_node* child = row.first_child; child != nullptr;
          child = child->next_sibling)
     {

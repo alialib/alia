@@ -106,7 +106,6 @@ text_measure_vertical(
     float assigned_width)
 {
     (void) ctx;
-    (void) main_axis;
     (void) assigned_width;
     auto& text = *reinterpret_cast<text_layout_node*>(node);
     float const spacing = text_effective_spacing(text);
@@ -114,7 +113,9 @@ text_measure_vertical(
         .min_size = text.line_height + spacing * 2,
         .growth_factor = alia_resolve_growth_factor(text.flags),
         .ascent = text.ascender + spacing,
-        .descent = -text.descender + spacing};
+        .descent = -text.descender + spacing,
+        .baseline_role = alia_resolve_baseline_role(
+            text.flags, main_axis, ALIA_BASELINE_ROLE_AVAILABLE)};
 }
 
 static void
@@ -188,6 +189,8 @@ text_emit_flow_fragments(
 
         alia_flow_fragment fragment;
         fragment.kind = ALIA_FLOW_FRAGMENT_KIND_CONTENT;
+        // Text in a flow always sits on the baseline of its line.
+        fragment.baseline_role = ALIA_BASELINE_ROLE_ALIGNED;
         fragment.content = alia_layout_content_metrics{
             .size = alia_vec2f{seg.advance_width, text.line_height},
             .ascent = text.ascender,

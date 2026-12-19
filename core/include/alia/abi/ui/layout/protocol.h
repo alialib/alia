@@ -42,12 +42,27 @@ typedef struct alia_horizontal_requirements
     float growth_factor;
 } alia_horizontal_requirements;
 
+// what a node's baseline means to its parent - A node can have a baseline
+// without being aligned by it (e.g., text that's centered in a row). Its
+// parent then ignores the baseline in lining up its children, but it can still
+// use it as its own.
+typedef uint8_t alia_baseline_role;
+// The node has no baseline. (Its ascent and descent mean nothing.)
+#define ALIA_BASELINE_ROLE_NONE ((alia_baseline_role) 0)
+// The node has a baseline, but it isn't aligned by it.
+#define ALIA_BASELINE_ROLE_AVAILABLE ((alia_baseline_role) 1)
+// The node is aligned by its baseline.
+#define ALIA_BASELINE_ROLE_ALIGNED ((alia_baseline_role) 2)
+
 typedef struct alia_vertical_requirements
 {
     float min_size;
     float growth_factor;
+    // distances from the baseline to the edges of the node (at its minimum
+    // size)
     float ascent;
     float descent;
+    alia_baseline_role baseline_role;
 } alia_vertical_requirements;
 
 typedef struct alia_placement_context
@@ -67,8 +82,13 @@ typedef struct alia_measurement_context
 typedef struct alia_line_requirements
 {
     float height;
+    // the largest ascent and descent of the children that are aligned by their
+    // baselines - If there are none, these are from the first child that has a
+    // baseline.
     float ascent;
     float descent;
+    // strongest role of any child
+    alia_baseline_role baseline_role;
 } alia_line_requirements;
 
 typedef struct alia_flow_emission_counts
@@ -162,6 +182,8 @@ typedef struct alia_flow_fragment
 {
     alia_flow_fragment_flags flags;
     alia_flow_fragment_kind kind;
+    // role of the content's baseline (if this is content)
+    alia_baseline_role baseline_role;
     union
     {
         alia_flow_fragment_content_payload content;

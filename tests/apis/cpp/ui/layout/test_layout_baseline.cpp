@@ -1,6 +1,7 @@
 #include <alia/test/layout/layout_test_helpers.hpp>
 
 #include <alia/abi/base/geometry/vec2.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/ui/layout/api.hpp>
 
 #include <doctest/doctest.h>
@@ -226,4 +227,155 @@ TEST_CASE("layout flow line height from tallest fragment")
         short_leaf, alia_vec2f_make(0.f, 0.f), alia_vec2f_make(20.f, 8.f)));
     CHECK(check_box_eq(
         tall_leaf, alia_vec2f_make(20.f, 0.f), alia_vec2f_make(20.f, 16.f)));
+}
+
+TEST_CASE("layout row only lines up the children that are baseline-aligned")
+{
+    // The first leaf has a baseline, but it isn't aligned by it, so the other
+    // two are centered as a group in its height. (Their shared baseline is 12
+    // pixels from the top of the group, which is 16 tall.)
+    alia_box tall;
+    alia_box leaf1;
+    alia_box leaf2;
+    run_layout_case(alia_vec2f_make(100.f, 100.f), [&](ui_context ctx) {
+        column(ctx, [&]() {
+            row(ctx, [&]() {
+                test_leaf(ctx, {40.f, 40.f}, ALIGN_TOP, &tall, 32.f, 8.f);
+                test_leaf(ctx, {20.f, 16.f}, BASELINE_Y, &leaf1, 12.f, 4.f);
+                test_leaf(ctx, {20.f, 10.f}, BASELINE_Y, &leaf2, 8.f, 2.f);
+            });
+        });
+    });
+    CHECK(check_box_eq(tall, {0.f, 0.f}, {40.f, 40.f}));
+    CHECK(check_box_eq(leaf1, {40.f, 12.f}, {20.f, 16.f}));
+    CHECK(check_box_eq(leaf2, {60.f, 16.f}, {20.f, 10.f}));
+}
+
+TEST_CASE("layout spacing doesn't give a component a baseline")
+{
+    alia_box plain;
+    alia_box text;
+    run_layout_case(alia_vec2f_make(100.f, 100.f), [&](ui_context ctx) {
+        alia_spacing_push(ctx, 5.f);
+        column(ctx, [&]() {
+            row(ctx, [&]() {
+                test_leaf(ctx, {20.f, 40.f}, NO_FLAGS, &plain);
+                test_leaf(
+                    ctx, {20.f, 16.f}, BASELINE_Y | FLUSH, &text, 12.f, 4.f);
+            });
+        });
+        alia_spacing_pop(ctx);
+    });
+    CHECK(check_box_eq(plain, {5.f, 5.f}, {20.f, 40.f}));
+    CHECK(check_box_eq(text, {30.f, 17.f}, {20.f, 16.f}));
+}
+
+// Check that a baseline-aligned container or wrapper lines up with its
+// neighbor by the baseline of its content, even if the content isn't aligned
+// by it. `emit` takes the context and a function that emits the content.
+template<class Emit>
+static void
+check_reports_content_baseline(Emit emit)
+{
+    for (auto content_flags :
+         {layout_flag_set(BASELINE_Y), layout_flag_set(CENTER_Y)})
+    {
+        alia_box content;
+        alia_box neighbor;
+        run_layout_case(alia_vec2f_make(200.f, 100.f), [&](ui_context ctx) {
+            column(ctx, [&]() {
+                row(ctx, [&]() {
+                    emit(ctx, [&]() {
+                        test_leaf(
+                            ctx,
+                            {40.f, 16.f},
+                            content_flags,
+                            &content,
+                            12.f,
+                            4.f);
+                    });
+                    test_leaf(
+                        ctx, {40.f, 34.f}, BASELINE_Y, &neighbor, 28.f, 6.f);
+                });
+            });
+        });
+        CHECK(
+            content.min.y + 12.f == doctest::Approx(neighbor.min.y + 28.f));
+    }
+}
+
+TEST_CASE("layout content that isn't baseline-aligned still has a baseline")
+{
+    SUBCASE("row")
+    {
+        check_reports_content_baseline([](ui_context ctx, auto const& fn) {
+            row(ctx, BASELINE_Y, fn);
+        });
+    }
+    SUBCASE("row in a column")
+    {
+        check_reports_content_baseline([](ui_context ctx, auto const& fn) {
+            column(ctx, BASELINE_Y, [&]() { row(ctx, fn); });
+        });
+    }
+    SUBCASE("zstack")
+    {
+        check_reports_content_baseline([](ui_context ctx, auto const& fn) {
+            zstack(ctx, BASELINE_Y, [&]() {
+                test_leaf(ctx, {40.f, 24.f});
+                fn();
+            });
+        });
+    }
+    SUBCASE("flow")
+    {
+        check_reports_content_baseline([](ui_context ctx, auto const& fn) {
+            flow(ctx, padding(3.f), BASELINE_Y, fn);
+        });
+    }
+    SUBCASE("block flow")
+    {
+        check_reports_content_baseline([](ui_context ctx, auto const& fn) {
+            block_flow(ctx, BASELINE_Y, fn);
+        });
+    }
+    SUBCASE("inset")
+    {
+        check_reports_content_baseline([](ui_context ctx, auto const& fn) {
+            inset(ctx, padding(5.f), BASELINE_Y, fn);
+        });
+    }
+    SUBCASE("margin and transparent inset")
+    {
+        check_reports_content_baseline([](ui_context ctx, auto const& fn) {
+            row(ctx, BASELINE_Y, [&]() {
+                row(ctx, margin(4.f), [&]() {
+                    inset(ctx, padding(5.f), fn);
+                });
+            });
+        });
+    }
+}
+
+TEST_CASE("layout aligned content decides a row's baseline over other content")
+{
+    alia_box centered;
+    alia_box aligned;
+    alia_box neighbor;
+    run_layout_case(alia_vec2f_make(200.f, 100.f), [&](ui_context ctx) {
+        column(ctx, [&]() {
+            row(ctx, [&]() {
+                row(ctx, BASELINE_Y, [&]() {
+                    test_leaf(
+                        ctx, {20.f, 30.f}, CENTER_Y, &centered, 28.f, 2.f);
+                    test_leaf(
+                        ctx, {20.f, 16.f}, BASELINE_Y, &aligned, 12.f, 4.f);
+                });
+                test_leaf(ctx, {20.f, 10.f}, BASELINE_Y, &neighbor, 8.f, 2.f);
+            });
+        });
+    });
+    CHECK(check_box_eq(centered, {0.f, 0.f}, {20.f, 30.f}));
+    CHECK(check_box_eq(aligned, {20.f, 7.f}, {20.f, 16.f}));
+    CHECK(check_box_eq(neighbor, {40.f, 11.f}, {20.f, 10.f}));
 }

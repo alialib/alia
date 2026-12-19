@@ -156,7 +156,7 @@ scroll_region_measure_vertical(
     if (d.scrollbars_on[1] || (d.flags & ALIA_SCROLL_VIEW_RESERVE_Y))
         viewport_width = (std::max) (0.f, viewport_width - d.gutter[1]);
     float const child_width = (std::max) (viewport_width, d.measured_size.x);
-    alia_vertical_requirements child = {0.f, 0.f, 0.f, 0.f};
+    alia_vertical_requirements child = {};
     if (n.base.first_child)
         child = alia_measure_vertical(
             ctx, main_axis, n.base.first_child, child_width);
@@ -172,9 +172,7 @@ scroll_region_measure_vertical(
     // neighbors, and the region reports none.
     return {
         .min_size = required,
-        .growth_factor = alia_resolve_growth_factor(n.base.flags),
-        .ascent = 0.f,
-        .descent = 0.f};
+        .growth_factor = alia_resolve_growth_factor(n.base.flags)};
 }
 
 void

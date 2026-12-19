@@ -67,11 +67,18 @@ leaf_measure_vertical(
     // they're measured from the edges of the spaced box. (They only add up to
     // the box's height if the content's ascent and descent add up to its
     // height.)
+    bool const has_baseline
+        = leaf.content.ascent != 0.f || leaf.content.descent != 0.f;
     return alia_vertical_requirements{
         .min_size = size.y + spacing * 2,
         .growth_factor = alia_resolve_growth_factor(leaf.flags),
         .ascent = leaf.content.ascent + spacing,
-        .descent = leaf.content.descent + spacing};
+        .descent = leaf.content.descent + spacing,
+        .baseline_role = alia_resolve_baseline_role(
+            leaf.flags,
+            main_axis,
+            has_baseline ? ALIA_BASELINE_ROLE_AVAILABLE
+                         : ALIA_BASELINE_ROLE_NONE)};
 }
 
 void

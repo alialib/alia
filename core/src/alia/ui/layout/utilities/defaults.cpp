@@ -30,6 +30,8 @@ alia_default_emit_flow_fragments(
         emitter,
         alia_flow_fragment{
             .flags = 0,
+            .kind = ALIA_FLOW_FRAGMENT_KIND_CONTENT,
+            .baseline_role = vertical.baseline_role,
             .content = alia_layout_content_metrics{
                 .size
                 = alia_vec2f_make(horizontal.min_size, vertical.min_size),

@@ -39,7 +39,8 @@ growth_override_measure_vertical(
         .min_size = child_y.min_size,
         .growth_factor = override.growth,
         .ascent = child_y.ascent,
-        .descent = child_y.descent};
+        .descent = child_y.descent,
+        .baseline_role = child_y.baseline_role};
 }
 
 void

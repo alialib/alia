@@ -81,9 +81,7 @@ collapsible_measure_vertical(
     float const visible_height = d.content_height * d.expansion;
     return {
         .min_size = visible_height,
-        .growth_factor = alia_resolve_growth_factor(n.base.flags),
-        .ascent = 0.f,
-        .descent = visible_height};
+        .growth_factor = alia_resolve_growth_factor(n.base.flags)};
 }
 
 void

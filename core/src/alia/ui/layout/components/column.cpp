@@ -78,15 +78,20 @@ column_measure_vertical(
     }
     scratch.total_height
         += alia_layout_gap_total(column.gap, scratch.child_count);
-    scratch.baseline = (scratch.child_count > 0) ? y_requirements->ascent : 0;
-    return alia_mask_reported_vertical_requirements(
-        column.flags,
-        main_axis,
-        alia_vertical_requirements{
-            .min_size = scratch.total_height,
-            .growth_factor = alia_resolve_growth_factor(column.flags),
-            .ascent = scratch.baseline,
-            .descent = scratch.total_height - scratch.baseline});
+    // A column's baseline is that of its first child.
+    alia_baseline_role baseline_role = ALIA_BASELINE_ROLE_NONE;
+    if (scratch.child_count > 0)
+    {
+        scratch.baseline = y_requirements->ascent;
+        baseline_role = y_requirements->baseline_role;
+    }
+    return alia_vertical_requirements{
+        .min_size = scratch.total_height,
+        .growth_factor = alia_resolve_growth_factor(column.flags),
+        .ascent = scratch.baseline,
+        .descent = scratch.total_height - scratch.baseline,
+        .baseline_role = alia_resolve_baseline_role(
+            column.flags, main_axis, baseline_role)};
 }
 
 void

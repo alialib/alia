@@ -154,16 +154,25 @@ Rejected:
 - **Text and inline controls default to baseline alignment** (`text` and
   `button` set `DEFAULT_BASELINE_Y`), so a row of them lines up on the
   baselines of their text, as earlier generations of Alia did.
-- **A container reports a baseline to its parent only if it's baseline-aligned
-  itself** (e.g., rows, columns, z-stacks, flows, block flows, grids,
-  and `clamped`). Otherwise it reports no ascent or descent. So a component
-  that wraps its content in containers of its own must make them
-  baseline-aligned for the content's baseline to get out (e.g., the button's
-  label row). Margins, and insets without vertical alignment flags, are the
-  exceptions, since they pass on their child's. Leaves and text report
-  their ascent and descent whether or not they're baseline-aligned, and a row
-  takes the largest ascent and descent of all of its children, so a child that
-  isn't baseline-aligned can still move the row's baseline.
+- **A node reports where its baseline is separately from whether it's aligned
+  by it** (its baseline role: none, available or aligned). Its own alignment
+  flags decide the second part.
+  - A container (e.g., a row, a z-stack or a line of a flow) only lines up the
+    children that are aligned. The baselines of the others don't affect
+    anything's position or the container's height.
+  - A container's own baseline is that of its aligned children. If it has none,
+    it's that of the first child that has one. So a button whose label is
+    centered still lines up with its neighbors. (A column always uses its
+    first child's.)
+  - Leaves only have a baseline if their content does. Spacing doesn't give
+    them one.
+  - Margins, and insets without vertical alignment flags, pass on their
+    child's baseline and its role.
+  - Rejected: a single ascent and descent that are zero for children that
+    aren't aligned. It hides the baseline of any content that's centered, so
+    components that wrap it can't line up with their neighbors. Reporting them
+    regardless of alignment is no better, since a large child at the top of a
+    row then pushes the aligned ones down.
 - **A z-stack's layers share a baseline, as a row's children do.** A z-stack
   is at least as tall as its layers' largest ascent plus their largest
   descent, so that the layers that sit on the baseline fit together.

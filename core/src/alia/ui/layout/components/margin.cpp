@@ -51,8 +51,7 @@ margin_measure_vertical(
     float assigned_width)
 {
     auto& margin = *reinterpret_cast<margin_layout_node*>(node);
-    alia_vertical_requirements y = {
-        .min_size = 0.f, .growth_factor = 0.f, .ascent = 0.f, .descent = 0.f};
+    alia_vertical_requirements y = {.min_size = 0.f, .growth_factor = 0.f};
     if (margin.container.first_child)
     {
         y = alia_measure_vertical(

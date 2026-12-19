@@ -127,6 +127,7 @@ block_flow_measure_vertical(
         scratch.max_child_width);
 
     float overall_height = 0, overall_ascent = 0;
+    alia_baseline_role baseline_role = ALIA_BASELINE_ROLE_NONE;
     float current_x_offset = 0, line_growth = 0;
     bool wrapping_has_occurred = false;
     alia_layout_node* line_start_child = block_flow.first_child;
@@ -156,6 +157,7 @@ block_flow_measure_vertical(
             if (!wrapping_has_occurred)
             {
                 overall_ascent = line.ascent;
+                baseline_role = line.baseline_role;
                 wrapping_has_occurred = true;
             }
             overall_height += line.height;
@@ -188,6 +190,7 @@ block_flow_measure_vertical(
         if (!wrapping_has_occurred)
         {
             overall_ascent = line.ascent;
+            baseline_role = line.baseline_role;
             wrapping_has_occurred = true;
         }
         overall_height += line.height;
@@ -196,14 +199,13 @@ block_flow_measure_vertical(
     scratch.total_height = overall_height;
     scratch.ascent = overall_ascent;
 
-    return alia_mask_reported_vertical_requirements(
-        block_flow.flags,
-        main_axis,
-        alia_vertical_requirements{
-            .min_size = overall_height,
-            .growth_factor = alia_resolve_growth_factor(block_flow.flags),
-            .ascent = overall_ascent,
-            .descent = overall_height - overall_ascent});
+    return alia_vertical_requirements{
+        .min_size = overall_height,
+        .growth_factor = alia_resolve_growth_factor(block_flow.flags),
+        .ascent = overall_ascent,
+        .descent = overall_height - overall_ascent,
+        .baseline_role = alia_resolve_baseline_role(
+            block_flow.flags, main_axis, baseline_role)};
 }
 
 static void

@@ -5,6 +5,7 @@
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/layout/protocol.h>
 #include <alia/abi/ui/layout/utilities.h>
+#include <alia/abi/ui/styling/context_api.h>
 #include <alia/impl/base/arena.hpp>
 #include <alia/impl/events.hpp>
 #include <alia/impl/ui/layout.hpp>
@@ -613,6 +614,28 @@ TEST_CASE("flow has its padding around all of its lines when it isn't nested")
     CHECK(check_box_eq(leaves[0], {5.f, 5.f}, {20.f, 10.f}));
     CHECK(check_box_eq(leaves[1], {5.f, 15.f}, {20.f, 10.f}));
     CHECK(check_box_eq(next, {0.f, 30.f}, {20.f, 10.f}));
+}
+
+TEST_CASE("nested flow's boxes surround content that isn't on the baseline")
+{
+    alia_box text;
+    alia_box plain;
+    run_layout_case(alia_vec2f_make(200.f, 100.f), [&](ui_context ctx) {
+        alia_spacing_push(ctx, 6.f);
+        alia_layout_box_array boxes{};
+        flow(ctx, [&]() {
+            test_leaf(ctx, {40.f, 40.f}, BASELINE_Y | FLUSH, &text, 32.f, 8.f);
+            flow(ctx, report_boxes(boxes), [&]() {
+                if (!is_refresh_event(ctx))
+                    CHECK(
+                        check_boxes_eq(boxes, {{{40.f, 0.f}, {32.f, 22.f}}}));
+                test_leaf(ctx, {20.f, 10.f}, NO_FLAGS, &plain);
+            });
+        });
+        alia_spacing_pop(ctx);
+    });
+    CHECK(check_box_eq(text, {0.f, 0.f}, {40.f, 40.f}));
+    CHECK(check_box_eq(plain, {46.f, 6.f}, {20.f, 10.f}));
 }
 
 TEST_CASE("nested flow without content takes part in the outer one")

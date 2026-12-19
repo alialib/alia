@@ -44,8 +44,7 @@ min_size_measure_vertical(
     if (!node.container.first_child)
     {
         float const h = node.min_size.y;
-        return alia_vertical_requirements{
-            .min_size = h, .growth_factor = 0.f, .ascent = h, .descent = 0.f};
+        return alia_vertical_requirements{.min_size = h, .growth_factor = 0.f};
     }
     auto const child_y = alia_measure_vertical(
         ctx, main_axis, node.container.first_child, assigned_width);
@@ -53,7 +52,8 @@ min_size_measure_vertical(
         .min_size = std::max(node.min_size.y, child_y.min_size),
         .growth_factor = child_y.growth_factor,
         .ascent = child_y.ascent,
-        .descent = child_y.descent};
+        .descent = child_y.descent,
+        .baseline_role = child_y.baseline_role};
 }
 
 void

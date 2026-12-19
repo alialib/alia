@@ -76,8 +76,7 @@ inset_measure_vertical(
 {
     auto& inset = *reinterpret_cast<inset_layout_node*>(node);
     auto& scratch = use_scratch<inset_scratch>(ctx->scratch);
-    alia_vertical_requirements y = {
-        .min_size = 0.f, .growth_factor = 0.f, .ascent = 0.f, .descent = 0.f};
+    alia_vertical_requirements y = {.min_size = 0.f, .growth_factor = 0.f};
     if (inset.container.first_child)
     {
         auto const x = alia_resolve_container_x(
@@ -96,12 +95,14 @@ inset_measure_vertical(
     y.descent += inset.offsets.bottom;
     if ((inset.container.flags & ALIA_GROW) != 0)
         y.growth_factor = alia_resolve_growth_factor(inset.container.flags);
+    if (!inset_has_transparent_y(inset, main_axis))
+    {
+        y.baseline_role = alia_resolve_baseline_role(
+            inset.container.flags, main_axis, y.baseline_role);
+    }
     scratch.min_height = y.min_size;
     scratch.ascent = y.ascent;
-    return inset_has_transparent_y(inset, main_axis)
-             ? y
-             : alia_mask_reported_vertical_requirements(
-                   inset.container.flags, main_axis, y);
+    return y;
 }
 
 void

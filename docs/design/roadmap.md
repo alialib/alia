@@ -953,12 +953,15 @@ The layout model and its planned work are described in [layout.md](layout.md).
   without refreshing or resolving layout first, and the shell's F8 key toggled
   the overlay in the middle of a pass. (Both are fixed. The widgets sandbox
   now writes a minidump when a pool is exhausted.) [cleanup]
-- Decide whether children that aren't baseline-aligned should report an ascent
-  and descent at all. Leaves, text and insets report them regardless, and a row
-  takes the largest of all of its children's, but
-  `alia/abi/ui/layout/utilities/placement.h` says that children that don't
-  participate in baseline alignment should report zero (see "Sizing and
-  alignment" in [layout.md](layout.md)). [cleanup] {discuss}
+- Have flows, block flows and grid rows report where their baseline really is
+  when a line is taller than its baseline group (e.g., because of an icon).
+  They center the group when they place it, as rows and z-stacks do, but they
+  report its ascent as if it were at the top, so they don't line up with their
+  neighbors. [cleanup] {atomic}
+- Report the right baseline for a row whose only baseline is that of a child
+  that's at the top or bottom of it. It's reported as if the child were
+  centered, since a child doesn't tell its parent how it's aligned. It only
+  matters if something else makes the row taller. [cleanup] {discuss}
 - Implement layout assumptions, with hysteresis, cycle detection and an
   iteration cap (see "Layout assumptions" in [layout.md](layout.md)).
   [demo:layout-assumptions]

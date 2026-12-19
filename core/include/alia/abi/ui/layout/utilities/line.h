@@ -13,6 +13,29 @@ alia_layout_line_reset(alia_line_requirements* line)
     line->height = 0;
     line->ascent = 0;
     line->descent = 0;
+    line->baseline_role = ALIA_BASELINE_ROLE_NONE;
+}
+
+// Fold a child's baseline into the requirements of its line.
+static inline void
+alia_layout_line_fold_in_baseline(
+    alia_line_requirements* line,
+    alia_baseline_role role,
+    float ascent,
+    float descent)
+{
+    if (role > line->baseline_role)
+    {
+        // This replaces the baseline of a child that isn't aligned by it.
+        line->ascent = ascent;
+        line->descent = descent;
+        line->baseline_role = role;
+    }
+    else if (role == ALIA_BASELINE_ROLE_ALIGNED)
+    {
+        line->ascent = alia_max(line->ascent, ascent);
+        line->descent = alia_max(line->descent, descent);
+    }
 }
 
 static inline void
@@ -20,14 +43,17 @@ alia_layout_line_fold_in_child(
     alia_line_requirements* line, alia_vertical_requirements const* child)
 {
     line->height = alia_max(line->height, child->min_size);
-    line->ascent = alia_max(line->ascent, child->ascent);
-    line->descent = alia_max(line->descent, child->descent);
+    alia_layout_line_fold_in_baseline(
+        line, child->baseline_role, child->ascent, child->descent);
 }
 
 static inline float
 alia_layout_line_final_height(alia_line_requirements const* line)
 {
-    return alia_max(line->height, line->ascent + line->descent);
+    // The children that are aligned by their baselines have to fit together.
+    return line->baseline_role == ALIA_BASELINE_ROLE_ALIGNED
+             ? alia_max(line->height, line->ascent + line->descent)
+             : line->height;
 }
 
 static inline void
