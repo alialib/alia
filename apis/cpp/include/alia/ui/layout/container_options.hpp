@@ -1,6 +1,7 @@
 #pragma once
 
 #include <alia/abi/ui/geometry/api.h>
+#include <alia/abi/ui/layout/api.h>
 #include <alia/ui/layout/flags.hpp>
 
 #include <concepts>
@@ -28,6 +29,11 @@ inline constexpr unsigned report_box = 1 << 3;
 // that can only be filled once. It records whether a typed pack has flags so
 // that grids can reject packs that carry them.
 inline constexpr unsigned flags = 1 << 4;
+// padding inside the container's edges - Only flows and insets accept this.
+inline constexpr unsigned padding = 1 << 5;
+// destination for the boxes of a flow (see `report_boxes(...)`) - Only flows
+// accept this.
+inline constexpr unsigned report_boxes = 1 << 6;
 
 } // namespace container_slot
 
@@ -45,6 +51,10 @@ struct container_fields
     float minimum_line_height = 0.f;
     // destination for the container's assigned box
     alia_box* box = nullptr;
+    // padding inside the container's edges, in logical pixels
+    alia_edge_offsets padding{};
+    // destination for the boxes of a flow
+    alia_layout_box_array* boxes = nullptr;
 };
 
 // typed container options pack - `Slots` records which slots are filled (see
@@ -97,6 +107,40 @@ report_box(alia_box& box)
     return report_box(&box);
 }
 
+// Request that a flow report its boxes into `boxes`. A flow normally has a
+// single box, but one that's nested in another flow has a box for each line
+// that its content is on. To get a single box around a nested flow, put it in
+// an inset, which keeps it in one piece.
+//
+// `boxes` isn't written during refresh passes, and it's only valid during the
+// pass that it's written in.
+inline container_spec<container_slot::report_boxes>
+report_boxes(alia_layout_box_array& boxes)
+{
+    container_spec<container_slot::report_boxes> spec;
+    spec.boxes = &boxes;
+    return spec;
+}
+
+// Specify uniform padding for a container, in logical pixels. If the container
+// has a style with padding of its own, this adds to it.
+inline container_spec<container_slot::padding>
+padding(float uniform)
+{
+    container_spec<container_slot::padding> spec;
+    spec.padding = alia_edge_offsets_make_uniform(uniform);
+    return spec;
+}
+
+// Specify non-uniform padding for a container, in logical pixels.
+inline container_spec<container_slot::padding>
+padding(alia_edge_offsets offsets)
+{
+    container_spec<container_slot::padding> spec;
+    spec.padding = offsets;
+    return spec;
+}
+
 // type-erased container-policy options
 struct container_options : container_fields
 {
@@ -116,6 +160,9 @@ struct container_options : container_fields
     }
 
     template<unsigned Slots>
+        requires((Slots
+                  & (container_slot::padding | container_slot::report_boxes))
+                 == 0)
     container_options(container_spec<Slots> const& spec)
         : container_fields(spec), present(Slots & ~container_slot::flags)
     {
@@ -157,14 +204,24 @@ inline constexpr bool is_container_spec_v = false;
 template<unsigned Slots>
 inline constexpr bool is_container_spec_v<container_spec<Slots>> = true;
 
+// Does this have any slots that ordinary containers don't accept?
+template<class T>
+inline constexpr bool has_special_container_slots_v = false;
+
+template<unsigned Slots>
+inline constexpr bool has_special_container_slots_v<container_spec<Slots>>
+    = (Slots & (container_slot::padding | container_slot::report_boxes)) != 0;
+
 } // namespace detail
 
-// concept for types that can be passed as container options
+// concept for types that can be passed as container options - This excludes
+// `padding(...)` and `report_boxes(...)`, which only some containers accept.
 template<class T>
 concept container_like
     = std::same_as<std::decay_t<T>, container_options>
    || std::same_as<std::decay_t<T>, container_layout_flag_set>
-   || detail::is_container_spec_v<std::decay_t<T>>;
+   || (detail::is_container_spec_v<std::decay_t<T>>
+       && !detail::has_special_container_slots_v<std::decay_t<T>>);
 
 // Convert `container` to erased container options.
 template<container_like Container>
@@ -183,7 +240,8 @@ operator|(container_spec<A> const& a, container_spec<B> const& b)
     static_assert(
         (A & B & ~container_slot::flags) == 0,
         "a container options pack can only specify each of gap(), "
-        "line_gap(), minimum_line_height() and report_box() once");
+        "line_gap(), minimum_line_height(), report_box(), report_boxes() and "
+        "padding() once");
     // Since empty slots are zero, adding the values merges them.
     container_spec<A | B> spec;
     spec.flags = a.flags | b.flags;
@@ -191,6 +249,8 @@ operator|(container_spec<A> const& a, container_spec<B> const& b)
     spec.line_gap = a.line_gap + b.line_gap;
     spec.minimum_line_height = a.minimum_line_height + b.minimum_line_height;
     spec.box = a.box ? a.box : b.box;
+    spec.padding = alia_edge_offsets_add(a.padding, b.padding);
+    spec.boxes = a.boxes ? a.boxes : b.boxes;
     return spec;
 }
 
@@ -247,6 +307,58 @@ operator|(A const& a, B const& b)
     options |= container_options(b);
     return options;
 }
+
+// type-erased options for a flow - These are the usual container options,
+// except that a flow takes padding and reports a list of boxes instead of one.
+struct flow_container_options : container_options
+{
+    flow_container_options() = default;
+
+    flow_container_options(container_options const& options)
+        : container_options(options)
+    {
+    }
+
+    flow_container_options(container_layout_flag_set flags)
+        : container_options(flags)
+    {
+    }
+
+    template<unsigned Slots>
+        requires((Slots & container_slot::report_box) == 0)
+    flow_container_options(container_spec<Slots> const& spec)
+    {
+        static_cast<container_fields&>(*this) = spec;
+        present = Slots & ~container_slot::flags;
+    }
+
+    bool
+    has_report_boxes() const
+    {
+        return (present & container_slot::report_boxes) != 0;
+    }
+};
+
+namespace detail {
+
+template<class T>
+inline constexpr bool is_flow_container_spec_v = false;
+
+template<unsigned Slots>
+inline constexpr bool is_flow_container_spec_v<container_spec<Slots>>
+    = (Slots & container_slot::report_box) == 0;
+
+} // namespace detail
+
+// concept for types that can be passed as options for a flow - This excludes
+// `report_box(...)`, since a flow can have more than one box. (It can still
+// end up in type-erased options, which is an error.)
+template<class T>
+concept flow_container_like
+    = std::same_as<std::decay_t<T>, flow_container_options>
+   || std::same_as<std::decay_t<T>, container_options>
+   || std::same_as<std::decay_t<T>, container_layout_flag_set>
+   || detail::is_flow_container_spec_v<std::decay_t<T>>;
 
 // container-policy options for a grid - Column and row gaps will land here.
 struct grid_options

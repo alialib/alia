@@ -186,20 +186,12 @@ text_emit_flow_fragments(
         alia_text_segment seg;
         engine->vtable->segment_info(engine, text.block, i, &seg);
 
-        alia_line_requirements const line
-            = alia_layout_line_requirements_with_run_offsets(
-                emitter,
-                alia_line_requirements{
-                    .height = text.line_height,
-                    .ascent = text.ascender,
-                    .descent = -text.descender});
-
         alia_flow_fragment fragment;
         fragment.kind = ALIA_FLOW_FRAGMENT_KIND_CONTENT;
         fragment.content = alia_layout_content_metrics{
-            .size = alia_vec2f{seg.advance_width, line.height},
-            .ascent = line.ascent,
-            .descent = line.descent};
+            .size = alia_vec2f{seg.advance_width, text.line_height},
+            .ascent = text.ascender,
+            .descent = -text.descender};
 
         switch (seg.kind)
         {

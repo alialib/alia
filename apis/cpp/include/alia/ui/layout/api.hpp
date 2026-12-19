@@ -3,6 +3,7 @@
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/impl/context.hpp>
+#include <alia/impl/events.hpp>
 #include <alia/ui/layout/container_options.hpp>
 #include <alia/ui/layout/options.hpp>
 
@@ -219,33 +220,50 @@ zstack(ui_context ctx, Content&& content)
 
 // FLOW
 
+// Emit a flow. Along with the usual options, `container` can include
+// `padding(...)` and `report_boxes(...)`.
+//
+// If the flow is nested in another flow, its content joins the outer flow's
+// lines. It then has a separate box, with its own padding, on each line that
+// its content is on. (See `alia_layout_flow_begin`.)
 template<
-    container_like Container = container_options,
+    flow_container_like Container = flow_container_options,
     layout_like Layout = layout_options,
     class Content>
 void
 flow(ui_context ctx, Container container, Layout layout, Content&& content)
 {
     apply_layout(ctx, layout, [&](layout_flag_set flags) {
-        impl::flow_layout_container(
+        flow_container_options const options(container);
+        // Flows report a list of boxes. Use `report_boxes` instead.
+        ALIA_ASSERT(!options.has_report_box());
+        alia_layout_flags_t begin_flags
+            = container_begin_flags(flags, options);
+        if (options.has_report_boxes())
+            begin_flags |= ALIA_REPORT_BOX;
+        alia_layout_flow_begin(
             ctx,
-            alia_layout_flow_begin,
-            alia_layout_flow_end,
-            as_container_options(container),
-            flags,
-            std::forward<Content>(content));
+            begin_flags,
+            options.padding,
+            options.gap,
+            options.line_gap,
+            options.minimum_line_height);
+        if (options.has_report_boxes() && !is_refresh_event(ctx))
+            *options.boxes = alia_layout_consume_box_array(ctx);
+        std::forward<Content>(content)();
+        alia_layout_flow_end(ctx);
     });
 }
 
 template<layout_like Layout, class Content>
-    requires(!container_like<Layout>)
+    requires(!flow_container_like<Layout>)
 void
 flow(ui_context ctx, Layout layout, Content&& content)
 {
     flow(ctx, default_container, layout, std::forward<Content>(content));
 }
 
-template<container_like Container, class Content>
+template<flow_container_like Container, class Content>
     requires(!layout_like<Container>)
 void
 flow(ui_context ctx, Container container, Content&& content)

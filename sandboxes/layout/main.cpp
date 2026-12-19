@@ -213,6 +213,8 @@ do_content(ui_context ctx, layout_options layout = {})
             slider(ctx, ref(gap), 0.0, 200.0, 0.1);
             slider(ctx, ref(line_gap), 0.0, 200.0, 0.1);
             slider(ctx, ref(minimum_line_height), 0.0, 200.0, 0.1);
+            // (Within the flow, MSVC takes `gap` for the layout option.)
+            float const panel_gap = gap;
             flow(
                 ctx,
                 alia::gap(gap) | alia::line_gap(line_gap)
@@ -245,6 +247,7 @@ do_content(ui_context ctx, layout_options layout = {})
                         ctx,
                         0,
                         alia_edge_offsets_make_uniform(8.f),
+                        panel_gap,
                         demo_accent_wash(ctx),
                         [&]() {
                             alia_srgba8 const on_wash

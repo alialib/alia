@@ -1016,10 +1016,8 @@ The layout model and its planned work are described in [layout.md](layout.md).
   but it checks after it has counted the fragment itself as one. [cleanup]
   {atomic}
 - Make every container that's asked for its box write one. When one doesn't,
-  every box that's read after it belongs to some other node. [cleanup]
-  - Write a box for an empty block flow. {atomic}
-  - Decide what a flow nested in another flow reports, since its content can
-    span several lines. {discuss}
+  every box that's read after it belongs to some other node. An empty block
+  flow is the one that's left. [cleanup] {atomic}
 - Let the growth and alignment overrides have no children, which currently
   crashes. [cleanup] {atomic}
 - Make the alignment override apply `GROW`. It reports its child's growth and

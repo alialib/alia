@@ -452,7 +452,8 @@ TEST_CASE("text: each range of text is drawn with its own part")
 
     text_test_rig rig([&](alia_ui_context* ctx) {
         // Text is only split into fragments within a flow.
-        alia_layout_flow_begin(ctx, ALIA_FILL_X, 0.f, 0.f, 0.f);
+        alia_layout_flow_begin(
+            ctx, ALIA_FILL_X, alia_edge_offsets{}, 0.f, 0.f, 0.f);
         alia_text(
             ctx,
             0,
@@ -511,7 +512,8 @@ TEST_CASE("text: engines can draw ranges as text runs")
 
     text_test_rig rig([&](alia_ui_context* ctx) {
         // Text is only split into fragments within a flow.
-        alia_layout_flow_begin(ctx, ALIA_FILL_X, 0.f, 0.f, 0.f);
+        alia_layout_flow_begin(
+            ctx, ALIA_FILL_X, alia_edge_offsets{}, 0.f, 0.f, 0.f);
         alia_text(
             ctx,
             0,

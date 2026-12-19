@@ -43,10 +43,18 @@ alia_layout_zstack_begin(alia_ui_context* ctx, alia_layout_flags_t flags);
 void
 alia_layout_zstack_end(alia_ui_context* ctx);
 
+// Begin a flow, which lays out its children one after another and breaks them
+// into lines, like text. `padding` is space around all of those lines.
+//
+// If the flow is nested in another flow, its children join the lines of the
+// outer flow instead, so both can have content on the same line. All four
+// sides of `padding` then apply to each line that the nested flow's content is
+// on.
 void
 alia_layout_flow_begin(
     alia_ui_context* ctx,
     alia_layout_flags_t flags,
+    alia_edge_offsets padding,
     float gap,
     float line_gap,
     float minimum_line_height);
@@ -180,10 +188,9 @@ typedef struct alia_layout_box_array
     alia_box* boxes;
 } alia_layout_box_array;
 
-// Some nodes may occupy a region that can't be described by a single box. For
-// example, an inset node inside a flow panel may wrap with its content. If
-// asked to report its box back to the component code, it will emit an array
-// of boxes.
+// Consume the boxes that a flow reports if it's given `ALIA_REPORT_BOX`. A
+// flow normally has a single box, but one that's nested in another flow has a
+// box for each line that its content is on.
 alia_layout_box_array
 alia_layout_consume_box_array(alia_ui_context* ctx);
 

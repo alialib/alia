@@ -93,7 +93,8 @@ TEST_CASE("DOM text engine lays out text as text nodes")
         alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 0.f);
         if (in_flow)
         {
-            alia_layout_flow_begin(ctx, ALIA_FILL_X, 0.f, 0.f, 0.f);
+            alia_layout_flow_begin(
+                ctx, ALIA_FILL_X, alia_edge_offsets{}, 0.f, 0.f, 0.f);
             alia_text(
                 ctx,
                 0,

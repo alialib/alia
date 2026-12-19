@@ -17,10 +17,13 @@ do_flow_panel(
     ui_context ctx,
     alia_z_index z_index,
     alia_edge_offsets offsets,
+    float gap,
     alia_srgb8 color,
     Content&& content)
 {
-    alia_layout_inset_begin(ctx, offsets, ALIA_REPORT_BOX);
+    // Inside another flow, this is a run of content with a box on each line
+    // that it has content on.
+    alia_layout_flow_begin(ctx, ALIA_REPORT_BOX, offsets, gap, 0.f, 0.f);
 
     alia_instance_id const base_id
         = alia_element_use_id(alia_ctx_kernel(ctx)).instance;
@@ -44,5 +47,5 @@ do_flow_panel(
 
     std::forward<Content>(content)();
 
-    alia_layout_inset_end(ctx);
+    alia_layout_flow_end(ctx);
 }

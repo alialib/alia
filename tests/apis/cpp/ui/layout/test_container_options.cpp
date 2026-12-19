@@ -34,6 +34,7 @@ TEST_CASE("container options combine gap, flags, and report_box with |")
 
 TEST_CASE("typed container packs record their slots")
 {
+    alia_layout_box_array boxes{};
     alia_box box;
     static_assert(
         std::is_same_v<
@@ -63,6 +64,36 @@ TEST_CASE("typed container packs record their slots")
     static_assert(
         !grid_container_like<decltype(report_box(box) | JUSTIFY_CENTER)>);
     static_assert(grid_row_container_like<decltype(report_box(box))>);
+
+    // Only some containers take padding, but they also take the rest.
+    static_assert(flow_container_like<decltype(padding(1.f))>);
+    static_assert(flow_container_like<decltype(padding(1.f) | gap(1.f))>);
+    static_assert(flow_container_like<decltype(gap(1.f))>);
+    static_assert(flow_container_like<container_options>);
+    static_assert(flow_container_like<container_layout_flag_set>);
+    static_assert(!flow_container_like<layout_flag_set>);
+    static_assert(!container_like<decltype(padding(1.f))>);
+    static_assert(!container_like<decltype(padding(1.f) | gap(1.f))>);
+    static_assert(
+        !std::is_constructible_v<container_options, decltype(padding(1.f))>);
+    static_assert(!grid_container_like<decltype(padding(1.f))>);
+    // Flows can have more than one box, so they take `report_boxes` instead of
+    // `report_box`, and nothing else does.
+    static_assert(flow_container_like<decltype(report_boxes(boxes))>);
+    static_assert(flow_container_like<
+                  decltype(report_boxes(boxes) | padding(1.f) | gap(1.f))>);
+    static_assert(!flow_container_like<decltype(report_box(box))>);
+    static_assert(!flow_container_like<decltype(report_box(box) | gap(1.f))>);
+    static_assert(!container_like<decltype(report_boxes(boxes))>);
+    static_assert(!grid_container_like<decltype(report_boxes(boxes))>);
+
+    flow_container_options const boxed = padding(4.f) | gap(3.f);
+    CHECK(boxed.padding.left == 4.f);
+    CHECK(boxed.padding.bottom == 4.f);
+    CHECK(boxed.gap == 3.f);
+    CHECK(boxed.has_gap());
+    CHECK(!boxed.has_report_boxes());
+    CHECK(flow_container_options(report_boxes(boxes)).boxes == &boxes);
 }
 
 TEST_CASE("erased container options replace slots on merge")

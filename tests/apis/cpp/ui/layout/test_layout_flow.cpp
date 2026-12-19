@@ -355,13 +355,17 @@ TEST_CASE("layout flow edge offsets single leaf")
     alia_box leaf;
     run_layout_case(alia_vec2f_make(100.f, 50.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
-            inset(ctx, alia_edge_offsets_make_trbl(2.f, 5.f, 2.f, 5.f), [&]() {
-                test_leaf(ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf);
-            });
+            flow(
+                ctx,
+                padding(alia_edge_offsets_make_trbl(2.f, 5.f, 2.f, 5.f)),
+                [&]() {
+                    test_leaf(
+                        ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf);
+                });
         });
     });
     CHECK(check_box_eq(
-        leaf, alia_vec2f_make(5.f, 0.f), alia_vec2f_make(20.f, 10.f)));
+        leaf, alia_vec2f_make(5.f, 2.f), alia_vec2f_make(20.f, 10.f)));
 }
 
 TEST_CASE("layout flow edge offsets between plain leaves")
@@ -372,9 +376,13 @@ TEST_CASE("layout flow edge offsets between plain leaves")
     run_layout_case(alia_vec2f_make(100.f, 30.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
             test_leaf(ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &leaf_a);
-            inset(ctx, alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f), [&]() {
-                test_leaf(ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf_b);
-            });
+            flow(
+                ctx,
+                padding(alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f)),
+                [&]() {
+                    test_leaf(
+                        ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf_b);
+                });
             test_leaf(ctx, alia_vec2f_make(15.f, 10.f), NO_FLAGS, &leaf_c);
         });
     });
@@ -393,9 +401,13 @@ TEST_CASE("layout flow edge offsets line wrap")
     run_layout_case(alia_vec2f_make(35.f, 50.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
             test_leaf(ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &leaf_a);
-            inset(ctx, alia_edge_offsets_make_trbl(0.f, 8.f, 0.f, 8.f), [&]() {
-                test_leaf(ctx, alia_vec2f_make(15.f, 10.f), NO_FLAGS, &leaf_b);
-            });
+            flow(
+                ctx,
+                padding(alia_edge_offsets_make_trbl(0.f, 8.f, 0.f, 8.f)),
+                [&]() {
+                    test_leaf(
+                        ctx, alia_vec2f_make(15.f, 10.f), NO_FLAGS, &leaf_b);
+                });
         });
     });
     CHECK(check_box_eq(
@@ -410,10 +422,15 @@ TEST_CASE("layout flow edge offsets groups multiple children")
     alia_box leaf2;
     run_layout_case(alia_vec2f_make(100.f, 30.f), [&](ui_context ctx) {
         flow(ctx, [&]() {
-            inset(ctx, alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f), [&]() {
-                test_leaf(ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &leaf1);
-                test_leaf(ctx, alia_vec2f_make(15.f, 10.f), NO_FLAGS, &leaf2);
-            });
+            flow(
+                ctx,
+                padding(alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f)),
+                [&]() {
+                    test_leaf(
+                        ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &leaf1);
+                    test_leaf(
+                        ctx, alia_vec2f_make(15.f, 10.f), NO_FLAGS, &leaf2);
+                });
         });
     });
     CHECK(check_box_eq(
@@ -430,12 +447,15 @@ TEST_CASE("layout flow edge offsets report box single line")
             test_leaf(ctx, alia_vec2f_make(10.f, 10.f));
             if (is_refresh_event(ctx))
             {
-                alia_layout_inset_begin(
+                alia_layout_flow_begin(
                     ctx,
+                    ALIA_REPORT_BOX,
                     alia_edge_offsets_make_trbl(0.f, 5.f, 0.f, 5.f),
-                    ALIA_REPORT_BOX);
+                    0.f,
+                    0.f,
+                    0.f);
                 test_leaf(ctx, alia_vec2f_make(20.f, 10.f));
-                alia_layout_inset_end(ctx);
+                alia_layout_flow_end(ctx);
             }
             else
             {
@@ -444,7 +464,7 @@ TEST_CASE("layout flow edge offsets report box single line")
                 CHECK(boxes.count == 1);
                 CHECK(check_box_eq(
                     boxes.boxes[0],
-                    alia_vec2f_make(10.f, 5.f),
+                    alia_vec2f_make(10.f, 0.f),
                     alia_vec2f_make(30.f, 10.f)));
                 test_leaf(ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf);
             }
@@ -460,13 +480,16 @@ TEST_CASE("layout flow edge offsets report box wrapped lines")
         flow(ctx, [&]() {
             if (is_refresh_event(ctx))
             {
-                alia_layout_inset_begin(
+                alia_layout_flow_begin(
                     ctx,
+                    ALIA_REPORT_BOX,
                     alia_edge_offsets_make_trbl(0.f, 4.f, 0.f, 4.f),
-                    ALIA_REPORT_BOX);
+                    0.f,
+                    0.f,
+                    0.f);
                 test_leaf(ctx, alia_vec2f_make(20.f, 10.f));
                 test_leaf(ctx, alia_vec2f_make(20.f, 10.f));
-                alia_layout_inset_end(ctx);
+                alia_layout_flow_end(ctx);
             }
             else
             {
@@ -475,17 +498,135 @@ TEST_CASE("layout flow edge offsets report box wrapped lines")
                 CHECK(boxes.count == 2);
                 CHECK(check_box_eq(
                     boxes.boxes[0],
-                    alia_vec2f_make(0.f, 5.f),
+                    alia_vec2f_make(0.f, 0.f),
                     alia_vec2f_make(28.f, 10.f)));
                 CHECK(check_box_eq(
                     boxes.boxes[1],
-                    alia_vec2f_make(0.f, 15.f),
+                    alia_vec2f_make(0.f, 10.f),
                     alia_vec2f_make(28.f, 10.f)));
                 test_leaf(ctx, alia_vec2f_make(20.f, 10.f));
                 test_leaf(ctx, alia_vec2f_make(20.f, 10.f));
             }
         });
     });
+}
+
+TEST_CASE("nested flow applies its padding to each line")
+{
+    alia_box first;
+    alia_box leaves[3];
+    alia_box next;
+    run_layout_case(alia_vec2f_make(60.f, 100.f), [&](ui_context ctx) {
+        alia_layout_box_array boxes{};
+        flow(ctx, [&]() {
+            test_leaf(ctx, {20.f, 10.f}, NO_FLAGS, &first);
+            flow(
+                ctx,
+                report_boxes(boxes)
+                    | padding(alia_edge_offsets{
+                        .left = 4.f, .right = 4.f, .top = 3.f, .bottom = 2.f}),
+                [&]() {
+                    if (!is_refresh_event(ctx))
+                    {
+                        CHECK(check_boxes_eq(
+                            boxes,
+                            {{{20.f, 0.f}, {28.f, 15.f}},
+                             {{0.f, 15.f}, {48.f, 15.f}}}));
+                    }
+                    for (auto& leaf : leaves)
+                        test_leaf(ctx, {20.f, 10.f}, NO_FLAGS, &leaf);
+                });
+            test_leaf(ctx, {50.f, 10.f}, NO_FLAGS, &next);
+        });
+    });
+    CHECK(check_box_eq(first, {0.f, 0.f}, {20.f, 10.f}));
+    CHECK(check_box_eq(leaves[0], {24.f, 3.f}, {20.f, 10.f}));
+    CHECK(check_box_eq(leaves[1], {4.f, 18.f}, {20.f, 10.f}));
+    CHECK(check_box_eq(leaves[2], {24.f, 18.f}, {20.f, 10.f}));
+    CHECK(check_box_eq(next, {0.f, 30.f}, {50.f, 10.f}));
+}
+
+TEST_CASE("nested flow reports a box for each line")
+{
+    run_layout_case(alia_vec2f_make(60.f, 100.f), [&](ui_context ctx) {
+        flow(ctx, [&]() {
+            test_leaf(ctx, {20.f, 10.f});
+            alia_layout_flow_begin(
+                ctx,
+                ALIA_REPORT_BOX,
+                alia_edge_offsets_make_uniform(2.f),
+                0.f,
+                0.f,
+                0.f);
+            if (!is_refresh_event(ctx))
+            {
+                CHECK(check_boxes_eq(
+                    alia_layout_consume_box_array(ctx),
+                    {{{20.f, 0.f}, {24.f, 14.f}},
+                     {{0.f, 14.f}, {36.f, 24.f}}}));
+            }
+            test_leaf(ctx, {20.f, 10.f});
+            // A run inside of the run has padding of its own, which the outer
+            // one's boxes surround.
+            flow(ctx, padding(3.f), [&]() { test_leaf(ctx, {26.f, 14.f}); });
+            alia_layout_flow_end(ctx);
+        });
+    });
+}
+
+TEST_CASE("nested flow lines up with the baseline around it")
+{
+    alia_box outside;
+    alia_box inside;
+    run_layout_case(alia_vec2f_make(100.f, 50.f), [&](ui_context ctx) {
+        alia_layout_box_array boxes{};
+        flow(ctx, [&]() {
+            test_leaf(ctx, {20.f, 10.f}, BASELINE_Y, &outside, 8.f, 2.f);
+            flow(ctx, report_boxes(boxes) | padding(4.f), [&]() {
+                if (!is_refresh_event(ctx))
+                    CHECK(
+                        check_boxes_eq(boxes, {{{20.f, 0.f}, {28.f, 24.f}}}));
+                test_leaf(ctx, {20.f, 16.f}, BASELINE_Y, &inside, 12.f, 4.f);
+            });
+        });
+    });
+    CHECK(check_box_eq(inside, {24.f, 4.f}, {20.f, 16.f}));
+    CHECK(check_box_eq(outside, {0.f, 8.f}, {20.f, 10.f}));
+}
+
+TEST_CASE("flow has its padding around all of its lines when it isn't nested")
+{
+    alia_box leaves[2];
+    alia_box next;
+    run_layout_case(alia_vec2f_make(40.f, 100.f), [&](ui_context ctx) {
+        alia_layout_box_array boxes{};
+        column(ctx, [&]() {
+            flow(ctx, report_boxes(boxes) | padding(5.f), [&]() {
+                if (!is_refresh_event(ctx))
+                    CHECK(check_boxes_eq(boxes, {{{0.f, 0.f}, {40.f, 30.f}}}));
+                for (auto& leaf : leaves)
+                    test_leaf(ctx, {20.f, 10.f}, NO_FLAGS, &leaf);
+            });
+            test_leaf(ctx, {20.f, 10.f}, NO_FLAGS, &next);
+        });
+    });
+    CHECK(check_box_eq(leaves[0], {5.f, 5.f}, {20.f, 10.f}));
+    CHECK(check_box_eq(leaves[1], {5.f, 15.f}, {20.f, 10.f}));
+    CHECK(check_box_eq(next, {0.f, 30.f}, {20.f, 10.f}));
+}
+
+TEST_CASE("nested flow without content takes part in the outer one")
+{
+    alia_box next;
+    run_layout_case(alia_vec2f_make(100.f, 50.f), [&](ui_context ctx) {
+        alia_layout_box_array boxes{};
+        flow(ctx, [&]() {
+            flow(ctx, line_gap(5.f), [] {});
+            flow(ctx, report_boxes(boxes), [&]() { CHECK(boxes.count == 0); });
+            test_leaf(ctx, {20.f, 10.f}, NO_FLAGS, &next);
+        });
+    });
+    CHECK(check_box_eq(next, {0.f, 0.f}, {20.f, 10.f}));
 }
 
 namespace {

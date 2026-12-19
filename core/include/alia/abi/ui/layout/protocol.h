@@ -96,7 +96,9 @@ typedef uint8_t alia_flow_fragment_kind;
     /* `minimum_line_height` properties. */                                   \
     X(2, CONTEXT_PUSH)                                                        \
     X(3, CONTEXT_POP)                                                         \
-    /* RUN_PUSH / RUN_POP: run scoping (to track edge offsets) */             \
+    /* RUN_PUSH / RUN_POP: run scoping - Nested flows with padding emit */    \
+    /* these around their content. The flow that does the layout applies */   \
+    /* the padding, so the content's own fragments don't include it. */       \
     X(4, RUN_PUSH)                                                            \
     X(5, RUN_POP)
 
@@ -169,30 +171,19 @@ typedef struct alia_flow_fragment
     };
 } alia_flow_fragment;
 
-#define ALIA_FLOW_EMITTER_RUN_STACK_CAPACITY 16
-
-typedef struct alia_flow_emitter_run_frame
-{
-    alia_edge_offsets offsets;
-    float cumulative_top;
-    float cumulative_bottom;
-} alia_flow_emitter_run_frame;
-
 typedef struct alia_flow_fragment_emitter
 {
     alia_flow_fragment* fragments;
     // number of fragments emitted so far
     int fragment_count;
-    alia_flow_emitter_run_frame
-        run_stack[ALIA_FLOW_EMITTER_RUN_STACK_CAPACITY];
-    int run_stack_depth;
-    // child gap from the enclosing flow; used when emitting siblings inside
-    // pass-through wrappers such as insets.
-    float child_gap;
 } alia_flow_fragment_emitter;
 
 typedef uint32_t alia_flow_fragment_placement_flags;
-#define ALIA_FLOW_FRAGMENT_PLACEMENT_FLAGS(X) X((1u << 0), SUPPRESSED)
+#define ALIA_FLOW_FRAGMENT_PLACEMENT_FLAGS(X)                                 \
+    /* SUPPRESSED: The fragment isn't on any line, so it has no position. */  \
+    X((1u << 0), SUPPRESSED)                                                  \
+    /* STARTS_LINE: The fragment is the first one on its line. */             \
+    X((1u << 1), STARTS_LINE)
 
 // clang-format off
 enum
@@ -206,7 +197,10 @@ enum
 typedef struct alia_flow_fragment_placement
 {
     alia_flow_fragment_placement_flags flags;
+    // upper left corner of the space for the fragment (inside the padding of
+    // any runs that it's in)
     alia_vec2f position;
+    // baseline of the line, relative to `position`
     float baseline;
 } alia_flow_fragment_placement;
 

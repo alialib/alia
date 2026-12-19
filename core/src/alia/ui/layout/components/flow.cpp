@@ -1,3 +1,5 @@
+#include <alia/abi/base/geometry/box.h>
+#include <alia/abi/base/geometry/edge_offsets.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/utilities/emission.h>
 #include <alia/abi/ui/layout/utilities/flow.h>
@@ -11,6 +13,17 @@ using namespace alia::operators;
 
 namespace alia {
 
+// A flow plays one of two roles. Normally, it does its own layout: it collects
+// a stream of fragments from its content, breaks them into lines and places
+// them. When it's inside another flow, the outer flow does all that, and the
+// nested flow only adds its content to the outer flow's stream.
+//
+// The stream can also include control fragments, which aren't content but
+// affect how the content around them is laid out. A nested flow emits a gap
+// control between each pair of children. If it has padding or reports its
+// boxes, it also puts a pair of run controls around its content, and if it has
+// its own line gap or minimum line height, a pair of context controls.
+
 struct flow_layout_node
 {
     alia_layout_node base;
@@ -19,6 +32,7 @@ struct flow_layout_node
     float gap;
     float line_gap;
     float minimum_line_height;
+    alia_edge_offsets padding;
 };
 
 // TODO: This is sketchy.
@@ -34,11 +48,30 @@ flow_from_node(alia_layout_node* node)
     return reinterpret_cast<flow_layout_node*>(node);
 }
 
+// Does the flow need its own line gap and minimum line height? (An empty flow
+// has no lines to apply them to.)
+static bool
+flow_needs_context_scope(flow_layout_node const& flow)
+{
+    return flow.first_child != nullptr
+        && (flow.line_gap != 0.f || flow.minimum_line_height != 0.f);
+}
+
+// Does the flow need to mark its content as a run (when it's nested)? It does
+// if there's padding to apply to it or if it has to find it again (to report
+// its boxes).
+static bool
+flow_needs_run_scope(flow_layout_node const& flow)
+{
+    return (flow.flags & ALIA_REPORT_BOX) != 0
+        || !alia_edge_offsets_equal(flow.padding, alia_edge_offsets{});
+}
+
 struct flow_scratch
 {
     int fragment_count = 0;
+    // (This doesn't include the flow's own padding.)
     float max_fragment_width = 0;
-    float overall_height = 0, overall_ascent = 0;
     alia_arena_marker scratch_end = {};
 };
 
@@ -225,40 +258,103 @@ flow_reset_line(flow_line_wrapper_state& state)
     alia_layout_line_reset(&state.line);
 }
 
-static void
-flow_emit_child_fragments(
-    alia_measurement_context* ctx,
-    flow_layout_node const& flow,
-    alia_layout_node* child,
-    alia_flow_fragment_emitter* emitter,
-    bool emit_gap_before)
+// Count the fragments for the flow's content, including the gaps between its
+// children and its context controls (but not its run controls).
+static alia_flow_emission_counts
+flow_count_content_emissions(
+    alia_measurement_context* ctx, flow_layout_node const& flow)
 {
-    emitter->child_gap = flow.gap;
-    if (emit_gap_before)
-        alia_flow_emit_gap_control(emitter, flow.gap);
-    alia_emit_flow_fragments(ctx, child, emitter);
+    alia_flow_emission_counts totals = {0};
+    int child_count = 0;
+    for (alia_layout_node* child = flow.first_child; child != nullptr;
+         child = child->next_sibling)
+    {
+        ++child_count;
+        totals = alia_flow_emission_counts_add(
+            totals, alia_count_flow_emissions(ctx, child));
+    }
+    return alia_flow_emission_counts_add_control_fragments(
+        totals,
+        alia_flow_inter_child_gap_count(child_count)
+            + (flow_needs_context_scope(flow)
+                   ? alia_flow_context_scope_control_count()
+                   : 0));
 }
 
+// Emit what `flow_count_content_emissions` counts.
 static void
-flow_emit_all_fragments(
+flow_emit_content_fragments(
     alia_measurement_context* ctx,
     flow_layout_node const& flow,
     alia_flow_fragment_emitter* emitter)
 {
-    if (flow.first_child == nullptr)
-        return;
-
-    alia_flow_emit_context_push_control(
-        emitter, flow.line_gap, flow.minimum_line_height);
+    if (flow_needs_context_scope(flow))
+    {
+        alia_flow_emit_context_push_control(
+            emitter, flow.line_gap, flow.minimum_line_height);
+    }
 
     bool first_child = true;
     for (alia_layout_node* child = flow.first_child; child != nullptr;
          child = child->next_sibling, first_child = false)
     {
-        flow_emit_child_fragments(ctx, flow, child, emitter, !first_child);
+        if (!first_child)
+            alia_flow_emit_gap_control(emitter, flow.gap);
+        alia_emit_flow_fragments(ctx, child, emitter);
     }
 
-    alia_flow_emit_context_pop_control(emitter);
+    if (flow_needs_context_scope(flow))
+        alia_flow_emit_context_pop_control(emitter);
+}
+
+// Have the flow's children read the placements of the fragments that
+// `flow_emit_content_fragments` emitted.
+static void
+flow_read_content_placements(
+    alia_placement_context* ctx,
+    flow_layout_node const& flow,
+    alia_flow_fragment_reader* reader)
+{
+    if (flow_needs_context_scope(flow))
+        alia_layout_skip_flow_context_push_fragment(reader);
+
+    bool first_child = true;
+    for (alia_layout_node* child = flow.first_child; child != nullptr;
+         child = child->next_sibling, first_child = false)
+    {
+        if (!first_child)
+            alia_layout_skip_flow_gap_fragment(reader);
+        alia_layout_read_fragment_placements(ctx, child, reader);
+    }
+
+    if (flow_needs_context_scope(flow))
+        alia_layout_skip_flow_context_pop_fragment(reader);
+}
+
+// Does the content of a fragment sit on its line's baseline? (Content that
+// doesn't is at the top of the line.)
+static bool
+flow_content_has_baseline(alia_flow_fragment_content_payload const& content)
+{
+    return content.ascent != 0.f || content.descent != 0.f;
+}
+
+// Fold a fragment into the requirements of its line. `padding` is the total
+// padding of the runs that it's in.
+static void
+flow_fold_in_fragment(
+    alia_line_requirements* line,
+    alia_flow_fragment_content_payload const& content,
+    alia_edge_offsets const& padding)
+{
+    line->height = alia_max(
+        line->height, content.size.y + padding.top + padding.bottom);
+    if (flow_content_has_baseline(content))
+    {
+        line->ascent = alia_max(line->ascent, content.ascent + padding.top);
+        line->descent
+            = alia_max(line->descent, content.descent + padding.bottom);
+    }
 }
 
 static void
@@ -333,7 +429,10 @@ process_flow_fragment(
         x_at_fragment = state.current_x;
     }
 
-    alia_layout_line_fold_in_fragment(&state.line, fragment);
+    flow_fold_in_fragment(
+        &state.line,
+        fragment->content,
+        state.run_stack[state.run_depth - 1].total);
 
     state.current_x = x_at_fragment + fragment_width;
 
@@ -352,6 +451,23 @@ process_flow_fragment(
     }
 }
 
+// Get the width of the flow itself for a given width of content. (Padding can
+// be negative.)
+static float
+flow_padded_width(flow_layout_node const& flow, float content_width)
+{
+    return alia_max(
+        0.f, content_width + flow.padding.left + flow.padding.right);
+}
+
+// Get the height of the flow itself for a given height of content.
+static float
+flow_padded_height(flow_layout_node const& flow, float content_height)
+{
+    return alia_max(
+        0.f, content_height + flow.padding.top + flow.padding.bottom);
+}
+
 alia_horizontal_requirements
 flow_measure_horizontal(
     alia_measurement_context* ctx,
@@ -365,18 +481,8 @@ flow_measure_horizontal(
     // Count the total number of fragments that will be emitted. Note that the
     // layout protocol requires that these functions don't touch the scratch
     // space.
-    alia_flow_emission_counts totals = {0};
-    int child_count = 0;
-    for (alia_layout_node* child = flow.first_child; child != nullptr;
-         child = child->next_sibling)
-    {
-        ++child_count;
-        totals = alia_flow_emission_counts_add(
-            totals, alia_count_flow_emissions(ctx, child));
-    }
-    totals.fragment_count
-        += alia_flow_inter_child_gap_count(child_count)
-         + alia_flow_context_scope_control_count(child_count > 0);
+    alia_flow_emission_counts const totals
+        = flow_count_content_emissions(ctx, flow);
     scratch.fragment_count = totals.fragment_count;
 
     // Allocate our fragment array. (Again, note that we are at the start of
@@ -389,9 +495,8 @@ flow_measure_horizontal(
 
     // Invoke the children to emit their fragments.
     alia_flow_fragment_emitter emitter
-        = {.fragments = fragments, .fragment_count = 0, .run_stack_depth = 0};
-    alia_flow_emitter_run_stack_seed_root(&emitter);
-    flow_emit_all_fragments(ctx, flow, &emitter);
+        = {.fragments = fragments, .fragment_count = 0};
+    flow_emit_content_fragments(ctx, flow, &emitter);
 
     // Mark the end of the scratch space for this overall node.
     scratch.scratch_end = alia_arena_mark(&ctx->scratch);
@@ -429,7 +534,7 @@ flow_measure_horizontal(
     scratch.max_fragment_width = max_fragment_width;
 
     return alia_horizontal_requirements{
-        .min_size = max_fragment_width,
+        .min_size = flow_padded_width(flow, max_fragment_width),
         .growth_factor = alia_resolve_growth_factor(flow.flags)};
 }
 
@@ -502,39 +607,56 @@ flow_measure_vertical(
     auto const assignment = alia_resolve_container_x(
         alia_resolve_alignment_flags(flow.flags, main_axis),
         assigned_width,
-        scratch.max_fragment_width);
+        flow_padded_width(flow, scratch.max_fragment_width));
 
     auto const wrapped = flow_measure_wrapped_size(
-        fragments, scratch.fragment_count, assignment.size);
-
-    scratch.overall_height = wrapped.height;
-    scratch.overall_ascent = wrapped.ascent;
+        fragments,
+        scratch.fragment_count,
+        assignment.size - flow.padding.left - flow.padding.right);
+    float const height = flow_padded_height(flow, wrapped.height);
+    float const ascent = wrapped.ascent + flow.padding.top;
 
     return alia_mask_reported_vertical_requirements(
         flow.flags,
         main_axis,
         alia_vertical_requirements{
-            .min_size = wrapped.height,
+            .min_size = height,
             .growth_factor = alia_resolve_growth_factor(flow.flags),
-            .ascent = wrapped.ascent,
-            .descent = wrapped.height - wrapped.ascent});
+            .ascent = ascent,
+            .descent = height - ascent});
 }
 
+// position within the fragment stream, along with the runs that are active
+// there
+struct flow_run_cursor
+{
+    int index = 0;
+    alia_flow_layout_run_frame stack[ALIA_FLOW_LAYOUT_RUN_STACK_CAPACITY];
+    int depth = 0;
+};
+
+// Place the fragments of a line. The lines have to be placed in order, all
+// with the same `cursor`.
 static void
 flow_place_line(
     alia_flow_fragment const* fragments,
     alia_flow_fragment_placement* placements,
+    flow_run_cursor& cursor,
     int first_fragment_index,
     int end_fragment_index,
     alia_vec2f position,
     float baseline,
     float spacer_padding)
 {
-    alia_flow_layout_run_frame run_stack[ALIA_FLOW_LAYOUT_RUN_STACK_CAPACITY];
-    int run_depth = 0;
-    alia_flow_layout_replay_run_stack_until(
-        fragments, first_fragment_index, run_stack, &run_depth);
-    position.x += alia_flow_layout_run_line_start_offset(run_stack, run_depth);
+    alia_flow_layout_replay_run_stack(
+        fragments,
+        cursor.index,
+        first_fragment_index,
+        cursor.stack,
+        &cursor.depth);
+    cursor.index = end_fragment_index;
+    position.x
+        += alia_flow_layout_run_line_start_offset(cursor.stack, cursor.depth);
 
     for (int i = first_fragment_index; i < end_fragment_index; ++i)
     {
@@ -545,8 +667,8 @@ flow_place_line(
                 &fragment,
                 i == first_fragment_index,
                 position.x,
-                run_stack,
-                run_depth,
+                cursor.stack,
+                cursor.depth,
                 nullptr);
             placements[i]
                 = {.flags = ALIA_FLOW_FRAGMENT_PLACEMENT_SUPPRESSED,
@@ -560,18 +682,17 @@ flow_place_line(
                 ? spacer_padding
                 : 0.f;
 
+        float const top = cursor.stack[cursor.depth - 1].total.top;
         placements[i]
-            = {.flags = 0, .position = position, .baseline = baseline};
+            = {.flags = i == first_fragment_index
+                          ? ALIA_FLOW_FRAGMENT_PLACEMENT_STARTS_LINE
+                          : 0u,
+               .position = {position.x, position.y + top},
+               .baseline = baseline - top};
 
         position.x += fragment.content.size.x + spacer_extra;
     }
 }
-
-void
-flow_read_fragment_placements(
-    alia_placement_context* ctx,
-    alia_layout_node* node,
-    alia_flow_fragment_reader* reader);
 
 void
 flow_assign_boxes(
@@ -593,22 +714,30 @@ flow_assign_boxes(
     alia_layout_flags_t const flags
         = alia_resolve_alignment_flags(flow.flags, main_axis);
     auto const x_placement = alia_resolve_container_x(
-        flags, box.size.x, scratch.max_fragment_width);
+        flags,
+        box.size.x,
+        flow_padded_width(flow, scratch.max_fragment_width));
     // Wrap at the assigned width before resolving Y so the flow's own
     // alignment uses its actual height.
     auto const wrapped = flow_measure_wrapped_size(
-        fragments, scratch.fragment_count, x_placement.size);
+        fragments,
+        scratch.fragment_count,
+        x_placement.size - flow.padding.left - flow.padding.right);
     auto const y_placement = alia_resolve_container_y(
-        flags, box.size.y, baseline, wrapped.height, wrapped.ascent);
-    alia_box const placement
-        = {{x_placement.offset, y_placement.offset},
+        flags,
+        box.size.y,
+        baseline,
+        flow_padded_height(flow, wrapped.height),
+        wrapped.ascent + flow.padding.top);
+    alia_box const outer_box
+        = {{box.min.x + x_placement.offset, box.min.y + y_placement.offset},
            {x_placement.size, y_placement.size}};
+    alia_box const content_box = alia_box_shrink(outer_box, flow.padding);
 
     if ((flow.flags & ALIA_REPORT_BOX) != 0)
     {
-        alia_box* reported_box = arena_alloc<alia_box>(ctx->arena);
-        reported_box->min = box.min + placement.min;
-        reported_box->size = placement.size;
+        *arena_alloc<uint32_t>(ctx->arena) = 1;
+        *arena_alloc<alia_box>(ctx->arena) = outer_box;
     }
 
     int const fragment_count = scratch.fragment_count;
@@ -616,13 +745,15 @@ flow_assign_boxes(
     flow_line_wrapper_context wrapper_ctx
         = {.fragments = fragments,
            .fragment_count = fragment_count,
-           .available_width = placement.size.x};
+           .available_width = content_box.size.x};
 
     flow_line_wrapper_state state;
     seed_flow_line_wrapper_state(state);
 
-    float const x_assignment_base = box.min.x + placement.min.x;
-    float current_y = box.min.y + placement.min.y;
+    flow_run_cursor cursor;
+    alia_flow_layout_run_stack_seed_root(cursor.stack, &cursor.depth);
+
+    float current_y = content_box.min.y;
     float current_line_gap = 0;
 
     int first_suppressed_fragment_index = 0;
@@ -658,7 +789,7 @@ flow_assign_boxes(
                 is_explicit_break
                     ? alia_layout_justify_flags_for_incomplete_line(flow.flags)
                     : flow.flags,
-                placement.size.x - state.anchored_width,
+                content_box.size.x - state.anchored_width,
                 // +1 because this parameter represents the number of items,
                 // not the expandable spaces between them.
                 expandable_count + 1);
@@ -672,9 +803,10 @@ flow_assign_boxes(
         flow_place_line(
             fragments,
             placements,
+            cursor,
             state.first_anchor_index,
             state.anchor_end_index,
-            {x_assignment_base + line_spacing.before_items, current_y},
+            {content_box.min.x + line_spacing.before_items, current_y},
             line_baseline,
             line_spacing.between_items);
 
@@ -703,27 +835,21 @@ flow_assign_boxes(
            .placements = placements,
            .fragment_count = fragment_count,
            .index = 0};
-    flow_read_fragment_placements(ctx, node, &reader);
+    flow_read_content_placements(ctx, flow, &reader);
 }
+
+// FLOW PROTOCOL - This is how a nested flow takes part in an outer one.
 
 alia_flow_emission_counts
 flow_count_flow_emissions(
     alia_measurement_context* ctx, alia_layout_node* node)
 {
     auto& flow = *flow_from_node(node);
-    alia_flow_emission_counts totals = {0};
-    int child_count = 0;
-    for (alia_layout_node* child = flow.first_child; child != nullptr;
-         child = child->next_sibling)
-    {
-        ++child_count;
-        totals = alia_flow_emission_counts_add(
-            totals, alia_count_flow_emissions(ctx, child));
-    }
-    return alia_flow_emission_counts_add_control_fragments(
-        totals,
-        alia_flow_inter_child_gap_count(child_count)
-            + alia_flow_context_scope_control_count(child_count > 0));
+    alia_flow_emission_counts const counts
+        = flow_count_content_emissions(ctx, flow);
+    return flow_needs_run_scope(flow)
+             ? alia_flow_emission_counts_with_run_scope(counts)
+             : counts;
 }
 
 void
@@ -732,7 +858,77 @@ flow_emit_flow_fragments(
     alia_layout_node* node,
     alia_flow_fragment_emitter* emitter)
 {
-    flow_emit_all_fragments(ctx, *flow_from_node(node), emitter);
+    auto& flow = *flow_from_node(node);
+    if (flow_needs_run_scope(flow))
+        alia_flow_emit_run_push_control(emitter, flow.padding);
+    flow_emit_content_fragments(ctx, flow, emitter);
+    if (flow_needs_run_scope(flow))
+        alia_flow_emit_run_pop_control(emitter);
+}
+
+// Report the boxes that a run occupies, one for each line that it has content
+// on. `start` is the index of the run's push control.
+static void
+flow_report_run_boxes(
+    alia_placement_context* ctx,
+    alia_flow_fragment const* fragments,
+    alia_flow_fragment_placement const* placements,
+    int start)
+{
+    uint32_t* box_count = arena_alloc<uint32_t>(ctx->arena);
+    *box_count = 0;
+
+    alia_box line_box = {};
+    bool have_line = false;
+    auto flush_line = [&]() {
+        if (have_line)
+        {
+            *arena_alloc<alia_box>(ctx->arena) = line_box;
+            ++*box_count;
+        }
+        have_line = false;
+    };
+
+    // This only tracks the runs from this one inward, so the totals are the
+    // distances from the content to the edges of this run.
+    alia_flow_layout_run_frame stack[ALIA_FLOW_LAYOUT_RUN_STACK_CAPACITY];
+    int depth = 0;
+    alia_flow_layout_run_stack_seed_root(stack, &depth);
+
+    int i = start;
+    do
+    {
+        alia_flow_fragment const& fragment = fragments[i];
+        alia_flow_fragment_placement const& placement = placements[i];
+        alia_flow_layout_replay_run_stack(fragments, i, i + 1, stack, &depth);
+        ++i;
+
+        if (alia_flow_fragment_is_control(&fragment)
+            || (placement.flags & ALIA_FLOW_FRAGMENT_PLACEMENT_SUPPRESSED)
+                   != 0)
+        {
+            continue;
+        }
+
+        if ((placement.flags & ALIA_FLOW_FRAGMENT_PLACEMENT_STARTS_LINE) != 0)
+            flush_line();
+
+        if ((fragment.flags & ALIA_FLOW_FRAGMENT_OMIT_FROM_BOUNDS) != 0)
+            continue;
+
+        alia_flow_fragment_content_payload const& content = fragment.content;
+        float const y_offset = flow_content_has_baseline(content)
+                                 ? placement.baseline - content.ascent
+                                 : 0.f;
+        alia_box const box = alia_box_expand(
+            alia_box{
+                placement.position + alia_vec2f{0.f, y_offset}, content.size},
+            stack[depth - 1].total);
+        line_box = have_line ? alia_box_union(line_box, box) : box;
+        have_line = true;
+    } while (depth > 1);
+
+    flush_line();
 }
 
 void
@@ -742,18 +938,16 @@ flow_read_fragment_placements(
     alia_flow_fragment_reader* reader)
 {
     auto& flow = *flow_from_node(node);
-    alia_layout_skip_flow_context_push_fragment(reader);
-
-    bool first_child = true;
-    for (alia_layout_node* child = flow.first_child; child != nullptr;
-         child = child->next_sibling, first_child = false)
+    if ((flow.flags & ALIA_REPORT_BOX) != 0)
     {
-        if (!first_child)
-            alia_layout_skip_flow_gap_fragment(reader);
-        alia_layout_read_fragment_placements(ctx, child, reader);
+        flow_report_run_boxes(
+            ctx, reader->fragments, reader->placements, reader->index);
     }
-
-    alia_layout_skip_flow_context_pop_fragment(reader);
+    if (flow_needs_run_scope(flow))
+        alia_layout_skip_flow_run_push_fragment(reader);
+    flow_read_content_placements(ctx, flow, reader);
+    if (flow_needs_run_scope(flow))
+        alia_layout_skip_flow_run_pop_fragment(reader);
 }
 
 alia_layout_node_vtable flow_vtable = {
@@ -778,6 +972,7 @@ void
 alia_layout_flow_begin(
     alia_ui_context* ctx,
     alia_layout_flags_t flags,
+    alia_edge_offsets padding,
     float gap,
     float line_gap,
     float minimum_line_height)
@@ -795,7 +990,9 @@ alia_layout_flow_begin(
             .first_child = 0,
             .gap = alia_px(ctx, gap),
             .line_gap = alia_px(ctx, line_gap),
-            .minimum_line_height = alia_px(ctx, minimum_line_height)};
+            .minimum_line_height = alia_px(ctx, minimum_line_height),
+            .padding
+            = alia_edge_offsets_scale(padding, alia_ctx_geometry(ctx)->scale)};
         alia_layout_container_activate(ctx, alia::flow_as_container(node));
     }
 }

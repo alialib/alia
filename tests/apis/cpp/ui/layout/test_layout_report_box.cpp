@@ -43,15 +43,15 @@ TEST_CASE("layout column report box")
 
 TEST_CASE("layout flow report box")
 {
-    alia_box container;
     alia_box leaf;
     run_layout_case(alia_vec2f_make(100.f, 30.f), [&](ui_context ctx) {
-        flow(ctx, report_box(container), [&]() {
+        alia_layout_box_array boxes{};
+        flow(ctx, report_boxes(boxes), [&]() {
+            if (!is_refresh_event(ctx))
+                CHECK(check_boxes_eq(boxes, {{{0.f, 0.f}, {100.f, 30.f}}}));
             test_leaf(ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf);
         });
     });
-    CHECK(check_box_eq(
-        container, alia_vec2f_make(0.f, 0.f), alia_vec2f_make(100.f, 30.f)));
     CHECK(check_box_eq(
         leaf, alia_vec2f_make(0.f, 0.f), alia_vec2f_make(20.f, 10.f)));
 }
