@@ -192,9 +192,10 @@ Rejected:
   doesn't call for a different default.
 - **A baseline-aligned container reports where its group's baseline lands in
   its minimum height** as its ascent (and the rest of that height as its
-  descent), since that's the height it gets. So a row or a z-stack that's
-  taller than its group (because of a child that isn't baseline-aligned)
-  still lines up with its neighbors.
+  descent), since that's the height it gets. So a row, a grid row or a z-stack
+  that's taller than its group (because of a child that isn't
+  baseline-aligned) still lines up with its neighbors, and so does a flow or a
+  block flow whose first line is.
 - **Minimum sizes can be imposed by wrappers** (`min_size`, `min_axis_size`,
   `clamped`).
 - **Boxes can be reported back** to component code that must act on a region

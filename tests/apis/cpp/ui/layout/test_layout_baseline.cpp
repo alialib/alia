@@ -379,3 +379,54 @@ TEST_CASE("layout aligned content decides a row's baseline over other content")
     CHECK(check_box_eq(aligned, {20.f, 7.f}, {20.f, 16.f}));
     CHECK(check_box_eq(neighbor, {40.f, 11.f}, {20.f, 10.f}));
 }
+
+// Check that text beside something taller lines up with its neighbor when both
+// are in a baseline-aligned container. `emit` takes the context and a function
+// that emits the content.
+template<class Emit>
+static void
+check_taller_line(Emit emit)
+{
+    alia_box tall;
+    alia_box text;
+    alia_box neighbor;
+    run_layout_case(alia_vec2f_make(200.f, 100.f), [&](ui_context ctx) {
+        column(ctx, [&]() {
+            row(ctx, [&]() {
+                test_leaf(ctx, {20.f, 16.f}, BASELINE_Y, &neighbor, 12.f, 4.f);
+                emit(ctx, [&]() {
+                    test_leaf(ctx, {10.f, 40.f}, NO_FLAGS, &tall);
+                    test_leaf(ctx, {20.f, 16.f}, BASELINE_Y, &text, 12.f, 4.f);
+                });
+            });
+        });
+    });
+    // The text is centered beside the tall leaf.
+    CHECK(check_box_eq(neighbor, {0.f, 12.f}, {20.f, 16.f}));
+    CHECK(check_box_eq(tall, {20.f, 0.f}, {10.f, 40.f}));
+    CHECK(check_box_eq(text, {30.f, 12.f}, {20.f, 16.f}));
+}
+
+TEST_CASE("layout containers with taller lines report where their baseline is")
+{
+    SUBCASE("flow")
+    {
+        check_taller_line([](ui_context ctx, auto const& fn) {
+            flow(ctx, BASELINE_Y | GROW, fn);
+        });
+    }
+    SUBCASE("block flow")
+    {
+        check_taller_line([](ui_context ctx, auto const& fn) {
+            block_flow(ctx, BASELINE_Y | GROW, fn);
+        });
+    }
+    SUBCASE("grid row")
+    {
+        check_taller_line([](ui_context ctx, auto const& fn) {
+            grid(ctx, BASELINE_Y, [&](alia_layout_grid_handle handle) {
+                grid_row(ctx, handle, BASELINE_Y, fn);
+            });
+        });
+    }
+}

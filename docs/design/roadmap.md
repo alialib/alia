@@ -953,11 +953,6 @@ The layout model and its planned work are described in [layout.md](layout.md).
   without refreshing or resolving layout first, and the shell's F8 key toggled
   the overlay in the middle of a pass. (Both are fixed. The widgets sandbox
   now writes a minidump when a pool is exhausted.) [cleanup]
-- Have flows, block flows and grid rows report where their baseline really is
-  when a line is taller than its baseline group (e.g., because of an icon).
-  They center the group when they place it, as rows and z-stacks do, but they
-  report its ascent as if it were at the top, so they don't line up with their
-  neighbors. [cleanup] {atomic}
 - Report the right baseline for a row whose only baseline is that of a child
   that's at the top or bottom of it. It's reported as if the child were
   centered, since a child doesn't tell its parent how it's aligned. It only

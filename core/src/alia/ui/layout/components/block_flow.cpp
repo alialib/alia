@@ -78,6 +78,16 @@ block_flow_measure_horizontal(
         .growth_factor = alia_resolve_growth_factor(block_flow.flags)};
 }
 
+// Get the baseline of `line`, relative to the top of it. If the line is taller
+// than its baseline group, this is where the group lands in it.
+static float
+block_flow_resolve_line_baseline(
+    alia_layout_flags_t flags, alia_line_requirements const& line)
+{
+    return alia_resolve_baseline(
+        flags, line.height, line.ascent, line.descent);
+}
+
 static alia_line_requirements
 block_flow_measure_line_vertical(
     alia_measurement_context* ctx,
@@ -156,7 +166,8 @@ block_flow_measure_vertical(
             current_line_gap = block_flow.line_gap;
             if (!wrapping_has_occurred)
             {
-                overall_ascent = line.ascent;
+                overall_ascent
+                    = block_flow_resolve_line_baseline(block_flow.flags, line);
                 baseline_role = line.baseline_role;
                 wrapping_has_occurred = true;
             }
@@ -189,7 +200,8 @@ block_flow_measure_vertical(
         overall_height += current_line_gap;
         if (!wrapping_has_occurred)
         {
-            overall_ascent = line.ascent;
+            overall_ascent
+                = block_flow_resolve_line_baseline(block_flow.flags, line);
             baseline_role = line.baseline_role;
             wrapping_has_occurred = true;
         }
@@ -220,8 +232,7 @@ block_flow_assign_line_boxes(
     block_flow_child_scratch* child_scratch)
 {
     alia_layout_line_finalize_height(&line);
-    float const baseline = alia_resolve_baseline(
-        block_flags, line.height, line.ascent, line.descent);
+    float const baseline = block_flow_resolve_line_baseline(block_flags, line);
     alia_layout_node* child = line_start_child;
     for (int i = 0; i < child_count; ++i)
     {

@@ -538,6 +538,7 @@ struct flow_wrapped_size
 
 static flow_wrapped_size
 flow_measure_wrapped_size(
+    alia_layout_flags_t flags,
     alia_flow_fragment const* fragments,
     int fragment_count,
     float available_width)
@@ -561,7 +562,17 @@ flow_measure_wrapped_size(
         current_line_gap = state.line_max_line_gap;
         if (!wrapping_has_occurred)
         {
-            wrapped.ascent = state.line.ascent;
+            // If the line is taller than its baseline group, this is where
+            // the group lands in it. Content that isn't aligned by its
+            // baseline is at the top of the line.
+            wrapped.ascent
+                = state.line.baseline_role == ALIA_BASELINE_ROLE_ALIGNED
+                    ? alia_resolve_baseline(
+                          flags,
+                          state.line.height,
+                          state.line.ascent,
+                          state.line.descent)
+                    : state.line.ascent;
             wrapped.baseline_role = state.line.baseline_role;
             wrapping_has_occurred = true;
         }
@@ -603,6 +614,7 @@ flow_measure_vertical(
         flow_padded_width(flow, scratch.max_fragment_width));
 
     auto const wrapped = flow_measure_wrapped_size(
+        flow.flags,
         fragments,
         scratch.fragment_count,
         assignment.size - flow.padding.left - flow.padding.right);
@@ -712,6 +724,7 @@ flow_assign_boxes(
     // Wrap at the assigned width before resolving Y so the flow's own
     // alignment uses its actual height.
     auto const wrapped = flow_measure_wrapped_size(
+        flow.flags,
         fragments,
         scratch.fragment_count,
         x_placement.size - flow.padding.left - flow.padding.right);
