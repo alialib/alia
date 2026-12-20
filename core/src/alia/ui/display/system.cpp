@@ -186,10 +186,10 @@ build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
             output.cursor_target = ui.input.element_with_capture;
             output.cursor_reason = ALIA_CURSOR_REASON_CAPTURE;
         }
-        else if (alia_element_id_is_valid(ui.input.hot_element))
+        else if (alia_element_id_is_valid(ui.input.element_under_pointer))
         {
-            output.cursor_target = ui.input.hot_element;
-            output.cursor_reason = ALIA_CURSOR_REASON_HOT;
+            output.cursor_target = ui.input.element_under_pointer;
+            output.cursor_reason = ALIA_CURSOR_REASON_HOVER;
         }
     }
 

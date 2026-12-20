@@ -29,13 +29,13 @@ check_refresh_complete(ui_system& ui);
 void
 run_layout_resolve(ui_system& ui);
 
-// Bring the drawn display list and the hot element up to date at the end of
-// an update.
+// Bring the drawn display list and the element under the pointer up to date at
+// the end of an update.
 void
 finalize_update(ui_system& ui);
 
 void
-update_hot_from_pointer(ui_system& ui);
+update_element_under_pointer(ui_system& ui);
 
 void
 deliver_queued_event(ui_system& ui, alia_event& event);

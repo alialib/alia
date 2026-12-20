@@ -1424,7 +1424,8 @@ alia_web_dom_on_scroll(
         host->config.driver,
         scroll_node_id,
         {scroll_x * host->scale, scroll_y * host->scale});
-    // Content moved under the pointer, so the hot element may have changed.
+    // Content moved under the pointer, so the element under it may have
+    // changed.
     if (host->config.ui)
         alia_ui_mark_dirty(host->config.ui);
     dom_host_schedule_frame(host);

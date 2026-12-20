@@ -8,6 +8,7 @@ add_executable(test_core_impl
     kernel/animation/test_unit_cubic_bezier.cpp
     ui/display/test_display_list.cpp
     ui/drawing/test_batching.cpp
+    ui/input/test_interaction_status.cpp
     ui/library/test_button.cpp
     ui/library/test_control_baselines.cpp
     ui/library/test_scrolling.cpp

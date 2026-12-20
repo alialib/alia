@@ -47,11 +47,13 @@ alia_input_click_duration(alia_ui_context* ctx, alia_button_t button)
          - alia_input_click_start_time(ctx, button);
 }
 
-// Detect if the element with the given ID is under the pointer.
+// Detect if the element with the given ID is under the pointer, regardless of
+// whether another element has captured the mouse.
 static inline bool
-alia_element_is_hovered(alia_ui_context* ctx, alia_element_id id)
+alia_element_is_under_pointer(alia_ui_context* ctx, alia_element_id id)
 {
-    return alia_element_id_equal(alia_ctx_input(ctx)->hot_element, id);
+    return alia_element_id_equal(
+        alia_ctx_input(ctx)->element_under_pointer, id);
 }
 
 static inline bool
@@ -69,6 +71,18 @@ alia_element_has_capture(alia_ui_context* ctx, alia_element_id id)
 {
     return alia_element_id_equal(
         alia_ctx_input(ctx)->element_with_capture, id);
+}
+
+// Detect if the element with the given ID is hovered. An element is hovered
+// when it's under the pointer and no other element has captured the mouse.
+// (While a slider is being dragged, for example, passing over other elements
+// doesn't hover them.)
+static inline bool
+alia_element_is_hovered(alia_ui_context* ctx, alia_element_id id)
+{
+    return alia_element_is_under_pointer(ctx, id)
+        && (alia_no_element_has_capture(ctx)
+            || alia_element_has_capture(ctx, id));
 }
 
 bool

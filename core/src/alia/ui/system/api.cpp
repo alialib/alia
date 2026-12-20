@@ -717,17 +717,17 @@ set_element_with_capture(ui_system& ui, alia_element_id element)
 }
 
 void
-set_hot_element(ui_system& ui, alia_element_id element)
+set_element_under_pointer(ui_system& ui, alia_element_id element)
 {
-    // If no widget has capture and the mouse is moving to a different
-    // widget, this marks the start of a hover.
+    // If no element has capture and the pointer is moving to a different
+    // element, this marks the start of a hover.
     if (!alia_element_id_is_valid(ui.input.element_with_capture)
-        && ui.input.hot_element != element)
+        && ui.input.element_under_pointer != element)
     {
         ui.input.hover_start_time = ui.kernel.tick_count;
     }
 
-    ui.input.hot_element = std::move(element);
+    ui.input.element_under_pointer = std::move(element);
 }
 
 #if 0

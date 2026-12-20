@@ -836,7 +836,7 @@ plans for memoization are under "What reruns when" in
 - Investigate direct invocation of demarcated subcomponents (see "Direct
   invocation" in [passes_and_effects.md](passes_and_effects.md)). [probe]
 - Investigate downstream components (see the glossary): components that run
-  after the upstream results that they read (e.g., layout and hot tracking)
+  after the upstream results that they read (e.g., layout and hover tracking)
   are final, so that those reads are inputs rather than assumptions. Pointer
   motion would then only rerun the downstream component, through direct
   invocation. Note that it can still make assumptions about its own results
@@ -867,7 +867,7 @@ plans for memoization are under "What reruns when" in
 ## Input and focus
 
 - Unify pointer events across device types (mouse, touch and pen). [art:r1]
-- Reinstate the pointer-related steps of the update loop (hot tracking, cursor
+- Reinstate the pointer-related steps of the update loop (hover tracking, cursor
   resolution with capture priority, tooltips, pointer gain and loss
   notifications). See [passes_and_effects.md](passes_and_effects.md). [viz:r2]
 - Add camera controls (pan and zoom) for canvases, with mouse and touch input.
@@ -894,13 +894,13 @@ plans for memoization are under "What reruns when" in
   work for layout results. This would remove the need for widgets to call
   `alia_ui_mark_dirty` when hovering changes what they show. [cleanup]
   {discuss}
-  - Record which element IDs were read, so that a change of hot element only
-    causes a refresh when the old or new one was read. This saves refreshes
-    even without targeted routing. The record can be conservative: by default,
-    one contiguous range of element IDs, with scoped hints to start new ranges
-    and a small fixed set of ranges that merge when it fills. (Check that
-    element IDs come out roughly in traversal order, so that a list's items
-    form a tight range.)
+  - Record which element IDs were read, so that a change of hovered element
+    only causes a refresh when the old or new one was read. This saves
+    refreshes even without targeted routing. The record can be conservative:
+    by default, one contiguous range of element IDs, with scoped hints to
+    start new ranges and a small fixed set of ranges that merge when it fills.
+    (Check that element IDs come out roughly in traversal order, so that a
+    list's items form a tight range.)
   - Decide how to handle reads of the pointer position within an element,
     which any motion invalidates while the element is hovered. Simple widgets
     can quantize their reads (e.g., to the column under the pointer). Heavy

@@ -143,7 +143,7 @@ TEST_CASE(
     CHECK(clicks == 1);
 
     // Clicking outside any hit region (e.g. native text / empty background)
-    // leaves `hot_element` clear and does not trigger the button.
+    // leaves `element_under_pointer` clear and does not trigger the button.
     rig.pointer_down(380.f, 280.f);
     rig.pointer_up(380.f, 280.f);
     rig.step_frame();
@@ -938,7 +938,7 @@ TEST_CASE(
     CHECK(alia_dom_driver_notify_scroll(rig.driver, scroll->id, {0.f, 30.f}));
     rig.pointer_move(40.f, 95.f);
     rig.step_frame();
-    CHECK(alia_element_id_equal(rig.ui->input.hot_element, target));
+    CHECK(alia_element_id_equal(rig.ui->input.element_under_pointer, target));
 
     // The core's own view of the element agrees with the DOM.
     alia_native_ops core_only = alia_dom_driver_native_ops(rig.driver);
@@ -1131,16 +1131,18 @@ TEST_CASE("DOM driver embeds GPU surfaces and the core hit-tests them")
     // surface) and then the core (which finds the element).
     rig.pointer_move(165.f, 135.f);
     rig.step_frame();
-    CHECK(alia_element_id_equal(rig.ui->input.hot_element, gpu_target));
+    CHECK(alia_element_id_equal(
+        rig.ui->input.element_under_pointer, gpu_target));
 
     rig.pointer_move(20.f, 20.f);
     rig.step_frame();
-    CHECK(alia_element_id_equal(rig.ui->input.hot_element, dom_target));
+    CHECK(alia_element_id_equal(
+        rig.ui->input.element_under_pointer, dom_target));
 
     // This is over the surface, but not over anything in it.
     rig.pointer_move(280.f, 230.f);
     rig.step_frame();
-    CHECK(!alia_element_id_is_valid(rig.ui->input.hot_element));
+    CHECK(!alia_element_id_is_valid(rig.ui->input.element_under_pointer));
 }
 
 TEST_CASE("DOM driver places overlays in the root container")
@@ -1185,7 +1187,7 @@ TEST_CASE("DOM driver places overlays in the root container")
 
     rig.pointer_move(170.f, 110.f);
     rig.step_frame();
-    CHECK(alia_element_id_equal(rig.ui->input.hot_element, popup));
+    CHECK(alia_element_id_equal(rig.ui->input.element_under_pointer, popup));
 }
 
 TEST_CASE("DOM driver gives each part of an instance its own hit node")
@@ -1224,7 +1226,8 @@ TEST_CASE("DOM driver gives each part of an instance its own hit node")
         rig.pointer_move(
             box.min.x + box.size.x * 0.5f, box.min.y + box.size.y * 0.5f);
         rig.step_frame();
-        CHECK(alia_element_id_equal(rig.ui->input.hot_element, point));
+        CHECK(
+            alia_element_id_equal(rig.ui->input.element_under_pointer, point));
     }
 }
 
@@ -1414,17 +1417,17 @@ check_container_stacking(bool scroll, alia_z_index content_plane)
     CHECK(front_color(25.f, 25.f) == 3);
     CHECK(front_color(65.f, 25.f) == 4);
 
-    auto hot_at = [&](float x, float y) {
+    auto element_at = [&](float x, float y) {
         rig.pointer_move(x, y);
         rig.step_frame();
-        return rig.ui->input.hot_element;
+        return rig.ui->input.element_under_pointer;
     };
-    CHECK(alia_element_id_equal(hot_at(50.f, 50.f), target));
+    CHECK(alia_element_id_equal(element_at(50.f, 50.f), target));
     // An accent doesn't block input.
-    CHECK(alia_element_id_equal(hot_at(25.f, 25.f), target));
-    CHECK(alia_element_id_equal(hot_at(65.f, 25.f), popup));
+    CHECK(alia_element_id_equal(element_at(25.f, 25.f), target));
+    CHECK(alia_element_id_equal(element_at(65.f, 25.f), popup));
     // This is over the container, but not over anything in it.
-    CHECK(alia_element_id_equal(hot_at(150.f, 90.f), panel));
+    CHECK(alia_element_id_equal(element_at(150.f, 90.f), panel));
 
     // In front of the box, the browser must find the scroll container before
     // the panel, or it wouldn't scroll it there.

@@ -34,8 +34,8 @@ set_focus(ui_system& sys, alia_element_id element);
 void
 set_element_with_capture(ui_system& ui, alia_element_id element);
 
-// Set the element that's under the mouse.
+// Set the element that's under the pointer.
 void
-set_hot_element(ui_system& ui, alia_element_id element);
+set_element_under_pointer(ui_system& ui, alia_element_id element);
 
 } // namespace alia

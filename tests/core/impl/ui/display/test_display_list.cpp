@@ -1272,11 +1272,11 @@ TEST_CASE("display list: native hit test results")
 TEST_CASE("display list: hover is confirmed before an update finishes")
 {
     // The element only exists once it has been laid out, so the first
-    // speculative display list is built with no hot element. Confirming the
-    // guess finds the element under the pointer, so the update builds again,
-    // and the final display list is drawn with the element hot.
+    // speculative display list is built with nothing under the pointer.
+    // Confirming the guess finds the element, so the update builds again, and
+    // the final display list is drawn with the element under the pointer.
     alia_element_id target = ALIA_ELEMENT_ID_NONE;
-    alia_element_id hot_while_drawing = ALIA_ELEMENT_ID_NONE;
+    alia_element_id under_pointer_while_drawing = ALIA_ELEMENT_ID_NONE;
     display_test_rig rig({200, 200}, [&](alia_ui_context* ctx) {
         alia_instance_id const base
             = alia_substrate_use_id(alia_ctx_kernel(ctx), ALIA_SITE(nullptr));
@@ -1285,7 +1285,8 @@ TEST_CASE("display list: hover is confirmed before an update finishes")
             return;
         leaf(ctx, target, {{50.f, 50.f}, {100.f, 100.f}});
         if (alia_is_draw_pass(ctx))
-            hot_while_drawing = alia_ctx_input(ctx)->hot_element;
+            under_pointer_while_drawing
+                = alia_ctx_input(ctx)->element_under_pointer;
     });
 
     alia_ui_enqueue_mouse_motion(rig.ui, {100.f, 100.f});
@@ -1294,8 +1295,8 @@ TEST_CASE("display list: hover is confirmed before an update finishes")
             ? rig.drawn().revision
             : 0;
     alia_ui_system_update(rig.ui);
-    CHECK(alia_element_id_equal(rig.ui->input.hot_element, target));
-    CHECK(alia_element_id_equal(hot_while_drawing, target));
+    CHECK(alia_element_id_equal(rig.ui->input.element_under_pointer, target));
+    CHECK(alia_element_id_equal(under_pointer_while_drawing, target));
 
     // With nothing changing, the next update builds just once.
     uint64_t const revision_after_first = rig.drawn().revision;

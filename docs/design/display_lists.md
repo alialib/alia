@@ -243,9 +243,9 @@ Goals:
     freshly built list so its hit testing reflects it - The native layer
     declares what a list must include for it to sync (`sync_flags`). One that
     only needs elements can sync with elements-only lists, letting the core
-    confirm the hot element without drawing. The DOM realizes elements and
-    paint in one tree, so it only syncs with drawn lists, and it applies its
-    nodes immediately so the browser's hit testing reflects them.
+    confirm the element under the pointer without drawing. The DOM realizes
+    elements and paint in one tree, so it only syncs with drawn lists, and it
+    applies its nodes immediately so the browser's hit testing reflects them.
   - `hit_test(user, point, out)`, which reports an element (on a surface the
     native layer hit-tests), a surface for the core to hit-test (with the point
     in that surface's coordinates), or nothing
@@ -274,17 +274,18 @@ Goals:
 
 - **Producing elements and draw commands in one pass is a scheduling
   decision, and it's the same on every platform** (`finalize_update`):
-  1. Build the display list, assuming the hot element hasn't changed.
+  1. Build the display list, assuming the element under the pointer hasn't
+     changed.
   2. Sync the native layer (if the list includes what its `sync_flags` ask
      for).
   3. Hit-test at the last known pointer position.
-  4. If the hot element changed, update it and build again.
+  4. If the element under the pointer changed, update it and build again.
 - **On the DOM, the confirm step is needed for correctness.** JavaScript runs
-  to completion, so the hot element can't change mid-frame, but the browser
-  doesn't recompute hover synchronously after DOM mutations. When content
-  moves under a still pointer, it reports the change asynchronously (Chrome,
-  Firefox) or not until the pointer moves (some Safari versions), so hover
-  would be wrong for at least a frame. `elementFromPoint` is synchronous: it
+  to completion, so what's under the pointer can't change mid-frame, but the
+  browser doesn't recompute hover synchronously after DOM mutations. When
+  content moves under a still pointer, it reports the change asynchronously
+  (Chrome, Firefox) or not until the pointer moves (some Safari versions), so
+  hover would be wrong for at least a frame. `elementFromPoint` is synchronous: it
   forces layout (which would happen before the next paint anyway) and
   hit-tests the way the browser really would, so a correct
   guess costs almost nothing, and a wrong one costs a second output pass and
@@ -296,7 +297,7 @@ Goals:
 
 - A drag starting in a GPU surface captures the pointer on its native object
   (`setPointerCapture` in the browser). Leaving a surface without capture
-  clears the hot element within it.
+  clears the element under the pointer within it.
 - A GPU surface should be a single tab stop. The core manages focus within
   it, and tabbing past the last focusable widget should return focus to the
   native tab order. The hand-off isn't implemented, and the web host keeps
@@ -634,7 +635,7 @@ step, and multiple surfaces) are done.
 - overlays escaping clips and scroll containers and belonging to their
   surface's scope
 - content interrupted by a child scope forming separate runs
-- the confirm step finding the hot element within one update
+- the confirm step finding the element under the pointer within one update
 - minimal DOM reconciliation ops for common changes (insertions, removals,
   reordering)
 

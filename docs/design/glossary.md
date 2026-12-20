@@ -42,7 +42,7 @@ why the component is invoked. See "Direct invocation" in
 [passes_and_effects.md](passes_and_effects.md).
 
 **downstream component** (provisional, proposed) - a component that runs after
-the upstream results that it reads (e.g., layout and hot tracking) are final,
+the upstream results that it reads (e.g., layout and hover tracking) are final,
 and that never feeds back into them - Its reads of those results are inputs, not
 assumptions, so it can be rerun on its own (through direct invocation) when only
 they change. Its layout must not affect the main layout, so it uses detached

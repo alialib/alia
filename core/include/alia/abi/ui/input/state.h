@@ -24,11 +24,13 @@ typedef struct alia_input_state
     // the tick count corresponding to the last press of each mouse button
     alia_nanosecond_count last_mouse_press_time[ALIA_MAX_SUPPORTED_BUTTONS];
 
-    // the element that the mouse is over
-    alia_element_id hot_element;
+    // the element that the pointer is over - This is the raw result of hit
+    // testing, so it's set even while another element has the mouse
+    // captured. (See `alia_element_is_hovered`.)
+    alia_element_id element_under_pointer;
 
     // the element that has the mouse captured - Note that this isn't
-    // necessarily the same as the hot_element.
+    // necessarily the same as `element_under_pointer`.
     alia_element_id element_with_capture;
 
     // the element that has the keyboard focus
@@ -44,9 +46,9 @@ typedef struct alia_input_state
     // is used as a hint to display focus indicators.
     bool keyboard_interaction;
 
-    // If the mouse is hovering over a widget (identified by hot_widget), this
-    // is the time at which the hovering started. Note that hovering is only
-    // possible if no widget has captured the mouse.
+    // If an element is hovered, this is the time at which the hovering
+    // started. Note that hovering is only possible if no element has captured
+    // the mouse.
     alia_nanosecond_count hover_start_time;
 
     // the mouse cursor that's currently set for our window

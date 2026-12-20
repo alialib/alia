@@ -26,6 +26,10 @@ enum
 };
 #undef X
 
+// Get the interaction status of an element, which is meant for deciding how to
+// draw it. (See `alia_element_is_hovered` for what counts as hovered.)
+// `overrides` can include `ALIA_INTERACTION_STATUS_DISABLED` or
+// `ALIA_INTERACTION_STATUS_ACTIVE` to force that status. (Disabled wins.)
 alia_interaction_status_t
 alia_element_get_interaction_status(
     alia_ui_context* ctx,

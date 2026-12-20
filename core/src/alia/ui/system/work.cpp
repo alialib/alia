@@ -25,7 +25,7 @@ get_mouse_target(alia_ui_system* ui)
 {
     return alia_element_id_is_valid(ui->input.element_with_capture)
              ? ui->input.element_with_capture
-             : ui->input.hot_element;
+             : ui->input.element_under_pointer;
 }
 
 void
@@ -118,7 +118,7 @@ run_layout_resolve(ui_system& ui)
 }
 
 void
-update_hot_from_pointer(ui_system& ui)
+update_element_under_pointer(ui_system& ui)
 {
     if (ui.input.mouse_inside_window)
     {
@@ -126,13 +126,13 @@ update_hot_from_pointer(ui_system& ui)
         alia_ui_mouse_hit_test(
             &ui, ui.input.mouse_position.x, ui.input.mouse_position.y, &hit);
         if (alia_element_id_is_valid(hit.target.id))
-            set_hot_element(ui, hit.target.id);
+            set_element_under_pointer(ui, hit.target.id);
         else
-            set_hot_element(ui, alia_element_id{});
+            set_element_under_pointer(ui, alia_element_id{});
     }
     else
     {
-        set_hot_element(ui, alia_element_id{});
+        set_element_under_pointer(ui, alia_element_id{});
     }
 }
 
@@ -246,7 +246,7 @@ drain_one_queued_event(ui_system& ui)
     build_display_list(ui, ALIA_OUTPUT_ELEMENTS);
 
     apply_pointer_state_from_event(ui, ev);
-    update_hot_from_pointer(ui);
+    update_element_under_pointer(ui);
     {
         alia::pass_record_builder pass(ui, ALIA_PASS_KIND_EVENT);
         deliver_queued_event(ui, ev);
@@ -274,14 +274,16 @@ finalize_update(ui_system& ui)
     run_layout_resolve(ui);
 
     // Speculatively build the display list (elements and draw commands)
-    // assuming that the hot element hasn't changed. Building synchronizes the
-    // native layer, so hit-testing afterward confirms the guess. If it was
-    // wrong, build it again so that hover styling matches what's under the
-    // pointer.
-    alia_element_id const hot_before = ui.input.hot_element;
+    // assuming that the element under the pointer hasn't changed. Building
+    // synchronizes the native layer, so hit-testing afterward confirms the
+    // guess. If it was wrong, build it again so that hover styling matches
+    // what's under the pointer.
+    alia_element_id const under_pointer_before
+        = ui.input.element_under_pointer;
     build_display_list(ui, ALIA_OUTPUT_DRAW);
-    update_hot_from_pointer(ui);
-    if (!alia_element_id_equal(hot_before, ui.input.hot_element))
+    update_element_under_pointer(ui);
+    if (!alia_element_id_equal(
+            under_pointer_before, ui.input.element_under_pointer))
         build_display_list(ui, ALIA_OUTPUT_DRAW);
 }
 

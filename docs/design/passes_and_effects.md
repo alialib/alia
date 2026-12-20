@@ -425,7 +425,7 @@ The pointer-related steps that still need reinstating followed this order:
 1. Refresh if the event queue is empty, then drain the input queue.
 2. Process due timers. Requests made during this cycle are deferred to the
    next one, so a timer can't loop within an update.
-3. Resolve layout and update the hot element (under the pointer).
+3. Resolve layout and update the element under the pointer.
 4. Honor pending requests to make an element visible, which may require
    another refresh.
 5. Refresh before drawing if needed.

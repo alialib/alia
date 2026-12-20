@@ -16,8 +16,8 @@ typedef uint8_t alia_cursor_reason_t;
 enum
 {
     ALIA_CURSOR_REASON_NONE = 0,
-    // pointer is over the element (no capture)
-    ALIA_CURSOR_REASON_HOT = 1,
+    // element is hovered (under the pointer, with nothing captured)
+    ALIA_CURSOR_REASON_HOVER = 1,
     // element has pointer capture
     ALIA_CURSOR_REASON_CAPTURE = 2,
 };
@@ -36,8 +36,9 @@ typedef struct alia_output_context
     // pass and applied afterward.
     alia_cursor_t cursor;
     // element that owns the mouse cursor for this pass - The system sets this
-    // according to hot/captured state. It's only set in passes that output
-    // draw commands, since the cursor is only applied after those.
+    // according to what has capture and what is under the pointer. It's only
+    // set in passes that output draw commands, since the cursor is only
+    // applied after those.
     alia_element_id cursor_target;
     // display list builder (private to the core)
     alia_display_list_builder* builder;
