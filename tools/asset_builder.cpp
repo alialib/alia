@@ -30,6 +30,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -43,6 +44,14 @@
 #include "msdf-atlas-gen/ImmediateAtlasGenerator.h"
 #include "msdf-atlas-gen/TightAtlasPacker.h"
 #include "msdf-atlas-gen/glyph-generators.h"
+
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 #include <curl/curl.h>
 #include <yaml-cpp/yaml.h>
@@ -491,6 +500,9 @@ usage(const char* prog)
 static int
 download_url(const char* url, std::string const& dest_path);
 
+static int
+download_to_cache(char const* url, fs::path const& cache_path);
+
 // Append font entries from a single manifest. Returns 0 on success.
 static int
 load_manifest_fonts(
@@ -660,17 +672,11 @@ load_manifest_fonts(
             if (cache_dir)
             {
                 fs::path cache_path = fs::path(cache_dir) / (id + ".ttf");
-                if (!fs::is_regular_file(cache_path.string()))
+                if (download_to_cache(url.c_str(), cache_path) != 0)
                 {
-                    fs::create_directories(cache_dir);
-                    if (download_url(url.c_str(), cache_path.string()) != 0)
-                    {
-                        fprintf(
-                            stderr,
-                            "Failed to download font '%s'\n",
-                            id.c_str());
-                        return 1;
-                    }
+                    fprintf(
+                        stderr, "Failed to download font '%s'\n", id.c_str());
+                    return 1;
                 }
                 fe.path = cache_path.lexically_normal().string();
             }
@@ -716,17 +722,13 @@ load_manifest_fonts(
                 {
                     fs::path cache_path
                         = fs::path(cache_dir) / (id + ".codepoints");
-                    if (!fs::is_regular_file(cache_path.string()))
+                    if (download_to_cache(url.c_str(), cache_path) != 0)
                     {
-                        fs::create_directories(cache_dir);
-                        if (download_url(url.c_str(), cache_path.string()) != 0)
-                        {
-                            fprintf(
-                                stderr,
-                                "Failed to download codepoints for '%s'\n",
-                                id.c_str());
-                            return 1;
-                        }
+                        fprintf(
+                            stderr,
+                            "Failed to download codepoints for '%s'\n",
+                            id.c_str());
+                        return 1;
                     }
                     cp_path = cache_path.lexically_normal().string();
                 }
@@ -921,10 +923,17 @@ download_url(const char* url, std::string const& dest_path)
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, fp);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     CURLcode res = curl_easy_perform(curl);
-    fclose(fp);
+    // Closing the file flushes it, so this can fail (e.g., on a full disk).
+    bool closed = fclose(fp) == 0;
     if (res != CURLE_OK)
     {
         fprintf(stderr, "Download failed: %s\n", curl_easy_strerror(res));
+        curl_easy_cleanup(curl);
+        return 1;
+    }
+    if (!closed)
+    {
+        fprintf(stderr, "Cannot write: %s\n", dest_path.c_str());
         curl_easy_cleanup(curl);
         return 1;
     }
@@ -937,6 +946,63 @@ download_url(const char* url, std::string const& dest_path)
         return 1;
     }
     return 0;
+}
+
+// Rename `from` to `to` (in the same directory) as a single step. If `to`
+// already exists, this can either fail or replace it.
+// Returns true on success.
+static bool
+publish_file(fs::path const& from, fs::path const& to)
+{
+#ifdef _WIN32
+    // `fs::rename` would replace an existing file. On Windows, that can
+    // interfere with other processes that are opening the file, so use a
+    // rename that fails instead.
+    return MoveFileExW(from.c_str(), to.c_str(), 0) != 0;
+#else
+    std::error_code ec;
+    fs::rename(from, to, ec);
+    return !ec;
+#endif
+}
+
+// Download `url` to `cache_path`, unless that file already exists.
+//
+// Build steps that run in parallel can share a cache directory, so the file
+// is downloaded under a name that's unique to this process and only gets its
+// real name once it's complete.
+//
+// Returns 0 on success, non-zero on failure.
+static int
+download_to_cache(char const* url, fs::path const& cache_path)
+{
+    if (fs::is_regular_file(cache_path))
+        return 0;
+    fs::create_directories(cache_path.parent_path());
+
+#ifdef _WIN32
+    unsigned long pid = GetCurrentProcessId();
+#else
+    unsigned long pid = static_cast<unsigned long>(getpid());
+#endif
+    fs::path tmp_path = cache_path;
+    tmp_path += "." + std::to_string(pid) + ".tmp";
+
+    int result = download_url(url, tmp_path.string());
+    if (result == 0 && publish_file(tmp_path, cache_path))
+        return 0;
+
+    std::error_code ec;
+    fs::remove(tmp_path, ec);
+    if (result != 0)
+        return result;
+
+    // The rename fails if another process has already provided the file, and
+    // that file is just as good.
+    if (fs::is_regular_file(cache_path))
+        return 0;
+    fprintf(stderr, "Cannot create: %s\n", cache_path.string().c_str());
+    return 1;
 }
 
 // Compress a single-channel buffer of the MSDF atlas.
