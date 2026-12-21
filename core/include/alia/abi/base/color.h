@@ -109,7 +109,14 @@ alia_oklch_from_oklab(alia_oklab lab);
 alia_oklab
 alia_oklab_from_oklch(alia_oklch lch);
 
-// perceptual chroma clipper
+// Return how far the chroma of `color` can be scaled before the color leaves
+// sRGB, with its lightness and hue staying the same. This doesn't go beyond
+// `max_scale`.
+float
+alia_oklab_srgb_chroma_scale(alia_oklab color, float max_scale);
+
+// perceptual chroma clipper - This reduces the chroma of `color` until it's in
+// sRGB.
 alia_oklab
 alia_oklab_clip_chroma_to_srgb(alia_oklab color);
 

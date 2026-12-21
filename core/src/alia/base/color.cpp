@@ -1,5 +1,6 @@
 #include <alia/abi/base/color.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <numbers>
@@ -280,152 +281,132 @@ alia_oklab_from_oklch(alia_oklch lch)
     return lab;
 }
 
-// Evaluate the Oklab to RGB polynomial for a single channel.
-// Return the distance from the target boundary (0.0 or 1.0).
-static inline float
-alia_oklab_channel_err(
-    float l,
-    float a,
-    float b,
-    float c_scale,
-    float m1,
-    float m2,
-    float m3,
-    float target)
+namespace {
+
+// the linear RGB colors with the same lightness and hue as a color, as a
+// function of how far its chroma is scaled - LMS is linear in the chroma
+// before it's cubed, so each channel is a cubic polynomial.
+struct chroma_line
 {
-    float a_scaled = a * c_scale;
-    float b_scaled = b * c_scale;
+    // coefficients for each channel, starting with the constant one (which is
+    // the same for all channels, since a scale of 0 gives a gray)
+    float k0;
+    float k1[3];
+    float k2[3];
+    float k3[3];
+};
 
-    // inverse M2 (Oklab to LMS)
-    float l_ = l + 0.3963377774f * a_scaled + 0.2158037573f * b_scaled;
-    float m_ = l - 0.1055613458f * a_scaled - 0.0638541728f * b_scaled;
-    float s_ = l - 0.0894841775f * a_scaled - 1.2914855480f * b_scaled;
+chroma_line
+make_chroma_line(alia_oklab lab)
+{
+    // These are the matrices from `alia_rgb_from_oklab`.
+    float const lms[3]
+        = {0.3963377774f * lab.a + 0.2158037573f * lab.b,
+           -0.1055613458f * lab.a - 0.0638541728f * lab.b,
+           -0.0894841775f * lab.a - 1.2914855480f * lab.b};
+    float const to_rgb[3][3]
+        = {{4.0767416621f, -3.3077115913f, 0.2309699292f},
+           {-1.2684380046f, 2.6097574011f, -0.3413193965f},
+           {-0.0041960863f, -0.7034186147f, 1.7076147010f}};
 
-    // Cube (Undo perceptual curve)
-    float l_cu = l_ * l_ * l_;
-    float m_cu = m_ * m_ * m_;
-    float s_cu = s_ * s_ * s_;
+    chroma_line line;
+    line.k0 = lab.l * lab.l * lab.l;
+    for (int i = 0; i != 3; ++i)
+    {
+        float sums[3] = {0.f, 0.f, 0.f};
+        for (int j = 0; j != 3; ++j)
+        {
+            float const x = to_rgb[i][j] * lms[j];
+            sums[0] += x;
+            sums[1] += x * lms[j];
+            sums[2] += x * lms[j] * lms[j];
+        }
+        line.k1[i] = 3.f * lab.l * lab.l * sums[0];
+        line.k2[i] = 3.f * lab.l * sums[1];
+        line.k3[i] = sums[2];
+    }
+    return line;
+}
 
-    // inverse M1 (LMS to linear RGB channel)
-    float channel_val = m1 * l_cu + m2 * m_cu + m3 * s_cu;
+// Return how far outside of sRGB the color at `scale` is (or a negative number
+// if it's inside).
+float
+srgb_excess(chroma_line const& line, float scale)
+{
+    // This is too little to see. It's there for pure blues. The line from gray
+    // to a pure blue leaves sRGB by a hair before it gets there, so without
+    // this, a blue with a bit too much chroma would end up well short of it
+    // (with some green in it). Near black, it has to be smaller, since it
+    // would be enough to make a black visibly red there.
+    float const tolerance = std::min(0.00075f, 0.01f * line.k0);
+    float channels[3];
+    for (int i = 0; i != 3; ++i)
+    {
+        channels[i]
+            = line.k0
+            + scale * (line.k1[i] + scale * (line.k2[i] + scale * line.k3[i]));
+    }
+    float const highest
+        = std::max(std::max(channels[0], channels[1]), channels[2]);
+    float const lowest
+        = std::min(std::min(channels[0], channels[1]), channels[2]);
+    return std::max(highest - 1.f, -lowest) - tolerance;
+}
 
-    return channel_val - target;
+} // namespace
+
+float
+alia_oklab_srgb_chroma_scale(alia_oklab color, float max_scale)
+{
+    chroma_line const line = make_chroma_line(color);
+    float outside = max_scale;
+    float outside_excess = srgb_excess(line, outside);
+    if (outside_excess <= 0.f)
+        return max_scale;
+    float inside = 0.f;
+    float inside_excess = srgb_excess(line, inside);
+    if (inside_excess > 0.f)
+        return 0.f;
+
+    // Close in on the edge of sRGB. Each step tries the point where a straight
+    // line between the two ends would cross it. Whenever the same end moves
+    // twice in a row, the value at the other one is halved, so that it doesn't
+    // get stuck. (This is the Illinois variant of the false position method.)
+    // It normally takes around 6 steps.
+    int last_moved = 0;
+    for (int i = 0; i != 30 && outside - inside > outside / 4096.f; ++i)
+    {
+        float scale = inside
+                    - inside_excess * (outside - inside)
+                          / (outside_excess - inside_excess);
+        if (!(scale > inside && scale < outside))
+            scale = (inside + outside) / 2.f;
+        float const excess = srgb_excess(line, scale);
+        if (excess > 0.f)
+        {
+            outside = scale;
+            outside_excess = excess;
+            if (last_moved < 0)
+                inside_excess /= 2.f;
+            last_moved = -1;
+        }
+        else
+        {
+            inside = scale;
+            inside_excess = excess;
+            if (last_moved > 0)
+                outside_excess /= 2.f;
+            last_moved = 1;
+        }
+    }
+    return inside;
 }
 
 alia_oklab
 alia_oklab_clip_chroma_to_srgb(alia_oklab color)
 {
-    // Fast Path: Check if we are already inside the sRGB gamut
-    alia_rgb check = alia_rgb_from_oklab(color);
-    if (check.r >= 0.0f && check.r <= 1.0f && check.g >= 0.0f
-        && check.g <= 1.0f && check.b >= 0.0f && check.b <= 1.0f)
-    {
-        return color;
-    }
-
-    // The color is out of bounds. We must find the maximum safe chroma
-    // multiplier (t). We start at t = 1.0 (current chroma) and reduce it until
-    // all channels are safe.
-    float t = 1.0f;
-
-    // Check R, G, and B independently and keep the smallest safe 't'...
-
-    // red channel (M1 row 1)
-    if (check.r < 0.0f || check.r > 1.0f)
-    {
-        // the target boundary we are trying to hit
-        float target = (check.r < 0.0f) ? 0.0f : 1.0f;
-        // simple binary search / secant fallback for the exact root -
-        // Halley's method requires the 1st and 2nd derivatives of the cubic
-        // function, which expands to 30+ lines of math per channel. A tight
-        // bounded search is often mechanically faster in instruction cache.
-        float t_low = 0.0f;
-        float t_high = t;
-        for (int i = 0; i < 8; ++i)
-        { // 8 iterations guarantees visual perfection
-            float t_mid = (t_low + t_high) * 0.5f;
-            float err = alia_oklab_channel_err(
-                color.l,
-                color.a,
-                color.b,
-                t_mid,
-                4.0767416621f,
-                -3.3077115913f,
-                0.2309699292f,
-                target);
-            if ((err > 0.0f && target == 1.0f)
-                || (err < 0.0f && target == 0.0f))
-            {
-                t_high = t_mid;
-            }
-            else
-            {
-                t_low = t_mid;
-            }
-        }
-        t = t_low;
-    }
-
-    // green channel (M1 row 2)
-    if (check.g < 0.0f || check.g > 1.0f)
-    {
-        float target = (check.g < 0.0f) ? 0.0f : 1.0f;
-        float t_low = 0.0f;
-        float t_high = t;
-        for (int i = 0; i < 8; ++i)
-        {
-            float t_mid = (t_low + t_high) * 0.5f;
-            float err = alia_oklab_channel_err(
-                color.l,
-                color.a,
-                color.b,
-                t_mid,
-                -1.2684380046f,
-                2.6097574011f,
-                -0.3413193965f,
-                target);
-            if ((err > 0.0f && target == 1.0f)
-                || (err < 0.0f && target == 0.0f))
-                t_high = t_mid;
-            else
-                t_low = t_mid;
-        }
-        t = t_low;
-    }
-
-    // blue channel (M1 row 3)
-    if (check.b < 0.0f || check.b > 1.0f)
-    {
-        float target = (check.b < 0.0f) ? 0.0f : 1.0f;
-        float t_low = 0.0f;
-        float t_high = t;
-        for (int i = 0; i < 8; ++i)
-        {
-            float t_mid = (t_low + t_high) * 0.5f;
-            float err = alia_oklab_channel_err(
-                color.l,
-                color.a,
-                color.b,
-                t_mid,
-                -0.0041960863f,
-                -0.7034186147f,
-                1.7076147010f,
-                target);
-            if ((err > 0.0f && target == 1.0f)
-                || (err < 0.0f && target == 0.0f))
-                t_high = t_mid;
-            else
-                t_low = t_mid;
-        }
-        t = t_low;
-    }
-
-    // Apply the maximum safe chroma scalar to the `a` and `b` channels.
-    alia_oklab result = color;
-    result.a *= t;
-    result.b *= t;
-
-    return result;
+    float const scale = alia_oklab_srgb_chroma_scale(color, 1.f);
+    return alia_oklab_make(color.l, color.a * scale, color.b * scale);
 }
 
 alia_srgb8

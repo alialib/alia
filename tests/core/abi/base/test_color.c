@@ -198,6 +198,30 @@ color_tests(void)
         alia_srgb8_from_rgb(alia_rgb_make(-1.f, 2.f, 1.f)),
         alia_srgb8_make(0, 255, 255));
 
+    /* how far chroma can be scaled within sRGB */
+    {
+        alia_oklab const blue
+            = alia_oklab_from_rgb(alia_rgb_make(0.f, 0.f, 1.f));
+        check_near_f(alia_oklab_srgb_chroma_scale(blue, 1.f), 1.f, 0.f);
+        check_near_f(alia_oklab_srgb_chroma_scale(blue, 4.f), 1.f, 0.002f);
+        alia_oklab const half
+            = alia_oklab_make(blue.l, blue.a * 0.5f, blue.b * 0.5f);
+        check_near_f(alia_oklab_srgb_chroma_scale(half, 4.f), 2.f, 0.004f);
+        check_near_f(alia_oklab_srgb_chroma_scale(half, 1.5f), 1.5f, 0.f);
+        alia_oklab const twice
+            = alia_oklab_make(blue.l, blue.a * 2.f, blue.b * 2.f);
+        check_near_f(alia_oklab_srgb_chroma_scale(twice, 1.f), 0.5f, 0.001f);
+        check_srgb8_eq(
+            alia_srgb8_from_oklab(alia_oklab_clip_chroma_to_srgb(twice)),
+            alia_srgb8_make(0, 0, 255));
+        /* Nothing but grays fits beyond white. */
+        check_near_f(
+            alia_oklab_srgb_chroma_scale(
+                alia_oklab_make(1.1f, 0.1f, 0.f), 1.f),
+            0.f,
+            0.f);
+    }
+
     /* OKLCH / OKLab convenience paths vs explicit chain */
     {
         alia_srgb8 s = alia_srgb8_make(0xcc, 0x33, 0x66);
