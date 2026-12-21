@@ -183,6 +183,21 @@ color_tests(void)
         check_near_f(clipped.b, lab.b, eps);
     }
 
+    /* linear -> sRGB8 rounds to the nearest, so every value survives */
+    for (int i = 0; i != 256; ++i)
+    {
+        alia_srgb8 const c
+            = alia_srgb8_make((uint8_t) i, (uint8_t) (255 - i), 0);
+        check_srgb8_eq(alia_srgb8_from_rgb(alia_rgb_from_srgb8(c)), c);
+        float const srgb = ((float) i + 0.49f) / 255.f;
+        float const linear = alia_linear_component_from_srgb(srgb);
+        TEST_CHECK(
+            alia_srgb8_from_rgb(alia_rgb_make(linear, 0.f, 0.f)).r == i);
+    }
+    check_srgb8_eq(
+        alia_srgb8_from_rgb(alia_rgb_make(-1.f, 2.f, 1.f)),
+        alia_srgb8_make(0, 255, 255));
+
     /* OKLCH / OKLab convenience paths vs explicit chain */
     {
         alia_srgb8 s = alia_srgb8_make(0xcc, 0x33, 0x66);

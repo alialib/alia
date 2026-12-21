@@ -120,17 +120,77 @@ alia_rgb_from_srgb8(alia_srgb8 c)
         alia_srgb_to_linear_lut[c.g],
         alia_srgb_to_linear_lut[c.b]};
 }
+
+namespace {
+
+// the smallest linear value that rounds to each 8-bit sRGB value
+struct srgb8_threshold_table
+{
+    float values[256];
+};
+
+constexpr srgb8_threshold_table
+make_srgb8_threshold_table()
+{
+    srgb8_threshold_table table{};
+    for (int i = 1; i != 256; ++i)
+    {
+        double const srgb = (i - 0.5) / 255.0;
+        if (srgb <= 0.04045)
+        {
+            table.values[i] = float(srgb / 12.92);
+            continue;
+        }
+        // This raises `x` to the power of 2.4, which is the same as `x * x`
+        // times its fifth root. (`std::pow` isn't constexpr.)
+        double const x = (srgb + 0.055) / 1.055;
+        double root = 1.0;
+        for (int j = 0; j != 40; ++j)
+            root += (x * x / (root * root * root * root) - root) / 5.0;
+        table.values[i] = float(x * x * root);
+    }
+    return table;
+}
+
+constexpr srgb8_threshold_table srgb8_thresholds
+    = make_srgb8_threshold_table();
+
+// Convert a linear component to 8-bit sRGB (rounding to the nearest).
+uint8_t
+srgb8_component_from_linear(float x)
+{
+    if (!(x > 0.f))
+        return 0;
+    if (x >= 1.f)
+        return 255;
+    // This approximation of the sRGB curve is from Ian Taylor's "sRGB
+    // Approximations for HLSL" (2012). It's off by less than half a step, so
+    // the result is at most one away. (Below the linear segment, it goes
+    // negative, so it's only used above it.)
+    float const root2 = std::sqrt(x);
+    float const root4 = std::sqrt(root2);
+    float const root8 = std::sqrt(root4);
+    float const srgb
+        = x < 0.0031308f ? 12.92f * x
+                         : 0.662002687f * root2 + 0.684122060f * root4
+                               - 0.323583601f * root8 - 0.0225411470f * x;
+    int i = int(srgb * 255.f + 0.5f);
+    if (x < srgb8_thresholds.values[i])
+        --i;
+    else if (i < 255 && x >= srgb8_thresholds.values[i + 1])
+        ++i;
+    return uint8_t(i);
+}
+
+} // namespace
+
 alia_srgb8
 alia_srgb8_from_rgb(alia_rgb c)
 {
-    // TODO: Are all of these clamps necessary?
-    float r = alia_srgb_component_from_linear(clamp01(c.r));
-    float g = alia_srgb_component_from_linear(clamp01(c.g));
-    float b = alia_srgb_component_from_linear(clamp01(c.b));
     return alia_srgb8{
-        (uint8_t) std::lround(r * 255.f),
-        (uint8_t) std::lround(g * 255.f),
-        (uint8_t) std::lround(b * 255.f)};
+        srgb8_component_from_linear(c.r),
+        srgb8_component_from_linear(c.g),
+        srgb8_component_from_linear(c.b)};
 }
 
 // sRGBA <-> linear RGBA
@@ -147,14 +207,10 @@ alia_rgba_from_srgba8(alia_srgba8 c)
 alia_srgba8
 alia_srgba8_from_rgba(alia_rgba c)
 {
-    // TODO: Are all of these clamps necessary?
-    float r = alia_srgb_component_from_linear(clamp01(c.r));
-    float g = alia_srgb_component_from_linear(clamp01(c.g));
-    float b = alia_srgb_component_from_linear(clamp01(c.b));
     return alia_srgba8{
-        (uint8_t) std::lround(r * 255.f),
-        (uint8_t) std::lround(g * 255.f),
-        (uint8_t) std::lround(b * 255.f),
+        srgb8_component_from_linear(c.r),
+        srgb8_component_from_linear(c.g),
+        srgb8_component_from_linear(c.b),
         (uint8_t) std::lround(clamp01(c.a) * 255.f)};
 }
 
