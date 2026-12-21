@@ -12,6 +12,7 @@ add_executable(test_core_impl
     ui/library/test_button.cpp
     ui/library/test_control_baselines.cpp
     ui/library/test_scrolling.cpp
+    ui/library/test_slider.cpp
     ui/styling/test_resolved_styles.cpp
     ui/styling/test_responsive_color.cpp
     ui/styling/test_scoped_palettes.cpp

@@ -479,11 +479,17 @@ alia_slider(
 
         if (alia_is_draw_pass(ctx))
         {
+            // The thumb is active for as long as the slider has the mouse,
+            // even if the pointer strays off of it. Pressing the track also
+            // drags the thumb, but then it's the track that has the mouse.
+            bool const is_dragging = alia_element_has_capture(ctx, track_id)
+                                  || alia_element_has_capture(ctx, thumb_id);
             alia_interaction_status_t const thumb_status
                 = alia_element_get_interaction_status(
                     ctx,
                     thumb_id,
-                    is_disabled ? ALIA_INTERACTION_STATUS_DISABLED : 0);
+                    (is_disabled ? ALIA_INTERACTION_STATUS_DISABLED : 0)
+                        | (is_dragging ? ALIA_INTERACTION_STATUS_ACTIVE : 0));
             render_slider(
                 ctx,
                 box,
