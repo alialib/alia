@@ -527,6 +527,54 @@ their slots.)
 The only step left is to add truncated text, which is a separate feature (the
 engine has to draw the ellipsis) that this makes possible.
 
+#### A simpler model for sharing space
+
+A proposal to replace "Sharing space". It hasn't been prototyped or measured.
+
+Today's rule (a child starts from its natural size, or from its minimum if it
+grows) does what it should in most cases, but it reads like a special case: a
+growth factor also lowers the size that a child starts from. It's easier to
+explain as two kinds of children:
+
+- **Content-sized children (the default) get their natural size.** If there
+  isn't room, they all give up the same fraction of the difference between
+  their natural size and their minimum.
+- **Space-sized children (`GROW`) divide what the others leave** according to
+  their factors. They keep at least their minimum.
+
+That's mostly a different description of today's behavior, but it exposes two
+places where today's behavior doesn't match it:
+
+- **Factors only divide the space above the minimums.** In a row that's 400
+  wide, two `GROW` children with minimums of 60 and 20 get 220 and 180. Instead,
+  a child's size would be the larger of its minimum and its factor times a
+  common unit, which gives both of them 200. A child that's held at its
+  minimum leaves less for the others, so finding the unit can take several
+  rounds. The largest ratio of a minimum to its factor says when one round is
+  enough.
+- **A container at its natural size doesn't always give its space-sized
+  children theirs.** Today that size is the sum of the natural sizes, which the
+  factors then divide differently. Instead, it would be the smallest size that
+  gives every child its natural size: the natural sizes of the content-sized
+  children, plus the total of the factors times the largest ratio of a natural
+  size to its factor. (CSS grid sizes `fr` tracks this way.) This would also
+  answer the open question about two growing flows below.
+
+Other parts of the proposal:
+
+- **Shrinking still has no factors.** The difference between a child's natural
+  size and its minimum is already its weight.
+- **`GROW` could be renamed to `FLEX`** (and `flex(2)`), since it would closely
+  match CSS's `flex: 1`. `GROW` suggests `flex-grow`, which starts from the
+  natural size.
+- *Rejected:* one kind of child, where every child first goes from its minimum
+  to its natural size and growth only divides what's left after that. The
+  natural width of a paragraph is a single line, so a sidebar that would like
+  200 gets 84 of 1000 beside a long article (the example in "Sharing space").
+- **It can't express children that start from their natural size and share the
+  extra** (e.g., tabs that fill a bar). Neither can today's rule. It would be a
+  separate option.
+
 #### Open questions
 
 - Should the widest children shrink first, rather than all of them by the same

@@ -965,9 +965,19 @@ The layout model and its planned work are described in [layout.md](layout.md).
   left and the open questions). The open questions are best settled before the
   protocol has outside users. [probe] {discuss}
   - Add text that truncates with an ellipsis.
+  - Decide whether to switch to the simpler model for sharing space (see "A
+    simpler model for sharing space" there). It should be prototyped and
+    measured first. {discuss}
 - Measure how often layout wrapper nodes occur in realistic UIs and what it
   would cost to fold the common ones into ordinary nodes (see "Wrapper
   frequency" in [layout.md](layout.md)). [probe]
+- Let a text node outside of a flow wrap by itself, so that a label doesn't
+  need a flow of its own. If its width fits the whole text, it would act like
+  plain text and emit no fragments. Only the labels of checkboxes, radio
+  buttons, toggle switches and node expanders use flows today. For a label of
+  one, three or ten words, that costs about 110, 140 or 275 ns more than plain
+  text does (for a refresh, a resolve and a spatial pass, with MSVC). This is
+  only worth doing if a profile of a real application points there. [probe]
 - Make layout nodes smaller by giving them a type index instead of a vtable
   pointer and 32-bit offsets instead of pointers to each other. In a prototype
   (with MSVC), nodes took about 20% less memory in the application screens and
@@ -1174,6 +1184,12 @@ The design is described in [display_lists.md](display_lists.md).
   [display_lists.md](display_lists.md)). Damage, culling and retained
   fragments need it, and it's best added along with the other changes to the
   display list format. [probe] {discuss}
+  - Consider a min/max companion to `alia_box` for loops that accumulate
+    bounds. It has an empty value, unions and overlap tests are simple, and
+    repeated unions don't drift from rounding. It would only be a working type
+    (interfaces and stored results keep using `alia_box`), with a name that
+    says how it differs (e.g., `alia_minmax_box` rather than `alia_rect`).
+    {discuss}
 - Let the display list describe values that vary with time, so that an
   animation frame needs no pass (see "Values that vary with time" in
   [display_lists.md](display_lists.md) and "Animations evaluated at render
