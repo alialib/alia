@@ -16,9 +16,9 @@
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/system.h>
 #include <alia/abi/ui/library.h>
-#include <alia/abi/ui/styling/context_api.h>
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/palette_generation.h>
+#include <alia/abi/ui/old_styling/context_api.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/palette_generation.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/input_processing.h>
 #include <alia/base/color.hpp>

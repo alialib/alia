@@ -1,7 +1,7 @@
-#include <alia/ui/styling/descriptors_internal.h>
+#include <alia/ui/old_styling/descriptors_internal.h>
 
-#include <alia/abi/ui/styling/descriptors.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/descriptors.h>
+#include <alia/abi/ui/old_styling/environment.h>
 #include <alia/ui/system/object.h>
 
 #include <cstring>

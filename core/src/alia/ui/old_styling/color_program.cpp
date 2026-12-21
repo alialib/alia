@@ -1,11 +1,11 @@
-#include <alia/abi/ui/styling/color_program.h>
+#include <alia/abi/ui/old_styling/color_program.h>
 
 #include <alia/abi/base/allocator.h>
 #include <alia/abi/base/color.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/input/elements.h>
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/paint.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/paint.h>
 
 #include <cmath>
 #include <cstdio>

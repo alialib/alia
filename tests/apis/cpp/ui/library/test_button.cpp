@@ -3,7 +3,7 @@
 #include <alia/ui/library/button.hpp>
 
 #include <alia/abi/ui/library.h>
-#include <alia/abi/ui/styling/style_catalog.h>
+#include <alia/abi/ui/old_styling/style_catalog.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/work.h>
 

@@ -6,10 +6,10 @@ central store in place of a cache table for each palette scope.
 
 A widget's style (color programs plus geometry) is resolved into plain colors
 once for each environment and cached, rather than evaluated on every draw.
-The code is in `alia/abi/ui/styling/paint.h` (resolved types),
+The code is in `alia/abi/ui/old_styling/paint.h` (resolved types),
 `style_catalog.h` (slots, resolvers, overrides) and
-`core/src/alia/ui/styling/style_catalog.cpp`. It builds on palette scopes in
-[style_environment.md](style_environment.md).
+`core/src/alia/ui/old_styling/style_catalog.cpp`. It builds on palette scopes
+in [style_environment.md](style_environment.md).
 
 ## Decisions
 

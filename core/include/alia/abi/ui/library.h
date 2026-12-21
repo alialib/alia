@@ -10,10 +10,10 @@
 #include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/input/elements.h>
 #include <alia/abi/ui/layout/flags.h>
-#include <alia/abi/ui/styling/color_program.h>
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/paint.h>
-#include <alia/abi/ui/styling/style_catalog.h>
+#include <alia/abi/ui/old_styling/color_program.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/paint.h>
+#include <alia/abi/ui/old_styling/style_catalog.h>
 
 #include <stdint.h>
 

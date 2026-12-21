@@ -6,8 +6,8 @@
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/geometry/api.h>
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/style_catalog.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/style_catalog.h>
 #include <alia/impl/base/arena.hpp>
 #include <alia/impl/context.hpp>
 #include <alia/impl/events.hpp>

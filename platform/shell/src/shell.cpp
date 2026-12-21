@@ -19,9 +19,9 @@
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/msdf.h>
+#include <alia/abi/ui/old_styling/context_api.h>
+#include <alia/abi/ui/old_styling/environment.h>
 #include <alia/abi/ui/pass_sink.h>
-#include <alia/abi/ui/styling/context_api.h>
-#include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/system/memory.h>
 #include <alia/abi/ui/system/pass_log.h>
 #include <alia/abi/ui/system/renderer.h>

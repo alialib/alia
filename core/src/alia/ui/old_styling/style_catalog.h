@@ -2,9 +2,9 @@
 
 #include <alia/abi/base/allocator.h>
 #include <alia/abi/base/memory.h>
-#include <alia/abi/ui/styling/color_program.h>
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/style_catalog.h>
+#include <alia/abi/ui/old_styling/color_program.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/style_catalog.h>
 
 #include <cstddef>
 #include <cstdint>

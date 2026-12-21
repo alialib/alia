@@ -5,7 +5,7 @@
 #include <alia/abi/base/memory.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/environment.h>
 
 ALIA_EXTERN_C_BEGIN
 

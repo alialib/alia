@@ -90,7 +90,7 @@ TEST_LIST = {
     {"ui/layout/sharing", sharing_tests},
     {"ui/layout/popup", popup_tests},
     {"ui/layout/detached", layout_detached_tests},
-    {"ui/styling/environment", environment_tests},
-    {"ui/styling/palette_completion", palette_completion_tests},
+    {"ui/old_styling/environment", environment_tests},
+    {"ui/old_styling/palette_completion", palette_completion_tests},
     {"ui/pass_log", pass_log_tests},
     {NULL, NULL}};

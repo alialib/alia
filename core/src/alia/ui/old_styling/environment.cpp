@@ -1,7 +1,7 @@
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/environment.h>
 
-#include <alia/abi/ui/styling/context_types.h>
-#include <alia/abi/ui/styling/descriptors.h>
+#include <alia/abi/ui/old_styling/context_types.h>
+#include <alia/abi/ui/old_styling/descriptors.h>
 
 extern "C" {
 

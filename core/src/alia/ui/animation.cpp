@@ -5,8 +5,8 @@
 #include <alia/abi/ui/drawing/commands.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
-#include <alia/abi/ui/styling/context_api.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/context_api.h>
+#include <alia/abi/ui/old_styling/environment.h>
 #include <alia/impl/events.hpp>
 #include <alia/kernel/animation/unit_cubic_bezier.h>
 #include <alia/ui/system/object.h>

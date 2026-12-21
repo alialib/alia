@@ -131,7 +131,7 @@ Work on the applications and examples themselves.
   the sample shell's shared controls, and its theme sliders stay as an
   experiment until there's a theme designer. [demo:sandbox]
   - Remove the samples' dependencies on internal headers (e.g.,
-    `alia/impl/context.hpp` and `ui/styling/descriptors_internal.h`), or add
+    `alia/impl/context.hpp` and `ui/old_styling/descriptors_internal.h`), or add
     what's missing to the public API.
   - Remove the samples' dependence on `demo_text`, which mostly works around
     missing shell defaults.

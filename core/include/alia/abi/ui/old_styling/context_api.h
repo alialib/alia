@@ -1,9 +1,9 @@
-#ifndef ALIA_ABI_UI_STYLING_CONTEXT_API_H
-#define ALIA_ABI_UI_STYLING_CONTEXT_API_H
+#ifndef ALIA_ABI_UI_OLD_STYLING_CONTEXT_API_H
+#define ALIA_ABI_UI_OLD_STYLING_CONTEXT_API_H
 
 #include <alia/abi/ui/context.h>
-#include <alia/abi/ui/styling/color_program.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/color_program.h>
+#include <alia/abi/ui/old_styling/environment.h>
 
 ALIA_EXTERN_C_BEGIN
 
@@ -248,4 +248,4 @@ alia_responsive_color_program_resolve_active(
 
 ALIA_EXTERN_C_END
 
-#endif /* ALIA_ABI_UI_STYLING_CONTEXT_API_H */
+#endif /* ALIA_ABI_UI_OLD_STYLING_CONTEXT_API_H */

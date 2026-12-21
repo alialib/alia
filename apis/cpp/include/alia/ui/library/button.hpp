@@ -1,11 +1,11 @@
 #pragma once
 
 #include <alia/abi/ui/library.h>
-#include <alia/abi/ui/styling/color_program.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/color_program.h>
+#include <alia/abi/ui/old_styling/environment.h>
 #include <alia/abi/ui/text.h>
 #include <alia/impl/context.hpp>
-#include <alia/impl/ui/styling/color_program.hpp>
+#include <alia/impl/ui/old_styling/color_program.hpp>
 #include <alia/kernel/actions/core.hpp>
 #include <alia/kernel/signals/basic.hpp>
 #include <alia/kernel/signals/core.hpp>

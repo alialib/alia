@@ -9,13 +9,13 @@
 #include <alia/abi/panic.h>
 #include <alia/abi/ui/input/constants.h>
 #include <alia/abi/ui/layout/system.h>
-#include <alia/abi/ui/styling/palette_generation.h>
+#include <alia/abi/ui/old_styling/palette_generation.h>
 #include <alia/abi/ui/system/memory.h>
 #include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/kernel/flow/dispatch.h>
 #include <alia/kernel/timing.h>
-#include <alia/ui/styling/descriptors_internal.h>
+#include <alia/ui/old_styling/descriptors_internal.h>
 #include <alia/ui/system/object.h>
 
 #include <cstring>

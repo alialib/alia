@@ -6,7 +6,7 @@
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/display/output.h>
 #include <alia/abi/ui/geometry/types.h>
-#include <alia/abi/ui/styling/context_types.h>
+#include <alia/abi/ui/old_styling/context_types.h>
 
 ALIA_EXTERN_C_BEGIN
 

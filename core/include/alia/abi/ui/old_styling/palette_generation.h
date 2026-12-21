@@ -1,9 +1,9 @@
-#ifndef ALIA_ABI_UI_STYLING_PALETTE_GENERATION_H
-#define ALIA_ABI_UI_STYLING_PALETTE_GENERATION_H
+#ifndef ALIA_ABI_UI_OLD_STYLING_PALETTE_GENERATION_H
+#define ALIA_ABI_UI_OLD_STYLING_PALETTE_GENERATION_H
 
 #include <alia/abi/base/color.h>
 #include <alia/abi/prelude.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/environment.h>
 
 ALIA_EXTERN_C_BEGIN
 
@@ -118,4 +118,4 @@ alia_palette_elevate(alia_palette* out, alia_palette const* in, float delta_l);
 
 ALIA_EXTERN_C_END
 
-#endif // ALIA_ABI_UI_STYLING_PALETTE_GENERATION_H
+#endif // ALIA_ABI_UI_OLD_STYLING_PALETTE_GENERATION_H

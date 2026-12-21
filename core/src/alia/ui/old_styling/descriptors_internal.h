@@ -1,7 +1,7 @@
 #pragma once
 
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/ui/styling/style_system.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/ui/old_styling/style_system.h>
 
 namespace alia {
 

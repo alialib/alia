@@ -5,9 +5,9 @@
 #include <alia/platform/app.h>
 
 #include <alia/abi/base/color.h>
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/palette_generation.h>
-#include <alia/abi/ui/styling/style_catalog.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/palette_generation.h>
+#include <alia/abi/ui/old_styling/style_catalog.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/text.h>
 #include <alia/base/color.hpp>

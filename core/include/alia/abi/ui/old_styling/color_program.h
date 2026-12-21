@@ -1,10 +1,10 @@
-#ifndef ALIA_ABI_UI_STYLING_COLOR_PROGRAM_H
-#define ALIA_ABI_UI_STYLING_COLOR_PROGRAM_H
+#ifndef ALIA_ABI_UI_OLD_STYLING_COLOR_PROGRAM_H
+#define ALIA_ABI_UI_OLD_STYLING_COLOR_PROGRAM_H
 
 #include <alia/abi/base/arena.h>
 #include <alia/abi/base/color.h>
 #include <alia/abi/prelude.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/environment.h>
 
 // COLOR PROGRAMS
 //
@@ -601,4 +601,4 @@ alia_color_program_resolve(
 
 ALIA_EXTERN_C_END
 
-#endif // ALIA_ABI_UI_STYLING_COLOR_PROGRAM_H
+#endif // ALIA_ABI_UI_OLD_STYLING_COLOR_PROGRAM_H

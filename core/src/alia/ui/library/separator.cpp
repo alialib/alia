@@ -5,10 +5,10 @@
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/layout/api.h>
-#include <alia/abi/ui/styling/context_api.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/context_api.h>
+#include <alia/abi/ui/old_styling/environment.h>
 #include <alia/impl/events.hpp>
-#include <alia/impl/ui/styling/color_program.hpp>
+#include <alia/impl/ui/old_styling/color_program.hpp>
 
 using namespace alia;
 using namespace alia::color;

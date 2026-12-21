@@ -1,7 +1,7 @@
 #pragma once
 
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/palette_generation.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/palette_generation.h>
 #include <alia/abi/ui/text.h>
 #include <alia/impl/context.hpp>
 #include <alia/platform/app.h>

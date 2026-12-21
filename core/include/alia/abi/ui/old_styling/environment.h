@@ -1,5 +1,5 @@
-#ifndef ALIA_ABI_UI_STYLING_ENVIRONMENT_H
-#define ALIA_ABI_UI_STYLING_ENVIRONMENT_H
+#ifndef ALIA_ABI_UI_OLD_STYLING_ENVIRONMENT_H
+#define ALIA_ABI_UI_OLD_STYLING_ENVIRONMENT_H
 
 #include <alia/abi/base/color.h>
 #include <alia/abi/prelude.h>
@@ -297,4 +297,4 @@ alia_palette_overlay_alpha(
 
 ALIA_EXTERN_C_END
 
-#endif // ALIA_ABI_UI_STYLING_ENVIRONMENT_H
+#endif // ALIA_ABI_UI_OLD_STYLING_ENVIRONMENT_H

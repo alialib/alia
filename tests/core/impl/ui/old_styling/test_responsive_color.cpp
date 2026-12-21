@@ -1,10 +1,10 @@
 #include <alia/abi/base/arena.h>
 #include <alia/abi/ui/library.h>
-#include <alia/abi/ui/styling/color_program.h>
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/palette_generation.h>
-#include <alia/impl/ui/styling/color_program.hpp>
-#include <alia/ui/styling/descriptors_internal.h>
+#include <alia/abi/ui/old_styling/color_program.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/palette_generation.h>
+#include <alia/impl/ui/old_styling/color_program.hpp>
+#include <alia/ui/old_styling/descriptors_internal.h>
 
 #include <doctest/doctest.h>
 

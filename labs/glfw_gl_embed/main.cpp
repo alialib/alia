@@ -14,8 +14,8 @@
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/library.h>
 #include <alia/abi/ui/msdf.h>
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/palette_generation.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/palette_generation.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>

@@ -1,4 +1,4 @@
-#include <alia/ui/styling/style_catalog.h>
+#include <alia/ui/old_styling/style_catalog.h>
 
 #include <alia/abi/kernel/memory.h>
 #include <alia/abi/kernel/object.h>

@@ -17,13 +17,13 @@
 #include <alia/abi/ui/input/keyboard.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/utilities.h>
-#include <alia/abi/ui/styling/context_api.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/context_api.h>
+#include <alia/abi/ui/old_styling/environment.h>
 #include <alia/abi/ui/system/native.h>
 #include <alia/impl/base/arena.hpp>
 #include <alia/impl/base/stack.hpp>
 #include <alia/impl/events.hpp>
-#include <alia/impl/ui/styling/color_program.hpp>
+#include <alia/impl/ui/old_styling/color_program.hpp>
 #include <alia/ui/display/builder.h>
 #include <alia/ui/geometry_internal.h>
 

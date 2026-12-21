@@ -3,7 +3,7 @@
 #include <alia/abi/base/memory.h>
 #include <alia/abi/base/object.h>
 #include <alia/abi/prelude.h>
-#include <alia/abi/ui/styling/palette_generation.h>
+#include <alia/abi/ui/old_styling/palette_generation.h>
 #include <alia/host/host.h>
 #include <alia/platform/fonts.h>
 #include <alia/platform/shell.h>

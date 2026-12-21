@@ -1,8 +1,8 @@
 #pragma once
 
-#include <alia/abi/ui/styling/descriptors.h>
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/ui/styling/style_catalog.h>
+#include <alia/abi/ui/old_styling/descriptors.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/ui/old_styling/style_catalog.h>
 
 #include <cstddef>
 #include <cstdint>

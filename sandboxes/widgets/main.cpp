@@ -8,11 +8,11 @@
 #include <alia/abi/base/color.h>
 #include <alia/abi/base/geometry.h>
 #include <alia/abi/ui/geometry/api.h>
-#include <alia/abi/ui/styling/context_api.h>
-#include <alia/abi/ui/styling/descriptors.h>
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/palette_generation.h>
-#include <alia/abi/ui/styling/style_catalog.h>
+#include <alia/abi/ui/old_styling/context_api.h>
+#include <alia/abi/ui/old_styling/descriptors.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/palette_generation.h>
+#include <alia/abi/ui/old_styling/style_catalog.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/base/color.hpp>
 #include <alia/impl/context.hpp>

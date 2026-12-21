@@ -43,14 +43,14 @@
 #include <alia/abi/ui/drawing/commands.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/input/elements.h>
-#include <alia/abi/ui/styling/context_api.h>
-#include <alia/abi/ui/styling/style_catalog.h>
+#include <alia/abi/ui/old_styling/context_api.h>
+#include <alia/abi/ui/old_styling/style_catalog.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/base/ids.hpp>
 #include <alia/impl/events.hpp>
 #include <alia/impl/kernel/substrate.hpp>
-#include <alia/impl/ui/styling/color_program.hpp>
+#include <alia/impl/ui/old_styling/color_program.hpp>
 #include <alia/kernel/substrate.hpp>
 #include <alia/platform/app.hpp>
 #include <alia/platform/shell.h>

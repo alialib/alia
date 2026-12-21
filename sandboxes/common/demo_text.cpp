@@ -4,7 +4,7 @@
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/base/flags.hpp>
-#include <alia/impl/ui/styling/color_program.hpp>
+#include <alia/impl/ui/old_styling/color_program.hpp>
 
 namespace {
 

@@ -9,8 +9,8 @@
 #include <alia/abi/ui/layout/detached.h>
 #include <alia/abi/ui/layout/flags.h>
 #include <alia/abi/ui/layout/metrics.h>
-#include <alia/abi/ui/styling/context_api.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/context_api.h>
+#include <alia/abi/ui/old_styling/environment.h>
 #include <alia/impl/context.hpp>
 #include <alia/impl/events.hpp>
 #include <alia/impl/kernel/substrate.hpp>

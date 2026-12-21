@@ -1,5 +1,5 @@
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/palette_generation.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/palette_generation.h>
 
 #define TEST_NO_MAIN
 #include "acutest.h"

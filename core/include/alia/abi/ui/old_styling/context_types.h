@@ -1,5 +1,5 @@
-#ifndef ALIA_ABI_UI_STYLING_CONTEXT_TYPES_H
-#define ALIA_ABI_UI_STYLING_CONTEXT_TYPES_H
+#ifndef ALIA_ABI_UI_OLD_STYLING_CONTEXT_TYPES_H
+#define ALIA_ABI_UI_OLD_STYLING_CONTEXT_TYPES_H
 
 #include <alia/abi/base/color.h>
 #include <alia/abi/prelude.h>
@@ -93,4 +93,4 @@ typedef struct alia_style_context
 
 ALIA_EXTERN_C_END
 
-#endif /* ALIA_ABI_UI_STYLING_CONTEXT_TYPES_H */
+#endif /* ALIA_ABI_UI_OLD_STYLING_CONTEXT_TYPES_H */

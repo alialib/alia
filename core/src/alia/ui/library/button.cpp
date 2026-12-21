@@ -8,13 +8,13 @@
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
-#include <alia/abi/ui/styling/context_api.h>
-#include <alia/abi/ui/styling/environment.h>
-#include <alia/abi/ui/styling/paint.h>
+#include <alia/abi/ui/old_styling/context_api.h>
+#include <alia/abi/ui/old_styling/environment.h>
+#include <alia/abi/ui/old_styling/paint.h>
 #include <alia/abi/ui/text.h>
 #include <alia/impl/base/stack.hpp>
 #include <alia/impl/events.hpp>
-#include <alia/impl/ui/styling/color_program.hpp>
+#include <alia/impl/ui/old_styling/color_program.hpp>
 
 namespace alia {
 using namespace color;

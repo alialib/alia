@@ -1,9 +1,9 @@
-#ifndef ALIA_ABI_UI_STYLING_PAINT_H
-#define ALIA_ABI_UI_STYLING_PAINT_H
+#ifndef ALIA_ABI_UI_OLD_STYLING_PAINT_H
+#define ALIA_ABI_UI_OLD_STYLING_PAINT_H
 
 #include <alia/abi/ui/input/elements.h>
-#include <alia/abi/ui/styling/color_program.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/color_program.h>
+#include <alia/abi/ui/old_styling/environment.h>
 
 ALIA_EXTERN_C_BEGIN
 
@@ -101,4 +101,4 @@ alia_resolved_responsive_box_paint_pick(
 
 ALIA_EXTERN_C_END
 
-#endif // ALIA_ABI_UI_STYLING_PAINT_H
+#endif // ALIA_ABI_UI_OLD_STYLING_PAINT_H

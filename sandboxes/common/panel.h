@@ -3,8 +3,8 @@
 #include <alia/abi/kernel/routing.h>
 #include <alia/abi/ui/drawing/primitives.h>
 #include <alia/abi/ui/input/elements.h>
-#include <alia/abi/ui/styling/context_api.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/context_api.h>
+#include <alia/abi/ui/old_styling/environment.h>
 
 template<class Content>
 void

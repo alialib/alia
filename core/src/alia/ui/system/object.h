@@ -5,8 +5,8 @@
 #include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/icons.h>
 #include <alia/abi/ui/input/state.h>
+#include <alia/abi/ui/old_styling/environment.h>
 #include <alia/abi/ui/pass_sink.h>
-#include <alia/abi/ui/styling/environment.h>
 #include <alia/abi/ui/system/api.h>
 #include <alia/abi/ui/system/native.h>
 #include <alia/abi/ui/system/renderer.h>
@@ -17,7 +17,7 @@
 #include <alia/kernel/object.h>
 #include <alia/ui/display/system.h>
 #include <alia/ui/layout/system.h>
-#include <alia/ui/styling/style_system.h>
+#include <alia/ui/old_styling/style_system.h>
 
 #include <cstdint>
 #include <deque>

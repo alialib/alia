@@ -1,9 +1,9 @@
-#ifndef ALIA_ABI_UI_STYLING_STYLE_CATALOG_H
-#define ALIA_ABI_UI_STYLING_STYLE_CATALOG_H
+#ifndef ALIA_ABI_UI_OLD_STYLING_STYLE_CATALOG_H
+#define ALIA_ABI_UI_OLD_STYLING_STYLE_CATALOG_H
 
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
-#include <alia/abi/ui/styling/environment.h>
+#include <alia/abi/ui/old_styling/environment.h>
 
 #include <stddef.h>
 
@@ -167,4 +167,4 @@ alia_style_override_pop(alia_ui_context* ctx);
 
 ALIA_EXTERN_C_END
 
-#endif // ALIA_ABI_UI_STYLING_STYLE_CATALOG_H
+#endif // ALIA_ABI_UI_OLD_STYLING_STYLE_CATALOG_H
