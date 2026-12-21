@@ -16,6 +16,7 @@ add_executable(test_core_impl
     ui/old_styling/test_resolved_styles.cpp
     ui/old_styling/test_responsive_color.cpp
     ui/old_styling/test_scoped_palettes.cpp
+    ui/styling/test_color_math.cpp
     ui/system/test_refresh.cpp
     ui/system/test_timers.cpp
     ui/text/test_text.cpp)
