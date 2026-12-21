@@ -186,7 +186,7 @@ prefer_upward(
         default: {
             // Prefer the ink pole (near-white vs near-black) with higher
             // contrast against the fill. Relative luminance captures chroma
-            // effects that raw OKLCH L misses (e.g. ochre vs navy at similar
+            // effects that raw OkLCh L misses (e.g. ochre vs navy at similar
             // L).
             (void) working;
             alia_oklch const white = alia_oklch_make(1.f, 0.f, 0.f);

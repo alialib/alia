@@ -1101,7 +1101,7 @@ The design is described in [display_lists.md](display_lists.md).
   text color) specify their strength perceptually and resolve the alpha
   through the palette and style system. Blending stays in linear light, which
   keeps edge smoothing correct, but it means that a black scrim at alpha 200
-  scales every OKLab lightness by 0.6, so light content stays light under it.
+  scales every Oklab lightness by 0.6, so light content stays light under it.
   (This is why the pass log overlay's panel looked like it was under the
   sandbox's buttons.) Click flares already resolve their alpha from a
   lightness step with `alia_oklch_overlay_alpha`, measured against SURFACE,
@@ -1443,7 +1443,7 @@ is in [style_model.md](style_model.md), and what exists now is in
   gray to blue goes through green), since `alia_lerp_oklch` interpolates from
   a hue that means nothing. Toggles and radio buttons show it. Either take the
   other color's hue when one is nearly gray (as CSS does) or interpolate in
-  OKLab, which would also change how fades between two saturated colors look.
+  Oklab, which would also change how fades between two saturated colors look.
   [demo:sandbox] {discuss}
 - Make the color programs' contrast op find the smallest change that reaches
   its target. It stops at the first midpoint of its search that passes, which

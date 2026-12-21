@@ -96,7 +96,7 @@ int64_t const k_timeline_us = 4'000'000;
 // number of frames that the timeline needs before any can be outliers
 uint32_t const k_min_frames_for_outliers = 8;
 
-// how far (in OKLCH lightness) each step of shift moves a pass kind's color
+// how far (in OkLCh lightness) each step of shift moves a pass kind's color
 // toward the lightness of the text, to tell it apart from other kinds that
 // share its palette color
 float const k_kind_shift_lightness = 0.1f;

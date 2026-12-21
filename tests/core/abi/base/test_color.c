@@ -50,7 +50,7 @@ void
 color_tests(void)
 {
     float const eps = 0.0001f;
-    float const eps_rt = 0.02f; /* sRGB8 <-> OKLab round-trip */
+    float const eps_rt = 0.02f; /* sRGB8 <-> Oklab round-trip */
 
     /* struct makers */
     {
@@ -138,7 +138,7 @@ color_tests(void)
             eps);
     }
 
-    /* OKLab <-> RGB (in-gamut) */
+    /* Oklab <-> RGB (in-gamut) */
     {
         alia_rgb const probes[] = {
             {0.f, 0.f, 0.f},
@@ -155,7 +155,7 @@ color_tests(void)
         }
     }
 
-    /* OKLab <-> OKLCH round-trip */
+    /* Oklab <-> OkLCh round-trip */
     {
         alia_oklab const probes[] = {
             {0.5f, 0.0f, 0.0f},
@@ -173,7 +173,7 @@ color_tests(void)
         }
     }
 
-    /* clip: in-gamut OKLab is unchanged */
+    /* clip: in-gamut Oklab is unchanged */
     {
         alia_oklab lab
             = alia_oklab_from_rgb(alia_rgb_make(0.35f, 0.5f, 0.65f));
@@ -222,7 +222,7 @@ color_tests(void)
             0.f);
     }
 
-    /* OKLCH / OKLab convenience paths vs explicit chain */
+    /* OkLCh / Oklab convenience paths vs explicit chain */
     {
         alia_srgb8 s = alia_srgb8_make(0xcc, 0x33, 0x66);
         alia_rgb lin = alia_rgb_from_srgb8(s);
@@ -238,7 +238,7 @@ color_tests(void)
         check_srgb8_eq(from_lab, from_rgb);
     }
 
-    /* unclamped OKLCH clamps L/C to [0,1], then chroma-clips into sRGB */
+    /* unclamped OkLCh clamps L/C to [0,1], then chroma-clips into sRGB */
     {
         alia_oklch extreme = alia_oklch_make(2.0f, 2.0f, 0.5f);
         alia_oklch clamped = alia_oklch_make(1.0f, 1.0f, 0.5f);
@@ -275,7 +275,7 @@ color_tests(void)
             eps);
     }
 
-    /* OKLCH lerp: same hue -> linear L and C */
+    /* OkLCh lerp: same hue -> linear L and C */
     {
         alia_oklch p = alia_oklch_make(0.4f, 0.1f, 0.7f);
         alia_oklch q = alia_oklch_make(0.6f, 0.2f, 0.7f);
@@ -285,7 +285,7 @@ color_tests(void)
         check_near_f(mid.h, 0.7f, eps);
     }
 
-    /* OKLCH overlay alpha: pure L coverage (no headroom policy) */
+    /* OkLCh overlay alpha: pure L coverage (no headroom policy) */
     {
         float const wide = alia_oklch_overlay_alpha(0.24f, 0.78f, 0.05f);
         TEST_CHECK(wide > 0.f);
@@ -298,7 +298,7 @@ color_tests(void)
         check_near_f(alia_oklch_overlay_alpha(0.5f, 0.5f, 0.05f), 0.f, 0.f);
     }
 
-    /* sRGB8 lerp via OKLCH endpoints */
+    /* sRGB8 lerp via OkLCh endpoints */
     {
         alia_srgb8 a = alia_srgb8_make(0xff, 0x00, 0x00);
         alia_srgb8 b = alia_srgb8_make(0x00, 0x00, 0xff);
@@ -306,7 +306,7 @@ color_tests(void)
         check_srgb8_eq(alia_lerp_srgb8_via_oklch(a, b, 1.f), b);
     }
 
-    /* sRGB8 round-trip through OKLab (in gamut) */
+    /* sRGB8 round-trip through Oklab (in gamut) */
     {
         alia_srgb8 orig = alia_srgb8_make(0x55, 0xaa, 0x22);
         alia_oklab lab = alia_oklab_from_rgb(alia_rgb_from_srgb8(orig));

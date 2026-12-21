@@ -338,10 +338,10 @@ and `strengthen` is 12.
   reached on that side, it stays there if that's still readable (3:1) and
   only crosses over otherwise. Choosing white or near-black content is a
   separate operation (`on(accent)`).
-- **Lightness is corrected near black** (Ottosson's `L_r`, which OKHSL also
-  uses), in every operation that reads or changes it. OKLCH's lightness is
+- **Lightness is corrected near black** (Ottosson's `L_r`, which Okhsl also
+  uses), in every operation that reads or changes it. OkLCh's lightness is
   nearly flat there, so a step that's visible elsewhere took a raised panel on
-  black to `#010101`. Mixing otherwise stays in OKLab.
+  black to `#010101`. Mixing otherwise stays in Oklab.
 - **`tint(surface, accent, t)` is an operation of its own.** It moves the
   color faster than the lightness, and it limits the saturation (chroma as a
   fraction of what sRGB allows at that lightness and hue). A plain mix gives
@@ -472,7 +472,7 @@ Later work. What's settled is what they must not do:
   `during(pressed, fill)`, to choose a label that works on the pressed fill).
   Choosing the label first and limiting the fills makes it unnecessary (see
   "Treatments" in [styling.md](styling.md)).
-- **Saturation as the main way to describe color** (as in OKHSL). Pale accents
+- **Saturation as the main way to describe color** (as in Okhsl). Pale accents
   count as very saturated, so their dark tints came out vivid (Tokyo Night's
   selected row turned royal blue). It works as a limit (see `tint` above).
 - **Selectors** for overrides that apply within a context. Nested redefinition

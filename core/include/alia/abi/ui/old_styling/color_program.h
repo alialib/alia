@@ -22,7 +22,7 @@
 //
 // Evaluation is a postfix stack machine with a color stack and a float stack.
 // The color top-of-stack (TOS) is the value under construction. Each color is
-// OKLCH plus alpha (hue channel in radians). Ops move values between the
+// OkLCh plus alpha (hue channel in radians). Ops move values between the
 // stacks, edit channels, blend/composite colors, or adjust lightness for
 // contrast.
 //

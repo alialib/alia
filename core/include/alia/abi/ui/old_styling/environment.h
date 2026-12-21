@@ -43,7 +43,7 @@ enum
 // copies), so this is kept small.
 #define ALIA_STYLE_COLOR_COUNT 64
 
-// where a style recipe takes a single OKLCH channel from
+// where a style recipe takes a single OkLCh channel from
 typedef uint8_t alia_style_channel_source_t;
 
 enum
@@ -54,13 +54,13 @@ enum
     ALIA_STYLE_CHANNEL_VALUE = 1,
 };
 
-// reference for one OKLCH channel (H or C) in a style recipe
+// reference for one OkLCh channel (H or C) in a style recipe
 typedef struct alia_style_channel_ref
 {
     alia_style_channel_source_t source;
     // palette slot when `source` is SLOT
     alia_style_color_slot slot;
-    // immediate when `source` is VALUE - Hue is degrees; chroma is OKLCH C.
+    // immediate when `source` is VALUE - Hue is degrees; chroma is OkLCh C.
     float value;
 } alia_style_channel_ref;
 
@@ -84,7 +84,7 @@ alia_style_channel_from_value(float value)
     return ref;
 }
 
-// OKLCH color table sampled by LOAD_COLOR - sRGB is emitted at resolve time.
+// OkLCh color table sampled by LOAD_COLOR - sRGB is emitted at resolve time.
 typedef struct alia_palette
 {
     alia_oklch colors[ALIA_STYLE_COLOR_COUNT];
@@ -204,7 +204,7 @@ typedef struct alia_style_environment
     alia_style_seeds seeds;
 } alia_style_environment;
 
-// Return the OKLCH color for `slot`.
+// Return the OkLCh color for `slot`.
 static inline alia_oklch
 alia_palette_color_oklch(alia_palette const* p, uint8_t slot)
 {

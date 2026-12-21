@@ -117,7 +117,7 @@ button_style_apply_filled(
         = button_accent_toned(button_accent_seed(recipe), t);
 
     // The fill runs from slightly lighter at the top to slightly darker at the
-    // bottom. The spread is in OKLCH lightness, and it's meant to be barely
+    // bottom. The spread is in OkLCh lightness, and it's meant to be barely
     // visible.
     float const half_spread = 0.0075f;
     style->paint.fill = emit_responsive(

@@ -690,7 +690,7 @@ typedef struct alia_button_recipe
     alia_color_tone_t tone;
     // accent hue source (slot or immediate degrees)
     alia_style_channel_ref hue;
-    // accent chroma source (slot or immediate OKLCH C)
+    // accent chroma source (slot or immediate OkLCh C)
     alia_style_channel_ref chroma;
 } alia_button_recipe;
 

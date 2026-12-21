@@ -4,7 +4,7 @@ Status: implemented, except for a setter of its own for the seeds and the C++
 API (see "Open questions"). [style_model.md](style_model.md) proposes
 replacing all of it.
 
-The style environment (`alia_style_environment`) holds the palette (OKLCH
+The style environment (`alia_style_environment`) holds the palette (OkLCh
 colors that color programs sample), the style vars (scalars that programs
 read) and the style seeds (generation-time geometry inputs). This covers
 setting it for the whole UI between passes and pushing palettes for part of a
@@ -209,7 +209,7 @@ Rejected:
   chroma looks less colorful at a higher lightness.
 - **The default page sits a little below the page around it when embedded,
   in both modes.**
-  The default page sits 0.92 of the way from mid-gray (0.5 in OKLCH
+  The default page sits 0.92 of the way from mid-gray (0.5 in OkLCh
   lightness) toward a pole for the mode, which is 0.98 in light mode and 0.23
   in dark mode. That puts the page at 0.942 in light mode and 0.252 in dark
   mode. On the Alia blog (0.98 in light

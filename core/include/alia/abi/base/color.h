@@ -55,7 +55,7 @@ alia_rgba_make(float r, float g, float b, float a)
     return ALIA_BRACED_INIT(alia_rgba, r, g, b, a);
 }
 
-// OKLab
+// Oklab
 typedef struct alia_oklab
 {
     float l, a, b;
@@ -67,7 +67,7 @@ alia_oklab_make(float l, float a, float b)
     return ALIA_BRACED_INIT(alia_oklab, l, a, b);
 }
 
-// OKLCH
+// OkLCh
 typedef struct alia_oklch
 {
     float l, c, h;
@@ -97,13 +97,13 @@ alia_rgba_from_srgba8(alia_srgba8 c);
 alia_srgba8
 alia_srgba8_from_rgba(alia_rgba c);
 
-// linear RGB <-> OKLab
+// linear RGB <-> Oklab
 alia_oklab
 alia_oklab_from_rgb(alia_rgb c);
 alia_rgb
 alia_rgb_from_oklab(alia_oklab lab);
 
-// OKLab <-> OKLCH
+// Oklab <-> OkLCh
 alia_oklch
 alia_oklch_from_oklab(alia_oklab lab);
 alia_oklab
@@ -120,7 +120,7 @@ alia_oklab_srgb_chroma_scale(alia_oklab color, float max_scale);
 alia_oklab
 alia_oklab_clip_chroma_to_srgb(alia_oklab color);
 
-// Clamp a calculated OKLCH value to the sRGB gamut, returning an sRGB8.
+// Clamp a calculated OkLCh value to the sRGB gamut, returning an sRGB8.
 alia_srgb8
 alia_srgb8_from_unclamped_oklch(alia_oklch lch);
 
@@ -186,7 +186,7 @@ alia_lerp_oklch(alia_oklch a, alia_oklch b, float t);
 
 // Return the coverage (0..1) of a paint at lightness `fg_l` that moves the
 // page (`bg_l`) by positive `step` toward that paint. The sign follows
-// `fg_l - bg_l`. Compositing at alpha `a` mixes linear luminance, and OKLab
+// `fg_l - bg_l`. Compositing at alpha `a` mixes linear luminance, and Oklab
 // lightness tracks the cube root of that, so the cube ratio is the alpha
 // that lands on `bg_l + step`.
 float
@@ -198,7 +198,7 @@ alia_lerp_rgb_raw(alia_rgb a, alia_rgb b, float t);
 alia_rgba
 alia_lerp_rgba_raw(alia_rgba a, alia_rgba b, float t);
 
-// lerp via OKLCH
+// lerp via OkLCh
 alia_srgb8
 alia_lerp_srgb8_via_oklch(alia_srgb8 a, alia_srgb8 b, float t);
 

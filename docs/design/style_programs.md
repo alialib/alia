@@ -43,8 +43,8 @@ once and shared), and it makes every state a bit in a mask.
   A button style is about 100 bytes. Its resolved twin has the same fields in
   the same order.
 - **`alia_style_channel_ref` becomes `alia_style_color` and
-  `alia_style_scalar`.** Colors are a palette slot or an OKLCH immediate
-  (about 20 bytes, since programs work in OKLCH and wide-gamut immediates
+  `alia_style_scalar`.** Colors are a palette slot or an OkLCh immediate
+  (about 20 bytes, since programs work in OkLCh and wide-gamut immediates
   should survive). Scalars are an immediate, or a factor on a var, a seed, a
   palette channel or a rules definition.
 - **Inputs are fields of the style, read by an `INPUT i` op.** They aren't
@@ -149,7 +149,7 @@ Each phase leaves the tree working.
 6. Audit the readers of `alia_X_style_active` outside refresh passes, then add
    the pass policy assertions.
 
-Deduplication can come any time after phase 2. OKHSL ops and a CISC
+Deduplication can come any time after phase 2. Okhsl ops and a CISC
 instruction set are independent of all of this.
 
 ## Open questions

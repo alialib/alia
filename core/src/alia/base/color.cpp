@@ -215,9 +215,9 @@ alia_srgba8_from_rgba(alia_rgba c)
         (uint8_t) std::lround(clamp01(c.a) * 255.f)};
 }
 
-// Linear RGB <-> OKLab
+// Linear RGB <-> Oklab
 
-// Björn Ottosson’s reference matrices (linear RGB D65 <-> OKLab)
+// Björn Ottosson’s reference matrices (linear RGB D65 <-> Oklab)
 alia_oklab
 alia_oklab_from_rgb(alia_rgb c)
 {
@@ -258,7 +258,7 @@ alia_rgb_from_oklab(alia_oklab lab)
     return out;
 }
 
-// OKLab <-> OKLCH
+// Oklab <-> OkLCh
 
 alia_oklch
 alia_oklch_from_oklab(alia_oklab lab)

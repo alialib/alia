@@ -223,7 +223,7 @@ demo_controller(void* user, alia_ui_context* raw_ctx)
 
         scroll_view(ctx, SCROLL_VIEW_Y, GROW, [&] {
             column(ctx, gap(14.f), FILL_X, [&] {
-                // Top toolbar card: theme toggle, preset hue buttons, OKLCH
+                // Top toolbar card: theme toggle, preset hue buttons, OkLCh
                 // hue slider.
                 card_panel(ctx, card_surface, card_border, 12.f, [&] {
                     heading(ctx, "Theme and color");

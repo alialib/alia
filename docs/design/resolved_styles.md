@@ -80,7 +80,7 @@ in [style_environment.md](style_environment.md).
 ## Rejected
 
 - **Resolving while drawing** (the old way) repeated almost all the work, and
-  the planned OKHSL ops (gamut cusp searches) would make that costly.
+  the planned Okhsl ops (gamut cusp searches) would make that costly.
 - **Entry pointers in the table**, so that an override could point an entry at
   its own resolution, were dropped in favor of override records.
 - **Overwriting the table's entry for the duration of an override** would cost

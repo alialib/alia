@@ -15,7 +15,7 @@ ALIA_EXTERN_C_BEGIN
 // empty spec completes to the default palette. (See "Palette specs" in
 // docs/design/style_environment.md.)
 
-// which OKLCH channels of a role a palette spec gives (ALIA_PALETTE_GIVEN_*)
+// which OkLCh channels of a role a palette spec gives (ALIA_PALETTE_GIVEN_*)
 typedef uint8_t alia_palette_channels;
 enum
 {
