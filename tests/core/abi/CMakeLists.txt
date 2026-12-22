@@ -28,6 +28,7 @@ add_executable(test_core_abi
     ui/layout/test_layout_detached.c
     ui/old_styling/test_environment.c
     ui/old_styling/test_palette_completion.c
+    ui/styling/test_declarations.c
     ui/test_pass_log.c)
 target_link_libraries(test_core_abi PRIVATE
     alia_core alia_layout_fixture alia_substrate_fixture)

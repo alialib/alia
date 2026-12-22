@@ -64,6 +64,8 @@ environment_tests(void);
 void
 palette_completion_tests(void);
 void
+style_declarations_tests(void);
+void
 pass_log_tests(void);
 
 TEST_LIST = {
@@ -95,5 +97,6 @@ TEST_LIST = {
     {"ui/layout/detached", layout_detached_tests},
     {"ui/old_styling/environment", environment_tests},
     {"ui/old_styling/palette_completion", palette_completion_tests},
+    {"ui/styling/declarations", style_declarations_tests},
     {"ui/pass_log", pass_log_tests},
     {NULL, NULL}};
