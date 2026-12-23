@@ -95,14 +95,6 @@ make_site(std::source_location const& location, char const* label = nullptr)
 
 #define ALIA_UNIQUE_ID(base) ALIA_CONCAT(base, __COUNTER__)
 
-#ifndef ALIA_UNUSED
-#if defined(__GNUC__) || defined(__clang__)
-#define ALIA_UNUSED __attribute__((unused))
-#else
-#define ALIA_UNUSED
-#endif
-#endif
-
 // `condition_is_strictly_true(x)` and `condition_is_strictly_false(x)`
 // evaluate `x` in a boolean context. Note that due to signal mechanics, these
 // are not necessarily opposites of one another. (The C++ signals overload them
@@ -150,9 +142,8 @@ read_condition(T const& x)
 #if defined(__clang__)
 #define ALIA_DISABLE_MACRO_WARNINGS                                           \
     _Pragma("clang diagnostic push")                                          \
-        _Pragma("clang diagnostic ignored \"-Wunknown-warning-option\"")      \
-            _Pragma("clang diagnostic ignored \"-Wunused-but-set-variable\"") \
-                _Pragma("clang diagnostic ignored \"-Wshadow\"")
+        _Pragma("clang diagnostic ignored \"-Wunused-but-set-variable\"")     \
+            _Pragma("clang diagnostic ignored \"-Wshadow\"")
 #define ALIA_REENABLE_MACRO_WARNINGS _Pragma("clang diagnostic pop")
 #elif defined(_MSC_VER)
 #define ALIA_DISABLE_MACRO_WARNINGS                                           \

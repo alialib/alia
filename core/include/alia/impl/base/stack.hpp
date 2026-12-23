@@ -5,6 +5,8 @@
 
 #include <alia/impl/base/prelude.hpp>
 
+#include <type_traits>
+
 namespace alia {
 
 // size of the area at the start of each stack entry that holds its header
@@ -21,10 +23,9 @@ T&
 stack_push(alia_kernel_context* ctx)
 {
     static_assert(
-        std::is_trivially_destructible<T>::value,
+        std::is_trivially_destructible_v<T>,
         "T must be trivially destructible");
-    static_assert(
-        std::is_standard_layout<T>::value, "T must be standard layout");
+    static_assert(std::is_standard_layout_v<T>, "T must be standard layout");
     alia_stack* s = ctx->stack;
     void* ptr;
     if constexpr (alignof(T) <= ALIA_MIN_ALIGN)

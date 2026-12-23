@@ -1,7 +1,7 @@
 #pragma once
 
+#include <concepts>
 #include <cstdint>
-#include <type_traits>
 
 #include <alia/abi/prelude.h>
 
@@ -26,7 +26,7 @@ Outer*
 downcast(Inner* inner_ptr)
 {
     static_assert(
-        std::is_same<decltype(Outer::base), Inner>::value,
+        std::same_as<decltype(Outer::base), Inner>,
         "downcast: Outer::base must be of type Inner");
     static_assert(
         offsetof(Outer, base) == 0,
@@ -39,7 +39,7 @@ Outer const*
 downcast(Inner const* inner_ptr)
 {
     static_assert(
-        std::is_same<decltype(Outer::base), Inner>::value,
+        std::same_as<decltype(Outer::base), Inner>,
         "downcast: Outer::base must be of type Inner");
     static_assert(
         offsetof(Outer, base) == 0,
@@ -52,7 +52,7 @@ Inner*
 upcast(Outer* outer_ptr)
 {
     static_assert(
-        std::is_same<decltype(Outer::base), Inner>::value,
+        std::same_as<decltype(Outer::base), Inner>,
         "upcast: Outer::base must be of type Inner");
     static_assert(
         offsetof(Outer, base) == 0,
@@ -65,7 +65,7 @@ Inner const*
 upcast(Outer const* outer_ptr)
 {
     static_assert(
-        std::is_same<decltype(Outer::base), Inner>::value,
+        std::same_as<decltype(Outer::base), Inner>,
         "upcast: Outer::base must be of type Inner");
     static_assert(
         offsetof(Outer, base) == 0,

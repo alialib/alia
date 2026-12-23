@@ -1734,6 +1734,9 @@ The inspector is described in [inspection.md](inspection.md).
   times). They're deterministic, so they'd show small changes that wall time
   can't, and they'd serve the CI item above. [cleanup]
 - Consider grouping draw commands into array chunks. [probe]
+- Build the tests of the C++ API as C++20 in CI. The API's headers only
+  require C++20 (see [cpp_api.md](cpp_api.md)), but everything is built as
+  C++23, so nothing would notice if they came to need it. [cleanup] {atomic}
 - Test with more recent GCC and Clang versions. [cleanup]
 - Build the platform in CI. CI only runs Linux with Clang, and `platform/`
   (with the shell), `alia_host` and `test_shell` are only configured on

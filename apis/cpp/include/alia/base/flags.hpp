@@ -73,12 +73,6 @@ operator==(flag_set<Tag, Storage> a, flag_set<Tag, Storage> b)
 }
 template<class Tag, class Storage>
 bool
-operator!=(flag_set<Tag, Storage> a, flag_set<Tag, Storage> b)
-{
-    return a.code != b.code;
-}
-template<class Tag, class Storage>
-bool
 operator<(flag_set<Tag, Storage> a, flag_set<Tag, Storage> b)
 {
     return a.code < b.code;
@@ -108,7 +102,7 @@ raw_code(flag_set<Tag, Storage> flags)
         type_prefix##_flag_set;
 
 #define ALIA_DEFINE_FLAG(type_prefix, code, name)                             \
-    typename type_prefix##_flag_tag::storage_type const name##_CODE = code;   \
+    type_prefix##_flag_tag::storage_type const name##_CODE = code;            \
     alia::flag_set<                                                           \
         type_prefix##_flag_tag,                                               \
-        typename type_prefix##_flag_tag::storage_type> const name(code);
+        type_prefix##_flag_tag::storage_type> const name(code);

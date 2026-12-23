@@ -38,11 +38,6 @@ operator==(constant_value_tag, constant_value_tag)
 {
     return true;
 }
-constexpr bool
-operator!=(constant_value_tag, constant_value_tag)
-{
-    return false;
-}
 
 // `make_id(v)` for various common types - This takes care of selecting a
 // compatible `alia_id_view` constructor based on the type.

@@ -730,7 +730,7 @@ signal_has_value(Signal const& signal)
 // If the signal is not known to be nonempty, a run-time assert checks that it
 // currently has a value.
 template<view_signal Signal>
-Signal::value_type const&
+typename Signal::value_type const&
 read_signal(Signal const& signal)
 {
     if constexpr (!nonempty_view_signal<Signal>)
@@ -741,7 +741,7 @@ read_signal(Signal const& signal)
 // Read a signal's value, or return `fallback` if it doesn't have one. The
 // result is a copy, since `fallback` may be a temporary.
 template<view_signal Signal, class Fallback>
-Signal::value_type
+typename Signal::value_type
 read_signal_or(Signal const& signal, Fallback&& fallback)
 {
     if (signal.has_value())
@@ -805,7 +805,7 @@ condition_has_value(Signal const& x)
 }
 
 template<view_signal Signal>
-Signal::value_type const&
+typename Signal::value_type const&
 read_condition(Signal const& x)
 {
     return read_signal(x);
