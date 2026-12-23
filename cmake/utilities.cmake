@@ -17,6 +17,19 @@ macro(alia_detect_compiler)
     endif()
 endmacro()
 
+# Stop with an error if the compiler is known to be too old to build Alia.
+# This only rejects versions that are known not to work. It doesn't mean that
+# everything it accepts is tested. `alia_detect_compiler` must be called first.
+function(alia_check_compiler_version)
+    # MSVC 19.34 (VS 2022 17.4) doesn't have `std::format_string`.
+    if(ALIA_IS_MSVC AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 19.35)
+        message(FATAL_ERROR
+            "Alia requires MSVC 19.35 (Visual Studio 2022 17.5) or later, but "
+            "this is MSVC ${CMAKE_CXX_COMPILER_VERSION}. Update Visual Studio "
+            "and then configure a fresh build directory.")
+    endif()
+endfunction()
+
 # Detect if Emscripten is active.
 # Note that the Emscripten toolchain file defines EMSCRIPTEN as a CMake
 # variable, but this allows us to detect it before the toolchain is active.

@@ -82,6 +82,7 @@ option(
 project(alia)
 
 alia_detect_compiler()
+alia_check_compiler_version()
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
