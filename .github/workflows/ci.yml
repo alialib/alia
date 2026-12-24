@@ -24,6 +24,8 @@ env:
   # This is version 2026.10.16. It should match the `builtin-baseline` in the
   # vcpkg manifests. It needs to be updated from time to time, since some of
   # the tools that vcpkg downloads (on Windows) are eventually taken down.
+  # The names of the caches include this, since the cached copy of vcpkg itself
+  # may not work with the files from another version.
   VCPKG_COMMIT: 9eec002df1cd109f8f104cd966a763daf9751489
   EMSCRIPTEN_VERSION: 7.0.5
 
@@ -120,7 +122,7 @@ jobs:
         with:
           committish: ${{ env.VCPKG_COMMIT }}
           path: the-vcpkg
-          cache-version: windows-${{ matrix.config }}
+          cache-version: windows-${{ matrix.config }}-${{ env.VCPKG_COMMIT }}
 
       - name: Cache fonts
         uses: actions/cache@v6
@@ -157,7 +159,7 @@ jobs:
         with:
           committish: ${{ env.VCPKG_COMMIT }}
           path: the-vcpkg
-          cache-version: web
+          cache-version: web-${{ env.VCPKG_COMMIT }}
 
       - name: Cache Emscripten
         id: cache-emscripten
@@ -224,7 +226,7 @@ jobs:
         with:
           committish: ${{ env.VCPKG_COMMIT }}
           path: the-vcpkg
-          cache-version: fonts
+          cache-version: fonts-${{ env.VCPKG_COMMIT }}
 
       - name: Configure the font builder
         run: >-
@@ -256,7 +258,7 @@ jobs:
         with:
           committish: ${{ env.VCPKG_COMMIT }}
           path: the-vcpkg
-          cache-version: fonts
+          cache-version: fonts-${{ env.VCPKG_COMMIT }}
 
       - name: Configure
         run: >-
