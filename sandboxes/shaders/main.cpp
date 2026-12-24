@@ -37,8 +37,8 @@
 #include <alia/ui/system/internal_api.h>
 #include <alia/ui/system/object.h>
 
-#include "alia_notargs_shader.h"
 #include "notargs_params.h"
+#include "notargs_shader.h"
 
 using namespace alia;
 using namespace alia::operators;
@@ -416,7 +416,7 @@ main()
 
     the_notargs_shader_id = 0;
     alia_shader_desc const notargs_desc
-        = alia_notargs_shader_desc(sizeof(notargs_params));
+        = {.shader = notargs_shader, .params_size = sizeof(notargs_params)};
     if (alia_ui_register_shader(
             the_system, &notargs_desc, &the_notargs_shader_id)
         != 0)

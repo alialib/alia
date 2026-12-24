@@ -54,6 +54,21 @@ demos. Terms are in [glossary.md](glossary.md).
   a different text engine, or eventually a runtime glyph generator (see
   "A runtime glyph generator" below).
 
+### Shaders
+
+- **Custom shaders are written in Slang and compiled at build time**, with
+  `alia_add_shader` (in `cmake/shaders.cmake`). It compiles a fragment shader
+  to what the platform's renderer takes and embeds the result in the program
+  as an `alia_shader_blob`. Like the font pipeline, it's optional. The core
+  only sees the blob.
+- **Compiling a shader only needs `slangc`**, which is downloaded for the host
+  platform (see "Third-party dependencies" in [principles.md](principles.md)).
+  The rest is a CMake script. Rejected: a C++ tool, since web builds would need
+  a native build first just to provide it.
+- **`alia_shader_frame.slang` declares what Alia provides to every shader.** It
+  ships with the CMake function (in `cmake/shaders/`), so any project's shaders
+  can include it.
+
 ## Where the lines currently leak
 
 - **The core's MSDF ABI includes the RLE format** that the asset builder uses

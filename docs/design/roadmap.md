@@ -166,8 +166,6 @@ Work on the applications and examples themselves.
   - Make continuous animation (a time input) part of the template. (See the
     item about values that vary with time under "Display lists, surfaces,
     renderers and platforms" for what each frame of it costs.)
-  - Make the shader build work on the web without special cases (it currently
-    requires the native shader builder from the desktop build).
 - Write the first art piece. [art:r1]
 - Define the generic spot list model. [viz:r1] {discuss}
 - Write a synthetic generator for spot lists with thousands of spots. [viz:r1]

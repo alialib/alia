@@ -1,4 +1,5 @@
-// notargs — gallery demo shader (Slang → DXBC / GLSL ES via alia_shader_builder).
+// This is the shader for the shader gallery. It's compiled by
+// `alia_add_shader` (see `cmake/shaders.cmake`).
 #include "alia_shader_frame.slang"
 #include "notargs_params.h"
 

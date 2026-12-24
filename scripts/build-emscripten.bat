@@ -1,7 +1,8 @@
 :: This script builds a web app (or any other target) with Emscripten in
 :: build\Emscripten, configuring that build first if necessary. The web build
-:: runs native tools (the asset and shader builders) from the desktop build in
-:: build\Release, so this builds them first if they're missing.
+:: runs a native tool (the asset builder) from the desktop build in
+:: build\Release, so this builds it first if it's missing. It also uses that
+:: build's copy of the Slang compiler (for shaders) if there is one.
 ::
 :: Each web app is written as a self-contained directory (its page, script,
 :: WebAssembly module and fonts) in build\Emscripten\web\<target>.
@@ -35,14 +36,12 @@ if errorlevel 1 (
     exit /b 1
 )
 
-:: BUILD THE NATIVE TOOLS
+:: BUILD THE NATIVE TOOL
 
-for %%T in (alia_asset_builder alia_shader_builder) do (
-    if not exist "build\Release\tools\%%T.exe" (
-        echo Building the native %%T...
-        call "%SCRIPT_DIR%build.bat" %%T
-        if errorlevel 1 exit /b 1
-    )
+if not exist "build\Release\tools\alia_asset_builder.exe" (
+    echo Building the native asset builder...
+    call "%SCRIPT_DIR%build.bat" alia_asset_builder
+    if errorlevel 1 exit /b 1
 )
 
 :: CONFIGURE AND BUILD
@@ -57,6 +56,9 @@ if /I "%~2"=="Development" (
 call "%EMSDK_ROOT%\emsdk_env.bat"
 if not exist "%BUILD_DIR%" mkdir "%BUILD_DIR%"
 
+set "SLANGC=%CD%\build\Release\_deps\alia_slang-src\bin\slangc.exe"
+if not exist "%SLANGC%" set "SLANGC="
+
 if not exist "%BUILD_DIR%\build.ninja" (
     echo Configuring Emscripten build...
     call emcmake cmake -G Ninja -B "%BUILD_DIR%" ^
@@ -65,6 +67,7 @@ if not exist "%BUILD_DIR%\build.ninja" (
         -DALIA_ENABLE_EXAMPLES=ON ^
         -DALIA_ENABLE_TESTING=OFF ^
         -DALIA_ENABLE_BENCHMARKS=OFF ^
+        -DALIA_SLANGC="%SLANGC%" ^
         -DALIA_ENABLE_DEVELOPMENT=%DEVELOPMENT%
     if errorlevel 1 exit /b 1
 )

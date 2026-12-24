@@ -140,6 +140,7 @@ set(ALIA_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen"
     CACHE PATH "directory containing generated alia font sources")
 
 include(cmake/fonts.cmake)
+include(cmake/shaders.cmake)
 if(EMSCRIPTEN)
     include(cmake/web.cmake)
 endif()
@@ -233,75 +234,15 @@ if(ALIA_ENABLE_EXAMPLES)
     target_include_directories(alia_layout_sandbox PRIVATE
         ${ALIA_DEMO_COMMON_INCLUDE})
 
-    set(ALIA_SANDBOX_SHADER_DIR
-        "${ALIA_SOURCE_DIR}/sandboxes/shaders")
-    set(ALIA_NOTARGS_SLANG "${ALIA_SANDBOX_SHADER_DIR}/notargs.slang")
-    set(ALIA_NOTARGS_GEN_H "${ALIA_GEN_DIR}/alia_notargs_shader.h")
-    set(ALIA_NOTARGS_GEN_CPP "${ALIA_GEN_DIR}/alia_notargs_shader.cpp")
-
-    if(WIN32 AND NOT EMSCRIPTEN)
-        set(ALIA_NOTARGS_FORMAT dxbc)
-    else()
-        set(ALIA_NOTARGS_FORMAT glsl-es)
-    endif()
-
-    if(ALIA_ENABLE_ASSET_PIPELINE AND TARGET alia_shader_builder)
-        set(ALIA_SHADER_BUILDER_CMD $<TARGET_FILE:alia_shader_builder>)
-        set(ALIA_SHADER_BUILDER_DEP alia_shader_builder)
-        set(ALIA_SLANGC_FOR_BUILD "${ALIA_SLANGC}")
-    elseif(EMSCRIPTEN)
-        set(ALIA_HOST_BUILD_DIR "${ALIA_SOURCE_DIR}/build/Release"
-            CACHE PATH "Native build directory containing host tools")
-        set(ALIA_SHADER_BUILDER_CMD
-            "${ALIA_HOST_BUILD_DIR}/tools/alia_shader_builder.exe")
-        set(ALIA_SHADER_BUILDER_DEP "${ALIA_SHADER_BUILDER_CMD}")
-        set(ALIA_SLANGC_FOR_BUILD
-            "${ALIA_HOST_BUILD_DIR}/slang-sdk/bin/slangc.exe")
-        if(NOT EXISTS "${ALIA_SHADER_BUILDER_CMD}")
-            message(FATAL_ERROR
-                "Native alia_shader_builder not found at:\n"
-                "  ${ALIA_SHADER_BUILDER_CMD}\n"
-                "Build the desktop Release tree first "
-                "(scripts/build.bat alia_shaders_sandbox).")
-        endif()
-    else()
-        message(FATAL_ERROR
-            "alia_shaders_sandbox requires alia_shader_builder "
-            "(enable ALIA_ENABLE_ASSET_PIPELINE on desktop).")
-    endif()
-
-    add_custom_command(
-        OUTPUT "${ALIA_NOTARGS_GEN_H}" "${ALIA_NOTARGS_GEN_CPP}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${ALIA_GEN_DIR}"
-        COMMAND ${ALIA_SHADER_BUILDER_CMD}
-            "${ALIA_NOTARGS_SLANG}"
-            "${ALIA_NOTARGS_GEN_H}"
-            "${ALIA_NOTARGS_GEN_CPP}"
-            --format "${ALIA_NOTARGS_FORMAT}"
-            --entry ps_main
-            --symbol alia_notargs_shader
-            --slangc "${ALIA_SLANGC_FOR_BUILD}"
-            --include-dir "${ALIA_SANDBOX_SHADER_DIR}"
-        DEPENDS
-            ${ALIA_SHADER_BUILDER_DEP}
-            "${ALIA_NOTARGS_SLANG}"
-            "${ALIA_SANDBOX_SHADER_DIR}/alia_shader_frame.slang"
-            "${ALIA_SANDBOX_SHADER_DIR}/notargs_params.h"
-        COMMENT "Baking notargs shader (${ALIA_NOTARGS_FORMAT})"
-    )
-    set_source_files_properties("${ALIA_NOTARGS_GEN_CPP}" PROPERTIES
-        GENERATED TRUE)
-
     add_executable(alia_shaders_sandbox
         ${ALIA_SOURCE_DIR}/sandboxes/shaders/main.cpp
-        ${ALIA_DEMO_COMMON_SOURCES}
-        "${ALIA_NOTARGS_GEN_CPP}")
+        ${ALIA_DEMO_COMMON_SOURCES})
+    alia_add_shader(alia_shaders_sandbox
+        ${ALIA_SOURCE_DIR}/sandboxes/shaders/notargs.slang)
     target_link_libraries(alia_shaders_sandbox PRIVATE
         alia_cpp alia_platform alia_font_assets)
     target_include_directories(alia_shaders_sandbox PRIVATE
-        ${ALIA_DEMO_COMMON_INCLUDE}
-        "${ALIA_GEN_DIR}"
-        "${ALIA_SANDBOX_SHADER_DIR}")
+        ${ALIA_DEMO_COMMON_INCLUDE})
 
     add_executable(alia_surfaces_lab
         ${ALIA_SOURCE_DIR}/labs/surfaces/main.cpp)

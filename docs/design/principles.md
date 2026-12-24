@@ -104,3 +104,25 @@ The core (at least) is also meant to be free of the C++ standard library. It's
 implemented in C++, but it shouldn't depend on standard containers,
 algorithms or the global heap. This isn't fully true yet. Existing uses are
 being phased out, and new code shouldn't add any.
+
+## Third-party dependencies
+
+How something is acquired depends on who needs it, so that nobody has to deal
+with a dependency for a part of Alia that they don't use:
+
+- **The core and the C++ API have no third-party dependencies.**
+- **Libraries that drivers and integrations need** (e.g., GLFW) are found with
+  a plain `find_package`. Where they come from (vcpkg, Conan, a system package,
+  etc.) is up to whoever is building.
+- **Tools and data that builds need** (e.g., `slangc`) are downloaded with
+  FetchContent, pinned by version and hash, and only when a build uses them.
+  FetchContent's standard settings let anyone supply their own copy, share
+  downloads or turn them off.
+- **Tools that are only run occasionally** (e.g., for baking fonts) should be
+  projects of their own, so that their dependencies don't affect anything else.
+
+vcpkg is the recommended way to set up a development environment for Alia
+itself, but nothing in the build requires it.
+
+Rejected: getting tools like `slangc` from vcpkg. Its version there is tied to
+the vcpkg baseline, and everyone who adds a shader would need vcpkg.
