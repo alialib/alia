@@ -394,7 +394,9 @@ The names of this layer and the shell are settled (see "Names" under
   Services that the UI system uses during passes (renderers, text engines, the
   clipboard) are installed on the UI system instead.
 - **pairing** - a driver that provides a platform's default host and the
-  renderer that goes with it (see "Renderers" below)
+  renderer that goes with it (see "Renderers" below) - It also sets up the
+  app's fonts for the text engines that it provides (see "Font sets" in
+  [assets.md](assets.md)).
 
 ### Scope
 
@@ -588,10 +590,6 @@ surface in WebGL mode, or a big canvas next to a control panel.
 - **The clipboard** - It passes the inner test for the core (text editing
   needs it), but it's also an app-level service on the web. Where its
   interface lives needs checking against the text editing design.
-- **Stock fonts on native surfaces** - Loading the stock fonts into a native
-  text engine is specific to that engine (on the web, it loads the web fonts
-  from the page's `fonts` directory). Either the host loads them as part of
-  providing its text engine, or the pairing does.
 - **Where the drivers live** - Hosts could stay in `drivers/platforms/` (since
   they're entangled with each platform's input glue) or move to their own
   directory. Pairings and services need homes too.

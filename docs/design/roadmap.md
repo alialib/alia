@@ -340,8 +340,6 @@ The design is described in [platform.md](platform.md).
     this, but apps that call `alia_app_create` and `alia_app_run_loop`
     themselves (e.g., the sandboxes) still need the `#ifdef`. The run call
     could take ownership of the app instead.
-  - Decide how the stock fonts are loaded into a host's native text engine (by
-    the host or by the pairing). {discuss}
   - Decide where the hosts, pairings and services live. {discuss}
   - Decide whether host-specific open options stay as ignored fields or become
     per-host extensions. {discuss}
@@ -373,16 +371,27 @@ The design is described in [assets.md](assets.md).
   library or feature, merged by the build), replacing the ad hoc
   `alia_add_font_assets` manifest lists. [demo:sandbox]
 - Make builds work offline by caching downloaded fonts. [cleanup]
-- Keep failed downloads out of the font cache. The asset builder downloads
-  directly to the cached file's path, so an error page or a partial download
-  is taken for the font on the next build. It should download to a temporary
-  file, check the HTTP status and only then move the file into place.
-  [cleanup] {atomic}
-- Pin downloaded fonts (e.g., by a hash of their contents), so that an
-  upstream change can't silently change them. [cleanup] {discuss}
-- Let the shell take its stock fonts as data, so that it can be built without
-  the asset pipeline (see "Where the lines currently leak" in
-  [assets.md](assets.md)). [cleanup]
+- Notice when a font's URL changes. The asset builder's cache is keyed only by
+  font ID, so it keeps using the old file. [cleanup] {atomic}
+- Pin downloaded fonts by a hash of their contents, so that an upstream change
+  can't silently change them. [cleanup]
+- Implement font sets (see "Font sets" in [assets.md](assets.md)). [cleanup]
+  - Settle the interface. {discuss}
+  - Generate the atlas, the font files and what they have in common
+    separately, with names that start with the name of the set and a header
+    that C can use.
+  - Let `alia_app` take a font set, and move the setup of particular fonts and
+    engines out of the shell.
+  - Move the RLE functions out of the core.
+  - Remove the alternate typography from the widgets sandbox, and leave
+    custom fonts to `labs/external_smoke`.
+- Make the asset builder a project of its own, with its own vcpkg manifest, so
+  that Alia's manifest doesn't need its dependencies (see "Third-party
+  dependencies" in [principles.md](principles.md)). CI could then publish
+  prebuilt copies for projects that bake their own fonts. [cleanup]
+- Fetch prebuilt stock fonts rather than baking them in every build (see
+  "Prebuilt fonts" in [assets.md](assets.md)). This should wait for font sets,
+  since they change the generated files. [cleanup]
 - Produce WOFF2 web fonts. [probe]
 
 ## Kernel
