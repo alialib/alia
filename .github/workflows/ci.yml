@@ -21,8 +21,10 @@ permissions:
 
 env:
   CTEST_OUTPUT_ON_FAILURE: 1
-  # This should match the `builtin-baseline` in the vcpkg manifests.
-  VCPKG_COMMIT: 41c447cc210dc39aa85d4a5f58b4a1b9e573b3dc
+  # This is version 2026.10.16. It should match the `builtin-baseline` in the
+  # vcpkg manifests. It needs to be updated from time to time, since some of
+  # the tools that vcpkg downloads (on Windows) are eventually taken down.
+  VCPKG_COMMIT: 9eec002df1cd109f8f104cd966a763daf9751489
   EMSCRIPTEN_VERSION: 7.0.5
 
 jobs:

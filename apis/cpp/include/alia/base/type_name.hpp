@@ -13,6 +13,10 @@ namespace alia {
 
 namespace detail {
 
+// GCC leaves out a type's namespace if it's the one that the function is in, so
+// this function has a namespace of its own (with no types in it).
+namespace spelling {
+
 // Get the name of `T` as the compiler spells it in this function's signature.
 template<class T>
 constexpr std::string_view
@@ -20,14 +24,15 @@ raw_type_name()
 {
 #if defined(_MSC_VER) && !defined(__clang__)
     // e.g., "class std::basic_string_view<char,...> __cdecl
-    // alia::detail::raw_type_name<int>(void)"
+    // alia::detail::spelling::raw_type_name<int>(void)"
     std::string_view const signature = __FUNCSIG__;
     std::string_view const prefix = "raw_type_name<";
     std::size_t const first = signature.find(prefix) + prefix.size();
     std::size_t const last = signature.rfind(">(void)");
 #else
-    // e.g., "std::string_view alia::detail::raw_type_name() [T = int]" with
-    // Clang, and "... [with T = int; std::string_view = ...]" with GCC
+    // e.g., "std::string_view alia::detail::spelling::raw_type_name() [T =
+    // int]" with Clang, and "... [with T = int; std::string_view = ...]" with
+    // GCC
     std::string_view const signature = __PRETTY_FUNCTION__;
     std::string_view const prefix = "T = ";
     std::size_t const first = signature.find(prefix) + prefix.size();
@@ -37,6 +42,8 @@ raw_type_name()
 #endif
     return signature.substr(first, last - first);
 }
+
+} // namespace spelling
 
 // Determine if `c` can be part of an identifier.
 constexpr bool
@@ -111,7 +118,7 @@ is_alia_type_name(std::string_view name)
 template<class T>
 struct type_name_storage
 {
-    static constexpr std::string_view raw = raw_type_name<T>();
+    static constexpr std::string_view raw = spelling::raw_type_name<T>();
 
     static constexpr auto chars = [] {
         std::array<char, clean_type_name(raw, nullptr) + 1> result{};
