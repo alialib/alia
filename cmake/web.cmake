@@ -18,28 +18,27 @@ endif()
 # Configure `target` (an executable that runs as a platform app, `alia_app`)
 # as a self-contained web app. Its page (`index.html`), script and WebAssembly
 # module are placed in `${ALIA_WEB_OUTPUT_DIR}/<target>`, along with a `fonts`
-# directory that holds the shell's stock web fonts (which is where the app
-# loads them from on the web). That directory can be served as is.
+# directory that holds the files of its font set (which is where the app loads
+# them from). That directory can be served as is.
 #
-#   alia_configure_web_app(<target> [FONT_ASSETS <font assets target>])
+#   alia_configure_web_app(<target> [FONTS <font set>])
 #
-# FONT_ASSETS names the `alia_add_font_assets` target whose web fonts are
-# copied. It defaults to the stock font assets (`alia_font_assets`). Its
-# manifests must include the stock manifests.
+# FONTS names the font set that the app uses (see `alia_add_font_set`). It
+# defaults to the stock fonts.
 function(alia_configure_web_app target)
-    cmake_parse_arguments(ARG "" "FONT_ASSETS" "" ${ARGN})
+    cmake_parse_arguments(ARG "" "FONTS" "" ${ARGN})
     if(ARG_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR
             "alia_configure_web_app(${target}): unexpected arguments: "
             "${ARG_UNPARSED_ARGUMENTS}")
     endif()
-    if(NOT ARG_FONT_ASSETS)
-        set(ARG_FONT_ASSETS alia_font_assets)
+    if(NOT ARG_FONTS)
+        set(ARG_FONTS alia_stock_fonts)
     endif()
-    if(NOT TARGET ${ARG_FONT_ASSETS})
+    if(NOT TARGET ${ARG_FONTS})
         message(FATAL_ERROR
-            "alia_configure_web_app(${target}) requires the font assets "
-            "target ${ARG_FONT_ASSETS}")
+            "alia_configure_web_app(${target}) requires the font set "
+            "${ARG_FONTS}")
     endif()
 
     set(_dir "${ALIA_WEB_OUTPUT_DIR}/${target}")
@@ -60,11 +59,13 @@ function(alia_configure_web_app target)
     set_property(TARGET ${target} APPEND PROPERTY
         LINK_DEPENDS "${_page_template}")
 
-    get_target_property(_web_fonts ${ARG_FONT_ASSETS} ALIA_WEB_FONTS)
-    add_dependencies(${target} ${ARG_FONT_ASSETS}_gen)
-    add_custom_command(TARGET ${target} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${_dir}/fonts"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${_web_fonts} "${_dir}/fonts"
-        VERBATIM)
+    get_target_property(_font_files ${ARG_FONTS} ALIA_FONT_FILES)
+    if(_font_files)
+        add_dependencies(${target} ${ARG_FONTS}_gen)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${_dir}/fonts"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${_font_files} "${_dir}/fonts"
+            VERBATIM)
+    endif()
 endfunction()

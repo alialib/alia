@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
-# Standalone smoke: nest Alia with examples/tests off and stock fonts on.
+# Standalone smoke: nest Alia with examples/tests off, and replace its stock
+# fonts with a font set of our own.
 # Configure from this directory (see build.bat). Not part of Alia's example
 # targets.
 
@@ -8,7 +9,7 @@ set(ALIA_ENABLE_EXAMPLES OFF CACHE BOOL "off for external nest" FORCE)
 set(ALIA_ENABLE_TESTING OFF CACHE BOOL "off for external nest" FORCE)
 set(ALIA_ENABLE_BENCHMARKS OFF CACHE BOOL "off for external nest" FORCE)
 set(ALIA_ENABLE_GLFW OFF CACHE BOOL "off for external nest" FORCE)
-set(ALIA_ENABLE_STOCK_FONTS ON CACHE BOOL "" FORCE)
+set(ALIA_ENABLE_STOCK_FONTS OFF CACHE BOOL "we have our own" FORCE)
 set(ALIA_ENABLE_ASSET_PIPELINE ON CACHE BOOL "" FORCE)
 
 project(alia_external_smoke LANGUAGES CXX)
@@ -22,11 +23,10 @@ FetchContent_Declare(
     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 FetchContent_MakeAvailable(alia)
 
-# Add the stock UI icons/typography plus this demo's fonts.
-alia_add_font_assets(smoke_fonts
+# Use the stock icons with this demo's own typography.
+alia_add_font_set(smoke_fonts
     MANIFESTS
         "${ALIA_FONT_MANIFEST_UI_ICONS}"
-        "${ALIA_FONT_MANIFEST_TYPOGRAPHY}"
         "${CMAKE_CURRENT_SOURCE_DIR}/fonts.yaml")
 
 add_executable(alia_external_smoke main.cpp)

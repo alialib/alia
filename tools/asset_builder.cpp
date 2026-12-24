@@ -1,25 +1,31 @@
-/**
- * Alia font asset builder: reads one or more YAML manifests, resolves font
- * paths/URLs (downloads via libcurl with optional cache), generates a single
- * MSDF atlas, compresses with RLE, and emits alia_fonts.h / alia_fonts.cpp.
- *
- * Multiple manifests are concatenated in order. Prefer chrome/UI icon
- * manifests before typography so widget glyph indices stay stable when apps
- * append extra faces.
- *
- * Text fonts load printable ASCII. Icon fonts (optional `icons` plus
- * `codepoints_path` or `codepoints_url`) bake only listed glyphs from a Google
- * `.codepoints` file and emit Unicode constants per icon.
- *
- * With `--web-font-dir`, it also writes `<id>.ttf` for each font into that
- * directory, for renderers that draw text with the font itself (e.g., the
- * browser, through `@font-face`). Each web font has the same glyphs as the
- * atlas, and its variable axes are pinned to the manifest's values (or to
- * their defaults), so text looks the same either way.
- *
- * Usage: alia_asset_builder <manifest.yaml>... <output.h> <output.cpp>
- * [--cache-dir <dir>] [--web-font-dir <dir>]
- */
+// This is a tool that generates font sets (see `alia/platform/fonts.h`).
+//
+// Usage: alia_asset_builder <manifest.yaml>... --name <name> --out-dir <dir>
+// [--cache-dir <dir>]
+//
+// It reads one or more YAML manifests, gets the fonts that they list
+// (downloading the ones that are given by URL) and generates a single font set
+// with all of them. It writes the following to the output directory:
+//
+// - `<name>.h` declares the font set (`<name>`), along with constants for the
+//   index of each font (`<name>_<font ID>`) and the codepoint of each icon
+//   (`<name>_<font ID>_icon_<icon>`).
+//
+// - `<name>.cpp` defines the font set. Its representations are chosen when it's
+//   compiled, by defining ALIA_FONT_SET_HAS_ATLAS and ALIA_FONT_SET_HAS_FILES
+//   as 0 or 1.
+//
+// - `<name>_atlas.cpp` defines the MSDF atlas of the fonts.
+//
+// - `files/<font ID>.ttf` is the font itself, for engines that use font files
+//   (e.g., the browser, through `@font-face`). Each one has the same glyphs as
+//   the atlas, and its variable axes are pinned to the manifest's values (or
+//   to their defaults), so text looks the same either way.
+//
+// Text fonts get the glyphs for printable ASCII. Icon fonts (the ones with a
+// list of `icons` in the manifest) only get the glyphs for those icons, whose
+// codepoints are looked up in a `.codepoints` file, as Google publishes for its
+// icon fonts.
 
 #include <cstdint>
 #include <cstdio>
@@ -27,7 +33,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -94,20 +100,63 @@ is_ident_char(unsigned char c)
     return is_ident_start(c) || (c >= '0' && c <= '9');
 }
 
-struct FontEntry
+// font that's listed in a manifest
+struct font_entry
 {
-    std::string path; // resolved local path (TTF)
-    std::string id; // from manifest; must be a valid C identifier
-    /// If empty, load printable ASCII; otherwise icon font with these
-    /// (name, codepoint) pairs in manifest order.
+    // path to the font file, once it's been resolved or downloaded
+    std::string path;
+    // ID from the manifest - This must be a valid C identifier.
+    std::string id;
+    // name and codepoint of each icon, in the order of the manifest - This is
+    // empty for a text font, which gets the glyphs for printable ASCII.
     std::vector<std::pair<std::string, uint32_t>> icon_codepoints;
-    /// Optional variable-font design coordinates by OpenType axis tag.
+    // tag and value of each variable axis that the manifest sets
     std::vector<std::pair<std::string, double>> variation_axes;
+    std::string family;
+    int weight = 400;
+    // index (in `typeface_roles`) of the role that this font fills, or -1 if it
+    // doesn't fill one
+    int role = -1;
+    // index (in `standard_icons`) and codepoint of each standard icon that this
+    // font provides
+    std::vector<std::pair<int, uint32_t>> standard_icons;
 };
+
+// name that manifests use for something that Alia enumerates
+struct enum_name
+{
+    char const* name;
+    char const* enumerator;
+};
+
+// The following tables are in the order of the corresponding enums. (The
+// generated code checks that.)
+static enum_name const typeface_roles[] = {
+    {"sans", "ALIA_SHELL_TYPEFACE_SANS"},
+    {"sans_bold", "ALIA_SHELL_TYPEFACE_SANS_BOLD"},
+    {"mono", "ALIA_SHELL_TYPEFACE_MONO"},
+    {"icons", "ALIA_SHELL_TYPEFACE_ICONS"},
+};
+static enum_name const standard_icons[] = {
+    {"check", "ALIA_STANDARD_ICON_CHECK"},
+};
+
+// Get the index of `name` in `names`. Return -1 if it isn't there.
+template<size_t Count>
+static int
+find_enum_name(enum_name const (&names)[Count], std::string const& name)
+{
+    for (size_t i = 0; i < Count; ++i)
+    {
+        if (name == names[i].name)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
 
 static int
 apply_variation_axes(
-    FontEntry const& entry,
+    font_entry const& entry,
     msdfgen::FreetypeHandle* ft,
     msdfgen::FontHandle* font)
 {
@@ -222,7 +271,7 @@ apply_variation_axes(
     return 0;
 }
 
-/// Cap height in font units (same coordinate system as `face->ascender`).
+// Get the cap height of `face`, in font units (like `face->ascender`).
 static double
 cap_height_font_units(FT_Face face)
 {
@@ -235,12 +284,12 @@ cap_height_font_units(FT_Face face)
     return static_cast<double>(face->ascender);
 }
 
-/// Mirrors [`apply_variation_axes`] using FreeType on a standalone `FT_Face`
-/// (same axis matching and clamping as msdfgen).
-/// `ft_library` must be the `FT_Library` that owns `face` (for `FT_Done_MM_Var`).
+// Do what `apply_variation_axes` does (with the same matching and clamping of
+// axes) for a FreeType face that isn't managed by msdfgen. `ft_library` must be
+// the library that owns `face`. Return 0 on success.
 static int
 apply_variation_axes_ft(
-    FontEntry const& entry, FT_Face face, FT_Library ft_library)
+    font_entry const& entry, FT_Face face, FT_Library ft_library)
 {
     if (entry.variation_axes.empty())
         return 0;
@@ -396,9 +445,9 @@ is_valid_c_identifier(std::string const& s)
     return true;
 }
 
-/// Suffix for `alia_font_<Id>_icon_<suffix>` when the Google icon name is not
-/// a valid C identifier (e.g. starts with a digit). Uses `cp_` prefix so we
-/// do not collide with a distinct icon literally named `u10k` vs `10k`.
+// Get the suffix that stands for `icon_name` in the generated constants
+// (`<name>_<font ID>_icon_<suffix>`). Names that start with a digit get the
+// prefix `cp_`.
 static std::string
 icon_name_c_suffix(std::string const& icon_name)
 {
@@ -430,7 +479,9 @@ parse_hex_codepoint(std::string const& hex_in, uint32_t& out)
     return true;
 }
 
-// Google `.codepoints` format: one line per glyph: `name hex` (hex without 0x).
+// Read the `.codepoints` file at `path` into `out`, as a map from icon names to
+// codepoints. Each line of the file has the name of an icon followed by its
+// codepoint in hexadecimal (without a prefix). Return 0 on success.
 static int
 load_codepoints_map(
     std::string const& path, std::unordered_map<std::string, uint32_t>& out)
@@ -446,7 +497,7 @@ load_codepoints_map(
     while (std::getline(in, line))
     {
         ++line_no;
-        // Trim
+        // Trim whitespace from both ends of the line.
         size_t a = 0;
         while (a < line.size()
                && (line[a] == ' ' || line[a] == '\t' || line[a] == '\r'))
@@ -488,27 +539,145 @@ load_codepoints_map(
 }
 
 static void
-usage(const char* prog)
+usage(char const* prog)
 {
     fprintf(
         stderr,
-        "Usage: %s <manifest.yaml>... <output.h> <output.cpp>"
-        " [--cache-dir <dir>] [--web-font-dir <dir>]\n",
+        "Usage: %s <manifest.yaml>... --name <name> --out-dir <dir>"
+        " [--cache-dir <dir>]\n",
         prog);
 }
 
 static int
-download_url(const char* url, std::string const& dest_path);
+download_url(char const* url, std::string const& dest_path);
 
 static int
 download_to_cache(char const* url, fs::path const& cache_path);
 
-// Append font entries from a single manifest. Returns 0 on success.
+// Read the parts of `entry` that describe the font (rather than saying where
+// it comes from) into `fe`. Return 0 on success.
+static int
+load_font_info(YAML::Node const& entry, font_entry& fe)
+{
+    try
+    {
+        if (!entry["family"])
+        {
+            fprintf(stderr, "Font '%s': missing 'family'\n", fe.id.c_str());
+            return 1;
+        }
+        fe.family = entry["family"].as<std::string>();
+        for (unsigned char c : fe.family)
+        {
+            // This is written into C and CSS strings.
+            if (c == '"' || c == '\\' || c < 0x20)
+            {
+                fprintf(
+                    stderr,
+                    "Font '%s': unsupported character in 'family'\n",
+                    fe.id.c_str());
+                return 1;
+            }
+        }
+
+        if (entry["weight"])
+            fe.weight = entry["weight"].as<int>();
+        if (fe.weight < 1 || fe.weight > 1000)
+        {
+            fprintf(
+                stderr,
+                "Font '%s': 'weight' must be from 1 to 1000\n",
+                fe.id.c_str());
+            return 1;
+        }
+
+        if (entry["role"])
+        {
+            std::string role = entry["role"].as<std::string>();
+            fe.role = find_enum_name(typeface_roles, role);
+            if (fe.role < 0)
+            {
+                fprintf(
+                    stderr,
+                    "Font '%s': unknown role '%s'\n",
+                    fe.id.c_str(),
+                    role.c_str());
+                return 1;
+            }
+        }
+    }
+    catch (YAML::Exception const& e)
+    {
+        fprintf(stderr, "Font '%s': %s\n", fe.id.c_str(), e.what());
+        return 1;
+    }
+    return 0;
+}
+
+// Read the `standard_icons` of `entry` into `fe`, whose icons must already be
+// loaded. Return 0 on success.
+static int
+load_standard_icons(YAML::Node const& entry, font_entry& fe)
+{
+    YAML::Node node = entry["standard_icons"];
+    if (!node)
+        return 0;
+    if (!node.IsMap())
+    {
+        fprintf(
+            stderr,
+            "Font '%s': 'standard_icons' must be a mapping of standard icons "
+            "to icon names\n",
+            fe.id.c_str());
+        return 1;
+    }
+    for (auto const& item : node)
+    {
+        std::string which = item.first.as<std::string>();
+        std::string icon = item.second.as<std::string>();
+        int index = find_enum_name(standard_icons, which);
+        if (index < 0)
+        {
+            fprintf(
+                stderr,
+                "Font '%s': unknown standard icon '%s'\n",
+                fe.id.c_str(),
+                which.c_str());
+            return 1;
+        }
+        bool found = false;
+        for (auto const& ic : fe.icon_codepoints)
+        {
+            if (ic.first == icon)
+            {
+                fe.standard_icons.push_back({index, ic.second});
+                found = true;
+            }
+        }
+        if (!found)
+        {
+            fprintf(
+                stderr,
+                "Font '%s': standard icon '%s' uses '%s', which isn't one of "
+                "the font's 'icons'\n",
+                fe.id.c_str(),
+                which.c_str(),
+                icon.c_str());
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Append the fonts that are listed in the manifest at `manifest_path` to
+// `font_entries`. `seen_ids` has the IDs from the manifests that were loaded
+// before this one. If `cache_dir` is null, downloaded files aren't cached.
+// Return 0 on success.
 static int
 load_manifest_fonts(
     char const* manifest_path,
     char const* cache_dir,
-    std::vector<FontEntry>& font_entries,
+    std::vector<font_entry>& font_entries,
     std::unordered_set<std::string>& seen_ids)
 {
     YAML::Node doc;
@@ -607,8 +776,10 @@ load_manifest_fonts(
             return 1;
         }
 
-        FontEntry fe;
+        font_entry fe;
         fe.id = id;
+        if (load_font_info(entry, fe) != 0)
+            return 1;
 
         if (axes_node)
         {
@@ -682,7 +853,7 @@ load_manifest_fonts(
             }
             else
             {
-                // Temp file (no cache)
+                // Without a cache, download it to a temporary file.
                 fs::path tmp
                     = fs::temp_directory_path() / ("alia_font_" + id + ".ttf");
                 if (download_url(url.c_str(), tmp.string()) != 0)
@@ -799,18 +970,21 @@ load_manifest_fonts(
             }
         }
 
+        if (load_standard_icons(entry, fe) != 0)
+            return 1;
+
         font_entries.push_back(std::move(fe));
     }
 
     return 0;
 }
 
-// Write the web font for `entry` to `out_path`: the font with only the glyphs
+// Write the font file for `entry` to `out_path`: the font with only the glyphs
 // for `codepoints` and with all of its variable axes pinned (to the values in
 // the manifest, or else to their defaults). Return 0 on success.
 static int
-write_web_font(
-    FontEntry const& entry,
+write_font_file(
+    font_entry const& entry,
     std::vector<uint32_t> const& codepoints,
     std::string const& out_path)
 {
@@ -835,8 +1009,8 @@ write_web_font(
         hb_set_add(unicodes, cp);
 
     // Every axis is pinned, so the result isn't a variable font at all.
-    // (Browsers can't apply most axes to canvas text, so a variable web font
-    // could be measured differently than it's drawn.)
+    // (Browsers can't apply most axes to canvas text, so a variable font could
+    // be measured differently than it's drawn.)
     bool pinned = true;
     if (hb_ot_var_has_data(face))
     {
@@ -857,7 +1031,7 @@ write_web_font(
         hb_face_destroy(face);
         fprintf(
             stderr,
-            "Font '%s': failed to pin variable axes for the web font\n",
+            "Font '%s': failed to pin variable axes for the font file\n",
             entry.id.c_str());
         return 1;
     }
@@ -869,7 +1043,7 @@ write_web_font(
     {
         fprintf(
             stderr,
-            "Font '%s': failed to subset the web font\n",
+            "Font '%s': failed to subset the font\n",
             entry.id.c_str());
         return 1;
     }
@@ -887,11 +1061,12 @@ write_web_font(
         return 1;
     }
     fprintf(
-        stderr, "Wrote web font %s (%u bytes)\n", out_path.c_str(), length);
+        stderr, "Wrote font file %s (%u bytes)\n", out_path.c_str(), length);
     return 0;
 }
 
-// libcurl write callback to append to a file
+// Append data from libcurl to the file that `userdata` points to. This is a
+// libcurl write callback.
 static size_t
 curl_write_file(void* ptr, size_t size, size_t nmemb, void* userdata)
 {
@@ -900,10 +1075,9 @@ curl_write_file(void* ptr, size_t size, size_t nmemb, void* userdata)
     return fp ? fwrite(ptr, 1, n, fp) : 0;
 }
 
-// Download `url` to `dest_path`.
-// Returns 0 on success, non-zero on failure.
+// Download `url` to `dest_path`. Return 0 on success.
 static int
-download_url(const char* url, std::string const& dest_path)
+download_url(char const* url, std::string const& dest_path)
 {
     CURL* curl = curl_easy_init();
     if (!curl)
@@ -949,8 +1123,7 @@ download_url(const char* url, std::string const& dest_path)
 }
 
 // Rename `from` to `to` (in the same directory) as a single step. If `to`
-// already exists, this can either fail or replace it.
-// Returns true on success.
+// already exists, this can either fail or replace it. Return true on success.
 static bool
 publish_file(fs::path const& from, fs::path const& to)
 {
@@ -972,7 +1145,7 @@ publish_file(fs::path const& from, fs::path const& to)
 // is downloaded under a name that's unique to this process and only gets its
 // real name once it's complete.
 //
-// Returns 0 on success, non-zero on failure.
+// Return 0 on success.
 static int
 download_to_cache(char const* url, fs::path const& cache_path)
 {
@@ -1005,17 +1178,12 @@ download_to_cache(char const* url, fs::path const& cache_path)
     return 1;
 }
 
-// Compress a single-channel buffer of the MSDF atlas.
+// Compress one channel of the MSDF atlas.
 //
-// The image contains large regions of 0x00 and 0xff as well as smooth
-// transitions between them, so we use RLE on those values (and those values
-// only).
-//
-// The compressed buffer is a sequence of entries, where each entry is either:
-// - a raw, single-byte value (`0x01` to `0xfe`)
-// - a pair of bytes representing a run-length encoded value -
-//   `(0x00 or 0xff, run_length_byte)`
-//
+// The image has large regions of 0x00 and 0xff, with smooth transitions between
+// them, so only those two values are run-length encoded. Each of them is
+// followed by a byte that says how many times it's repeated. All other values
+// are stored as they are. (`alia_font_atlas_decompress` reverses this.)
 static std::vector<uint8_t>
 rle_compress_0x00_0xff_only(uint8_t const* data, size_t size)
 {
@@ -1042,12 +1210,25 @@ rle_compress_0x00_0xff_only(uint8_t const* data, size_t size)
     return out;
 }
 
+// Write `data` to `f` as the contents of a byte array in C.
+static void
+write_bytes(std::ostream& f, std::vector<uint8_t> const& data)
+{
+    static char const digits[] = "0123456789abcdef";
+    for (size_t i = 0; i < data.size(); ++i)
+    {
+        f << (i % 12 == 0 ? "\n    " : " ") << "0x" << digits[data[i] >> 4]
+          << digits[data[i] & 0xf] << ",";
+    }
+}
+
 int
 main(int argc, char const* const* argv)
 {
     std::vector<char const*> positionals;
     char const* cache_dir = nullptr;
-    char const* web_font_dir = nullptr;
+    char const* name_arg = nullptr;
+    char const* out_dir_arg = nullptr;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -1056,24 +1237,35 @@ main(int argc, char const* const* argv)
             cache_dir = argv[++i];
             continue;
         }
-        if (strcmp(argv[i], "--web-font-dir") == 0 && i + 1 < argc)
+        if (strcmp(argv[i], "--name") == 0 && i + 1 < argc)
         {
-            web_font_dir = argv[++i];
+            name_arg = argv[++i];
+            continue;
+        }
+        if (strcmp(argv[i], "--out-dir") == 0 && i + 1 < argc)
+        {
+            out_dir_arg = argv[++i];
             continue;
         }
         positionals.push_back(argv[i]);
     }
-    if (positionals.size() < 3)
+    if (positionals.empty() || !name_arg || !out_dir_arg)
     {
         usage(argv[0]);
         return 1;
     }
 
-    char const* out_cpp = positionals.back();
-    positionals.pop_back();
-    char const* out_h = positionals.back();
-    positionals.pop_back();
-    // Remaining positionals are manifests, in merge order.
+    std::string const set_name = name_arg;
+    if (!is_valid_c_identifier(set_name))
+    {
+        fprintf(stderr, "--name must be a valid C identifier\n");
+        return 1;
+    }
+    fs::path const out_dir = out_dir_arg;
+    fs::path const font_file_dir = out_dir / "files";
+    fs::create_directories(font_file_dir);
+
+    // The positional arguments are the manifests.
 
     if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
     {
@@ -1081,7 +1273,7 @@ main(int argc, char const* const* argv)
         return 1;
     }
 
-    std::vector<FontEntry> font_entries;
+    std::vector<font_entry> font_entries;
     std::unordered_set<std::string> seen_ids;
     for (char const* manifest_path : positionals)
     {
@@ -1095,6 +1287,45 @@ main(int argc, char const* const* argv)
     {
         fprintf(stderr, "No fonts in manifest\n");
         return 1;
+    }
+
+    // Work out which font fills each role.
+    constexpr size_t role_count = std::size(typeface_roles);
+    constexpr size_t standard_icon_count = std::size(standard_icons);
+    std::vector<int> role_fonts(role_count, -1);
+    std::vector<uint32_t> standard_icon_codepoints(standard_icon_count, 0);
+    for (size_t f = 0; f < font_entries.size(); ++f)
+    {
+        font_entry const& entry = font_entries[f];
+        if (entry.role < 0)
+            continue;
+        char const* role = typeface_roles[entry.role].name;
+        if (role_fonts[entry.role] >= 0)
+        {
+            fprintf(
+                stderr,
+                "Fonts '%s' and '%s' both have the role '%s'\n",
+                font_entries[role_fonts[entry.role]].id.c_str(),
+                entry.id.c_str(),
+                role);
+            return 1;
+        }
+        role_fonts[entry.role] = static_cast<int>(f);
+    }
+    int const icon_role = find_enum_name(typeface_roles, "icons");
+    for (font_entry const& entry : font_entries)
+    {
+        if (!entry.standard_icons.empty() && entry.role != icon_role)
+        {
+            fprintf(
+                stderr,
+                "Font '%s': only the font with the role 'icons' can have "
+                "'standard_icons'\n",
+                entry.id.c_str());
+            return 1;
+        }
+        for (auto const& icon : entry.standard_icons)
+            standard_icon_codepoints[icon.first] = icon.second;
     }
 
     msdfgen::FreetypeHandle* ft = msdfgen::initializeFreetype();
@@ -1181,17 +1412,14 @@ main(int argc, char const* const* argv)
 
         fprintf(stderr, "Loaded %d glyphs from %s\n", loaded, path);
 
-        if (web_font_dir)
         {
-            // The web font gets the codepoints of the glyphs in the atlas.
+            // Give the font file the same glyphs as the atlas.
             std::vector<uint32_t> codepoints;
             for (GlyphGeometry const& g : font_geometry.getGlyphs())
                 codepoints.push_back(static_cast<uint32_t>(g.getCodepoint()));
-            fs::create_directories(web_font_dir);
             std::string const out_path
-                = (fs::path(web_font_dir) / (font_entries[f].id + ".ttf"))
-                      .string();
-            if (write_web_font(font_entries[f], codepoints, out_path) != 0)
+                = (font_file_dir / (font_entries[f].id + ".ttf")).string();
+            if (write_font_file(font_entries[f], codepoints, out_path) != 0)
             {
                 msdfgen::destroyFont(font);
                 msdfgen::deinitializeFreetype(ft);
@@ -1210,7 +1438,7 @@ main(int argc, char const* const* argv)
         return 1;
     }
 
-    // Pack atlas
+    // Pack the glyphs into the atlas.
     TightAtlasPacker packer;
     packer.setDimensionsConstraint(
         DimensionsConstraint::MULTIPLE_OF_FOUR_SQUARE);
@@ -1233,7 +1461,7 @@ main(int argc, char const* const* argv)
     double em_size = packer.getScale();
     msdfgen::Range px_range = packer.getPixelRange();
 
-    // Edge coloring for MSDF
+    // Assign the edges of each glyph to the channels of the distance field.
     unsigned long long seed = 0;
     for (GlyphGeometry& g : glyphs)
     {
@@ -1242,9 +1470,9 @@ main(int argc, char const* const* argv)
         g.edgeColoring(msdfgen::edgeColoringInkTrap, 3.0, seed);
     }
 
-    // Generate atlas bitmap (float RGB)
-    using Storage = BitmapAtlasStorage<float, 3>;
-    ImmediateAtlasGenerator<float, 3, msdfGenerator, Storage> generator(
+    // Generate the image of the atlas, with floating point channels.
+    using atlas_storage = BitmapAtlasStorage<float, 3>;
+    ImmediateAtlasGenerator<float, 3, msdfGenerator, atlas_storage> generator(
         atlas_width, atlas_height);
     GeneratorAttributes gen_attrs;
     gen_attrs.config.overlapSupport = false;
@@ -1266,8 +1494,8 @@ main(int argc, char const* const* argv)
         return 1;
     }
 
-    // Convert float [0,1] to uint8_t, split into R/G/B planes, RLE compress
-    // each
+    // Convert the image to 8 bits per channel, split it into its channels and
+    // compress each one.
     size_t raw_size = static_cast<size_t>(w) * h * 3;
     size_t plane_size = static_cast<size_t>(w) * h;
     std::vector<uint8_t> raw(raw_size);
@@ -1298,106 +1526,122 @@ main(int argc, char const* const* argv)
 
     msdfgen::deinitializeFreetype(ft);
 
-    // --- Emit alia_fonts.h ---
+    float const dist_range
+        = static_cast<float>(px_range.upper - px_range.lower);
+    float const em_sz = static_cast<float>(em_size);
+    char const* const notice
+        = "// This was generated by `alia_asset_builder`.\n\n";
+
+    // Write the header.
+    fs::path const header_path = out_dir / (set_name + ".h");
     {
-        std::ofstream f(out_h);
-        if (!f)
+        std::string const guard = set_name + "_GENERATED_H";
+        std::ofstream f(header_path);
+        f << notice << "#ifndef " << guard << "\n#define " << guard
+          << "\n\n#include <alia/platform/fonts.h>\n\n"
+          << "ALIA_EXTERN_C_BEGIN\n\nextern alia_font_set const " << set_name
+          << ";\n\n// index of each font in the set\nenum\n{\n";
+        for (size_t i = 0; i < font_entries.size(); ++i)
         {
-            fprintf(stderr, "Cannot write %s\n", out_h);
+            f << "    " << set_name << "_" << font_entries[i].id << " = " << i
+              << ",\n";
+        }
+        f << "};\n";
+        for (font_entry const& entry : font_entries)
+        {
+            if (entry.icon_codepoints.empty())
+                continue;
+            f << "\n// codepoints of the icons in `" << entry.id
+              << "`\nenum\n{\n";
+            for (auto const& ic : entry.icon_codepoints)
+            {
+                f << "    " << set_name << "_" << entry.id << "_icon_"
+                  << icon_name_c_suffix(ic.first) << " = " << ic.second
+                  << ",\n";
+            }
+            f << "};\n";
+        }
+        f << "\nALIA_EXTERN_C_END\n\n#endif\n";
+        if (!f.flush())
+        {
+            fprintf(
+                stderr, "Cannot write %s\n", header_path.string().c_str());
             return 1;
         }
-        f << R"(#pragma once
-
-#include <cstddef>
-#include <cstdint>
-
-#include <alia/abi/ui/msdf.h>
-
-extern std::uint8_t const alia_atlas_rle_r[];
-extern std::size_t const alia_atlas_rle_r_size;
-extern std::uint8_t const alia_atlas_rle_g[];
-extern std::size_t const alia_atlas_rle_g_size;
-extern std::uint8_t const alia_atlas_rle_b[];
-extern std::size_t const alia_atlas_rle_b_size;
-
-extern int const alia_atlas_width;
-extern int const alia_atlas_height;
-extern std::size_t const alia_atlas_decompressed_size;
-
-// Build an RLE atlas view for the linked font asset object. Width/height and
-// decompressed size come from the same translation unit as the RLE blobs so
-// superseding atlases stay consistent when this header is compiled into the
-// shell against a different include path.
-inline alia_msdf_atlas_rle
-alia_stock_msdf_atlas_rle()
-{
-    return alia_msdf_atlas_rle{
-        .rle_r = alia_atlas_rle_r,
-        .rle_r_size = alia_atlas_rle_r_size,
-        .rle_g = alia_atlas_rle_g,
-        .rle_g_size = alia_atlas_rle_g_size,
-        .rle_b = alia_atlas_rle_b,
-        .rle_b_size = alia_atlas_rle_b_size,
-        .width = alia_atlas_width,
-        .height = alia_atlas_height,
-        .decompressed_size = alia_atlas_decompressed_size,
-    };
-}
-
-)";
-
-        for (size_t font_idx = 0; font_idx < fonts.size(); ++font_idx)
-        {
-            std::string const& symid = font_entries[font_idx].id;
-            f << "inline std::uint32_t const alia_font_" << symid
-              << "_index = " << static_cast<std::uint32_t>(font_idx) << "u;\n";
-            for (auto const& ic : font_entries[font_idx].icon_codepoints)
-            {
-                f << "inline std::uint32_t const alia_font_" << symid << "_icon_"
-                  << icon_name_c_suffix(ic.first) << " = " << ic.second << "u;\n";
-            }
-        }
-
-        float const dist_range
-            = static_cast<float>(px_range.upper - px_range.lower);
-        float const em_sz = static_cast<float>(em_size);
-
-        f << R"(
-extern std::size_t const alia_font_count;
-
-extern alia_msdf_font_description const alia_font_descriptions[];
-
-inline alia_msdf_font_description const& alia_font_description(std::size_t index) {
-    return alia_font_descriptions[index];
-}
-)";
     }
 
-    // --- Emit alia_fonts.cpp (glyph/kerning arrays and RLE data) ---
+    // Write the font set.
+    fs::path const set_path = out_dir / (set_name + ".cpp");
     {
-        std::ofstream f(out_cpp);
-        if (!f)
+        std::ofstream f(set_path);
+        f << notice << "#include \"" << set_name << ".h\"\n\n";
+
+        f << "// The arrays below are in the order of these enums.\n";
+        for (size_t i = 0; i < role_count; ++i)
         {
-            fprintf(stderr, "Cannot write %s\n", out_cpp);
+            f << "static_assert(" << typeface_roles[i].enumerator
+              << " == " << i << ");\n";
+        }
+        f << "static_assert(ALIA_SHELL_TYPEFACE_ROLE_COUNT == " << role_count
+          << ");\n";
+        for (size_t i = 0; i < standard_icon_count; ++i)
+        {
+            f << "static_assert(" << standard_icons[i].enumerator
+              << " == " << i << ");\n";
+        }
+        f << "static_assert(ALIA_STANDARD_ICON_COUNT == "
+          << standard_icon_count << ");\n\n";
+
+        f << "#if ALIA_FONT_SET_HAS_ATLAS\nextern \"C\" alia_font_atlas const "
+          << set_name << "_atlas;\n#endif\n\n";
+
+        f << "static alia_font_info const fonts[] = {\n";
+        for (font_entry const& entry : font_entries)
+        {
+            f << "    {\"" << entry.id << "\", \"" << entry.family << "\", "
+              << entry.weight << ", "
+              << (entry.icon_codepoints.empty() ? "false" : "true") << "},\n";
+        }
+        f << "};\n\nalia_font_set const " << set_name << " = {\n    fonts,\n    "
+          << font_entries.size() << ",\n    {";
+        for (size_t i = 0; i < role_count; ++i)
+        {
+            f << (i ? ", " : "");
+            if (role_fonts[i] < 0)
+                f << "ALIA_FONT_NONE";
+            else
+                f << role_fonts[i];
+        }
+        f << "},\n    {";
+        for (size_t i = 0; i < standard_icon_count; ++i)
+            f << (i ? ", " : "") << standard_icon_codepoints[i];
+        f << "},\n#if ALIA_FONT_SET_HAS_ATLAS\n    &" << set_name
+          << "_atlas,\n#else\n    nullptr,\n#endif\n"
+          << "#if ALIA_FONT_SET_HAS_FILES\n    \"fonts/\",\n#else\n"
+          << "    nullptr,\n#endif\n};\n";
+        if (!f.flush())
+        {
+            fprintf(stderr, "Cannot write %s\n", set_path.string().c_str());
             return 1;
         }
-        f << "#include \"alia_fonts.h\"\n\n";
-        f << "int const alia_atlas_width = " << w << ";\n";
-        f << "int const alia_atlas_height = " << h << ";\n";
-        f << "std::size_t const alia_atlas_decompressed_size = " << raw_size
-          << ";\n";
-        f << "std::size_t const alia_font_count = " << fonts.size() << ";\n\n";
+    }
 
+    // Write the atlas.
+    fs::path const atlas_path = out_dir / (set_name + "_atlas.cpp");
+    {
+        std::ofstream f(atlas_path);
+        f << notice << "#include <alia/platform/fonts.h>\n\nnamespace {\n\n";
+
+        std::vector<size_t> kerning_pair_counts;
         for (size_t font_idx = 0; font_idx < fonts.size(); ++font_idx)
         {
             std::string const& symid = font_entries[font_idx].id;
             FontGeometry const& fg = fonts[font_idx];
             auto range = fg.getGlyphs();
 
-            f << "alia_msdf_glyph const alia_font_" << symid
-              << "_glyphs[] = {\n";
+            f << "alia_msdf_glyph const " << symid << "_glyphs[] = {\n";
             f << std::showpoint;
-            for (const GlyphGeometry* it = range.begin(); it != range.end();
+            for (GlyphGeometry const* it = range.begin(); it != range.end();
                  ++it)
             {
                 GlyphGeometry const& g = *it;
@@ -1415,15 +1659,12 @@ inline alia_msdf_font_description const& alia_font_description(std::size_t index
                   << static_cast<float>(ar) << "f, " << static_cast<float>(at)
                   << "f },\n";
             }
-            f << "};\n";
-            f << "std::size_t const alia_font_" << symid
-              << "_glyph_count = " << (range.end() - range.begin()) << ";\n\n";
+            f << "};\n\n";
 
-            // Kerning: iterate getKerning() and output (unicode, unicode,
-            // adjustment)
-            auto const& kerning = fg.getKerning();
+            // Write the kerning pairs, which msdf-atlas-gen identifies by glyph
+            // index, in terms of codepoints.
             std::vector<std::string> kp_lines;
-            for (auto const& kv : kerning)
+            for (auto const& kv : fg.getKerning())
             {
                 msdfgen::GlyphIndex i1
                     = static_cast<msdfgen::GlyphIndex>(kv.first.first);
@@ -1439,34 +1680,27 @@ inline alia_msdf_font_description const& alia_font_description(std::size_t index
                     kp_lines.push_back(
                         "    { " + std::to_string(u1) + "u, "
                         + std::to_string(u2) + "u, " + std::to_string(adj)
-                        + "f }");
+                        + "f },\n");
                 }
             }
+            kerning_pair_counts.push_back(kp_lines.size());
             if (!kp_lines.empty())
             {
-                f << "alia_msdf_kerning_pair const alia_font_" << symid
+                f << "alia_msdf_kerning_pair const " << symid
                   << "_kerning_pairs[] = {\n";
-                for (size_t i = 0; i < kp_lines.size(); ++i)
-                {
-                    f << kp_lines[i];
-                    f << (i + 1 < kp_lines.size() ? ",\n" : "\n");
-                }
-                f << "};\n";
+                for (std::string const& line : kp_lines)
+                    f << line;
+                f << "};\n\n";
             }
-            f << "std::size_t const alia_font_" << symid
-              << "_kerning_pair_count = " << kp_lines.size() << ";\n\n";
-
         }
 
-        float const dist_range
-            = static_cast<float>(px_range.upper - px_range.lower);
-        float const em_sz = static_cast<float>(em_size);
-        f << "alia_msdf_font_description const alia_font_descriptions[] = {\n";
+        f << "alia_msdf_font_description const fonts[] = {\n";
         for (size_t font_idx = 0; font_idx < fonts.size(); ++font_idx)
         {
             std::string const& symid = font_entries[font_idx].id;
             FontGeometry const& fg = fonts[font_idx];
             msdfgen::FontMetrics const& m = fg.getMetrics();
+            size_t const kerning_pair_count = kerning_pair_counts[font_idx];
             f << "    { {" << std::showpoint << static_cast<float>(m.emSize)
               << "f, " << static_cast<float>(m.lineHeight) << "f, "
               << static_cast<float>(m.ascenderY) << "f, "
@@ -1476,65 +1710,40 @@ inline alia_msdf_font_description const& alia_font_description(std::size_t index
               << static_cast<float>(cap_heights[font_idx]) << "f}, {"
               << dist_range << "f, 0.f, " << em_sz << "f, "
               << static_cast<float>(w) << "f, " << static_cast<float>(h)
-              << "f}, alia_font_" << symid << "_glyphs, alia_font_" << symid
-              << "_glyph_count, "
-              << (fonts[font_idx].getKerning().empty()
-                      ? "nullptr"
-                      : std::string("alia_font_") + symid + "_kerning_pairs")
-              << ", alia_font_" << symid << "_kerning_pair_count },\n";
+              << "f}, " << symid << "_glyphs, "
+              << (fg.getGlyphs().end() - fg.getGlyphs().begin()) << ", "
+              << (kerning_pair_count ? symid + "_kerning_pairs" : "nullptr")
+              << ", " << kerning_pair_count << " },\n";
         }
         f << "};\n\n";
 
-        f << "std::uint8_t const alia_atlas_rle_r[] = {\n";
-        f << std::hex << std::setfill('0');
-        for (size_t i = 0; i < rle_r.size(); i += 12)
+        f << "uint8_t const red[] = {";
+        write_bytes(f, rle_r);
+        f << "\n};\n\nuint8_t const green[] = {";
+        write_bytes(f, rle_g);
+        f << "\n};\n\nuint8_t const blue[] = {";
+        write_bytes(f, rle_b);
+        f << "\n};\n\n} // namespace\n\n";
+
+        f << "extern \"C\" alia_font_atlas const " << set_name
+          << "_atlas;\nalia_font_atlas const " << set_name
+          << "_atlas = {\n    fonts,\n    " << w << ",\n    " << h
+          << ",\n    {red, green, blue},\n"
+             "    {sizeof(red), sizeof(green), sizeof(blue)},\n};\n";
+        if (!f.flush())
         {
-            f << "    ";
-            for (size_t j = i; j < rle_r.size() && j < i + 12; ++j)
-                f << "0x" << std::setw(2) << static_cast<int>(rle_r[j])
-                  << (j + 1 < rle_r.size() ? ", " : "");
-            f << "\n";
+            fprintf(
+                stderr, "Cannot write %s\n", atlas_path.string().c_str());
+            return 1;
         }
-        f << std::dec << std::setfill(' ');
-        f << "};\n";
-        f << "std::size_t const alia_atlas_rle_r_size = " << rle_r.size()
-          << ";\n\n";
-        f << "std::uint8_t const alia_atlas_rle_g[] = {\n";
-        f << std::hex << std::setfill('0');
-        for (size_t i = 0; i < rle_g.size(); i += 12)
-        {
-            f << "    ";
-            for (size_t j = i; j < rle_g.size() && j < i + 12; ++j)
-                f << "0x" << std::setw(2) << static_cast<int>(rle_g[j])
-                  << (j + 1 < rle_g.size() ? ", " : "");
-            f << "\n";
-        }
-        f << std::dec << std::setfill(' ');
-        f << "};\n";
-        f << "std::size_t const alia_atlas_rle_g_size = " << rle_g.size()
-          << ";\n\n";
-        f << "std::uint8_t const alia_atlas_rle_b[] = {\n";
-        f << std::hex << std::setfill('0');
-        for (size_t i = 0; i < rle_b.size(); i += 12)
-        {
-            f << "    ";
-            for (size_t j = i; j < rle_b.size() && j < i + 12; ++j)
-                f << "0x" << std::setw(2) << static_cast<int>(rle_b[j])
-                  << (j + 1 < rle_b.size() ? ", " : "");
-            f << "\n";
-        }
-        f << std::dec << std::setfill(' ');
-        f << "};\n";
-        f << "std::size_t const alia_atlas_rle_b_size = " << rle_b.size()
-          << ";\n\n";
     }
 
     fprintf(
         stderr,
-        "Wrote %s and %s (atlas %dx%d, RLE R=%zu G=%zu B=%zu total=%zu "
-        "bytes)\n",
-        out_h,
-        out_cpp,
+        "Wrote font set %s to %s (atlas %dx%d, RLE R=%zu G=%zu B=%zu "
+        "total=%zu bytes)\n",
+        set_name.c_str(),
+        out_dir.string().c_str(),
         w,
         h,
         rle_r.size(),

@@ -1,4 +1,4 @@
-# Font atlas generation helpers for Alia and consumer apps.
+# Helpers for generating font sets (for Alia and for apps that use it).
 #
 # Requires (set by Alia's top-level CMakeLists before including this file):
 #   ALIA_SOURCE_DIR
@@ -15,7 +15,7 @@ endif()
 
 set(ALIA_FONT_MANIFEST_UI_ICONS
     "${ALIA_SOURCE_DIR}/platform/shell/assets/ui_icons.yaml"
-    CACHE FILEPATH "Stock UI icon font manifest (merged first into atlases)")
+    CACHE FILEPATH "Stock UI icon font manifest")
 set(ALIA_FONT_MANIFEST_TYPOGRAPHY
     "${ALIA_SOURCE_DIR}/platform/shell/assets/fonts.yaml"
     CACHE FILEPATH "Stock typography font manifest")
@@ -84,98 +84,113 @@ function(alia_manifest_font_ids out_var)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ARGN})
 endfunction()
 
-# Set `out_var` to the paths of the web fonts that the asset builder writes
-# into `web_font_dir` for the given manifests.
-function(alia_manifest_web_fonts out_var web_font_dir)
-    alia_manifest_font_ids(_ids ${ARGN})
-    set(_files)
-    foreach(_id IN LISTS _ids)
-        list(APPEND _files "${web_font_dir}/${_id}.ttf")
-    endforeach()
-    set(${out_var} ${_files} PARENT_SCOPE)
-endfunction()
-
-# Emit a custom command that writes alia_fonts.h / alia_fonts.cpp from the
-# given YAML manifests (merged in order). It also writes a web font for each
-# manifest entry (`<id>.ttf`, with the same glyphs as the atlas) into the
-# `web_fonts` directory next to the outputs.
-function(alia_generate_font_assets out_h out_cpp)
-    set(_manifests ${ARGN})
-    if(NOT _manifests)
-        message(FATAL_ERROR "alia_generate_font_assets requires manifest paths")
-    endif()
-
-    alia_resolve_asset_builder(_builder_cmd _builder_dep)
-
-    get_filename_component(_out_dir "${out_h}" DIRECTORY)
-    file(MAKE_DIRECTORY "${_out_dir}")
-    alia_manifest_web_fonts(_web_fonts "${_out_dir}/web_fonts" ${_manifests})
-
-    add_custom_command(
-        OUTPUT "${out_h}" "${out_cpp}" ${_web_fonts}
-        COMMAND ${_builder_cmd}
-            ${_manifests}
-            "${out_h}" "${out_cpp}"
-            --cache-dir "${ALIA_FONT_CACHE_DIR}"
-            --web-font-dir "${_out_dir}/web_fonts"
-        DEPENDS ${_builder_dep} ${_manifests}
-        COMMENT "Generating font assets (${out_h})"
-        VERBATIM)
-
-    set_source_files_properties("${out_cpp}" PROPERTIES GENERATED TRUE)
-endfunction()
-
-# Create a STATIC library target that compiles a generated atlas.
+# Generate a font set from YAML manifests, as a library called `name`.
 #
-#   alia_add_font_assets(<target>
+#   alia_add_font_set(<name>
 #     MANIFESTS <yaml> [<yaml>...]
-#     [GEN_DIR <dir>])   # default: ${CMAKE_CURRENT_BINARY_DIR}/gen/<target>
+#     [REPRESENTATIONS [atlas] [files]])
 #
-# The target's ALIA_WEB_FONT_DIR property is the directory that holds the web
-# fonts (`<id>.ttf` for each manifest entry), and its ALIA_WEB_FONTS property
-# lists their paths. They're written along with the atlas, so anything that
-# uses them should depend on `<target>_gen`.
+# The set has the fonts from all of the manifests. Its header, `<name>.h`,
+# declares the set as an `alia_font_set` called `<name>` (see
+# `alia/platform/fonts.h`), which an app passes to the platform in its config.
+# It also has constants for the index of each font (`<name>_<font ID>`) and the
+# codepoint of each icon (`<name>_<font ID>_icon_<icon>`).
 #
-# Consumers typically pass stock manifests first, then app overrides:
-#   alia_add_font_assets(my_fonts
+# REPRESENTATIONS lists the forms of the fonts that programs get by linking to
+# the set. By default, it's whatever the platform's text engines use.
+#
+#   atlas - an MSDF atlas, for text on GPU surfaces
+#   files - a font file for each font, for text in the DOM - These have to be
+#           deployed along with the app (see `alia_configure_web_app`). The
+#           library's ALIA_FONT_FILES property lists their paths.
+#
+# An app's manifests normally include the stock icons, since the core's widgets
+# use some of them:
+#
+#   alia_add_font_set(my_fonts
 #     MANIFESTS
 #       "${ALIA_FONT_MANIFEST_UI_ICONS}"
-#       "${ALIA_FONT_MANIFEST_TYPOGRAPHY}"
 #       "${CMAKE_CURRENT_SOURCE_DIR}/fonts.yaml")
 #
-function(alia_add_font_assets target_name)
-    cmake_parse_arguments(ARG "" "GEN_DIR" "MANIFESTS" ${ARGN})
+function(alia_add_font_set name)
+    cmake_parse_arguments(ARG "" "" "MANIFESTS;REPRESENTATIONS" ${ARGN})
     if(NOT ARG_MANIFESTS)
-        message(FATAL_ERROR
-            "alia_add_font_assets(${target_name}) requires MANIFESTS")
+        message(FATAL_ERROR "alia_add_font_set(${name}) requires MANIFESTS")
     endif()
     if(ARG_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR
-            "alia_add_font_assets(${target_name}): unexpected arguments: "
+            "alia_add_font_set(${name}): unexpected arguments: "
             "${ARG_UNPARSED_ARGUMENTS}")
     endif()
 
-    if(NOT ARG_GEN_DIR)
-        set(ARG_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen/${target_name}")
+    if(NOT ARG_REPRESENTATIONS)
+        if(NOT EMSCRIPTEN OR ALIA_ENABLE_OPENGL)
+            list(APPEND ARG_REPRESENTATIONS atlas)
+        endif()
+        if(EMSCRIPTEN)
+            list(APPEND ARG_REPRESENTATIONS files)
+        endif()
+    endif()
+    set(_has_atlas 0)
+    set(_has_files 0)
+    foreach(_representation IN LISTS ARG_REPRESENTATIONS)
+        if(NOT _representation MATCHES "^(atlas|files)$")
+            message(FATAL_ERROR
+                "alia_add_font_set(${name}): unknown representation: "
+                "${_representation}")
+        endif()
+        set(_has_${_representation} 1)
+    endforeach()
+
+    set(_manifests)
+    foreach(_manifest IN LISTS ARG_MANIFESTS)
+        get_filename_component(_manifest "${_manifest}" ABSOLUTE)
+        list(APPEND _manifests "${_manifest}")
+    endforeach()
+
+    # The builder always generates every representation.
+    set(_out_dir "${CMAKE_CURRENT_BINARY_DIR}/fonts/${name}")
+    set(_sources
+        "${_out_dir}/${name}.h"
+        "${_out_dir}/${name}.cpp")
+    set(_atlas_source "${_out_dir}/${name}_atlas.cpp")
+    alia_manifest_font_ids(_ids ${_manifests})
+    set(_files)
+    foreach(_id IN LISTS _ids)
+        list(APPEND _files "${_out_dir}/files/${_id}.ttf")
+    endforeach()
+
+    alia_resolve_asset_builder(_builder_cmd _builder_dep)
+    add_custom_command(
+        OUTPUT ${_sources} "${_atlas_source}" ${_files}
+        COMMAND ${_builder_cmd}
+            ${_manifests}
+            --name "${name}"
+            --out-dir "${_out_dir}"
+            --cache-dir "${ALIA_FONT_CACHE_DIR}"
+        DEPENDS ${_builder_dep} ${_manifests}
+        COMMENT "Generating font set ${name}"
+        VERBATIM)
+    # Everything that uses the generated files depends on this, so that they're
+    # only generated once.
+    add_custom_target(${name}_gen
+        DEPENDS ${_sources} "${_atlas_source}" ${_files})
+
+    add_library(${name} STATIC ${_sources})
+    add_dependencies(${name} ${name}_gen)
+    target_include_directories(${name} PUBLIC "${_out_dir}")
+    target_link_libraries(${name} PUBLIC alia_fonts)
+    target_compile_definitions(${name} PRIVATE
+        ALIA_FONT_SET_HAS_ATLAS=${_has_atlas}
+        ALIA_FONT_SET_HAS_FILES=${_has_files})
+    if(_has_files)
+        set_target_properties(${name} PROPERTIES ALIA_FONT_FILES "${_files}")
     endif()
 
-    set(_out_h "${ARG_GEN_DIR}/alia_fonts.h")
-    set(_out_cpp "${ARG_GEN_DIR}/alia_fonts.cpp")
-    alia_generate_font_assets("${_out_h}" "${_out_cpp}" ${ARG_MANIFESTS})
-
-    add_library(${target_name} STATIC "${_out_cpp}")
-    target_include_directories(${target_name} PUBLIC
-        "${ARG_GEN_DIR}"
-        "${ALIA_SOURCE_DIR}/core/include")
-    target_link_libraries(${target_name} PUBLIC alia_core)
-    alia_manifest_web_fonts(_web_fonts "${ARG_GEN_DIR}/web_fonts"
-        ${ARG_MANIFESTS})
-    set_target_properties(${target_name} PROPERTIES
-        ALIA_WEB_FONT_DIR "${ARG_GEN_DIR}/web_fonts"
-        ALIA_WEB_FONTS "${_web_fonts}")
-
-    if(NOT TARGET ${target_name}_gen)
-        add_custom_target(${target_name}_gen DEPENDS "${_out_h}" "${_out_cpp}")
+    if(_has_atlas)
+        add_library(${name}_atlas STATIC "${_atlas_source}")
+        add_dependencies(${name}_atlas ${name}_gen)
+        target_link_libraries(${name}_atlas PUBLIC alia_fonts)
+        target_link_libraries(${name} PUBLIC ${name}_atlas)
     endif()
-    add_dependencies(${target_name} ${target_name}_gen)
 endfunction()

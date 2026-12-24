@@ -1,8 +1,15 @@
 # Use static Roboto from googlefonts/roboto. It has a non-GPOS kern table.
 fonts:
   - id: roboto_regular
+    family: Roboto
+    role: sans
     url: "https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Regular.ttf"
   - id: roboto_bold
+    family: Roboto
+    weight: 700
+    role: sans_bold
     url: "https://github.com/googlefonts/roboto/raw/main/src/hinted/Roboto-Bold.ttf"
   - id: roboto_mono
+    family: Roboto Mono
+    role: mono
     url: "https://raw.githubusercontent.com/googlefonts/RobotoMono/main/fonts/ttf/RobotoMono-Regular.ttf"

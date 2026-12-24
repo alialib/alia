@@ -5,8 +5,15 @@ add_library(alia_platform STATIC
 target_include_directories(alia_platform PUBLIC
     include)
 target_link_libraries(alia_platform PUBLIC
+    alia_fonts
     alia_shell
     alia_host)
+
+# The stock fonts are what an app gets if it doesn't supply its own.
+if(ALIA_ENABLE_STOCK_FONTS)
+    target_link_libraries(alia_platform PUBLIC alia_stock_fonts)
+    target_compile_definitions(alia_platform PRIVATE ALIA_HAS_STOCK_FONTS=1)
+endif()
 
 # Product GPU backend: D3D11 on Windows desktop, GL elsewhere (web).
 if(WIN32 AND NOT EMSCRIPTEN AND TARGET alia_d3d11_renderer)

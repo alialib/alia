@@ -48,17 +48,17 @@ be written once and behave like a web app everywhere. Terms are in
   on the host, or come to depend on it later, without changing the config.
   Negated flags (e.g., `no_underlay`) were rejected because they can't express
   that.
-- **`alia_app` resolves the defaults that depend on the host**, since the
-  shell can't see the host. (It depends on the core, on the DOM platform for
-  the stock DOM fonts and, privately, on the C++ API for the pass log
-  overlay, but not on any host.) Used on its own, the shell resolves them to
-  its desktop behavior. No default differs by host yet. (Zoom should. See
-  "Deferring to the browser".)
+- **`alia_app` resolves the defaults that depend on the host**, since the shell
+  can't see the host. (It depends on the core and, privately, on the C++ API
+  for the pass log overlay, but not on any host.) Used on its own, the shell
+  resolves them to its desktop behavior. No default differs by host yet. (Zoom
+  should. See "Deferring to the browser".)
 - **Zoom is one setting** (off, instant or smooth) rather than two flags,
   because smoothing only applies to the shell's own shortcuts.
-- **The app sets up the stock text during init** unless it's turned off
-  (`alia_app_config::stock_text`), and init fails if that fails. There's no
-  separate call for it, so `alia_app_run` covers an app's whole lifecycle.
+- **The app sets up its fonts during init** (`alia_app_config::fonts`, or the
+  stock fonts unless `stock_text` is off), and init fails if that fails.
+  There's no separate call for it, so `alia_app_run` covers an app's whole
+  lifecycle.
 - **An app that doesn't supply a frame handler gets the shell's**
   (`alia_app_shell_frame`).
 - **The shell wraps the app's content in a root column by default** (with no
@@ -352,22 +352,19 @@ Rejected:
   larger than native desktop UI text (e.g., 12px on Windows), but the goal is
   for an app to behave like a web app everywhere, and apps that want denser
   text can set their own sizes.
-- **On GPU surfaces, the MSDF engine serves them from the stock atlas**
-  (`alia_shell_setup_stock_gpu_text`).
+- **On GPU surfaces, the MSDF engine serves them from the stock atlas.**
 - **On DOM surfaces, the DOM text engine serves them from the web fonts** that
-  the asset builder writes along with the atlas
-  (`alia_shell_setup_stock_dom_text`). Those have the same glyphs as the
-  atlas, and their variable axes are pinned to the same values (since browsers
-  can't apply most axes to canvas text, which is what DOM text is measured
-  with), so text and icons look the same everywhere. The icon font uses
-  `ALIA_DOM_FONT_DISPLAY_BLOCK`, and the files are loaded from a `fonts`
+  the asset builder writes along with the atlas. Those have the same glyphs as
+  the atlas, and their variable axes are pinned to the same values (since
+  browsers can't apply most axes to canvas text, which is what DOM text is
+  measured with), so text and icons look the same everywhere. The icon font
+  uses `ALIA_DOM_FONT_DISPLAY_BLOCK`, and the files are loaded from a `fonts`
   directory next to the page.
 - **The web fonts are TTF files.** WOFF2 would make them smaller, but it
   requires another library (and Brotli).
-- **Apps can add their own fonts on both kinds of surface**: from the app's
-  own atlas on GPU surfaces (`alia_app_msdf_typeface`), and as web fonts from
-  the same manifests on DOM surfaces (`alia_app_add_web_font`). The widgets
-  sandbox does this for its alternate typography.
+- **Apps can replace the stock fonts with a font set of their own**, which
+  covers both kinds of surface (see "Font sets" in [assets.md](assets.md)).
+  `labs/external_smoke` does this.
 
 Rejected:
 

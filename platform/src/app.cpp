@@ -3,13 +3,24 @@
 #include <alia/abi/base/memory.h>
 #include <alia/abi/base/object.h>
 #include <alia/abi/prelude.h>
+#include <alia/abi/ui/icons.h>
+#include <alia/abi/ui/msdf.h>
 #include <alia/abi/ui/old_styling/palette_generation.h>
+#include <alia/abi/ui/system/api.h>
+#include <alia/abi/ui/system/renderer.h>
+#include <alia/abi/ui/text.h>
 #include <alia/host/host.h>
 #include <alia/platform/fonts.h>
 #include <alia/platform/shell.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
+#include <vector>
+
+#if defined(ALIA_HAS_STOCK_FONTS)
+#include "alia_stock_fonts.h"
+#endif
 
 #ifdef __EMSCRIPTEN__
 #include <alia/platforms/dom/text_engine.h>
@@ -47,13 +58,14 @@ struct alia_app
     // The platform only replaces the UI's palette while it's still this one,
     // so that a palette that the app sets is kept.
     alia_palette platform_palette{};
+    // MSDF text engine for GPU surfaces (if the app has an atlas for it)
+    alia_msdf_text_engine* msdf_engine = nullptr;
+    // typefaces for the fonts in the app's font set on each kind of surface, in
+    // the order of the set - This is empty for a kind that has no fonts.
+    std::vector<alia_typeface_id> typefaces[ALIA_SURFACE_KIND_COUNT];
 };
 
 namespace {
-
-// directory (relative to the page) that web fonts are loaded from - This is
-// where `alia_configure_web_app` puts them.
-char const* const k_web_font_prefix = "fonts/";
 
 bool
 bootstrap_host(alia_app_config const& config, alia_app* app)
@@ -124,22 +136,164 @@ attach_renderer(alia_app* app)
     return true;
 }
 
-// Set up the shell's stock fonts for every kind of surface that the app can
-// show.
+// Set up the MSDF text engine with the atlas of `set`, and register its fonts
+// as the app's typefaces for GPU surfaces.
 bool
-setup_stock_text(alia_app* app)
+setup_msdf_fonts(alia_app* app, alia_font_set const& set)
 {
-    bool ok = true;
-    if (app->renderer)
-        ok = alia_shell_setup_stock_gpu_text(app->shell, app->ui);
+    alia_renderer_ops const* gpu
+        = alia_ui_system_get_renderer(app->ui, ALIA_SURFACE_KIND_GPU);
+    if (!gpu->upload_msdf_atlas)
+        return false;
+
+    // The renderer copies the atlas, so it's only needed for the upload.
+    std::vector<uint8_t> pixels(alia_font_atlas_image_size(set.atlas));
+    alia_font_atlas_decompress(set.atlas, pixels.data());
+    alia_msdf_atlas_image const image = {
+        .rgb = pixels.data(),
+        .width = set.atlas->width,
+        .height = set.atlas->height,
+    };
+    gpu->upload_msdf_atlas(gpu->user, &image);
+
+    app->msdf_engine
+        = alia_msdf_create_text_engine(set.atlas->fonts, set.font_count);
+    if (!app->msdf_engine)
+        return false;
+    for (size_t i = 0; i != set.font_count; ++i)
+    {
+        app->typefaces[ALIA_SURFACE_KIND_GPU].push_back(
+            alia_msdf_register_typeface(app->ui, app->msdf_engine, i));
+    }
+    return true;
+}
+
 #ifdef __EMSCRIPTEN__
-    alia_shell_setup_stock_dom_text(
-        app->shell,
-        app->ui,
-        alia_host_dom_text_engine(app->host),
-        k_web_font_prefix);
+
+// Register the font files of `set` with the host's DOM text engine, as the
+// app's typefaces for native surfaces.
+void
+setup_dom_fonts(alia_app* app, alia_font_set const& set)
+{
+    for (size_t i = 0; i != set.font_count; ++i)
+    {
+        alia_font_info const& font = set.fonts[i];
+        std::string const src
+            = std::string(set.file_prefix) + font.id + ".ttf";
+        // The DOM text engine takes the family in CSS syntax, where some names
+        // (e.g., ones with words that start with digits) must be quoted.
+        std::string const family = std::string("\"") + font.family + "\"";
+        alia_dom_font_display const display = font.is_icon_font
+                                                ? ALIA_DOM_FONT_DISPLAY_BLOCK
+                                                : ALIA_DOM_FONT_DISPLAY_AUTO;
+        app->typefaces[ALIA_SURFACE_KIND_NATIVE].push_back(
+            alia_dom_text_engine_add_typeface(
+                alia_host_dom_text_engine(app->host),
+                app->ui,
+                alia_dom_font{
+                    .family = family.c_str(),
+                    .src = src.c_str(),
+                    .weight = font.weight,
+                    .italic = false,
+                    .display = display}));
+    }
+}
+
 #endif
-    return ok;
+
+// Set up the fonts in `set` for every kind of surface that the app can show.
+bool
+setup_fonts(alia_app* app, alia_font_set const& set)
+{
+    if (app->renderer && set.atlas && !setup_msdf_fonts(app, set))
+        return false;
+#ifdef __EMSCRIPTEN__
+    if (set.file_prefix)
+        setup_dom_fonts(app, set);
+#endif
+
+    for (alia_surface_kind kind = 0; kind != ALIA_SURFACE_KIND_COUNT; ++kind)
+    {
+        if (app->typefaces[kind].empty())
+            continue;
+
+        alia_typeface_id roles[ALIA_SHELL_TYPEFACE_ROLE_COUNT];
+        for (size_t role = 0; role != ALIA_SHELL_TYPEFACE_ROLE_COUNT; ++role)
+            roles[role] = alia_app_typeface(app, kind, set.roles[role]);
+        alia_shell_set_typefaces(app->shell, app->ui, kind, roles);
+
+        alia_typeface_id const icons = roles[ALIA_SHELL_TYPEFACE_ICONS];
+        if (icons == ALIA_TYPEFACE_ID_INVALID)
+            continue;
+        for (alia_standard_icon which = 0; which != ALIA_STANDARD_ICON_COUNT;
+             ++which)
+        {
+            if (set.standard_icons[which] != 0)
+            {
+                alia_standard_icon_set(
+                    app->ui,
+                    kind,
+                    which,
+                    alia_icon{
+                        .typeface = icons,
+                        .codepoint = set.standard_icons[which]});
+            }
+        }
+    }
+    return true;
+}
+
+// Release the app's fonts, along with everything that uses them.
+void
+teardown_fonts(alia_app* app)
+{
+    alia_typeface_id no_typefaces[ALIA_SHELL_TYPEFACE_ROLE_COUNT];
+    std::fill(
+        std::begin(no_typefaces),
+        std::end(no_typefaces),
+        ALIA_TYPEFACE_ID_INVALID);
+
+    for (alia_surface_kind kind = 0; kind != ALIA_SURFACE_KIND_COUNT; ++kind)
+    {
+        std::vector<alia_typeface_id>& typefaces = app->typefaces[kind];
+        for (alia_standard_icon which = 0; which != ALIA_STANDARD_ICON_COUNT;
+             ++which)
+        {
+            alia_icon icon;
+            if (alia_standard_icon_get(app->ui, kind, which, &icon)
+                && std::find(
+                       typefaces.begin(), typefaces.end(), icon.typeface)
+                       != typefaces.end())
+            {
+                alia_standard_icon_clear(app->ui, kind, which);
+            }
+        }
+        typefaces.clear();
+        alia_shell_set_typefaces(app->shell, app->ui, kind, no_typefaces);
+    }
+
+    // Text block caches in the substrate hold blocks from the MSDF engine, so
+    // they have to release them before it goes away.
+    alia_ui_clear_caches(app->ui);
+
+    if (app->msdf_engine)
+    {
+        alia_msdf_destroy_text_engine(app->msdf_engine);
+        app->msdf_engine = nullptr;
+    }
+}
+
+// Get the font set that `config` asks for, or null if it's none.
+alia_font_set const*
+resolve_font_set(alia_app_config const& config)
+{
+    if (config.fonts)
+        return config.fonts;
+#if defined(ALIA_HAS_STOCK_FONTS)
+    if (config.stock_text != ALIA_SHELL_OFF)
+        return &alia_stock_fonts;
+#endif
+    return nullptr;
 }
 
 // Resolve the settings in `config` whose defaults depend on the host.
@@ -320,8 +474,11 @@ init_app(alia_app_config const& config, alia_app* app)
     if (!attach_renderer(app))
         return false;
 
-    if (config.stock_text != ALIA_SHELL_OFF && !setup_stock_text(app))
-        return false;
+    if (alia_font_set const* fonts = resolve_font_set(config))
+    {
+        if (!setup_fonts(app, *fonts))
+            return false;
+    }
 
     return true;
 }
@@ -373,7 +530,7 @@ alia_app_run_loop(alia_app* app)
 
     // Perform the initial layout refresh now (rather than when the app is
     // created) so that any setup done by the caller between
-    // `alia_app_create` and here (e.g., registering the app's own fonts) is
+    // `alia_app_create` and here (e.g., setting the app's own palette) is
     // in place before the controller first runs.
     alia_shell_initial_refresh(app->ui);
 
@@ -411,7 +568,7 @@ alia_app_destroy(alia_app* app)
     }
 
     if (app->shell && app->ui)
-        alia_shell_teardown_text(app->shell, app->ui);
+        teardown_fonts(app);
 
     if (app->shell)
     {
@@ -451,36 +608,13 @@ alia_app_shell(alia_app* app)
 }
 
 alia_typeface_id
-alia_app_add_web_font(
-    alia_app* app, char const* family, char const* font_id, int weight)
+alia_app_typeface(alia_app* app, alia_surface_kind kind, uint32_t font)
 {
-#ifdef __EMSCRIPTEN__
-    std::string const src = std::string(k_web_font_prefix) + font_id + ".ttf";
-    // The DOM text engine takes the family in CSS syntax, where some names
-    // (e.g., ones with words that start with digits) must be quoted.
-    std::string const css_family = std::string("\"") + family + "\"";
-    return alia_dom_text_engine_add_typeface(
-        alia_host_dom_text_engine(app->host),
-        app->ui,
-        alia_dom_font{
-            .family = css_family.c_str(),
-            .src = src.c_str(),
-            .weight = weight,
-            .italic = false,
-            .display = ALIA_DOM_FONT_DISPLAY_AUTO});
-#else
-    (void) app;
-    (void) family;
-    (void) font_id;
-    (void) weight;
-    return ALIA_TYPEFACE_ID_INVALID;
-#endif
-}
-
-alia_typeface_id
-alia_app_msdf_typeface(alia_app* app, size_t index)
-{
-    return alia_shell_msdf_typeface(app->shell, index);
+    ALIA_ASSERT(app);
+    ALIA_ASSERT(kind < ALIA_SURFACE_KIND_COUNT);
+    std::vector<alia_typeface_id> const& typefaces = app->typefaces[kind];
+    return font < typefaces.size() ? typefaces[font]
+                                   : ALIA_TYPEFACE_ID_INVALID;
 }
 
 void

@@ -141,7 +141,6 @@ apply_gallery_theme()
 #include "common/demo_text.hpp"
 #include "common/panel.h"
 
-#include "alia_fonts.h"
 #include "crash_reports.h"
 
 alia_app* the_app = nullptr;
@@ -192,58 +191,6 @@ void
 do_section_separator(ui_context ctx)
 {
     with_vertical_insets(ctx, 12.f, 6.f, [&] { separator(ctx, FLUSH); });
-}
-
-// Source Sans 3 typefaces for each kind of surface - On GPU surfaces, they
-// come from the gallery's MSDF atlas, and on native (DOM) surfaces, they're
-// web fonts.
-struct gallery_typefaces
-{
-    alia_typeface_id regular[ALIA_SURFACE_KIND_COUNT];
-    alia_typeface_id bold[ALIA_SURFACE_KIND_COUNT];
-};
-gallery_typefaces source_sans{};
-
-void
-setup_source_sans()
-{
-    // The MSDF atlas is only loaded if there's a GPU renderer.
-    if (alia_shell_msdf_typeface_count(alia_app_shell(the_app)) != 0)
-    {
-        source_sans.regular[ALIA_SURFACE_KIND_GPU] = alia_app_msdf_typeface(
-            the_app, alia_font_source_sans_regular_index);
-        source_sans.bold[ALIA_SURFACE_KIND_GPU] = alia_app_msdf_typeface(
-            the_app, alia_font_source_sans_bold_index);
-    }
-    source_sans.regular[ALIA_SURFACE_KIND_NATIVE] = alia_app_add_web_font(
-        the_app, "Source Sans 3", "source_sans_regular", 400);
-    source_sans.bold[ALIA_SURFACE_KIND_NATIVE] = alia_app_add_web_font(
-        the_app, "Source Sans 3", "source_sans_bold", 700);
-}
-
-// Resolve the demo fonts for the chosen typography if it has changed.
-void
-apply_gallery_typeface(int typography_index)
-{
-    static int applied_index = -1;
-    if (typography_index == applied_index)
-        return;
-    applied_index = typography_index;
-
-    if (typography_index == 0)
-    {
-        demo_setup_fonts(the_app);
-        return;
-    }
-    for (alia_surface_kind kind = 0; kind < ALIA_SURFACE_KIND_COUNT; ++kind)
-    {
-        demo_set_typefaces(
-            the_app,
-            kind,
-            source_sans.regular[kind],
-            source_sans.bold[kind],
-            1.08f);
-    }
 }
 
 // Emit a short label and a slider bound to `value`.
@@ -365,21 +312,15 @@ push_gallery_scrollbars(
 template<
     class Spacing,
     class Magnification,
-    class Typography,
     class Scrollbars>
 void
 do_controls(
     ui_context ctx,
     Spacing const& spacing,
     Magnification const& magnification,
-    Typography const& typography,
     Scrollbars const& scrollbars)
 {
     do_heading(ctx, "SETTINGS");
-
-    do_subheading(ctx, "Typography");
-    radio_button(ctx, typography, 0, "Roboto");
-    radio_button(ctx, typography, 1, "Source Sans 3");
 
     do_subheading(ctx, "Scrollbars");
     radio_button(ctx, scrollbars, GALLERY_SCROLLBARS_NATIVE, "Native");
@@ -1139,8 +1080,6 @@ the_demo(ui_context ctx)
 {
     auto spacing = use_state(ctx, 6.f);
     auto magnification = use_state(ctx, 1.f);
-    auto typography = use_state(ctx, 0);
-    apply_gallery_typeface(read_signal(typography));
     auto scrollbars = use_state(ctx, int(GALLERY_SCROLLBARS_NATIVE));
     alia_scrollbar_style scrollbar_override;
     push_gallery_scrollbars(ctx, read_signal(scrollbars), scrollbar_override);
@@ -1157,7 +1096,6 @@ the_demo(ui_context ctx)
                                     ctx,
                                     spacing,
                                     magnification,
-                                    typography,
                                     scrollbars);
                             });
                         });
@@ -1225,7 +1163,7 @@ main()
     the_system = alia_app_ui(the_app);
     install_crash_reports(the_system);
 
-    setup_source_sans();
+    demo_setup_fonts(the_app);
 
     {
         alia_oklch const sky = alia_oklch_from_srgb8(hex_color("94c1fd"));

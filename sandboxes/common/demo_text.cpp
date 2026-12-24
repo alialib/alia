@@ -67,40 +67,26 @@ void
 demo_setup_fonts(alia_app* app)
 {
     ALIA_ASSERT(app);
+    g_app = app;
+    alia_ui_system* ui = alia_app_ui(app);
     alia_shell const* shell = alia_app_shell(app);
     for (alia_surface_kind kind = 0; kind < ALIA_SURFACE_KIND_COUNT; ++kind)
     {
-        demo_set_typefaces(
-            app,
-            kind,
-            alia_shell_typeface(shell, kind, ALIA_SHELL_TYPEFACE_SANS),
-            alia_shell_typeface(shell, kind, ALIA_SHELL_TYPEFACE_SANS_BOLD),
-            1.f);
+        alia_typeface_id const body
+            = alia_shell_typeface(shell, kind, ALIA_SHELL_TYPEFACE_SANS);
+        g_fonts_set[kind] = body != ALIA_TYPEFACE_ID_INVALID;
+        if (!g_fonts_set[kind])
+            continue;
+        alia_typeface_id heading
+            = alia_shell_typeface(shell, kind, ALIA_SHELL_TYPEFACE_SANS_BOLD);
+        if (heading == ALIA_TYPEFACE_ID_INVALID)
+            heading = body;
+
+        demo_fonts& fonts = g_fonts[kind];
+        fill_resolved_font(ui, body, 14.f, &fonts.body_14);
+        fill_resolved_font(ui, heading, 14.f, &fonts.heading_14);
+        fill_resolved_font(ui, heading, 18.f, &fonts.heading_18);
     }
-}
-
-void
-demo_set_typefaces(
-    alia_app* app,
-    alia_surface_kind kind,
-    alia_typeface_id body,
-    alia_typeface_id heading,
-    float scale)
-{
-    ALIA_ASSERT(app);
-    ALIA_ASSERT(kind < ALIA_SURFACE_KIND_COUNT);
-    g_app = app;
-    g_fonts_set[kind] = body != ALIA_TYPEFACE_ID_INVALID;
-    if (!g_fonts_set[kind])
-        return;
-    if (heading == ALIA_TYPEFACE_ID_INVALID)
-        heading = body;
-
-    alia_ui_system* ui = alia_app_ui(app);
-    demo_fonts& fonts = g_fonts[kind];
-    fill_resolved_font(ui, body, 14.f * scale, &fonts.body_14);
-    fill_resolved_font(ui, heading, 14.f * scale, &fonts.heading_14);
-    fill_resolved_font(ui, heading, 18.f * scale, &fonts.heading_18);
 }
 
 alia_srgba8

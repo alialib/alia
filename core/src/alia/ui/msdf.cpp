@@ -449,67 +449,6 @@ alia_text_engine_vtable const msdf_text_engine_vtable = {
 
 } // namespace
 
-extern "C" void
-alia_msdf_atlas_rle_decompress(
-    uint8_t const* rle_r,
-    size_t rle_r_size,
-    uint8_t const* rle_g,
-    size_t rle_g_size,
-    uint8_t const* rle_b,
-    size_t rle_b_size,
-    uint8_t* out_rgb,
-    size_t out_size)
-{
-    auto decode_channel
-        = [](uint8_t const* rle,
-             size_t rle_size,
-             uint8_t* out,
-             size_t out_count,
-             int stride) {
-              size_t out_pos = 0;
-              size_t i = 0;
-              while (i < rle_size && out_pos < out_count)
-              {
-                  uint8_t v = rle[i++];
-                  if (v == 0x00 || v == 0xff)
-                  {
-                      if (i >= rle_size)
-                          break;
-                      uint8_t run = rle[i++];
-                      for (uint8_t k = 0; k < run && out_pos < out_count;
-                           ++k, ++out_pos)
-                          out[out_pos * stride] = v;
-                  }
-                  else
-                  {
-                      out[out_pos * stride] = v;
-                      ++out_pos;
-                  }
-              }
-          };
-    size_t plane_size = out_size / 3;
-    decode_channel(rle_r, rle_r_size, out_rgb + 0, plane_size, 3);
-    decode_channel(rle_g, rle_g_size, out_rgb + 1, plane_size, 3);
-    decode_channel(rle_b, rle_b_size, out_rgb + 2, plane_size, 3);
-}
-
-extern "C" void
-alia_msdf_decompress_atlas_rle(
-    alia_msdf_atlas_rle const* atlas_rle, uint8_t* out_rgb, size_t out_size)
-{
-    ALIA_ASSERT(atlas_rle);
-    ALIA_ASSERT(out_rgb);
-    alia_msdf_atlas_rle_decompress(
-        atlas_rle->rle_r,
-        atlas_rle->rle_r_size,
-        atlas_rle->rle_g,
-        atlas_rle->rle_g_size,
-        atlas_rle->rle_b,
-        atlas_rle->rle_b_size,
-        out_rgb,
-        out_size);
-}
-
 extern "C" alia_msdf_text_engine*
 alia_msdf_create_text_engine(
     alia_msdf_font_description const* font_descriptions, size_t font_count)

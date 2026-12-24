@@ -1,7 +1,10 @@
-# Library chrome / widget icons. Merged first into every atlas so checkbox and
-# other widgets keep stable glyph indices when apps append typography.
+# Library chrome / widget icons. An app's own font set normally includes this.
 fonts:
   - id: material_symbols_outlined
+    family: Material Symbols Outlined
+    # This describes the generated font, whose axes are pinned below.
+    weight: 700
+    role: icons
     url: "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
     codepoints_url: "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.codepoints"
     # Optional variable-font axis coordinates.
@@ -16,3 +19,6 @@ fonts:
       - home
       - settings
       - check
+    # icons that the core's widgets use (see `alia/abi/ui/icons.h`)
+    standard_icons:
+      check: check

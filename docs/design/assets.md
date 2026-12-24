@@ -1,7 +1,7 @@
 # Assets
 
 Status: partially implemented. The layers below match the code, except where
-noted under "Where the lines currently leak".
+noted.
 
 This covers where assets (fonts, icons and, eventually, images) come from and
 how responsibility for them is divided between the core, the shell and the
@@ -22,28 +22,65 @@ demos. Terms are in [glossary.md](glossary.md).
   an MSDF atlas and its glyph tables) or as references that the platform
   resolves (e.g., a font URL that the browser loads). The core never loads
   files or downloads anything itself.
-- **The shell prescribes its stock fonts** (see "Stock fonts" in
+- **The platform supplies stock fonts** (see "Stock fonts" in
   [platform.md](platform.md)). On GPU surfaces, they come from an MSDF atlas
   that's compiled into the app. On DOM surfaces, they're web font files that
   the browser loads from a `fonts` directory next to the page. An app that
-  uses the shell gets them without doing anything. An app that doesn't can set
-  up its own text engines and typefaces through the core's interfaces.
-- **The demos (and the shell's own build) use Alia's CMake pipeline**, which is
+  uses `alia_app` gets them without doing anything, or it can supply a font set
+  of its own (see "Font sets"). An app that doesn't use `alia_app` can set up
+  its own text engines and typefaces through the core's interfaces.
+- **The demos (and the stock fonts) use Alia's CMake pipeline**, which is
   optional. Other apps are welcome to use it, but nothing in the core depends
   on it.
   - Fonts are listed in YAML manifests (`platform/shell/assets/*.yaml` for the
     stock fonts, and optionally one per app). Each entry has an ID, a URL to
-    download the font from, and optionally variable font axes and a list of
-    icons.
-  - `alia_asset_builder` downloads the fonts (caching them), bakes an MSDF
-    atlas and a generated header with the glyph tables, font indices and icon
-    codepoints, and writes a web font for each font. Each web font has the
-    same glyphs as the atlas, and its variable axes are pinned to the same
-    values (since browsers can't apply most axes to canvas text, which DOM
-    text is measured with), so text looks the same on both kinds of surface.
-  - `alia_add_font_assets` turns a list of manifests into a library, and
-    `alia_configure_web_app` copies the stock web fonts into a web app's
-    output directory.
+    download the font from, the font's family and weight, the shell role that
+    it fills (if any), and optionally variable font axes and a list of icons.
+  - `alia_asset_builder` downloads the fonts (caching them) and generates a
+    font set from them. Each font file has the same glyphs as the atlas, and
+    its variable axes are pinned to the same values (since browsers can't apply
+    most axes to canvas text, which DOM text is measured with), so text looks
+    the same on both kinds of surface.
+  - `alia_add_font_set` turns a list of manifests into a library, and
+    `alia_configure_web_app` copies the font files into a web app's output
+    directory.
+
+### Font sets
+
+- **A font set (`alia_font_set`) is a group of fonts that an app hands to the
+  platform as data** (`alia_app_config::fonts`). The stock fonts are one.
+- **Each set has separate representations, divided by text engine** (not by
+  platform or by kind of surface). A build only links the ones that its engines
+  use, so a web build without a GPU renderer wouldn't have an atlas. (There's
+  no such build yet, since `alia_platform` requires a GPU renderer.)
+  - **atlas** - an MSDF atlas and its glyph tables, for the MSDF engine
+  - **files** - a font file for each font, for the DOM engine (and for engines
+    like DirectWrite, Core Text or FreeType, if they're ever added)
+- **What the representations have in common is described once**: each font's
+  ID, family and weight, which font fills each of the shell's roles, and the
+  codepoints of the standard icons. A font has the same index in every
+  representation, so `alia_app_typeface` can get its typeface on any kind of
+  surface.
+- **Generated names start with the name of the set**, so sets don't collide,
+  and the order of the manifests doesn't matter to anything but the generated
+  constants. The generated header can be used from C.
+- **An app's own set replaces the stock set rather than adding to it.** A
+  renderer only holds one atlas, so the app's manifests have to include any
+  stock fonts that it still wants. Adding a set alongside the stock one will
+  become possible once atlases are ordinary images (see
+  [gpu_images.md](gpu_images.md)).
+- **The stock set is linked into every app that uses `alia_app`** (about 500
+  KB, most of it the atlas), even if the app replaces it, unless it's turned off
+  in CMake (`ALIA_ENABLE_STOCK_FONTS`). That's the cost of a zeroed config
+  giving a normal app.
+- **Whatever provides a text engine sets up its fonts.** That's `alia_app` for
+  now and the pairings eventually (see "Proposed names" in
+  [platform.md](platform.md)). The shell is only given typefaces (through
+  `alia_shell_set_typefaces`), and it doesn't know about any particular font or
+  engine.
+- **The compression of atlases is part of the platform**
+  (`alia_font_atlas_decompress`), since the core and the renderers only need
+  the uncompressed image.
 
 ### Glyph sources
 
@@ -69,89 +106,7 @@ demos. Terms are in [glossary.md](glossary.md).
   ships with the CMake function (in `cmake/shaders/`), so any project's shaders
   can include it.
 
-## Where the lines currently leak
-
-- **The core's MSDF ABI includes the RLE format** that the asset builder uses
-  to compress atlases (`alia_msdf_atlas_rle` and its decompression
-  functions). It's a packaging detail, and it should move next to the asset
-  tooling (see [gpu_images.md](gpu_images.md)).
-- **The shell includes the generated header for the stock fonts**, so it
-  can't be built without the pipeline (`ALIA_ENABLE_STOCK_FONTS`). It would be
-  cleaner for the shell to take its stock fonts as data, with the pipeline as
-  one way of producing that data.
-- **The generated font indices depend on the order of the manifests.** App
-  manifests are merged after the stock manifests, and the indices depend on that
-  order. The shell is compiled against the stock header, so the stock fonts must
-  come first.
-
 ## Proposals
-
-### Font sets
-
-A font set is a group of fonts that an app hands to the platform as data. The
-stock fonts would be one, and an app's own fonts would be another. This would
-fix the leaks above that involve the shell and the order of manifests.
-
-- **Each set has separate representations, divided by text engine** (not by
-  platform or by kind of surface). A build only links the ones that its engines
-  use. For example, a web build without a GPU renderer wouldn't have an atlas.
-  - **atlas** - an MSDF atlas and its glyph tables, for the MSDF engine
-  - **files** - a font file for each font, for the DOM engine (and for engines
-    like DirectWrite, Core Text or FreeType, if they're ever added)
-- **What the representations have in common is described once**: each font's
-  ID, family and weight, which font fills each of the shell's roles, and the
-  codepoints of its icons. A font has the same index in every representation.
-- **One manifest produces all of it.** Generated names start with the name of
-  the set, so that sets don't collide, and the generated header can be used
-  from C.
-
-In the platform's API, that would look something like this:
-
-```c
-typedef struct alia_font_info
-{
-    // ID from the manifest, which also names the font's file
-    char const* id;
-    char const* family;
-    int weight;
-} alia_font_info;
-
-typedef struct alia_font_set
-{
-    alia_font_info const* fonts;
-    size_t font_count;
-    // index of the font for each of the shell's roles
-    uint32_t roles[ALIA_SHELL_TYPEFACE_ROLE_COUNT];
-    // codepoint of each standard icon in the icon font
-    uint32_t standard_icons[ALIA_STANDARD_ICON_COUNT];
-    // the atlas, or null if this build doesn't have it
-    alia_font_atlas const* atlas;
-    // where the files are, or null if this build doesn't have them
-    char const* file_prefix;
-} alia_font_set;
-
-// Get the typeface for a font in the app's font set on surfaces of `kind`.
-alia_typeface_id
-alia_app_typeface(alia_app* app, alia_surface_kind kind, uint32_t font);
-```
-
-- **An app has one font set, which is given in its config.** The stock set is
-  the default. `alia_app_typeface` would replace `alia_app_msdf_typeface` and
-  `alia_app_add_web_font`, so apps would no longer set up each font once per
-  engine.
-- **An app's own set replaces the stock set rather than adding to it.** A
-  renderer only holds one atlas, so the app's manifest has to include any stock
-  fonts that it still wants. Adding a set alongside the stock one would become
-  possible once atlases are ordinary images (see
-  [gpu_images.md](gpu_images.md)).
-- **Whatever provides a text engine sets up its fonts.** That's `alia_app` for
-  now and the pairings eventually (see "Proposed names" in
-  [platform.md](platform.md)). The shell would only be given typefaces, through
-  `alia_shell_set_typefaces`, and it would no longer know about any particular
-  font or engine.
-- **The RLE format would move out of the core** along with this, since the
-  platform would be the only thing that decompresses atlases. The core and the
-  renderers only need the uncompressed image.
 
 ### Prebuilt fonts
 
@@ -167,8 +122,8 @@ alia_app_typeface(alia_app* app, alia_surface_kind kind, uint32_t font);
   "Third-party dependencies" in [principles.md](principles.md)). Manifests would
   pin each downloaded font by a hash of its contents, and the cache would use
   that hash as its key.
-- **`labs/external_smoke` would be the demonstration of custom fonts** (and the
-  test of the pipeline). The widgets sandbox would only use the stock set.
+- **`labs/external_smoke` would still bake its own fonts**, since it's the
+  demonstration of custom fonts and the test of the pipeline.
 
 Rejected:
 
@@ -188,10 +143,6 @@ need.)
 
 - How should apps declare the assets they need in a modular way (e.g., one
   manifest per library or feature, merged by the build)?
-- Can an app that replaces the stock set avoid linking it? As the default, it's
-  referenced by `alia_app` either way (about 500 KB, most of it the atlas). The
-  leaning is to turn it off in CMake (`ALIA_ENABLE_STOCK_FONTS`), so that a
-  config that's zeroed still gives a normal app.
 - How should engines other than the DOM get font files? They'd need the contents
   or a path rather than a URL prefix.
 - How should web apps load larger assets (e.g., images), and should they be

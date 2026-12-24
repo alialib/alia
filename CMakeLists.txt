@@ -64,10 +64,10 @@ if(ALIA_ENABLE_ASSET_PIPELINE)
   list(APPEND VCPKG_MANIFEST_FEATURES "asset-pipeline")
 endif()
 
-# stock MSDF atlas (icons/typography)
+# stock fonts (icons and typography)
 option(
     ALIA_ENABLE_STOCK_FONTS
-    "Generate and build the stock font atlas (UI icons + typography)"
+    "Generate the stock fonts and use them by default"
     ${ALIA_ENABLE_ASSET_PIPELINE})
 
 # This turns on the development features (recording sites, describing the
@@ -121,11 +121,9 @@ if(EMSCRIPTEN)
 endif()
 
 # the platform - the app composition and the shell (D3D11 on Win32, GL on web)
-# The shell's stock text compiles against the generated font atlas header, so
-# the platform is only built with the stock fonts.
-if(ALIA_ENABLE_STOCK_FONTS
-        AND ((EMSCRIPTEN AND ALIA_ENABLE_OPENGL)
-            OR (WIN32 AND NOT EMSCRIPTEN AND TARGET alia_win32_platform)))
+add_subdirectory(platform/fonts)
+if((EMSCRIPTEN AND ALIA_ENABLE_OPENGL)
+        OR (WIN32 AND NOT EMSCRIPTEN AND TARGET alia_win32_platform))
     alia_add_host_library()
     add_subdirectory(platform)
 endif()
@@ -135,9 +133,6 @@ add_subdirectory(apis/cpp)
 if(ALIA_ENABLE_ASSET_PIPELINE)
     add_subdirectory(tools)
 endif()
-
-set(ALIA_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen"
-    CACHE PATH "directory containing generated alia font sources")
 
 include(cmake/fonts.cmake)
 include(cmake/shaders.cmake)
@@ -153,21 +148,14 @@ if(ALIA_ENABLE_STOCK_FONTS)
             "ALIA_HOST_ASSET_BUILDER).")
     endif()
 
-    alia_add_font_assets(alia_font_assets
+    alia_add_font_set(alia_stock_fonts
         MANIFESTS
             "${ALIA_FONT_MANIFEST_UI_ICONS}"
-            "${ALIA_FONT_MANIFEST_TYPOGRAPHY}"
-        GEN_DIR "${ALIA_GEN_DIR}")
-
-    # Compile shell stock-text setup against the generated declarations.
-    if(TARGET alia_shell)
-        target_include_directories(alia_shell PRIVATE "${ALIA_GEN_DIR}")
-        add_dependencies(alia_shell alia_font_assets_gen)
-    endif()
+            "${ALIA_FONT_MANIFEST_TYPOGRAPHY}")
 endif()
 
 if(ALIA_ENABLE_EXAMPLES)
-    if(NOT TARGET alia_font_assets)
+    if(NOT TARGET alia_stock_fonts)
         message(FATAL_ERROR
             "ALIA_ENABLE_EXAMPLES requires ALIA_ENABLE_STOCK_FONTS")
     endif()
@@ -177,32 +165,25 @@ if(ALIA_ENABLE_EXAMPLES)
     set(ALIA_DEMO_COMMON_INCLUDE
         ${ALIA_SOURCE_DIR}/sandboxes)
 
-    alia_add_font_assets(alia_widgets_sandbox_fonts
-        MANIFESTS
-            "${ALIA_FONT_MANIFEST_UI_ICONS}"
-            "${ALIA_FONT_MANIFEST_TYPOGRAPHY}"
-            "${ALIA_SOURCE_DIR}/sandboxes/widgets/fonts.yaml"
-        GEN_DIR "${ALIA_GEN_DIR}/widgets_sandbox")
-
     add_executable(alia_widgets_sandbox
         ${ALIA_SOURCE_DIR}/sandboxes/widgets/main.cpp
         ${ALIA_SOURCE_DIR}/sandboxes/widgets/crash_reports.cpp
         ${ALIA_DEMO_COMMON_SOURCES})
     target_link_libraries(alia_widgets_sandbox PRIVATE
-        alia_cpp alia_platform alia_widgets_sandbox_fonts)
+        alia_cpp alia_platform)
     target_include_directories(alia_widgets_sandbox PRIVATE
         ${ALIA_DEMO_COMMON_INCLUDE})
 
     add_executable(alia_hello_world
         ${ALIA_SOURCE_DIR}/examples/hello_world/main.cpp)
     target_link_libraries(alia_hello_world PRIVATE
-        alia_cpp alia_platform alia_font_assets)
+        alia_cpp alia_platform)
 
     # This is the same program, written against the C API.
     add_executable(alia_hello_world_c
         ${ALIA_SOURCE_DIR}/examples/hello_world_c/main.c)
     target_link_libraries(alia_hello_world_c PRIVATE
-        alia_platform alia_font_assets)
+        alia_platform)
 
     # Each directory in sandboxes/blog with a main.cpp is the demo program for
     # a blog post. It's built from the directory's C and C++ files as
@@ -220,7 +201,7 @@ if(ALIA_ENABLE_EXAMPLES)
         add_executable(${_alia_blog_target} ${_alia_blog_sources})
         set_property(TARGET ${_alia_blog_target} PROPERTY C_STANDARD 11)
         target_link_libraries(${_alia_blog_target} PRIVATE
-            alia_cpp alia_platform alia_font_assets)
+            alia_cpp alia_platform)
         target_include_directories(${_alia_blog_target} PRIVATE
             ${ALIA_SOURCE_DIR}/sandboxes/blog)
         list(APPEND ALIA_BLOG_TARGETS ${_alia_blog_target})
@@ -230,7 +211,7 @@ if(ALIA_ENABLE_EXAMPLES)
         ${ALIA_SOURCE_DIR}/sandboxes/layout/main.cpp
         ${ALIA_DEMO_COMMON_SOURCES})
     target_link_libraries(alia_layout_sandbox PRIVATE
-        alia_cpp alia_platform alia_font_assets)
+        alia_cpp alia_platform)
     target_include_directories(alia_layout_sandbox PRIVATE
         ${ALIA_DEMO_COMMON_INCLUDE})
 
@@ -240,14 +221,14 @@ if(ALIA_ENABLE_EXAMPLES)
     alia_add_shader(alia_shaders_sandbox
         ${ALIA_SOURCE_DIR}/sandboxes/shaders/notargs.slang)
     target_link_libraries(alia_shaders_sandbox PRIVATE
-        alia_cpp alia_platform alia_font_assets)
+        alia_cpp alia_platform)
     target_include_directories(alia_shaders_sandbox PRIVATE
         ${ALIA_DEMO_COMMON_INCLUDE})
 
     add_executable(alia_surfaces_lab
         ${ALIA_SOURCE_DIR}/labs/surfaces/main.cpp)
     target_link_libraries(alia_surfaces_lab PRIVATE
-        alia_cpp alia_platform alia_font_assets)
+        alia_cpp alia_platform)
 
     if(ALIA_ENABLE_GLFW AND ALIA_ENABLE_OPENGL AND NOT EMSCRIPTEN
             AND TARGET alia_glfw)
@@ -256,17 +237,14 @@ if(ALIA_ENABLE_EXAMPLES)
         target_link_libraries(alia_glfw_gl_embed PRIVATE
             alia_glfw
             alia_gl_renderer
-            alia_font_assets)
+            alia_stock_fonts)
         target_include_directories(alia_glfw_gl_embed PRIVATE
             ${ALIA_SOURCE_DIR}/core/src)
     endif()
 
     if(EMSCRIPTEN)
-        # The widgets sandbox has its own font assets (the stock fonts plus
-        # its alternate typography), so it serves its own web fonts.
-        alia_configure_web_app(alia_widgets_sandbox
-            FONT_ASSETS alia_widgets_sandbox_fonts)
         foreach(_alia_web_target
+                alia_widgets_sandbox
                 alia_hello_world alia_hello_world_c alia_layout_sandbox
                 alia_shaders_sandbox
                 alia_surfaces_lab

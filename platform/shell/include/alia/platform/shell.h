@@ -144,7 +144,8 @@ alia_shell_stock_font_size(void);
 // Set the stock typefaces for surfaces of `kind`. `typefaces` has one entry
 // per role (`ALIA_TYPEFACE_ID_INVALID` for a role that has no typeface). This
 // also makes the sans typeface (at the stock size) the default font for
-// `kind`.
+// `kind`. The typefaces must be cleared (by setting them all to
+// `ALIA_TYPEFACE_ID_INVALID`) before the engine that serves them goes away.
 void
 alia_shell_set_typefaces(
     alia_shell* shell,
@@ -167,42 +168,6 @@ alia_shell_current_typeface(
     alia_shell const* shell,
     alia_ui_context* ctx,
     alia_shell_typeface_role role);
-
-// MSDF TEXT
-//
-// On GPU surfaces, the shell serves text through an MSDF text engine.
-
-// Decompress the atlas, upload it via the GPU renderer's `upload_msdf_atlas`,
-// and create an MSDF text engine for `font_descriptions`, registering each of
-// its fonts as a typeface (see `alia_shell_msdf_typeface`). This requires a
-// GPU renderer to be installed on `ui`. Note that this doesn't assign any
-// stock typefaces (see `alia_shell_set_typefaces`).
-bool
-alia_shell_setup_msdf_text(
-    alia_shell* shell,
-    alia_ui_system* ui,
-    alia_msdf_atlas_rle const* atlas_rle,
-    alia_msdf_font_description const* font_descriptions,
-    size_t font_count);
-
-// Get the MSDF text engine, if MSDF text has been set up.
-alia_msdf_text_engine*
-alia_shell_msdf_text_engine(alia_shell* shell);
-
-// Get the number of typefaces registered for the MSDF engine's fonts.
-size_t
-alia_shell_msdf_typeface_count(alia_shell* shell);
-
-// Get the typeface ID for the MSDF engine's font `index` (in the order of the
-// font descriptions that were passed to `alia_shell_setup_msdf_text`).
-alia_typeface_id
-alia_shell_msdf_typeface(alia_shell* shell, size_t index);
-
-// Release the shell's text resources for all kinds of surfaces. This clears
-// the stock typefaces, the default fonts and any standard icons that use them,
-// and destroys the MSDF engine.
-void
-alia_shell_teardown_text(alia_shell* shell, alia_ui_system* ui);
 
 // Update `ui` (which `shell` controls) and render it.
 void

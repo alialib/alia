@@ -369,29 +369,20 @@ The design is described in [assets.md](assets.md).
 
 - Let an app declare its assets in a modular way (e.g., one manifest per
   library or feature, merged by the build), replacing the ad hoc
-  `alia_add_font_assets` manifest lists. [demo:sandbox]
+  `alia_add_font_set` manifest lists. [demo:sandbox]
 - Make builds work offline by caching downloaded fonts. [cleanup]
 - Notice when a font's URL changes. The asset builder's cache is keyed only by
   font ID, so it keeps using the old file. [cleanup] {atomic}
 - Pin downloaded fonts by a hash of their contents, so that an upstream change
   can't silently change them. [cleanup]
-- Implement font sets (see "Font sets" in [assets.md](assets.md)). [cleanup]
-  - Settle the interface. {discuss}
-  - Generate the atlas, the font files and what they have in common
-    separately, with names that start with the name of the set and a header
-    that C can use.
-  - Let `alia_app` take a font set, and move the setup of particular fonts and
-    engines out of the shell.
-  - Move the RLE functions out of the core.
-  - Remove the alternate typography from the widgets sandbox, and leave
-    custom fonts to `labs/external_smoke`.
+- Let the platform be built without a GPU renderer, for web apps that only use
+  the DOM. Its CMake target and `alia_app` both require one. [cleanup]
 - Make the asset builder a project of its own, with its own vcpkg manifest, so
   that Alia's manifest doesn't need its dependencies (see "Third-party
   dependencies" in [principles.md](principles.md)). CI could then publish
   prebuilt copies for projects that bake their own fonts. [cleanup]
 - Fetch prebuilt stock fonts rather than baking them in every build (see
-  "Prebuilt fonts" in [assets.md](assets.md)). This should wait for font sets,
-  since they change the generated files. [cleanup]
+  "Prebuilt fonts" in [assets.md](assets.md)). [cleanup]
 - Produce WOFF2 web fonts. [probe]
 
 ## Kernel

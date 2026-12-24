@@ -1,6 +1,6 @@
 // External-nest smoke: builds Alia via FetchContent (SOURCE_DIR) with
-// ALIA_ENABLE_EXAMPLES=OFF, links a custom atlas (stock icons + typography +
-// Source Sans), and shows a checkbox (icon registry) plus labeled text.
+// ALIA_ENABLE_EXAMPLES=OFF, uses a font set of its own (Source Sans and the
+// stock icons), and shows a checkbox (icon registry) plus labeled text.
 
 #include <alia/platform/app.h>
 
@@ -18,7 +18,7 @@
 #include <alia/ui/library.hpp>
 #include <alia/ui/system/object.h>
 
-#include "alia_fonts.h"
+#include "smoke_fonts.h"
 
 using namespace alia;
 using namespace alia::operators;
@@ -51,12 +51,14 @@ setup_demo_fonts(alia_app* app)
     alia_ui_system* ui = alia_app_ui(app);
     resolve_font(
         ui,
-        alia_app_msdf_typeface(app, alia_font_source_sans_regular_index),
+        alia_app_typeface(
+            app, ALIA_SURFACE_KIND_GPU, smoke_fonts_source_sans_regular),
         16.f,
         &body_font);
     resolve_font(
         ui,
-        alia_app_msdf_typeface(app, alia_font_source_sans_bold_index),
+        alia_app_typeface(
+            app, ALIA_SURFACE_KIND_GPU, smoke_fonts_source_sans_bold),
         20.f,
         &heading_font);
 }
@@ -85,9 +87,9 @@ the_ui(ui_context ctx)
 
         emit_text(
             ctx,
-            "Alia was pulled in with examples off. This atlas adds Source "
-            "Sans after stock UI icons and Roboto. The checkbox checkmark "
-            "should still draw from the icon registry.",
+            "Alia was pulled in with examples off. This app replaces the "
+            "stock fonts with a font set that has Source Sans and the stock "
+            "icons. The checkbox checkmark should still draw.",
             &body_font,
             ink);
 
@@ -116,6 +118,7 @@ main()
                 .gpu_content = true,
             },
         .continuous = false,
+        .fonts = &smoke_fonts,
         .title = "Alia External Smoke",
         .window_state = alia_window_state_make(720, 480),
     };

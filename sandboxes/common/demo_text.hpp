@@ -27,17 +27,6 @@ demo_get_fonts(alia::ui_context ctx);
 void
 demo_setup_fonts(alia_app* app);
 
-// Resolve the demo fonts for surfaces of `kind` from the given typefaces (for
-// apps that switch among typefaces). The sizes are multiplied by `scale`.
-// Passing an invalid body typeface leaves `kind` without demo fonts.
-void
-demo_set_typefaces(
-    alia_app* app,
-    alia_surface_kind kind,
-    alia_typeface_id body,
-    alia_typeface_id heading,
-    float scale);
-
 // relative ink weight against the TEXT role (theme-relative strengthen/weaken)
 enum demo_ink_weight
 {

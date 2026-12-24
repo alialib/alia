@@ -21,7 +21,7 @@
 #include <alia/abi/ui/system/work.h>
 #include <alia/ui/system/internal_api.h>
 
-#include "alia_fonts.h"
+#include "alia_stock_fonts.h"
 
 #include <glad/glad.h>
 
@@ -44,20 +44,19 @@ float g_value = 0.35f;
 bool
 setup_stock_text()
 {
-    alia_msdf_atlas_rle const atlas_rle = alia_stock_msdf_atlas_rle();
-    std::vector<uint8_t> atlas_rgb(atlas_rle.decompressed_size);
-    alia_msdf_decompress_atlas_rle(
-        &atlas_rle, atlas_rgb.data(), atlas_rgb.size());
+    alia_font_atlas const& atlas = *alia_stock_fonts.atlas;
+    std::vector<uint8_t> atlas_rgb(alia_font_atlas_image_size(&atlas));
+    alia_font_atlas_decompress(&atlas, atlas_rgb.data());
 
     alia_msdf_atlas_image const atlas_image = {
         .rgb = atlas_rgb.data(),
-        .width = atlas_rle.width,
-        .height = atlas_rle.height,
+        .width = atlas.width,
+        .height = atlas.height,
     };
     alia_gl_renderer_upload_msdf_atlas(g_renderer, &atlas_image);
 
     g_text_engine = alia_msdf_create_text_engine(
-        alia_font_descriptions, alia_font_count);
+        atlas.fonts, alia_stock_fonts.font_count);
     return g_text_engine != nullptr;
 }
 
@@ -110,7 +109,7 @@ embed_controller(void* /*user*/, alia_ui_context* ctx)
                 28.f,
                 {40.f, 48.f},
                 text_color,
-                alia_font_roboto_regular_index);
+                alia_stock_fonts_roboto_regular);
         }
 
         alia_draw_rounded_box(

@@ -150,9 +150,6 @@ drawing quads from them.
   the atlas into it and emits image quad commands in MSDF mode.
 - **`upload_msdf_atlas`, `alia_msdf_atlas_image`, `ALIA_MSDF_MATERIAL_ID` and
   each renderer's MSDF code go away.**
-- **The RLE format** (`alia_msdf_atlas_rle` and its decompression functions)
-  is only how the asset builder packs atlases, so it moves out of the core ABI,
-  next to the asset tooling.
 - A runtime MSDF glyph generator, if ever added, would be a separate library
   allocating images for its glyphs, with no renderer changes.
 
@@ -163,10 +160,9 @@ drawing quads from them.
 2. Add the image quad material with all four modes.
 3. Port the MSDF engine to images and image quads, and remove
    `upload_msdf_atlas` and the MSDF material.
-4. Move the RLE functions out of the core.
-5. Make draw targets images.
-6. Add image bindings to registered shaders.
-7. Handle device loss.
+4. Make draw targets images.
+5. Add image bindings to registered shaders.
+6. Handle device loss.
 
 ## Open questions
 

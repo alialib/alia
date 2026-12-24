@@ -5,6 +5,7 @@
 #include <alia/abi/ui/system/api.h>
 #include <alia/host/host.h>
 #include <alia/host/window_state.h>
+#include <alia/platform/fonts.h>
 #include <alia/platform/shell.h>
 
 #include <stdbool.h>
@@ -56,9 +57,13 @@ typedef struct alia_app_config
     bool continuous;
     // whether the shell records the UI's passes (for the pass log overlay)
     bool record_passes;
-    // the shell's stock fonts, for every kind of surface that the app can
-    // show - They're set up by default. (On the web, the DOM fonts are loaded
-    // from the "fonts/" directory next to the page.)
+    // the app's fonts, for every kind of surface that it can show - By default,
+    // these are the stock fonts. An app's own font set replaces the stock
+    // fonts, so it should include any of them that the app still wants. The
+    // set must outlive the app.
+    alia_font_set const* fonts;
+    // whether the stock fonts are set up when `fonts` is null - They are by
+    // default (if the build has them).
     alia_shell_setting stock_text;
     alia_window_state_handler on_window_state_changed;
 
@@ -114,22 +119,12 @@ alia_app_ui(alia_app* app);
 alia_shell*
 alia_app_shell(alia_app* app);
 
-// Get the typeface ID for the MSDF engine's font `index` (see
-// `alia_shell_msdf_typeface`). This is only valid on GPU surfaces.
+// Get the typeface for a font in the app's font set on surfaces of `kind`.
+// `font` is the font's index in the set. Return `ALIA_TYPEFACE_ID_INVALID` if
+// the app can't show the font on that kind of surface (e.g., because it has no
+// surfaces of that kind).
 alia_typeface_id
-alia_app_msdf_typeface(alia_app* app, size_t index);
-
-// Register one of the app's web fonts as a typeface for native (DOM) surfaces
-// and return its ID. `font_id` is the font's ID in the app's font manifest,
-// and the file is loaded from the "fonts/" directory next to the page (where
-// `alia_configure_web_app` puts the web fonts of the app's font assets).
-// `family` is the font family name to register it under (as plain text, not
-// CSS), and `weight` is the CSS weight of the file. On the desktop, where
-// there are no native surfaces, this does nothing and returns
-// `ALIA_TYPEFACE_ID_INVALID`.
-alia_typeface_id
-alia_app_add_web_font(
-    alia_app* app, char const* family, char const* font_id, int weight);
+alia_app_typeface(alia_app* app, alia_surface_kind kind, uint32_t font);
 
 // Update and draw/render one frame. This is what the app's frame handler does
 // by default. (A custom frame handler should call it.)
