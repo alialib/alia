@@ -364,7 +364,7 @@ Rejected:
   requires another library (and Brotli).
 - **Apps can replace the stock fonts with a font set of their own**, which
   covers both kinds of surface (see "Font sets" in [assets.md](assets.md)).
-  `labs/external_smoke` does this.
+  `examples/custom_fonts` does this.
 
 Rejected:
 

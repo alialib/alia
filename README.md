@@ -1,6 +1,6 @@
 # A Library for Interactive Applications
 
-[![Clang Build Status](https://github.com/alialib/alia/workflows/Clang/badge.svg)](https://github.com/alialib/alia/actions)
+[![CI Status](https://github.com/alialib/alia/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alialib/alia/actions/workflows/ci.yml)
 [![Code Coverage](https://codecov.io/gh/alialib/alia/branch/main/graph/badge.svg)](https://codecov.io/gh/alialib/alia)
 
 Alia (pronounced uh-LEE-uh) is a declarative UI library for C/C++. It aims to

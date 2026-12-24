@@ -31,7 +31,12 @@ endif()
 
 option(
     ALIA_ENABLE_EXAMPLES
-    "Build the examples, sandboxes and labs"
+    "Build the examples and sandboxes"
+    ${ALIA_IS_MAIN_PROJECT})
+
+option(
+    ALIA_ENABLE_LABS
+    "Build the labs too (if ALIA_ENABLE_EXAMPLES is on)"
     ${ALIA_IS_MAIN_PROJECT})
 
 option(
@@ -39,10 +44,17 @@ option(
     "Build benchmarks"
     ${ALIA_IS_MAIN_PROJECT})
 
+# The platform only uses the OpenGL renderer on the web. Elsewhere, it needs a
+# library (glad), so projects that use Alia have to ask for it.
+if(ALIA_IS_MAIN_PROJECT OR ALIA_IS_EMSCRIPTEN)
+    set(_alia_enable_opengl_default ON)
+else()
+    set(_alia_enable_opengl_default OFF)
+endif()
 option(
     ALIA_ENABLE_OPENGL
     "Enable the OpenGL renderer"
-    ON)
+    ${_alia_enable_opengl_default})
 if(ALIA_ENABLE_OPENGL AND NOT ALIA_IS_EMSCRIPTEN)
   list(APPEND VCPKG_MANIFEST_FEATURES "opengl")
 endif()
@@ -206,31 +218,35 @@ if(ALIA_ENABLE_EXAMPLES)
     target_include_directories(alia_shaders_sandbox PRIVATE
         ${ALIA_DEMO_COMMON_INCLUDE})
 
-    add_executable(alia_surfaces_lab
-        ${ALIA_SOURCE_DIR}/labs/surfaces/main.cpp)
-    target_link_libraries(alia_surfaces_lab PRIVATE
-        alia_cpp alia_platform)
+    set(_alia_web_apps
+        alia_widgets_sandbox
+        alia_hello_world alia_hello_world_c alia_layout_sandbox
+        alia_shaders_sandbox
+        ${ALIA_BLOG_TARGETS})
 
-    if(ALIA_ENABLE_GLFW AND ALIA_ENABLE_OPENGL AND NOT EMSCRIPTEN
-            AND TARGET alia_glfw)
-        add_executable(alia_glfw_gl_embed
-            ${ALIA_SOURCE_DIR}/labs/glfw_gl_embed/main.cpp)
-        target_link_libraries(alia_glfw_gl_embed PRIVATE
-            alia_glfw
-            alia_gl_renderer
-            alia_stock_fonts)
-        target_include_directories(alia_glfw_gl_embed PRIVATE
-            ${ALIA_SOURCE_DIR}/core/src)
+    if(ALIA_ENABLE_LABS)
+        add_executable(alia_surfaces_lab
+            ${ALIA_SOURCE_DIR}/labs/surfaces/main.cpp)
+        target_link_libraries(alia_surfaces_lab PRIVATE
+            alia_cpp alia_platform)
+        list(APPEND _alia_web_apps alia_surfaces_lab)
+
+        if(ALIA_ENABLE_GLFW AND ALIA_ENABLE_OPENGL AND NOT EMSCRIPTEN
+                AND TARGET alia_glfw)
+            add_executable(alia_glfw_gl_embed
+                ${ALIA_SOURCE_DIR}/labs/glfw_gl_embed/main.cpp)
+            target_link_libraries(alia_glfw_gl_embed PRIVATE
+                alia_glfw
+                alia_gl_renderer
+                alia_stock_fonts)
+            target_include_directories(alia_glfw_gl_embed PRIVATE
+                ${ALIA_SOURCE_DIR}/core/src)
+        endif()
     endif()
 
     if(EMSCRIPTEN)
-        foreach(_alia_web_target
-                alia_widgets_sandbox
-                alia_hello_world alia_hello_world_c alia_layout_sandbox
-                alia_shaders_sandbox
-                alia_surfaces_lab
-                ${ALIA_BLOG_TARGETS})
-            alia_configure_web_app(${_alia_web_target})
+        foreach(_alia_web_app IN LISTS _alia_web_apps)
+            alia_configure_web_app(${_alia_web_app})
         endforeach()
     endif()
 endif()

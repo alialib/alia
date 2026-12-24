@@ -34,6 +34,9 @@ add_executable(test_apis_cpp
     ui/library/test_popup.cpp
     ui/test_context_id.cpp
     ui/test_text.cpp)
+# The API's headers only require C++20, although everything else is built as
+# C++23. This is what checks that.
+set_target_properties(test_apis_cpp PROPERTIES CXX_STANDARD 20)
 target_link_libraries(test_apis_cpp PRIVATE
     alia_cpp alia_layout_fixture alia_substrate_fixture)
 target_include_directories(test_apis_cpp PRIVATE

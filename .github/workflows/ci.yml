@@ -1,0 +1,266 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      # for trying out changes to CI
+      - ci/**
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Only the latest push to a branch matters.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  CTEST_OUTPUT_ON_FAILURE: 1
+  # This should match the `builtin-baseline` in the vcpkg manifests.
+  VCPKG_COMMIT: 41c447cc210dc39aa85d4a5f58b4a1b9e573b3dc
+  EMSCRIPTEN_VERSION: 7.0.5
+
+jobs:
+  # the core, the C++ API and the DOM driver
+  # (There's no platform yet for desktop Linux.)
+  linux:
+    name: Linux (${{ matrix.compiler }}, ${{ matrix.config }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang-19, gcc-14]
+        config: [Debug, Release]
+
+    env:
+      COVERAGE: ${{ matrix.compiler == 'clang-19' && matrix.config == 'Debug' }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Clang
+        if: matrix.compiler == 'clang-19'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 llvm-19 gcovr
+          echo "CC=clang-19" >> "$GITHUB_ENV"
+          echo "CXX=clang++-19" >> "$GITHUB_ENV"
+
+      - name: Choose GCC
+        if: matrix.compiler == 'gcc-14'
+        run: |
+          echo "CC=gcc-14" >> "$GITHUB_ENV"
+          echo "CXX=g++-14" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: |
+          FLAGS=()
+          if [ "$COVERAGE" = "true" ]; then
+            FLAGS+=(-DCMAKE_C_FLAGS=--coverage -DCMAKE_CXX_FLAGS=--coverage)
+            FLAGS+=(-DCMAKE_EXE_LINKER_FLAGS=--coverage)
+          fi
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.config }} \
+            -DALIA_ENABLE_EXAMPLES=OFF \
+            -DALIA_ENABLE_BENCHMARKS=${{ matrix.config == 'Release' && 'ON' || 'OFF' }} \
+            -DALIA_ENABLE_OPENGL=OFF \
+            -DALIA_ENABLE_GLFW=OFF \
+            -DALIA_ENABLE_STOCK_FONTS=OFF \
+            "${FLAGS[@]}"
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build
+
+      - name: Generate coverage report
+        if: env.COVERAGE == 'true'
+        run: |
+          gcovr --root "$GITHUB_WORKSPACE" \
+            --gcov-executable "llvm-cov-19 gcov" \
+            --xml -o coverage.xml \
+            build
+
+      - name: Upload coverage to Codecov
+        if: env.COVERAGE == 'true'
+        uses: codecov/codecov-action@v6
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.xml
+          flags: core
+
+  # everything that runs on Windows, including the platform and the examples
+  # (but not the labs, which are allowed to break)
+  windows:
+    name: Windows (MSVC, ${{ matrix.config }})
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Debug, Release]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-msvc
+
+      - uses: friendlyanon/setup-vcpkg@v1
+        with:
+          committish: ${{ env.VCPKG_COMMIT }}
+          path: the-vcpkg
+          cache-version: windows-${{ matrix.config }}
+
+      - name: Cache fonts
+        uses: actions/cache@v6
+        with:
+          path: font_cache
+          key: fonts-${{ hashFiles('platform/shell/assets/*.yaml') }}
+          enableCrossOsArchive: true
+
+      - name: Configure
+        run: >-
+          cmake -B build -G Ninja
+          "-DCMAKE_BUILD_TYPE=${{ matrix.config }}"
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+          "-DALIA_ENABLE_LABS=OFF"
+          "-DALIA_FONT_CACHE_DIR=$env:GITHUB_WORKSPACE/font_cache"
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build
+
+  # the web platform and the web apps (These are only built, not run.)
+  web:
+    name: Web (Emscripten)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The font builder is built for the host, with libraries from vcpkg.
+      - uses: friendlyanon/setup-vcpkg@v1
+        with:
+          committish: ${{ env.VCPKG_COMMIT }}
+          path: the-vcpkg
+          cache-version: web
+
+      - name: Cache Emscripten
+        id: cache-emscripten
+        uses: actions/cache@v6
+        with:
+          path: the-emsdk
+          key: emsdk-${{ runner.os }}-${{ env.EMSCRIPTEN_VERSION }}
+
+      - name: Install Emscripten
+        if: steps.cache-emscripten.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$EMSCRIPTEN_VERSION" \
+            https://github.com/emscripten-core/emsdk.git the-emsdk
+          ./the-emsdk/emsdk install "$EMSCRIPTEN_VERSION"
+          ./the-emsdk/emsdk activate "$EMSCRIPTEN_VERSION"
+
+      - name: Cache fonts
+        uses: actions/cache@v6
+        with:
+          path: font_cache
+          key: fonts-${{ hashFiles('platform/shell/assets/*.yaml') }}
+          enableCrossOsArchive: true
+
+      - name: Configure
+        run: |
+          source the-emsdk/emsdk_env.sh
+          emcmake cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DALIA_ENABLE_TESTING=OFF \
+            -DALIA_ENABLE_BENCHMARKS=OFF \
+            -DALIA_ENABLE_LABS=OFF \
+            -DALIA_FONT_CACHE_DIR="$GITHUB_WORKSPACE/font_cache"
+
+      - name: Build
+        run: |
+          source the-emsdk/emsdk_env.sh
+          cmake --build build
+
+      - name: Check the web apps
+        run: |
+          for file in index.html index.js index.wasm fonts/roboto_regular.ttf; do
+            ls -l "build/web/alia_widgets_sandbox/$file"
+          done
+
+      - name: Upload the web apps
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-apps
+          path: build/web
+          retention-days: 7
+
+  # The jobs below test the font pipeline. They always download the fonts
+  # (rather than caching them), which also checks that they're still there.
+
+  fonts-linux:
+    name: Fonts (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: friendlyanon/setup-vcpkg@v1
+        with:
+          committish: ${{ env.VCPKG_COMMIT }}
+          path: the-vcpkg
+          cache-version: fonts
+
+      - name: Configure the font builder
+        run: >-
+          cmake -S tools/asset_builder -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          "-DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+
+      - name: Build the font builder
+        run: cmake --build build
+
+      - name: Bake the stock fonts
+        run: |
+          build/alia_asset_builder platform/shell/assets/*.yaml \
+            --name alia_stock_fonts --out-dir fonts --cache-dir font_cache
+          ls -lR fonts
+
+  # This builds a separate project that uses Alia and bakes fonts of its own.
+  fonts-windows:
+    name: Fonts (Windows, external project)
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-msvc
+
+      - uses: friendlyanon/setup-vcpkg@v1
+        with:
+          committish: ${{ env.VCPKG_COMMIT }}
+          path: the-vcpkg
+          cache-version: fonts
+
+      - name: Configure
+        run: >-
+          cmake -S examples/custom_fonts -B build -G Ninja
+          "-DCMAKE_BUILD_TYPE=Release"
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+
+      - name: Build
+        run: cmake --build build

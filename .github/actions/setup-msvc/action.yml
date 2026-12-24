@@ -1,0 +1,24 @@
+name: Set up MSVC
+description: >-
+  Put the MSVC tools (for x64) in the environment of the steps that follow.
+  This must come before vcpkg is set up, since it sets VCPKG_ROOT to Visual
+  Studio's own copy.
+
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vs = & $vswhere -latest -products * -property installationPath
+        if (-not $vs) { throw "Visual Studio wasn't found." }
+        $before = @{}
+        Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+        $after = cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set"
+        if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed." }
+        foreach ($line in $after) {
+          $name, $value = $line -split '=', 2
+          if ($name -and $before[$name] -cne $value) {
+            "$name=$value" >> $env:GITHUB_ENV
+          }
+        }

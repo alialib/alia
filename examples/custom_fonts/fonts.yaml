@@ -1,0 +1,8 @@
+fonts:
+  - id: source_sans
+    family: Source Sans 3
+    # This makes it the default font.
+    role: sans
+    font:
+      url: "https://raw.githubusercontent.com/adobe-fonts/source-sans/7c691c2772570a0d3a9e1bffe8a9d6074257d985/TTF/SourceSans3-Regular.ttf"
+      sha256: "4644c81b86ec9caaa76b634889968ed3c4f4f52f054855933acc7c2b21e53b0f"

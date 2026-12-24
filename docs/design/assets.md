@@ -123,10 +123,14 @@ demos. Terms are in [glossary.md](glossary.md).
 ### Prebuilt fonts
 
 - **The stock set would be downloaded rather than baked in every build.** The
-  generated files would be kept in a separate repository (`alia-assets`), so
-  that they stay out of the history of this one. They'd be tagged by a hash of
-  their inputs (the manifests and the builder), which a build can compute for
-  itself, so there's no version to update by hand.
+  generated files would be kept in a separate repository (`alia-prebuilt`), so
+  that they stay out of the history of this one. That repository is for
+  anything that's generated from this one, so it could also hold single-header
+  builds and copies of the asset builder.
+- **Each set of files would have a tag of its own**, with nothing else in it, so
+  a build only downloads what it needs. The tags for fonts would be named after
+  a hash of their inputs (`fonts-<hash>`, from the manifests and the builder),
+  which a build can compute for itself, so there's no version to update by hand.
 - **Each representation is its own CMake target**, so how the files are divided
   into downloads can change later without affecting anything that uses them. One
   download is enough for now.
@@ -137,8 +141,8 @@ demos. Terms are in [glossary.md](glossary.md).
 - **When nothing has been published for a hash** (e.g., because a manifest has
   just been edited), the build would bake the fonts itself. If it can't, it
   would stop with an error that says what to do.
-- **`labs/external_smoke` would still bake its own fonts**, since it's the
-  demonstration of custom fonts and the test of the pipeline.
+- **`examples/custom_fonts` would still bake its own fonts**, since that's what
+  it demonstrates, and it's part of what tests the pipeline.
 
 Rejected:
 

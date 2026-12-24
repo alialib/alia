@@ -137,8 +137,13 @@ Work on the applications and examples themselves.
     missing shell defaults.
   - Decide whether `panel.h` (shared with the layout and shaders sandboxes) is
     a missing library container or a sandbox helper. {discuss}
-- Rewrite the GLFW embedding lab and the external build lab as examples (e.g.,
-  `examples/embedding` and `examples/external_project`). [cleanup]
+- Rewrite the GLFW embedding lab as an example (e.g., `examples/embedding`).
+  [cleanup]
+- Add an example that's a starting point for new projects (e.g.,
+  `examples/starter_project`): the smallest separate project that uses Alia,
+  with the stock fonts. This should wait for prebuilt fonts (see "Prebuilt
+  fonts" in [assets.md](assets.md)), so that it doesn't need anything
+  installed. [cleanup]
 - Write a lab that renders the same UI to DOM surfaces and to a GPU surface
   side by side, along with the elements and draw commands that each received.
   This prototypes the work for the renderer switch. [probe]
@@ -1727,15 +1732,7 @@ The inspector is described in [inspection.md](inspection.md).
   times). They're deterministic, so they'd show small changes that wall time
   can't, and they'd serve the CI item above. [cleanup]
 - Consider grouping draw commands into array chunks. [probe]
-- Build the tests of the C++ API as C++20 in CI. The API's headers only
-  require C++20 (see [cpp_api.md](cpp_api.md)), but everything is built as
-  C++23, so nothing would notice if they came to need it. [cleanup] {atomic}
 - Test with more recent GCC and Clang versions. [cleanup]
-- Build the platform in CI. CI only runs Linux with Clang, and `platform/`
-  (with the shell), `alia_host` and `test_shell` are only configured on
-  Windows and the web, so none of them are built or tested there (e.g., add
-  a Windows job or an Emscripten job). The OpenGL renderer, GLFW, the
-  examples and the stock fonts are also turned off there. [cleanup]
 - Turn the development warnings on and fix what they report. Nothing calls
   `alia_set_development_warning_flags` (in `cmake/utilities.cmake`), so neither
   local builds nor CI go beyond the compilers' default warnings. The C ABI's
