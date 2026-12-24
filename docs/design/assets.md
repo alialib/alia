@@ -34,8 +34,9 @@ demos. Terms are in [glossary.md](glossary.md).
   on it.
   - Fonts are listed in YAML manifests (`platform/shell/assets/*.yaml` for the
     stock fonts, and optionally one per app). Each entry has an ID, a URL to
-    download the font from, the font's family and weight, the shell role that
-    it fills (if any), and optionally variable font axes and a list of icons.
+    download the font from (and the hash of its contents), the font's family
+    and weight, the shell role that it fills (if any), and optionally variable
+    font axes and a list of icons.
   - `alia_asset_builder` downloads the fonts (caching them) and generates a
     font set from them. Each font file has the same glyphs as the atlas, and
     its variable axes are pinned to the same values (since browsers can't apply
@@ -44,6 +45,17 @@ demos. Terms are in [glossary.md](glossary.md).
   - `alia_add_font_set` turns a list of manifests into a library, and
     `alia_configure_web_app` copies the font files into a web app's output
     directory.
+
+- **Downloaded fonts are pinned by a hash of their contents**, so an upstream
+  change is an error rather than a silent change to the fonts. The cache uses
+  the hash as the file's name, so changing what a manifest asks for can't pick
+  up an old file. Alia's own manifests also use URLs that name a commit, so that
+  they keep working when upstream changes.
+- **The asset builder is a project of its own** (`tools/asset_builder`) that
+  runs on the host. A build that has fonts to bake builds it as an external
+  project (even when cross-compiling), unless it's given one
+  (`ALIA_ASSET_BUILDER`). So its dependencies only matter to builds that bake
+  fonts, and they aren't in Alia's vcpkg manifest.
 
 ### Font sets
 
@@ -118,10 +130,13 @@ demos. Terms are in [glossary.md](glossary.md).
 - **Each representation is its own CMake target**, so how the files are divided
   into downloads can change later without affecting anything that uses them. One
   download is enough for now.
-- **The asset builder would be a tool that's only run when fonts change** (see
-  "Third-party dependencies" in [principles.md](principles.md)). Manifests would
-  pin each downloaded font by a hash of its contents, and the cache would use
-  that hash as its key.
+- **CI would publish them**: after a push to `main`, a job that bakes the fonts
+  would add its results to the repository if there's no tag for their hash yet.
+  Only one platform would publish, since tiny differences in floating point
+  results could make the files vary between platforms.
+- **When nothing has been published for a hash** (e.g., because a manifest has
+  just been edited), the build would bake the fonts itself. If it can't, it
+  would stop with an error that says what to do.
 - **`labs/external_smoke` would still bake its own fonts**, since it's the
   demonstration of custom fonts and the test of the pipeline.
 

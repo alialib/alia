@@ -2,12 +2,11 @@
 #
 # Requires (set by Alia's top-level CMakeLists before including this file):
 #   ALIA_SOURCE_DIR
-#   ALIA_ENABLE_ASSET_PIPELINE
 #
 # Optional:
-#   ALIA_HOST_ASSET_BUILDER - absolute path to a native alia_asset_builder
-#     (required under Emscripten; ignored when the in-tree tool target exists)
-#   ALIA_FONT_CACHE_DIR - download/cache directory for the asset builder
+#   ALIA_ASSET_BUILDER - path to an `alia_asset_builder` to use instead of
+#     building one
+#   ALIA_FONT_CACHE_DIR - directory that holds downloaded fonts
 
 if(NOT DEFINED ALIA_SOURCE_DIR)
     message(FATAL_ERROR "cmake/fonts.cmake requires ALIA_SOURCE_DIR")
@@ -20,50 +19,82 @@ set(ALIA_FONT_MANIFEST_TYPOGRAPHY
     "${ALIA_SOURCE_DIR}/platform/shell/assets/fonts.yaml"
     CACHE FILEPATH "Stock typography font manifest")
 
-if(NOT ALIA_FONT_CACHE_DIR)
-    set(ALIA_FONT_CACHE_DIR "${CMAKE_BINARY_DIR}/font_cache"
-        CACHE PATH "Font download/cache directory for alia_asset_builder")
-endif()
+set(ALIA_FONT_CACHE_DIR "${CMAKE_BINARY_DIR}/font_cache" CACHE PATH
+    "Directory that holds downloaded fonts")
+set(ALIA_ASSET_BUILDER "" CACHE FILEPATH
+    "Path to alia_asset_builder (built if this is empty)")
 
-# Resolve the asset builder command and dependency for add_custom_command.
-function(alia_resolve_asset_builder out_cmd out_dep)
-    if(ALIA_ENABLE_ASSET_PIPELINE AND TARGET alia_asset_builder)
-        set(${out_cmd} "$<TARGET_FILE:alia_asset_builder>" PARENT_SCOPE)
-        set(${out_dep} alia_asset_builder PARENT_SCOPE)
-        return()
-    endif()
-
-    if(EMSCRIPTEN)
-        if(NOT ALIA_HOST_ASSET_BUILDER)
-            set(_alia_host_build_dir "${ALIA_SOURCE_DIR}/build/Release")
-            if(CMAKE_HOST_WIN32)
-                set(ALIA_HOST_ASSET_BUILDER
-                    "${_alia_host_build_dir}/tools/alia_asset_builder.exe"
-                    CACHE FILEPATH
-                    "Native alia_asset_builder used when cross-compiling")
-            else()
-                set(ALIA_HOST_ASSET_BUILDER
-                    "${_alia_host_build_dir}/tools/alia_asset_builder"
-                    CACHE FILEPATH
-                    "Native alia_asset_builder used when cross-compiling")
-            endif()
-        endif()
-        if(NOT EXISTS "${ALIA_HOST_ASSET_BUILDER}")
+# Set `out_command` to the path of `alia_asset_builder` and `out_depends` to
+# what a custom command that runs it should depend on. If ALIA_ASSET_BUILDER
+# isn't set, this adds a target that builds it (from `tools/asset_builder`).
+#
+# The tool runs on the host, so it's built as an external project, with the
+# host's compiler. Its libraries are found with `find_package`. If the build
+# uses vcpkg, so does the tool, with a manifest of its own.
+#
+function(alia_get_asset_builder out_command out_depends)
+    if(ALIA_ASSET_BUILDER)
+        if(NOT EXISTS "${ALIA_ASSET_BUILDER}")
             message(FATAL_ERROR
-                "Native alia_asset_builder not found at:\n"
-                "  ${ALIA_HOST_ASSET_BUILDER}\n"
-                "Build the tool on the host first "
-                "(e.g. scripts/build.bat alia_asset_builder), then reconfigure "
-                "with -DALIA_HOST_ASSET_BUILDER=<path> if needed.")
+                "ALIA_ASSET_BUILDER doesn't exist: ${ALIA_ASSET_BUILDER}")
         endif()
-        set(${out_cmd} "${ALIA_HOST_ASSET_BUILDER}" PARENT_SCOPE)
-        set(${out_dep} "${ALIA_HOST_ASSET_BUILDER}" PARENT_SCOPE)
+        set(${out_command} "${ALIA_ASSET_BUILDER}" PARENT_SCOPE)
+        set(${out_depends} "${ALIA_ASSET_BUILDER}" PARENT_SCOPE)
         return()
     endif()
 
-    message(FATAL_ERROR
-        "Font asset generation requires ALIA_ENABLE_ASSET_PIPELINE "
-        "(native) or Emscripten with ALIA_HOST_ASSET_BUILDER.")
+    set(_source_dir "${ALIA_SOURCE_DIR}/tools/asset_builder")
+    set(_binary_dir "${CMAKE_BINARY_DIR}/asset_builder")
+    set(_exe "${_binary_dir}/alia_asset_builder")
+    if(CMAKE_HOST_WIN32)
+        string(APPEND _exe ".exe")
+    endif()
+
+    if(NOT TARGET alia_asset_builder)
+        set(_toolchain "")
+        if(NOT CMAKE_CROSSCOMPILING)
+            set(_toolchain "${CMAKE_TOOLCHAIN_FILE}")
+        elseif(DEFINED ENV{VCPKG_ROOT})
+            set(_toolchain
+                "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")
+        endif()
+        set(_cache_args "-DCMAKE_BUILD_TYPE:STRING=Release")
+        if(_toolchain)
+            list(APPEND _cache_args
+                "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=${_toolchain}")
+        endif()
+        # Pass on the FetchContent settings, so that they apply to the tool's
+        # dependencies too.
+        get_cmake_property(_variables CACHE_VARIABLES)
+        foreach(_variable IN LISTS _variables)
+            if(_variable MATCHES "^FETCHCONTENT_"
+                    AND NOT "${${_variable}}" STREQUAL "")
+                list(APPEND _cache_args
+                    "-D${_variable}:STRING=${${_variable}}")
+            endif()
+        endforeach()
+
+        include(ExternalProject)
+        ExternalProject_Add(alia_asset_builder
+            SOURCE_DIR "${_source_dir}"
+            BINARY_DIR "${_binary_dir}"
+            PREFIX "${_binary_dir}/external_project"
+            CMAKE_CACHE_ARGS ${_cache_args}
+            BUILD_COMMAND
+                "${CMAKE_COMMAND}" --build "${_binary_dir}" --config Release
+            BUILD_BYPRODUCTS "${_exe}"
+            INSTALL_COMMAND ""
+            EXCLUDE_FROM_ALL ON
+            USES_TERMINAL_CONFIGURE ON
+            USES_TERMINAL_BUILD ON)
+        # External projects don't notice changes to their sources.
+        ExternalProject_Add_StepDependencies(alia_asset_builder build
+            "${_source_dir}/asset_builder.cpp"
+            "${_source_dir}/CMakeLists.txt"
+            "${_source_dir}/vcpkg.json")
+    endif()
+    set(${out_command} "${_exe}" PARENT_SCOPE)
+    set(${out_depends} alia_asset_builder "${_exe}" PARENT_SCOPE)
 endfunction()
 
 # Set `out_var` to the IDs of the fonts in the given YAML manifests (in order).
@@ -160,15 +191,15 @@ function(alia_add_font_set name)
         list(APPEND _files "${_out_dir}/files/${_id}.ttf")
     endforeach()
 
-    alia_resolve_asset_builder(_builder_cmd _builder_dep)
+    alia_get_asset_builder(_builder _builder_depends)
     add_custom_command(
         OUTPUT ${_sources} "${_atlas_source}" ${_files}
-        COMMAND ${_builder_cmd}
+        COMMAND "${_builder}"
             ${_manifests}
             --name "${name}"
             --out-dir "${_out_dir}"
             --cache-dir "${ALIA_FONT_CACHE_DIR}"
-        DEPENDS ${_builder_dep} ${_manifests}
+        DEPENDS ${_builder_depends} ${_manifests}
         COMMENT "Generating font set ${name}"
         VERBATIM)
     # Everything that uses the generated files depends on this, so that they're

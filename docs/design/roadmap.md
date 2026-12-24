@@ -371,16 +371,11 @@ The design is described in [assets.md](assets.md).
   library or feature, merged by the build), replacing the ad hoc
   `alia_add_font_set` manifest lists. [demo:sandbox]
 - Make builds work offline by caching downloaded fonts. [cleanup]
-- Notice when a font's URL changes. The asset builder's cache is keyed only by
-  font ID, so it keeps using the old file. [cleanup] {atomic}
-- Pin downloaded fonts by a hash of their contents, so that an upstream change
-  can't silently change them. [cleanup]
 - Let the platform be built without a GPU renderer, for web apps that only use
   the DOM. Its CMake target and `alia_app` both require one. [cleanup]
-- Make the asset builder a project of its own, with its own vcpkg manifest, so
-  that Alia's manifest doesn't need its dependencies (see "Third-party
-  dependencies" in [principles.md](principles.md)). CI could then publish
-  prebuilt copies for projects that bake their own fonts. [cleanup]
+- Publish prebuilt copies of the asset builder from CI, for projects that bake
+  their own fonts. They currently have to build it, along with FreeType,
+  HarfBuzz and msdf-atlas-gen. [cleanup]
 - Fetch prebuilt stock fonts rather than baking them in every build (see
   "Prebuilt fonts" in [assets.md](assets.md)). [cleanup]
 - Produce WOFF2 web fonts. [probe]

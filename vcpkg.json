@@ -3,13 +3,6 @@
     "version": "0.1.0",
     "dependencies": [],
     "features": {
-        "asset-pipeline": {
-            "description": "asset prep pipeline - Disable when cross-compiling",
-            "dependencies": [
-                "curl",
-                "yaml-cpp"
-            ]
-        },
         "opengl": {
             "description": "OpenGL renderer",
             "dependencies": [

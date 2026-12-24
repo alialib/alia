@@ -10,7 +10,6 @@ set(ALIA_ENABLE_TESTING OFF CACHE BOOL "off for external nest" FORCE)
 set(ALIA_ENABLE_BENCHMARKS OFF CACHE BOOL "off for external nest" FORCE)
 set(ALIA_ENABLE_GLFW OFF CACHE BOOL "off for external nest" FORCE)
 set(ALIA_ENABLE_STOCK_FONTS OFF CACHE BOOL "we have our own" FORCE)
-set(ALIA_ENABLE_ASSET_PIPELINE ON CACHE BOOL "" FORCE)
 
 project(alia_external_smoke LANGUAGES CXX)
 

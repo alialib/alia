@@ -38,7 +38,8 @@ if errorlevel 1 (
 
 :: BUILD THE NATIVE TOOL
 
-if not exist "build\Release\tools\alia_asset_builder.exe" (
+set "ASSET_BUILDER=%CD%\build\Release\asset_builder\alia_asset_builder.exe"
+if not exist "%ASSET_BUILDER%" (
     echo Building the native asset builder...
     call "%SCRIPT_DIR%build.bat" alia_asset_builder
     if errorlevel 1 exit /b 1
@@ -67,6 +68,7 @@ if not exist "%BUILD_DIR%\build.ninja" (
         -DALIA_ENABLE_EXAMPLES=ON ^
         -DALIA_ENABLE_TESTING=OFF ^
         -DALIA_ENABLE_BENCHMARKS=OFF ^
+        -DALIA_ASSET_BUILDER="%ASSET_BUILDER%" ^
         -DALIA_SLANGC="%SLANGC%" ^
         -DALIA_ENABLE_DEVELOPMENT=%DEVELOPMENT%
     if errorlevel 1 exit /b 1

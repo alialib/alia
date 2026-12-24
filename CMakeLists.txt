@@ -56,19 +56,11 @@ if(ALIA_ENABLE_GLFW AND NOT ALIA_IS_EMSCRIPTEN)
   list(APPEND VCPKG_MANIFEST_FEATURES "glfw")
 endif()
 
-option(
-    ALIA_ENABLE_ASSET_PIPELINE
-    "Enable the asset pipeline"
-    ${ALIA_IS_NOT_EMSCRIPTEN})
-if(ALIA_ENABLE_ASSET_PIPELINE)
-  list(APPEND VCPKG_MANIFEST_FEATURES "asset-pipeline")
-endif()
-
 # stock fonts (icons and typography)
 option(
     ALIA_ENABLE_STOCK_FONTS
     "Generate the stock fonts and use them by default"
-    ${ALIA_ENABLE_ASSET_PIPELINE})
+    ON)
 
 # This turns on the development features (recording sites, describing the
 # substrate and checking substrate uses) in optimized builds, for demos that
@@ -130,10 +122,6 @@ endif()
 
 add_subdirectory(apis/cpp)
 
-if(ALIA_ENABLE_ASSET_PIPELINE)
-    add_subdirectory(tools)
-endif()
-
 include(cmake/fonts.cmake)
 include(cmake/shaders.cmake)
 if(EMSCRIPTEN)
@@ -141,13 +129,6 @@ if(EMSCRIPTEN)
 endif()
 
 if(ALIA_ENABLE_STOCK_FONTS)
-    if(NOT ALIA_ENABLE_ASSET_PIPELINE AND NOT EMSCRIPTEN)
-        message(FATAL_ERROR
-            "ALIA_ENABLE_STOCK_FONTS requires ALIA_ENABLE_ASSET_PIPELINE "
-            "on native builds (or an Emscripten build with "
-            "ALIA_HOST_ASSET_BUILDER).")
-    endif()
-
     alia_add_font_set(alia_stock_fonts
         MANIFESTS
             "${ALIA_FONT_MANIFEST_UI_ICONS}"

@@ -3,15 +3,22 @@
 // Usage: alia_asset_builder <manifest.yaml>... --name <name> --out-dir <dir>
 // [--cache-dir <dir>]
 //
-// It reads one or more YAML manifests, gets the fonts that they list
-// (downloading the ones that are given by URL) and generates a single font set
-// with all of them. It writes the following to the output directory:
+// It reads one or more YAML manifests, gets the fonts that they list and
+// generates a single font set with all of them.
+//
+// Fonts that are given by URL are downloaded, and the manifest must also give
+// the SHA-256 hash of each file, so that it can't change without anyone
+// noticing. Downloads are kept in the cache directory, under names that are
+// their hashes. (By default, that's a directory for temporary files.)
+//
+// The tool writes the following to the output directory:
 //
 // - `<name>.h` declares the font set (`<name>`), along with constants for the
 //   index of each font (`<name>_<font ID>`) and the codepoint of each icon
 //   (`<name>_<font ID>_icon_<icon>`).
 //
-// - `<name>.cpp` defines the font set. Its representations are chosen when it's
+// - `<name>.cpp` defines the font set. Its representations are chosen when
+// it's
 //   compiled, by defining ALIA_FONT_SET_HAS_ATLAS and ALIA_FONT_SET_HAS_FILES
 //   as 0 or 1.
 //
@@ -24,8 +31,8 @@
 //
 // Text fonts get the glyphs for printable ASCII. Icon fonts (the ones with a
 // list of `icons` in the manifest) only get the glyphs for those icons, whose
-// codepoints are looked up in a `.codepoints` file, as Google publishes for its
-// icon fonts.
+// codepoints are looked up in a `.codepoints` file, as Google publishes for
+// its icon fonts.
 
 #include <cstdint>
 #include <cstdio>
@@ -60,6 +67,7 @@
 #endif
 
 #include <curl/curl.h>
+#include <picosha2.h>
 #include <yaml-cpp/yaml.h>
 
 #include <hb-subset.h>
@@ -114,11 +122,11 @@ struct font_entry
     std::vector<std::pair<std::string, double>> variation_axes;
     std::string family;
     int weight = 400;
-    // index (in `typeface_roles`) of the role that this font fills, or -1 if it
-    // doesn't fill one
+    // index (in `typeface_roles`) of the role that this font fills, or -1 if
+    // it doesn't fill one
     int role = -1;
-    // index (in `standard_icons`) and codepoint of each standard icon that this
-    // font provides
+    // index (in `standard_icons`) and codepoint of each standard icon that
+    // this font provides
     std::vector<std::pair<int, uint32_t>> standard_icons;
 };
 
@@ -206,7 +214,8 @@ apply_variation_axes(
         return norm;
     };
 
-    std::unordered_map<std::string, msdfgen::FontVariationAxis const*> axis_lookup;
+    std::unordered_map<std::string, msdfgen::FontVariationAxis const*>
+        axis_lookup;
     for (auto const& axis : available_axes)
     {
         std::string key = canonicalize(axis.name ? axis.name : "");
@@ -275,8 +284,8 @@ apply_variation_axes(
 static double
 cap_height_font_units(FT_Face face)
 {
-    TT_OS2 const* os2 = static_cast<TT_OS2 const*>(
-        FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
+    TT_OS2 const* os2
+        = static_cast<TT_OS2 const*>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
     if (os2 && os2->sCapHeight != 0)
         return static_cast<double>(os2->sCapHeight);
     if (FT_Load_Char(face, 'H', FT_LOAD_NO_SCALE) == 0)
@@ -285,8 +294,8 @@ cap_height_font_units(FT_Face face)
 }
 
 // Do what `apply_variation_axes` does (with the same matching and clamping of
-// axes) for a FreeType face that isn't managed by msdfgen. `ft_library` must be
-// the library that owns `face`. Return 0 on success.
+// axes) for a FreeType face that isn't managed by msdfgen. `ft_library` must
+// be the library that owns `face`. Return 0 on success.
 static int
 apply_variation_axes_ft(
     font_entry const& entry, FT_Face face, FT_Library ft_library)
@@ -479,8 +488,8 @@ parse_hex_codepoint(std::string const& hex_in, uint32_t& out)
     return true;
 }
 
-// Read the `.codepoints` file at `path` into `out`, as a map from icon names to
-// codepoints. Each line of the file has the name of an icon followed by its
+// Read the `.codepoints` file at `path` into `out`, as a map from icon names
+// to codepoints. Each line of the file has the name of an icon followed by its
 // codepoint in hexadecimal (without a prefix). Return 0 on success.
 static int
 load_codepoints_map(
@@ -502,8 +511,9 @@ load_codepoints_map(
         while (a < line.size()
                && (line[a] == ' ' || line[a] == '\t' || line[a] == '\r'))
             ++a;
-        while (!line.empty() && (line.back() == ' ' || line.back() == '\t'
-                                  || line.back() == '\r'))
+        while (!line.empty()
+               && (line.back() == ' ' || line.back() == '\t'
+                   || line.back() == '\r'))
             line.pop_back();
         if (a >= line.size())
             continue;
@@ -549,10 +559,85 @@ usage(char const* prog)
 }
 
 static int
-download_url(char const* url, std::string const& dest_path);
+get_download(
+    std::string const& url,
+    std::string const& sha256,
+    fs::path const& cache_dir,
+    fs::path& out_path);
 
+// Get the file that's described by the field `field` of the manifest entry
+// `entry`, downloading it if necessary, and store its path in `out_path`. The
+// field gives the file either as a `path` (which can be relative to
+// `manifest_dir`) or as a `url` with the `sha256` hash of its contents. Return
+// 0 on success.
 static int
-download_to_cache(char const* url, fs::path const& cache_path);
+get_manifest_file(
+    YAML::Node const& entry,
+    std::string const& font_id,
+    char const* field,
+    fs::path const& manifest_dir,
+    fs::path const& cache_dir,
+    std::string& out_path)
+{
+    YAML::Node const file = entry[field];
+    if (!file || !file.IsMap()
+        || file["path"].IsDefined() == file["url"].IsDefined())
+    {
+        fprintf(
+            stderr,
+            "Font '%s': '%s' must have either a 'path' or a 'url'\n",
+            font_id.c_str(),
+            field);
+        return 1;
+    }
+
+    try
+    {
+        if (file["path"])
+        {
+            fs::path path(file["path"].as<std::string>());
+            if (!path.is_absolute())
+                path = manifest_dir / path;
+            out_path = path.lexically_normal().string();
+            if (!fs::is_regular_file(out_path))
+            {
+                fprintf(
+                    stderr,
+                    "Font '%s': file not found: %s\n",
+                    font_id.c_str(),
+                    out_path.c_str());
+                return 1;
+            }
+            return 0;
+        }
+
+        std::string const url = file["url"].as<std::string>();
+        std::string const sha256
+            = file["sha256"] ? file["sha256"].as<std::string>() : "";
+        fs::path path;
+        if (get_download(url, sha256, cache_dir, path) != 0)
+        {
+            fprintf(
+                stderr,
+                "Font '%s': couldn't get the file for '%s'\n",
+                font_id.c_str(),
+                field);
+            return 1;
+        }
+        out_path = path.lexically_normal().string();
+    }
+    catch (YAML::Exception const& e)
+    {
+        fprintf(
+            stderr,
+            "Font '%s': '%s': %s\n",
+            font_id.c_str(),
+            field,
+            e.what());
+        return 1;
+    }
+    return 0;
+}
 
 // Read the parts of `entry` that describe the font (rather than saying where
 // it comes from) into `fe`. Return 0 on success.
@@ -671,12 +756,11 @@ load_standard_icons(YAML::Node const& entry, font_entry& fe)
 
 // Append the fonts that are listed in the manifest at `manifest_path` to
 // `font_entries`. `seen_ids` has the IDs from the manifests that were loaded
-// before this one. If `cache_dir` is null, downloaded files aren't cached.
-// Return 0 on success.
+// before this one. Return 0 on success.
 static int
 load_manifest_fonts(
     char const* manifest_path,
-    char const* cache_dir,
+    fs::path const& cache_dir,
     std::vector<font_entry>& font_entries,
     std::unordered_set<std::string>& seen_ids)
 {
@@ -730,40 +814,15 @@ load_manifest_fonts(
             return 1;
         }
 
-        bool has_path = entry["path"].IsDefined();
-        bool has_url = entry["url"].IsDefined();
-        if (has_path == has_url)
-        {
-            fprintf(
-                stderr,
-                "Font '%s': exactly one of 'path' or 'url' required\n",
-                id.c_str());
-            return 1;
-        }
-
         YAML::Node icons_node = entry["icons"];
         YAML::Node axes_node = entry["axes"];
         bool has_icons_list = icons_node && icons_node.IsSequence();
         bool has_icons = has_icons_list && icons_node.size() > 0;
-        bool has_codepoints_path = entry["codepoints_path"].IsDefined();
-        bool has_codepoints_url = entry["codepoints_url"].IsDefined();
-        if (has_codepoints_path == has_codepoints_url)
-        {
-            if (has_icons)
-            {
-                fprintf(
-                    stderr,
-                    "Font '%s': exactly one of 'codepoints_path' or "
-                    "'codepoints_url' required when 'icons' is set\n",
-                    id.c_str());
-                return 1;
-            }
-        }
-        else if (!has_icons)
+        if (has_icons != entry["codepoints"].IsDefined())
         {
             fprintf(
                 stderr,
-                "Font '%s': 'icons' required when codepoints_path/url is set\n",
+                "Font '%s': 'icons' and 'codepoints' must be given together\n",
                 id.c_str());
             return 1;
         }
@@ -793,11 +852,13 @@ load_manifest_fonts(
             }
             for (auto const& axis_item : axes_node)
             {
-                if (!axis_item.first.IsScalar() || !axis_item.second.IsScalar())
+                if (!axis_item.first.IsScalar()
+                    || !axis_item.second.IsScalar())
                 {
                     fprintf(
                         stderr,
-                        "Font '%s': axis entries must be scalar tag/value pairs\n",
+                        "Font '%s': axis entries must be scalar tag/value "
+                        "pairs\n",
                         id.c_str());
                     return 1;
                 }
@@ -820,103 +881,21 @@ load_manifest_fonts(
             }
         }
 
-        if (has_path)
+        if (get_manifest_file(
+                entry, id, "font", manifest_dir, cache_dir, fe.path)
+            != 0)
         {
-            std::string path_str = entry["path"].as<std::string>();
-            fs::path p(path_str);
-            if (!p.is_absolute())
-                p = manifest_dir / p;
-            fe.path = p.lexically_normal().string();
-            if (!fs::is_regular_file(fe.path))
-            {
-                fprintf(
-                    stderr,
-                    "Font '%s': file not found: %s\n",
-                    id.c_str(),
-                    fe.path.c_str());
-                return 1;
-            }
-        }
-        else
-        {
-            std::string url = entry["url"].as<std::string>();
-            if (cache_dir)
-            {
-                fs::path cache_path = fs::path(cache_dir) / (id + ".ttf");
-                if (download_to_cache(url.c_str(), cache_path) != 0)
-                {
-                    fprintf(
-                        stderr, "Failed to download font '%s'\n", id.c_str());
-                    return 1;
-                }
-                fe.path = cache_path.lexically_normal().string();
-            }
-            else
-            {
-                // Without a cache, download it to a temporary file.
-                fs::path tmp
-                    = fs::temp_directory_path() / ("alia_font_" + id + ".ttf");
-                if (download_url(url.c_str(), tmp.string()) != 0)
-                {
-                    fprintf(
-                        stderr, "Failed to download font '%s'\n", id.c_str());
-                    return 1;
-                }
-                fe.path = tmp.lexically_normal().string();
-            }
+            return 1;
         }
 
         if (has_icons)
         {
             std::string cp_path;
-            if (has_codepoints_path)
+            if (get_manifest_file(
+                    entry, id, "codepoints", manifest_dir, cache_dir, cp_path)
+                != 0)
             {
-                std::string path_str = entry["codepoints_path"].as<std::string>();
-                fs::path p(path_str);
-                if (!p.is_absolute())
-                    p = manifest_dir / p;
-                cp_path = p.lexically_normal().string();
-                if (!fs::is_regular_file(cp_path))
-                {
-                    fprintf(
-                        stderr,
-                        "Font '%s': codepoints file not found: %s\n",
-                        id.c_str(),
-                        cp_path.c_str());
-                    return 1;
-                }
-            }
-            else
-            {
-                std::string url = entry["codepoints_url"].as<std::string>();
-                if (cache_dir)
-                {
-                    fs::path cache_path
-                        = fs::path(cache_dir) / (id + ".codepoints");
-                    if (download_to_cache(url.c_str(), cache_path) != 0)
-                    {
-                        fprintf(
-                            stderr,
-                            "Failed to download codepoints for '%s'\n",
-                            id.c_str());
-                        return 1;
-                    }
-                    cp_path = cache_path.lexically_normal().string();
-                }
-                else
-                {
-                    fs::path tmp = fs::temp_directory_path()
-                        / ("alia_font_" + id + ".codepoints");
-                    if (download_url(url.c_str(), tmp.string()) != 0)
-                    {
-                        fprintf(
-                            stderr,
-                            "Failed to download codepoints for '%s'\n",
-                            id.c_str());
-                        return 1;
-                    }
-                    cp_path = tmp.lexically_normal().string();
-                }
+                return 1;
             }
 
             std::unordered_map<std::string, uint32_t> cp_map;
@@ -949,7 +928,8 @@ load_manifest_fonts(
                         fprintf(
                             stderr,
                             "Font '%s': icon names collapse to the same C++ "
-                            "identifier suffix after sanitization (e.g. '%s')\n",
+                            "identifier suffix after sanitization (e.g. "
+                            "'%s')\n",
                             id.c_str(),
                             suf.c_str());
                         return 1;
@@ -1018,11 +998,11 @@ write_font_file(
         for (auto const& axis : entry.variation_axes)
         {
             pinned = pinned
-                && hb_subset_input_pin_axis_location(
-                    input,
-                    face,
-                    hb_tag_from_string(axis.first.c_str(), -1),
-                    static_cast<float>(axis.second));
+                  && hb_subset_input_pin_axis_location(
+                         input,
+                         face,
+                         hb_tag_from_string(axis.first.c_str(), -1),
+                         static_cast<float>(axis.second));
         }
     }
     if (!pinned)
@@ -1139,30 +1119,93 @@ publish_file(fs::path const& from, fs::path const& to)
 #endif
 }
 
-// Download `url` to `cache_path`, unless that file already exists.
+// Compute the SHA-256 hash of the file at `path`, in lowercase hexadecimal.
+// Return an empty string if the file can't be read.
+static std::string
+hash_file(fs::path const& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return "";
+    std::vector<unsigned char> hash(picosha2::k_digest_size);
+    picosha2::hash256(in, hash.begin(), hash.end());
+    return picosha2::bytes_to_hex_string(hash.begin(), hash.end());
+}
+
+// Get the file at `url`, whose hash must be `sha256`, and store its path in
+// `out_path`. If it isn't in the cache already, download it and add it. If
+// `sha256` is empty, fail and report what the hash currently is, which helps
+// when adding a font to a manifest.
 //
 // Build steps that run in parallel can share a cache directory, so the file
 // is downloaded under a name that's unique to this process and only gets its
-// real name once it's complete.
+// real name once it's complete and its hash has been checked.
 //
 // Return 0 on success.
 static int
-download_to_cache(char const* url, fs::path const& cache_path)
+get_download(
+    std::string const& url,
+    std::string const& sha256,
+    fs::path const& cache_dir,
+    fs::path& out_path)
 {
-    if (fs::is_regular_file(cache_path))
-        return 0;
-    fs::create_directories(cache_path.parent_path());
+    bool const is_hash
+        = sha256.size() == 64
+       && sha256.find_first_not_of("0123456789abcdef") == std::string::npos;
+    if (!sha256.empty() && !is_hash)
+    {
+        fprintf(
+            stderr,
+            "'%s' isn't a SHA-256 hash (in lowercase hexadecimal)\n",
+            sha256.c_str());
+        return 1;
+    }
+
+    if (is_hash)
+    {
+        out_path = cache_dir / sha256;
+        if (fs::is_regular_file(out_path))
+            return 0;
+    }
+    fs::create_directories(cache_dir);
 
 #ifdef _WIN32
     unsigned long pid = GetCurrentProcessId();
 #else
     unsigned long pid = static_cast<unsigned long>(getpid());
 #endif
-    fs::path tmp_path = cache_path;
-    tmp_path += "." + std::to_string(pid) + ".tmp";
+    fs::path const tmp_path
+        = cache_dir / ("download." + std::to_string(pid) + ".tmp");
 
-    int result = download_url(url, tmp_path.string());
-    if (result == 0 && publish_file(tmp_path, cache_path))
+    fprintf(stderr, "Downloading %s\n", url.c_str());
+    int result = download_url(url.c_str(), tmp_path.string());
+    if (result == 0)
+    {
+        std::string const actual = hash_file(tmp_path);
+        if (!is_hash)
+        {
+            fprintf(
+                stderr,
+                "The manifest must give the SHA-256 hash of %s\n"
+                "(as 'sha256'). It's currently %s.\n",
+                url.c_str(),
+                actual.c_str());
+            result = 1;
+        }
+        else if (actual != sha256)
+        {
+            fprintf(
+                stderr,
+                "The contents of %s aren't what the manifest expects.\n"
+                "  expected SHA-256: %s\n"
+                "  actual SHA-256:   %s\n",
+                url.c_str(),
+                sha256.c_str(),
+                actual.c_str());
+            result = 1;
+        }
+    }
+    if (result == 0 && publish_file(tmp_path, out_path))
         return 0;
 
     std::error_code ec;
@@ -1172,18 +1215,18 @@ download_to_cache(char const* url, fs::path const& cache_path)
 
     // The rename fails if another process has already provided the file, and
     // that file is just as good.
-    if (fs::is_regular_file(cache_path))
+    if (fs::is_regular_file(out_path))
         return 0;
-    fprintf(stderr, "Cannot create: %s\n", cache_path.string().c_str());
+    fprintf(stderr, "Cannot create: %s\n", out_path.string().c_str());
     return 1;
 }
 
 // Compress one channel of the MSDF atlas.
 //
-// The image has large regions of 0x00 and 0xff, with smooth transitions between
-// them, so only those two values are run-length encoded. Each of them is
-// followed by a byte that says how many times it's repeated. All other values
-// are stored as they are. (`alia_font_atlas_decompress` reverses this.)
+// The image has large regions of 0x00 and 0xff, with smooth transitions
+// between them, so only those two values are run-length encoded. Each of them
+// is followed by a byte that says how many times it's repeated. All other
+// values are stored as they are. (`alia_font_atlas_decompress` reverses this.)
 static std::vector<uint8_t>
 rle_compress_0x00_0xff_only(uint8_t const* data, size_t size)
 {
@@ -1226,7 +1269,7 @@ int
 main(int argc, char const* const* argv)
 {
     std::vector<char const*> positionals;
-    char const* cache_dir = nullptr;
+    fs::path cache_dir = fs::temp_directory_path() / "alia_font_cache";
     char const* name_arg = nullptr;
     char const* out_dir_arg = nullptr;
 
@@ -1406,7 +1449,7 @@ main(int argc, char const* const* argv)
             return 1;
         }
         double cap_height_em = cap_height_font_units(cap_face)
-            * font_geometry.getGeometryScale();
+                             * font_geometry.getGeometryScale();
         FT_Done_Face(cap_face);
         cap_heights.push_back(cap_height_em);
 
@@ -1564,8 +1607,7 @@ main(int argc, char const* const* argv)
         f << "\nALIA_EXTERN_C_END\n\n#endif\n";
         if (!f.flush())
         {
-            fprintf(
-                stderr, "Cannot write %s\n", header_path.string().c_str());
+            fprintf(stderr, "Cannot write %s\n", header_path.string().c_str());
             return 1;
         }
     }
@@ -1602,8 +1644,8 @@ main(int argc, char const* const* argv)
               << entry.weight << ", "
               << (entry.icon_codepoints.empty() ? "false" : "true") << "},\n";
         }
-        f << "};\n\nalia_font_set const " << set_name << " = {\n    fonts,\n    "
-          << font_entries.size() << ",\n    {";
+        f << "};\n\nalia_font_set const " << set_name
+          << " = {\n    fonts,\n    " << font_entries.size() << ",\n    {";
         for (size_t i = 0; i < role_count; ++i)
         {
             f << (i ? ", " : "");
@@ -1661,8 +1703,8 @@ main(int argc, char const* const* argv)
             }
             f << "};\n\n";
 
-            // Write the kerning pairs, which msdf-atlas-gen identifies by glyph
-            // index, in terms of codepoints.
+            // Write the kerning pairs, which msdf-atlas-gen identifies by
+            // glyph index, in terms of codepoints.
             std::vector<std::string> kp_lines;
             for (auto const& kv : fg.getKerning())
             {
@@ -1732,8 +1774,7 @@ main(int argc, char const* const* argv)
              "    {sizeof(red), sizeof(green), sizeof(blue)},\n};\n";
         if (!f.flush())
         {
-            fprintf(
-                stderr, "Cannot write %s\n", atlas_path.string().c_str());
+            fprintf(stderr, "Cannot write %s\n", atlas_path.string().c_str());
             return 1;
         }
     }
