@@ -36,7 +36,7 @@ demos. Terms are in [glossary.md](glossary.md).
     stock fonts, and optionally one per app). Each entry has an ID, a URL to
     download the font from (and the hash of its contents), the font's family
     and weight, the shell role that it fills (if any), and optionally variable
-    font axes and a list of icons.
+    font axes, a list of icons and its license.
   - `alia_asset_builder` downloads the fonts (caching them) and generates a
     font set from them. Each font file has the same glyphs as the atlas, and
     its variable axes are pinned to the same values (since browsers can't apply
@@ -94,6 +94,38 @@ demos. Terms are in [glossary.md](glossary.md).
   (`alia_font_atlas_decompress`), since the core and the renderers only need
   the uncompressed image.
 
+### Prebuilt fonts
+
+- **The stock fonts are downloaded rather than baked in every build**, so
+  building Alia doesn't normally take the asset builder or its dependencies.
+  The files are kept in a separate repository
+  ([alia-prebuilt](https://github.com/alialib/alia-prebuilt)), so that they
+  stay out of the history of this one. That repository is for anything that's
+  generated from this one, so it could also hold single-header builds and
+  copies of the asset builder.
+- **Each set of files has a tag of its own**, with nothing else in it (and no
+  history), so a build only downloads what it needs. The tags for fonts are
+  named after a hash of their inputs (`fonts-<hash>`, from the manifests and
+  the builder), which a build computes for itself, so there's no version to
+  update by hand.
+- **CI publishes them.** After a push to `main`, the job that bakes the fonts
+  on Linux adds its results if there's no tag for their hash yet. Only one
+  platform publishes, since tiny differences in floating point results could
+  make the files vary between platforms.
+- **If a build can't get them, it bakes them itself** (e.g., because a manifest
+  has just been edited, or there's no network). It says why when it's
+  configured, and if the asset builder can't be built either, it stops with an
+  error that says what to do.
+- **`examples/custom_fonts` always bakes its own fonts**, since that's what it
+  demonstrates, and it's part of what tests the pipeline.
+
+Rejected:
+
+- **Committing the generated files to this repository** - They're large, and
+  every change would add to its history.
+- **Prebuilding the fonts of programs that demonstrate custom fonts** - That
+  would skip the thing that they demonstrate.
+
 ### Glyph sources
 
 - **A prebuilt MSDF atlas is effectively a glyph cache that's fully populated
@@ -119,37 +151,6 @@ demos. Terms are in [glossary.md](glossary.md).
   can include it.
 
 ## Proposals
-
-### Prebuilt fonts
-
-- **The stock set would be downloaded rather than baked in every build.** The
-  generated files would be kept in a separate repository (`alia-prebuilt`), so
-  that they stay out of the history of this one. That repository is for
-  anything that's generated from this one, so it could also hold single-header
-  builds and copies of the asset builder.
-- **Each set of files would have a tag of its own**, with nothing else in it, so
-  a build only downloads what it needs. The tags for fonts would be named after
-  a hash of their inputs (`fonts-<hash>`, from the manifests and the builder),
-  which a build can compute for itself, so there's no version to update by hand.
-- **Each representation is its own CMake target**, so how the files are divided
-  into downloads can change later without affecting anything that uses them. One
-  download is enough for now.
-- **CI would publish them**: after a push to `main`, a job that bakes the fonts
-  would add its results to the repository if there's no tag for their hash yet.
-  Only one platform would publish, since tiny differences in floating point
-  results could make the files vary between platforms.
-- **When nothing has been published for a hash** (e.g., because a manifest has
-  just been edited), the build would bake the fonts itself. If it can't, it
-  would stop with an error that says what to do.
-- **`examples/custom_fonts` would still bake its own fonts**, since that's what
-  it demonstrates, and it's part of what tests the pipeline.
-
-Rejected:
-
-- **Committing the generated files to this repository** - They're large, and
-  every change would add to its history.
-- **Prebuilding the fonts of programs that demonstrate custom fonts** - That
-  would skip the thing that they demonstrate.
 
 ### A runtime glyph generator
 

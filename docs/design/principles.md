@@ -117,7 +117,9 @@ with a dependency for a part of Alia that they don't use:
 - **Tools and data that builds need** (e.g., `slangc`) are downloaded with
   FetchContent, pinned by version and hash, and only when a build uses them.
   FetchContent's standard settings let anyone supply their own copy, share
-  downloads or turn them off.
+  downloads or turn them off. (Alia's own prebuilt files follow the same
+  settings, but they're identified by a hash of what they're generated from. See
+  "Prebuilt fonts" in [assets.md](assets.md).)
 - **Tools that are only run occasionally** (e.g., for baking fonts) should be
   projects of their own, so that their dependencies don't affect anything else.
 

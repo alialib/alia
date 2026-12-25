@@ -18,9 +18,8 @@
 //   (`<name>_<font ID>_icon_<icon>`).
 //
 // - `<name>.cpp` defines the font set. Its representations are chosen when
-// it's
-//   compiled, by defining ALIA_FONT_SET_HAS_ATLAS and ALIA_FONT_SET_HAS_FILES
-//   as 0 or 1.
+//   it's compiled, by defining ALIA_FONT_SET_HAS_ATLAS and
+//   ALIA_FONT_SET_HAS_FILES as 0 or 1.
 //
 // - `<name>_atlas.cpp` defines the MSDF atlas of the fonts.
 //
@@ -28,6 +27,9 @@
 //   (e.g., the browser, through `@font-face`). Each one has the same glyphs as
 //   the atlas, and its variable axes are pinned to the manifest's values (or
 //   to their defaults), so text looks the same either way.
+//
+// - `licenses/<font ID>.txt` is the license of the font, if the manifest gives
+//   one (as `license`). It should go wherever the font goes.
 //
 // Text fonts get the glyphs for printable ASCII. Icon fonts (the ones with a
 // list of `icons` in the manifest) only get the glyphs for those icons, whose
@@ -120,6 +122,8 @@ struct font_entry
     std::vector<std::pair<std::string, uint32_t>> icon_codepoints;
     // tag and value of each variable axis that the manifest sets
     std::vector<std::pair<std::string, double>> variation_axes;
+    // path to the font's license, or empty if the manifest doesn't give one
+    std::string license_path;
     std::string family;
     int weight = 400;
     // index (in `typeface_roles`) of the role that this font fills, or -1 if
@@ -629,11 +633,7 @@ get_manifest_file(
     catch (YAML::Exception const& e)
     {
         fprintf(
-            stderr,
-            "Font '%s': '%s': %s\n",
-            font_id.c_str(),
-            field,
-            e.what());
+            stderr, "Font '%s': '%s': %s\n", font_id.c_str(), field, e.what());
         return 1;
     }
     return 0;
@@ -884,6 +884,19 @@ load_manifest_fonts(
         if (get_manifest_file(
                 entry, id, "font", manifest_dir, cache_dir, fe.path)
             != 0)
+        {
+            return 1;
+        }
+
+        if (entry["license"]
+            && get_manifest_file(
+                   entry,
+                   id,
+                   "license",
+                   manifest_dir,
+                   cache_dir,
+                   fe.license_path)
+                   != 0)
         {
             return 1;
         }
@@ -1307,6 +1320,8 @@ main(int argc, char const* const* argv)
     fs::path const out_dir = out_dir_arg;
     fs::path const font_file_dir = out_dir / "files";
     fs::create_directories(font_file_dir);
+    fs::path const license_dir = out_dir / "licenses";
+    fs::create_directories(license_dir);
 
     // The positional arguments are the manifests.
 
@@ -1330,6 +1345,27 @@ main(int argc, char const* const* argv)
     {
         fprintf(stderr, "No fonts in manifest\n");
         return 1;
+    }
+
+    for (font_entry const& entry : font_entries)
+    {
+        if (entry.license_path.empty())
+            continue;
+        std::error_code ec;
+        fs::copy_file(
+            entry.license_path,
+            license_dir / (entry.id + ".txt"),
+            fs::copy_options::overwrite_existing,
+            ec);
+        if (ec)
+        {
+            fprintf(
+                stderr,
+                "Font '%s': cannot copy the license: %s\n",
+                entry.id.c_str(),
+                ec.message().c_str());
+            return 1;
+        }
     }
 
     // Work out which font fills each role.

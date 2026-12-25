@@ -71,7 +71,7 @@ endif()
 # stock fonts (icons and typography)
 option(
     ALIA_ENABLE_STOCK_FONTS
-    "Generate the stock fonts and use them by default"
+    "Include the stock fonts and use them by default"
     ON)
 
 # This turns on the development features (recording sites, describing the
@@ -141,10 +141,7 @@ if(EMSCRIPTEN)
 endif()
 
 if(ALIA_ENABLE_STOCK_FONTS)
-    alia_add_font_set(alia_stock_fonts
-        MANIFESTS
-            "${ALIA_FONT_MANIFEST_UI_ICONS}"
-            "${ALIA_FONT_MANIFEST_TYPOGRAPHY}")
+    alia_add_stock_fonts()
 endif()
 
 if(ALIA_ENABLE_EXAMPLES)

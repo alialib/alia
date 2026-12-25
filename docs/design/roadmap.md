@@ -141,9 +141,7 @@ Work on the applications and examples themselves.
   [cleanup]
 - Add an example that's a starting point for new projects (e.g.,
   `examples/starter_project`): the smallest separate project that uses Alia,
-  with the stock fonts. This should wait for prebuilt fonts (see "Prebuilt
-  fonts" in [assets.md](assets.md)), so that it doesn't need anything
-  installed. [cleanup]
+  with the stock fonts. It shouldn't need anything installed. [cleanup]
 - Write a lab that renders the same UI to DOM surfaces and to a GPU surface
   side by side, along with the elements and draw commands that each received.
   This prototypes the work for the renderer switch. [probe]
@@ -375,14 +373,13 @@ The design is described in [assets.md](assets.md).
 - Let an app declare its assets in a modular way (e.g., one manifest per
   library or feature, merged by the build), replacing the ad hoc
   `alia_add_font_set` manifest lists. [demo:sandbox]
-- Make builds work offline by caching downloaded fonts. [cleanup]
 - Let the platform be built without a GPU renderer, for web apps that only use
   the DOM. Its CMake target and `alia_app` both require one. [cleanup]
 - Publish prebuilt copies of the asset builder from CI, for projects that bake
   their own fonts. They currently have to build it, along with FreeType,
   HarfBuzz and msdf-atlas-gen. [cleanup]
-- Fetch prebuilt stock fonts rather than baking them in every build (see
-  "Prebuilt fonts" in [assets.md](assets.md)). [cleanup]
+- Put the licenses of an app's fonts next to them in web apps. Font sets
+  include them, but `alia_configure_web_app` only copies the fonts. [cleanup]
 - Produce WOFF2 web fonts. [probe]
 
 ## Kernel

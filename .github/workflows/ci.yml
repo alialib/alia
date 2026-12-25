@@ -238,10 +238,51 @@ jobs:
         run: cmake --build build
 
       - name: Bake the stock fonts
+        id: bake
         run: |
-          build/alia_asset_builder platform/shell/assets/*.yaml \
-            --name alia_stock_fonts --out-dir fonts --cache-dir font_cache
-          ls -lR fonts
+          # The manifests must be in the same order as in Alia's own build.
+          build/alia_asset_builder \
+            platform/shell/assets/ui_icons.yaml \
+            platform/shell/assets/fonts.yaml \
+            --name alia_stock_fonts --out-dir stock-fonts \
+            --cache-dir font_cache
+          ls -lR stock-fonts
+          tag="$(cmake -P scripts/print_stock_font_tag.cmake)"
+          echo "These are $tag."
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the stock fonts
+        uses: actions/upload-artifact@v7
+        with:
+          name: stock-fonts
+          path: stock-fonts
+          retention-days: 7
+
+    outputs:
+      tag: ${{ steps.bake.outputs.tag }}
+
+  # Publish the stock fonts for other builds to download, if they're new.
+  # Only one platform does this, which avoids tiny deviations creeping in
+  # between platforms due to floating point differences.
+  publish-fonts:
+    name: Publish fonts
+    needs: fonts-linux
+    if: github.repository == 'alialib/alia' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: stock-fonts
+          path: stock-fonts
+
+      - name: Publish
+        env:
+          DEPLOY_KEY: ${{ secrets.ALIA_PREBUILT_DEPLOY_KEY }}
+        run: bash scripts/publish_prebuilt.sh "${{ needs.fonts-linux.outputs.tag }}" stock-fonts
 
   # This builds a separate project that uses Alia and bakes fonts of its own.
   fonts-windows:

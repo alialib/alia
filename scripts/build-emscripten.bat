@@ -1,8 +1,7 @@
 :: This script builds a web app (or any other target) with Emscripten in
-:: build\Emscripten, configuring that build first if necessary. The web build
-:: runs a native tool (the asset builder) from the desktop build in
-:: build\Release, so this builds it first if it's missing. It also uses that
-:: build's copy of the Slang compiler (for shaders) if there is one.
+:: build\Emscripten, configuring that build first if necessary. If the desktop
+:: build in build\Release has the tools that the web build runs (the Slang
+:: compiler for shaders, and the font builder), it uses those copies.
 ::
 :: Each web app is written as a self-contained directory (its page, script,
 :: WebAssembly module and fonts) in build\Emscripten\web\<target>.
@@ -20,8 +19,6 @@ setlocal EnableDelayedExpansion
 set "TARGET=%~1"
 if "%TARGET%"=="" set "TARGET=alia_widgets_sandbox"
 
-set "SCRIPT_DIR=%~dp0"
-
 set "EMSDK_ROOT=c:\dev\emsdk"
 if not "%EMSDK%"=="" set "EMSDK_ROOT=%EMSDK%"
 
@@ -36,15 +33,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-:: BUILD THE NATIVE TOOL
-
-set "ASSET_BUILDER=%CD%\build\Release\asset_builder\alia_asset_builder.exe"
-if not exist "%ASSET_BUILDER%" (
-    echo Building the native asset builder...
-    call "%SCRIPT_DIR%build.bat" alia_asset_builder
-    if errorlevel 1 exit /b 1
-)
-
 :: CONFIGURE AND BUILD
 
 set "BUILD_DIR=build\Emscripten"
@@ -57,6 +45,8 @@ if /I "%~2"=="Development" (
 call "%EMSDK_ROOT%\emsdk_env.bat"
 if not exist "%BUILD_DIR%" mkdir "%BUILD_DIR%"
 
+set "ASSET_BUILDER=%CD%\build\Release\asset_builder\alia_asset_builder.exe"
+if not exist "%ASSET_BUILDER%" set "ASSET_BUILDER="
 set "SLANGC=%CD%\build\Release\_deps\alia_slang-src\bin\slangc.exe"
 if not exist "%SLANGC%" set "SLANGC="
 

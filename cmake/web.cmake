@@ -61,7 +61,9 @@ function(alia_configure_web_app target)
 
     get_target_property(_font_files ${ARG_FONTS} ALIA_FONT_FILES)
     if(_font_files)
-        add_dependencies(${target} ${ARG_FONTS}_gen)
+        if(TARGET ${ARG_FONTS}_gen)
+            add_dependencies(${target} ${ARG_FONTS}_gen)
+        endif()
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "${_dir}/fonts"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different

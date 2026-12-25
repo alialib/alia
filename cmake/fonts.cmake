@@ -7,6 +7,7 @@
 #   ALIA_ASSET_BUILDER - path to an `alia_asset_builder` to use instead of
 #     building one
 #   ALIA_FONT_CACHE_DIR - directory that holds downloaded fonts
+#   ALIA_USE_PREBUILT_FONTS - whether to download prebuilt stock fonts
 
 if(NOT DEFINED ALIA_SOURCE_DIR)
     message(FATAL_ERROR "cmake/fonts.cmake requires ALIA_SOURCE_DIR")
@@ -21,6 +22,13 @@ set(ALIA_FONT_MANIFEST_TYPOGRAPHY
 
 set(ALIA_FONT_CACHE_DIR "${CMAKE_BINARY_DIR}/font_cache" CACHE PATH
     "Directory that holds downloaded fonts")
+option(ALIA_USE_PREBUILT_FONTS
+    "Download prebuilt stock fonts (if there are any) instead of generating them"
+    ON)
+set(ALIA_PREBUILT_URL
+    "https://github.com/alialib/alia-prebuilt/archive/refs/tags"
+    CACHE STRING "URL that prebuilt files are downloaded from")
+mark_as_advanced(ALIA_PREBUILT_URL)
 set(ALIA_ASSET_BUILDER "" CACHE FILEPATH
     "Path to alia_asset_builder (built if this is empty)")
 
@@ -119,7 +127,8 @@ endfunction()
 #
 #   alia_add_font_set(<name>
 #     MANIFESTS <yaml> [<yaml>...]
-#     [REPRESENTATIONS [atlas] [files]])
+#     [REPRESENTATIONS [atlas] [files]]
+#     [PREBUILT_DIR <dir>])
 #
 # The set has the fonts from all of the manifests. Its header, `<name>.h`,
 # declares the set as an `alia_font_set` called `<name>` (see
@@ -135,6 +144,10 @@ endfunction()
 #           deployed along with the app (see `alia_configure_web_app`). The
 #           library's ALIA_FONT_FILES property lists their paths.
 #
+# PREBUILT_DIR is a directory that has the files for the set already (i.e., the
+# output of `alia_asset_builder` for the same manifests and name), in which
+# case they aren't generated.
+#
 # An app's manifests normally include the stock icons, since the core's widgets
 # use some of them:
 #
@@ -144,7 +157,8 @@ endfunction()
 #       "${CMAKE_CURRENT_SOURCE_DIR}/fonts.yaml")
 #
 function(alia_add_font_set name)
-    cmake_parse_arguments(ARG "" "" "MANIFESTS;REPRESENTATIONS" ${ARGN})
+    cmake_parse_arguments(
+        ARG "" "PREBUILT_DIR" "MANIFESTS;REPRESENTATIONS" ${ARGN})
     if(NOT ARG_MANIFESTS)
         message(FATAL_ERROR "alia_add_font_set(${name}) requires MANIFESTS")
     endif()
@@ -180,7 +194,11 @@ function(alia_add_font_set name)
     endforeach()
 
     # The builder always generates every representation.
-    set(_out_dir "${CMAKE_CURRENT_BINARY_DIR}/fonts/${name}")
+    if(ARG_PREBUILT_DIR)
+        file(TO_CMAKE_PATH "${ARG_PREBUILT_DIR}" _out_dir)
+    else()
+        set(_out_dir "${CMAKE_CURRENT_BINARY_DIR}/fonts/${name}")
+    endif()
     set(_sources
         "${_out_dir}/${name}.h"
         "${_out_dir}/${name}.cpp")
@@ -191,24 +209,28 @@ function(alia_add_font_set name)
         list(APPEND _files "${_out_dir}/files/${_id}.ttf")
     endforeach()
 
-    alia_get_asset_builder(_builder _builder_depends)
-    add_custom_command(
-        OUTPUT ${_sources} "${_atlas_source}" ${_files}
-        COMMAND "${_builder}"
-            ${_manifests}
-            --name "${name}"
-            --out-dir "${_out_dir}"
-            --cache-dir "${ALIA_FONT_CACHE_DIR}"
-        DEPENDS ${_builder_depends} ${_manifests}
-        COMMENT "Generating font set ${name}"
-        VERBATIM)
-    # Everything that uses the generated files depends on this, so that they're
-    # only generated once.
-    add_custom_target(${name}_gen
-        DEPENDS ${_sources} "${_atlas_source}" ${_files})
+    if(NOT ARG_PREBUILT_DIR)
+        alia_get_asset_builder(_builder _builder_depends)
+        add_custom_command(
+            OUTPUT ${_sources} "${_atlas_source}" ${_files}
+            COMMAND "${_builder}"
+                ${_manifests}
+                --name "${name}"
+                --out-dir "${_out_dir}"
+                --cache-dir "${ALIA_FONT_CACHE_DIR}"
+            DEPENDS ${_builder_depends} ${_manifests}
+            COMMENT "Generating font set ${name}"
+            VERBATIM)
+        # Everything that uses the generated files depends on this, so that
+        # they're only generated once.
+        add_custom_target(${name}_gen
+            DEPENDS ${_sources} "${_atlas_source}" ${_files})
+    endif()
 
     add_library(${name} STATIC ${_sources})
-    add_dependencies(${name} ${name}_gen)
+    if(TARGET ${name}_gen)
+        add_dependencies(${name} ${name}_gen)
+    endif()
     target_include_directories(${name} PUBLIC "${_out_dir}")
     target_link_libraries(${name} PUBLIC alia_fonts)
     target_compile_definitions(${name} PRIVATE
@@ -220,8 +242,117 @@ function(alia_add_font_set name)
 
     if(_has_atlas)
         add_library(${name}_atlas STATIC "${_atlas_source}")
-        add_dependencies(${name}_atlas ${name}_gen)
+        if(TARGET ${name}_gen)
+            add_dependencies(${name}_atlas ${name}_gen)
+        endif()
         target_link_libraries(${name}_atlas PUBLIC alia_fonts)
         target_link_libraries(${name} PUBLIC ${name}_atlas)
     endif()
+endfunction()
+
+# Set `out_var` to the tag that prebuilt stock fonts have in the repository of
+# prebuilt files. It's a hash of everything that they're generated from, so any
+# change that could affect them gives them a new tag.
+function(alia_get_stock_font_tag out_var)
+    set(_builder_dir "${ALIA_SOURCE_DIR}/tools/asset_builder")
+    set(_inputs
+        "${ALIA_FONT_MANIFEST_UI_ICONS}"
+        "${ALIA_FONT_MANIFEST_TYPOGRAPHY}"
+        "${_builder_dir}/asset_builder.cpp"
+        "${_builder_dir}/CMakeLists.txt"
+        "${_builder_dir}/vcpkg.json")
+    set(_hashes "")
+    foreach(_input IN LISTS _inputs)
+        file(READ "${_input}" _contents)
+        string(REPLACE "\r\n" "\n" _contents "${_contents}")
+        string(SHA256 _hash "${_contents}")
+        string(APPEND _hashes "${_hash}\n")
+    endforeach()
+    string(SHA256 _hash "${_hashes}")
+    string(SUBSTRING "${_hash}" 0 16 _hash)
+    set(${out_var} "fonts-${_hash}" PARENT_SCOPE)
+    if(NOT CMAKE_SCRIPT_MODE_FILE)
+        set_property(DIRECTORY APPEND PROPERTY
+            CMAKE_CONFIGURE_DEPENDS ${_inputs})
+    endif()
+endfunction()
+
+# Set `out_var` to a directory that has prebuilt stock fonts, downloading them
+# if necessary. If they aren't available, say why and set it to an empty
+# string.
+#
+# FetchContent can't be used for this, since it stops with an error if there's
+# nothing to download. But this follows its settings, as if the fonts were a
+# dependency called `alia_stock_fonts`.
+#
+function(alia_get_prebuilt_stock_fonts out_var)
+    set(${out_var} "" PARENT_SCOPE)
+    include(FetchContent)
+    if(FETCHCONTENT_SOURCE_DIR_ALIA_STOCK_FONTS)
+        set(${out_var} "${FETCHCONTENT_SOURCE_DIR_ALIA_STOCK_FONTS}"
+            PARENT_SCOPE)
+        return()
+    endif()
+
+    alia_get_stock_font_tag(_tag)
+    set(_dir "${FETCHCONTENT_BASE_DIR}/alia_stock_${_tag}")
+    if(NOT EXISTS "${_dir}")
+        if(FETCHCONTENT_FULLY_DISCONNECTED)
+            message(STATUS
+                "Generating the stock fonts, since downloads are turned off")
+            return()
+        endif()
+
+        set(_archive "${_dir}.tar.gz")
+        message(STATUS "Downloading the stock fonts (${_tag})...")
+        file(DOWNLOAD "${ALIA_PREBUILT_URL}/${_tag}.tar.gz" "${_archive}"
+            STATUS _status
+            INACTIVITY_TIMEOUT 20)
+        list(GET _status 0 _code)
+        list(GET _status 1 _message)
+        string(REPLACE "\"" "" _message "${_message}")
+        if(NOT _code EQUAL 0)
+            file(REMOVE "${_archive}")
+            # This is what CMake reports when the server says that there's no
+            # such file.
+            if(_code EQUAL 22)
+                set(_message "none have been published for this version")
+            endif()
+            message(STATUS
+                "Generating the stock fonts instead (${_message})")
+            return()
+        endif()
+
+        # The archive has a single directory with everything in it. Extract it
+        # under another name first, so that an interrupted extraction isn't
+        # mistaken for a complete one.
+        file(REMOVE_RECURSE "${_dir}.tmp")
+        file(ARCHIVE_EXTRACT INPUT "${_archive}" DESTINATION "${_dir}.tmp")
+        file(REMOVE "${_archive}")
+        file(GLOB _contents "${_dir}.tmp/*")
+        if(NOT EXISTS "${_contents}/alia_stock_fonts.h")
+            file(REMOVE_RECURSE "${_dir}.tmp")
+            message(FATAL_ERROR
+                "The prebuilt stock fonts (${_tag}) don't have the files that "
+                "they should. Set ALIA_USE_PREBUILT_FONTS to OFF to generate "
+                "the stock fonts instead.")
+        endif()
+        file(RENAME "${_contents}" "${_dir}")
+        file(REMOVE_RECURSE "${_dir}.tmp")
+    endif()
+    set(${out_var} "${_dir}" PARENT_SCOPE)
+endfunction()
+
+# Add the stock fonts, as a font set called `alia_stock_fonts`. They're
+# downloaded if possible, and otherwise they're generated as part of the build.
+function(alia_add_stock_fonts)
+    set(_prebuilt_dir "")
+    if(ALIA_USE_PREBUILT_FONTS)
+        alia_get_prebuilt_stock_fonts(_prebuilt_dir)
+    endif()
+    alia_add_font_set(alia_stock_fonts
+        MANIFESTS
+            "${ALIA_FONT_MANIFEST_UI_ICONS}"
+            "${ALIA_FONT_MANIFEST_TYPOGRAPHY}"
+        PREBUILT_DIR "${_prebuilt_dir}")
 endfunction()

@@ -56,9 +56,18 @@ if(MSVC)
     target_compile_options(alia_harfbuzz PRIVATE /bigobj)
 endif()
 
-find_package(CURL REQUIRED)
-find_package(yaml-cpp REQUIRED)
-find_path(PICOSHA2_INCLUDE_DIR picosha2.h REQUIRED)
+find_package(CURL)
+find_package(yaml-cpp)
+find_path(PICOSHA2_INCLUDE_DIR picosha2.h)
+if(NOT CURL_FOUND OR NOT yaml-cpp_FOUND OR NOT PICOSHA2_INCLUDE_DIR)
+    message(FATAL_ERROR
+        "Generating fonts takes a tool that needs curl, yaml-cpp and PicoSHA2. "
+        "Either install them, configure with vcpkg's toolchain file (which "
+        "gets them automatically), or set ALIA_ASSET_BUILDER to a copy of the "
+        "tool that's already built. Alia's own fonts are normally downloaded "
+        "instead. If this is for those, the output from configuring Alia says "
+        "why they weren't.")
+endif()
 
 add_executable(alia_asset_builder asset_builder.cpp)
 target_include_directories(alia_asset_builder PRIVATE
