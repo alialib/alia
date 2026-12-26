@@ -98,6 +98,9 @@ Alia has its own box model, not CSS's, with four kinds of space:
 - **A flow reports a list of boxes** (`alia_layout_consume_box_array`), one for
   each line that it has content on when it's nested and exactly one otherwise.
   In C++, that's `report_boxes`, and `report_box` on a flow fails to compile.
+  (With right-to-left text, a nested flow could be in several pieces on a line,
+  each with its own box and padding. See "Supporting full text engines" in
+  [text.md](text.md).)
   Whoever wants a single box around a flow puts it in an inset, which also
   keeps it in one piece.
 - **In a flow, only text and nested flows break across lines.** Everything else

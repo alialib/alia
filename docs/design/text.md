@@ -2,9 +2,9 @@
 
 Status: partially implemented. The MSDF engine and the DOM text engine exist
 and support measurement, line breaking and drawing. Text is marked as
-selectable or not, and the web DOM host lets the browser select it (see
-"Probe: selectable text on DOM surfaces"). The rest of the interface under
-"Goals for the interface" doesn't exist.
+selectable or not, and the web DOM host lets the browser select it (see "Probe:
+selectable text on DOM surfaces"). The rest of the interface under "Goals for
+the interface" doesn't exist, and "Supporting full text engines" is a proposal.
 
 This covers the goals for the text engine interface, the state of the existing
 engines and a probe of selectable text on DOM surfaces. Terms are in
@@ -110,6 +110,181 @@ engines that rely heavily on caching or asynchronous work.
 - Complex text (shaping, bidirectional text, IME) should be possible through
   the same interface, e.g., with a HarfBuzz/ICU engine or a platform engine
   (DirectWrite or CoreText).
+
+## Proposal: supporting full text engines
+
+This works out what a fully capable engine (e.g., one built on HarfBuzz) needs
+from the text engine interface and from flow layout. Building that engine isn't
+a priority, but the interface should be settled while it only has two
+implementations.
+
+### What already works
+
+- **An engine sees all of a text element's text at once**, so it can shape
+  whole paragraphs, cache the results and apply kerning between words and
+  spaces (by including it in the widths that it reports).
+- **The engine decides where lines can break**, so it can follow the rules of
+  each language (e.g., between most characters in Chinese and Japanese).
+- **`alia_typeface_changed` covers fonts that load late**, including fallback
+  fonts.
+
+### Direction
+
+Text that mixes left-to-right and right-to-left scripts is broken into lines in
+the order that it's read, and then the pieces of each line are reordered. (This
+is the Unicode bidirectional algorithm, UAX #9.) Flows already work in those
+two steps, so breaking lines doesn't change. Only the placement of each line
+does.
+
+- **Flows resolve direction, not engines.** A sentence is often made of several
+  text elements (e.g., for a bold word), and the order of its words depends on
+  all of them. An engine only knows about its own text.
+- **Each segment has a single direction, which is one of four:**
+  - **left-to-right** or **right-to-left**, for letters
+  - **number** - Digits are written left to right, but where they go depends on
+    what's before them.
+  - **neutral**, for spaces and punctuation, which go with what's around them
+
+  Engines split segments where the direction changes. If text has both numbers
+  and the punctuation that goes with them (e.g., "1,000"), the engine treats
+  all of it as a number.
+- **The flow resolves these by the rules of UAX #9**, for each run of content
+  between explicit breaks:
+  1. A number is left-to-right if the last letters before it are (or if there
+     aren't any and the base direction is left-to-right).
+  2. A series of neutral segments takes the direction of what's on either side
+     of it if both sides agree (with numbers counting as right-to-left).
+     Otherwise, it takes the base direction.
+  3. The results give each segment a level, and each line is reordered by
+     level.
+- **Anything in a flow that isn't text is neutral by default** (e.g., an icon),
+  so it stays with the words around it. It can be given a direction instead,
+  and then it acts like a word in that direction.
+- **A nested flow can be given its own direction.** Its content is then ordered
+  on its own, and the content around it treats it as a single neutral item (as
+  with `dir` in HTML). This is for text that's inserted into a sentence, like
+  the name of a user. A nested flow without a direction is just part of the
+  content around it.
+- **The base direction is ambient**, like spacing. It's the order that lines
+  are read in and the side that they start from (so `JUSTIFY_START` means the
+  right in a right-to-left flow). It can also be automatic, which takes the
+  direction of the first letters in each paragraph. That's for text that comes
+  from users.
+- **Left-to-right content costs nothing extra.** Flows already scan their
+  fragments once per refresh. If that scan doesn't find anything that's
+  right-to-left (and the base direction isn't), none of this runs. Otherwise,
+  directions are resolved once, whatever the width.
+- **Text that isn't in a flow is placed by the same code**, as a single line.
+  So engines never reorder anything, and they only draw segments that have one
+  direction.
+- **Each item's placement includes the direction that the flow settled on**, and
+  text passes it to the engine for drawing. The engine needs it for neutral
+  segments, since characters like parentheses are mirrored in right-to-left
+  text.
+- **A neutral segment is assumed to have the same width in either direction**,
+  since the engine measures it before its direction is settled. Most fonts give
+  both characters of a mirrored pair the same width, and the differences in the
+  others are small (e.g., 0.1px for parentheses in Roboto at 16px). If this
+  ever matters, directions could be settled before measuring, since they don't
+  depend on where lines break.
+
+This was checked against Chromium (December 2026), by comparing the order of
+the words in 6000 random paragraphs of English, Hebrew, Arabic, numbers and
+punctuation, which were split into random elements and wrapped at random
+widths. Resolving direction across the flow matched in all of them. Resolving
+it in each element was wrong for more than half of the paragraphs that had
+mixed directions. The test didn't have brackets, explicit direction characters
+or punctuation that's part of a number.
+
+Two things that depend on flows change as a result:
+
+- **A nested flow can be in several pieces on one line**, with other content
+  between them. So a flow that reports its boxes would report at least one for
+  each line, rather than exactly one, and its padding applies to each piece.
+- **The gap between two children stays between them in reading order**, so it
+  goes on the left of the second one if that's right-to-left.
+
+Rejected:
+
+- **Having engines report levels.** They'd be wrong at the ends of an element
+  for the reason above, and an engine would have to know the base direction in
+  advance, which rules out an automatic one.
+- **Giving engines the text of a whole flow.** A flow can use several engines,
+  and it contains things that aren't text.
+- **Treating each text element as isolated from its neighbors** (as `<bdi>`
+  does in HTML). That's right for a name that's inserted into a sentence, but
+  wrong for a bold word. A nested flow with its own direction covers the first
+  case.
+
+### Segments
+
+```c
+// flags: SPACE, HARD_BREAK and NO_BREAK_BEFORE
+typedef uint8_t alia_text_segment_flags;
+
+typedef struct alia_text_segment
+{
+    // source byte range within the block's text
+    size_t byte_start;
+    size_t byte_end;
+    float advance_width;
+    // height above and below the baseline
+    float ascent;
+    float descent;
+    alia_text_segment_flags flags;
+    alia_text_direction direction;
+} alia_text_segment;
+```
+
+- **Segments have their own heights**, since text from a fallback font (e.g.,
+  emoji) can be taller than the rest. Flows already handle content with
+  different heights, but every segment gets the height of the main font.
+- **`NO_BREAK_BEFORE` keeps a segment on the same line as the one before it.**
+  Segments that are only separate because the direction changes need this. It
+  also fixes a problem that already exists: a flow can break between any two
+  fragments, so a line can end between a word and a comma that's in another
+  element. To support it, a flow has to remember the last place that it could
+  have broken the line, and go back to it.
+- **An engine is given a struct that describes the text** (instead of a list of
+  arguments), with the language along with what it gets now, so that more can
+  be added.
+
+### Glyphs on the GPU
+
+An engine that generates glyphs as they're needed has nowhere to put them,
+since renderers only take a single prebuilt atlas. The images in
+[gpu_images.md](gpu_images.md) are the answer to that. Writes to them take
+effect before the next render, so an engine can add glyphs while it's drawing,
+and it doesn't need to know when passes begin.
+
+### A lab to test this
+
+A lab with a HarfBuzz engine that only does segmentation, shaping and
+measurement (and draws boxes in place of glyphs) would test most of this
+without the work on images. It should cover mixed English and Arabic with
+styled words, Japanese, emoji from a fallback font, and numbers and brackets in
+right-to-left text.
+
+### Open questions
+
+- **How does this relate to the direction of the whole layout?** In a
+  right-to-left UI, rows also run from right to left, and things like
+  `ALIGN_LEFT` and the sides of padding need a meaning. The base direction of
+  text shouldn't imply any of that, but they'd probably come from the same
+  setting.
+- **How are explicit direction characters handled** (e.g., embeddings and
+  isolates)? They nest within a single text element, so segments would need a
+  depth. An engine could also ignore them at first.
+- **Should some icons flip in right-to-left text** (e.g., an arrow that means
+  "back")? That's about what they look like, not where they go, so it probably
+  belongs with the direction of the whole layout.
+- **How are optional hyphens handled?** They only have a width if the line
+  breaks there. A segment could give an extra width for that case.
+- **How are font features chosen** (e.g., tabular digits, or no ligatures)?
+  They could be part of the typeface, the text style or both.
+- **What does text editing need?** A position in the text can be in two places
+  on the screen where the direction changes, so carets, hit testing and
+  selection have to be designed with this in mind.
 
 ## Known issues in the DOM text engine
 

@@ -1075,7 +1075,19 @@ The text engines and the goals for their interface are described in
 - Revisit emitting a DOM text node per word. [probe] {discuss}
 - Fix baselines on DOM surfaces that are off by a fraction of a pixel because
   of rounded canvas metrics. [cleanup]
-- Complex text: shaping, bidirectional text and IME. [probe]
+- Get the text engine interface ready for full text engines, with shaping and
+  right-to-left text (see "Supporting full text engines" in
+  [text.md](text.md)). [cleanup]
+  - Settle the design. {discuss}
+  - Give segments their own heights, and describe text to engines with a
+    struct.
+  - Let segments and other flow content say that a line can't break before them,
+    so that lines don't break between a word and the punctuation after it.
+  - Resolve the direction of text in flows and reorder their lines.
+  - Let nested flows and other flow content be given a direction.
+  - Write a lab with a HarfBuzz engine that measures and lays out text, but
+    doesn't draw glyphs. [probe]
+- Support input methods (IME). [probe]
 - Cache text layout and draw commands. [cleanup]
 - Test text with newlines. [cleanup] {atomic}
 - Improve the C++ API for fonts and text colors (e.g., palette indices).
