@@ -39,7 +39,8 @@ struct alia_shell
     alia_ui_controller inner{};
     // config with its defaults resolved (see `alia_shell_set_controller`)
     alia_shell_config config{};
-    // stock typefaces for each kind of surface, indexed by role
+    // stock typefaces for each kind of surface, indexed by role (with the
+    // fallbacks filled in)
     alia_typeface_id
         typefaces[ALIA_SURFACE_KIND_COUNT][ALIA_SHELL_TYPEFACE_ROLE_COUNT]{};
     // keyboard / smooth zoom target
@@ -396,15 +397,22 @@ alia_shell_set_typefaces(
     ALIA_ASSERT(ui);
     ALIA_ASSERT(kind < ALIA_SURFACE_KIND_COUNT);
     ALIA_ASSERT(typefaces);
-    std::copy(
-        typefaces,
-        typefaces + ALIA_SHELL_TYPEFACE_ROLE_COUNT,
-        shell->typefaces[kind]);
+    alia_typeface_id* const roles = shell->typefaces[kind];
+    std::copy(typefaces, typefaces + ALIA_SHELL_TYPEFACE_ROLE_COUNT, roles);
+    auto set_fallback =
+        [&](alia_shell_typeface_role role, alia_shell_typeface_role fallback) {
+            if (roles[role] == ALIA_TYPEFACE_ID_INVALID)
+                roles[role] = roles[fallback];
+        };
+    // The order matters, since headings can fall back to TEXT through STRONG.
+    set_fallback(ALIA_SHELL_TYPEFACE_STRONG, ALIA_SHELL_TYPEFACE_TEXT);
+    set_fallback(ALIA_SHELL_TYPEFACE_HEADING, ALIA_SHELL_TYPEFACE_STRONG);
+    set_fallback(ALIA_SHELL_TYPEFACE_MONO, ALIA_SHELL_TYPEFACE_TEXT);
     alia_ui_set_default_font(
         ui,
         kind,
         alia_font{
-            .typeface = typefaces[ALIA_SHELL_TYPEFACE_SANS],
+            .typeface = roles[ALIA_SHELL_TYPEFACE_TEXT],
             .size = k_default_font_size});
 }
 

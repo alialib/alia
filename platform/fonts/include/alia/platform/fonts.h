@@ -75,7 +75,8 @@ typedef struct alia_font_set
     alia_font_info const* fonts;
     size_t font_count;
     // index of the font that fills each of the shell's typeface roles, or
-    // `ALIA_FONT_NONE` for a role that has no font
+    // `ALIA_FONT_NONE` for a role that has no font of its own (in which case
+    // the shell might use one from another role)
     uint32_t roles[ALIA_SHELL_TYPEFACE_ROLE_COUNT];
     // codepoint of each standard icon in the font that fills the icon role, or
     // 0 for an icon that has no glyph

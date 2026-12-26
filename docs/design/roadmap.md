@@ -323,7 +323,10 @@ The design is described in [platform.md](platform.md).
   Geist and Atkinson Hyperlegible Next, each with its mono counterpart. The
   blog's fonts should follow whatever the shell ships. [probe] {discuss}
   - Add a font picker to a sandbox, to compare them in Alia's own renderers.
-  - Consider offering more than one as a stock set.
+  - Consider offering a small menu of stock sets that suit different kinds of
+    apps (e.g., one that's friendlier or more legible).
+  - Only offer one with a serif along with a `prose` role for it (see "Open
+    questions" in [platform.md](platform.md)), so that controls stay in a sans.
 - Let font atlases be loaded from files as an alternative to compiling them
   into the app (e.g., for large atlases, or for web apps to cache separately).
   Loading one after startup depends on the renderer interface in

@@ -163,13 +163,13 @@ gpu_panel(
     alia_nested_surface_end(ctx);
 }
 
-// Emit `label` as a card heading (in the shell's bold typeface for whichever
+// Emit `label` as a card heading (in the shell's heading typeface for the
 // kind of surface the heading is on).
 void
 heading(ui_context ctx, char const* label)
 {
     alia_typeface_id const typeface = alia_shell_current_typeface(
-        alia_app_shell(g_app.app), ctx, ALIA_SHELL_TYPEFACE_SANS_BOLD);
+        alia_app_shell(g_app.app), ctx, ALIA_SHELL_TYPEFACE_HEADING);
     alia_text_style const style = {
         .font = alia_resolve_font(
             ctx, alia_font{.typeface = typeface, .size = 16.f}),

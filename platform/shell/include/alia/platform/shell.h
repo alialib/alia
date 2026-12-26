@@ -125,14 +125,28 @@ alia_shell_pass_log(alia_shell const* shell);
 // separate set of typefaces for each kind of surface, and content should pick
 // the typeface for the kind of surface that it's on (see
 // `alia_shell_current_typeface`).
+//
+// Roles are named for what they're used for, rather than what the typefaces
+// look like. A set of fonts doesn't have to fill all of them. A role that has
+// no typeface of its own uses the one from another role instead (as described
+// below).
 
 // roles of the shell's stock typefaces
 typedef uint32_t alia_shell_typeface_role;
 enum
 {
-    ALIA_SHELL_TYPEFACE_SANS = 0,
-    ALIA_SHELL_TYPEFACE_SANS_BOLD,
+    // text in general - This is the default font.
+    ALIA_SHELL_TYPEFACE_TEXT = 0,
+    // text that stands out from the text around it (e.g., in bold) - This
+    // falls back to TEXT.
+    ALIA_SHELL_TYPEFACE_STRONG,
+    // headings and titles - This falls back to STRONG.
+    ALIA_SHELL_TYPEFACE_HEADING,
+    // code and other text whose characters should line up - This falls back to
+    // TEXT.
     ALIA_SHELL_TYPEFACE_MONO,
+    // icons - There's no fallback for this, since text is meaningless in place
+    // of icons.
     ALIA_SHELL_TYPEFACE_ICONS,
     ALIA_SHELL_TYPEFACE_ROLE_COUNT
 };
@@ -142,9 +156,9 @@ float
 alia_shell_stock_font_size(void);
 
 // Set the stock typefaces for surfaces of `kind`. `typefaces` has one entry
-// per role (`ALIA_TYPEFACE_ID_INVALID` for a role that has no typeface). This
-// also makes the sans typeface (at the stock size) the default font for
-// `kind`. The typefaces must be cleared (by setting them all to
+// per role (`ALIA_TYPEFACE_ID_INVALID` for a role that has no typeface of its
+// own). This also makes the TEXT typeface (at the stock size) the default font
+// for `kind`. The typefaces must be cleared (by setting them all to
 // `ALIA_TYPEFACE_ID_INVALID`) before the engine that serves them goes away.
 void
 alia_shell_set_typefaces(
@@ -153,8 +167,9 @@ alia_shell_set_typefaces(
     alia_surface_kind kind,
     alia_typeface_id const* typefaces);
 
-// Get the stock typeface for `role` on surfaces of `kind`. Return
-// `ALIA_TYPEFACE_ID_INVALID` if there isn't one.
+// Get the stock typeface for `role` on surfaces of `kind`. If the role doesn't
+// have one of its own, this is its fallback. Return `ALIA_TYPEFACE_ID_INVALID`
+// if there isn't one of those either.
 alia_typeface_id
 alia_shell_typeface(
     alia_shell const* shell,

@@ -22,8 +22,8 @@ struct demo_fonts
 demo_fonts const&
 demo_get_fonts(alia::ui_context ctx);
 
-// Resolve the demo fonts from the shell's stock typefaces (sans for the body
-// and bold sans for headings) for every kind of surface that has them.
+// Resolve the demo fonts from the shell's stock typefaces for every kind of
+// surface that has them.
 void
 demo_setup_fonts(alia_app* app);
 

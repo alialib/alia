@@ -336,14 +336,32 @@ Rejected:
 
 ### Stock fonts
 
-- **The shell provides stock fonts in four roles**: sans, bold sans, mono and
-  icons (Roboto, Roboto Bold, Roboto Mono and Material Symbols).
+- **The shell's typefaces have roles that say what they're for**, not what they
+  look like, so any font can fill them (e.g., a serif for headings or a
+  semibold for strong text):
+
+  | Role    | For                                          | Fallback | Stock font       |
+  | ------- | -------------------------------------------- | -------- | ---------------- |
+  | text    | text in general (the default font)           | -        | Roboto           |
+  | strong  | text that stands out from the text around it | text     | Roboto Bold      |
+  | heading | headings and titles                          | strong   | -                |
+  | mono    | code and other text that should line up      | text     | Roboto Mono      |
+  | icons   | icons                                        | -        | Material Symbols |
+
+- **A font set doesn't have to fill every role.** The shell fills in the
+  fallbacks, so content can ask for any role without checking for it. Icons
+  have no fallback, since text is meaningless in place of them.
+- **Something gets a role of its own if a good font set might use a different
+  font for it.** Text that only differs in things like size or color doesn't
+  (e.g., captions, labels and the text in text controls). That's up to the
+  styles, which would refer to the roles. Weights count as fonts here, since
+  each one is a separate font file.
 - **The shell holds a typeface for each role on each kind of surface**
   (`alia_shell_typeface`), since the core has one active font (which resets
   to the default when content enters a surface of a different kind) and each
   kind of surface is served by a different text engine. Content picks the one
   for the kind of surface it's on (`alia_shell_current_typeface`). The shell
-  also makes the sans typeface the default font for each kind, and it maps
+  also makes the text typeface the default font for each kind, and it maps
   the standard icons (e.g., `ALIA_STANDARD_ICON_CHECK`) to their glyphs for
   each kind.
 - **The stock size is 16px on every platform**
@@ -581,6 +599,13 @@ surface in WebGL mode, or a big canvas next to a control panel.
 - **The composition's name** - whether `alia_app` (and `alia_app_run`)
   should be called something else, now that the layer it composes is the
   platform
+- **A role for long-form text** - `prose` (which would fall back to text) passes
+  the test for a role (see "Stock fonts"), since an app might want a serif for
+  articles while its controls stay in a sans. The line is between reading and
+  everything else, not between body text and labels. (A paragraph in a settings
+  dialog should match the buttons.) Nothing displays long-form text yet, and
+  the fallback means that adding the role later won't affect existing font
+  sets.
 - **The first services** - Persistent key-value storage is the obvious first
   one (with window state as its first user). File dialogs, opening URLs and
   loop integration for outside libraries come next.

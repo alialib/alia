@@ -1,7 +1,7 @@
 fonts:
   - id: roboto_regular
     family: Roboto
-    role: sans
+    role: text
     font:
       url: "https://raw.githubusercontent.com/googlefonts/roboto/eaef3058ec9d4f426c013b29fae53345e1c36f67/src/hinted/Roboto-Regular.ttf"
       sha256: "56a45233d29f11b4dfb86d248e921939d115778f87325e7ae8cc108383d6664d"
@@ -11,7 +11,7 @@ fonts:
   - id: roboto_bold
     family: Roboto
     weight: 700
-    role: sans_bold
+    role: strong
     font:
       url: "https://raw.githubusercontent.com/googlefonts/roboto/eaef3058ec9d4f426c013b29fae53345e1c36f67/src/hinted/Roboto-Bold.ttf"
       sha256: "61f89f8db49261c2f6106e8dccc35df7b2f7ed909020db40a3fc905e95f99334"

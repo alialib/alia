@@ -73,14 +73,12 @@ demo_setup_fonts(alia_app* app)
     for (alia_surface_kind kind = 0; kind < ALIA_SURFACE_KIND_COUNT; ++kind)
     {
         alia_typeface_id const body
-            = alia_shell_typeface(shell, kind, ALIA_SHELL_TYPEFACE_SANS);
+            = alia_shell_typeface(shell, kind, ALIA_SHELL_TYPEFACE_TEXT);
         g_fonts_set[kind] = body != ALIA_TYPEFACE_ID_INVALID;
         if (!g_fonts_set[kind])
             continue;
-        alia_typeface_id heading
-            = alia_shell_typeface(shell, kind, ALIA_SHELL_TYPEFACE_SANS_BOLD);
-        if (heading == ALIA_TYPEFACE_ID_INVALID)
-            heading = body;
+        alia_typeface_id const heading
+            = alia_shell_typeface(shell, kind, ALIA_SHELL_TYPEFACE_HEADING);
 
         demo_fonts& fonts = g_fonts[kind];
         fill_resolved_font(ui, body, 14.f, &fonts.body_14);

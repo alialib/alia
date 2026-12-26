@@ -172,8 +172,9 @@ struct enum_name
 // The following tables are in the order of the corresponding enums. (The
 // generated code checks that.)
 constexpr enum_name typeface_roles[] = {
-    {"sans", "ALIA_SHELL_TYPEFACE_SANS"},
-    {"sans_bold", "ALIA_SHELL_TYPEFACE_SANS_BOLD"},
+    {"text", "ALIA_SHELL_TYPEFACE_TEXT"},
+    {"strong", "ALIA_SHELL_TYPEFACE_STRONG"},
+    {"heading", "ALIA_SHELL_TYPEFACE_HEADING"},
     {"mono", "ALIA_SHELL_TYPEFACE_MONO"},
     {"icons", "ALIA_SHELL_TYPEFACE_ICONS"},
 };

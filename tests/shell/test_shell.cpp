@@ -3,12 +3,15 @@
 #include <alia/abi/base/geometry/edge_offsets.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/system/api.h>
+#include <alia/abi/ui/text.h>
 #include <alia/impl/events.hpp>
 
 #include <alia/test/ui/ui_system_rig.hpp>
+#include <alia/test/ui/word_text_engine.hpp>
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -139,4 +142,51 @@ TEST_CASE("shell: the surface padding surrounds the content")
     });
     shell.frame();
     CHECK(box_is(box, 10.f, 10.f, 380.f, 280.f));
+}
+
+TEST_CASE("shell: typeface roles that are empty use their fallbacks")
+{
+    alia::test::word_text_engine engine;
+    shell_test_rig shell(plain_config(), [](alia_ui_context*) {});
+    alia_ui_system* const ui = shell.rig->ui;
+    alia_surface_kind const kind = ALIA_SURFACE_KIND_GPU;
+    alia_typeface_id const none = ALIA_TYPEFACE_ID_INVALID;
+
+    // Set the shell's typefaces, and get the ones that it uses.
+    using typeface_set
+        = std::array<alia_typeface_id, ALIA_SHELL_TYPEFACE_ROLE_COUNT>;
+    auto resolve = [&](typeface_set const& typefaces) {
+        alia_shell_set_typefaces(shell.shell, ui, kind, typefaces.data());
+        typeface_set resolved;
+        for (alia_shell_typeface_role role = 0; role != resolved.size();
+             ++role)
+        {
+            resolved[role] = alia_shell_typeface(shell.shell, kind, role);
+        }
+        return resolved;
+    };
+
+    // These are in the order of the roles: text, strong, heading, mono, icons.
+    typeface_set all;
+    for (alia_typeface_id& typeface : all)
+        typeface = alia_register_typeface(ui, &engine.base, nullptr);
+    auto const [text, strong, heading, mono, icons] = all;
+
+    CHECK(resolve(all) == all);
+    CHECK(alia_ui_default_font(ui, kind)->typeface.id == text);
+
+    CHECK(
+        resolve({text, strong, none, mono, icons})
+        == typeface_set{text, strong, strong, mono, icons});
+    CHECK(
+        resolve({text, none, heading, none, none})
+        == typeface_set{text, text, heading, text, none});
+    CHECK(
+        resolve({text, none, none, none, none})
+        == typeface_set{text, text, text, text, none});
+
+    // Clearing the typefaces doesn't leave any of them behind.
+    typeface_set const cleared = {none, none, none, none, none};
+    CHECK(resolve(cleared) == cleared);
+    CHECK(alia_ui_default_font(ui, kind) == nullptr);
 }
