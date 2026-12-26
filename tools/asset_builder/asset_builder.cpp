@@ -50,6 +50,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -63,6 +64,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -320,34 +322,88 @@ write_download(char* data, size_t size, size_t count, void* user_data)
     return file ? size * count : 0;
 }
 
+// Check if a failed download might work if it's tried again.
+bool
+is_temporary_error(CURLcode result, long status)
+{
+    switch (result)
+    {
+        case CURLE_OK:
+            // too many requests, or a problem with the server
+            return status == 408 || status == 429 || status == 500
+                || status == 502 || status == 503 || status == 504;
+        case CURLE_COULDNT_RESOLVE_HOST:
+        case CURLE_COULDNT_CONNECT:
+        case CURLE_SSL_CONNECT_ERROR:
+        case CURLE_OPERATION_TIMEDOUT:
+        case CURLE_SEND_ERROR:
+        case CURLE_RECV_ERROR:
+        case CURLE_GOT_NOTHING:
+        case CURLE_PARTIAL_FILE:
+        case CURLE_HTTP2:
+        case CURLE_HTTP2_STREAM:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Download the file at `url` to `path`, replacing it if it exists. If that
+// fails because of what looks like a temporary problem with the network or the
+// server, try again a few times.
 void
 download(std::string const& url, fs::path const& path)
 {
     fprintf(stderr, "Downloading %s\n", url.c_str());
 
-    std::ofstream file(path, std::ios::binary);
-    if (!file)
-        fail("cannot write ", path.string());
+    int const max_attempts = 5;
+    // time to wait before the next attempt - This doubles each time.
+    std::chrono::seconds delay(1);
+    for (int attempt = 1;; ++attempt)
+    {
+        std::ofstream file(path, std::ios::binary);
+        if (!file)
+            fail("cannot write ", path.string());
 
-    handle<CURL, curl_easy_cleanup> curl(curl_easy_init());
-    if (!curl)
-        fail("cannot initialize libcurl");
-    curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_download);
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &file);
-    curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L);
-    CURLcode const result = curl_easy_perform(curl.get());
-    if (result != CURLE_OK)
-        fail("cannot download ", url, ": ", curl_easy_strerror(result));
-    long status = 0;
-    curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
-    if (status < 200 || status >= 300)
-        fail("cannot download ", url, ": HTTP status ", status);
+        handle<CURL, curl_easy_cleanup> curl(curl_easy_init());
+        if (!curl)
+            fail("cannot initialize libcurl");
+        curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_download);
+        curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &file);
+        curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L);
+        // Give up on connections that take over 30 seconds to make, or that
+        // go that long without receiving anything.
+        curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT, 30L);
+        curl_easy_setopt(curl.get(), CURLOPT_LOW_SPEED_LIMIT, 1L);
+        curl_easy_setopt(curl.get(), CURLOPT_LOW_SPEED_TIME, 30L);
 
-    // Closing the file flushes it, so this can fail (e.g., on a full disk).
-    file.close();
-    if (!file)
-        fail("cannot write ", path.string());
+        CURLcode const result = curl_easy_perform(curl.get());
+        long status = 0;
+        curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
+        if (result == CURLE_OK && status >= 200 && status < 300)
+        {
+            // Closing the file flushes it, so this can fail (e.g., on a full
+            // disk).
+            file.close();
+            if (!file)
+                fail("cannot write ", path.string());
+            return;
+        }
+
+        std::string const error
+            = result != CURLE_OK ? curl_easy_strerror(result)
+                                 : "HTTP status " + std::to_string(status);
+        if (attempt == max_attempts || !is_temporary_error(result, status))
+            fail("cannot download ", url, ": ", error);
+        fprintf(
+            stderr,
+            "The download failed (%s). Trying again in %d s...\n",
+            error.c_str(),
+            int(delay.count()));
+        std::this_thread::sleep_for(delay);
+        delay *= 2;
+    }
 }
 
 // Rename `from` to `to` (in the same directory) as a single step. If `to`
