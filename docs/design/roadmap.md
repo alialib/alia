@@ -315,11 +315,19 @@ The design is described in [platform.md](platform.md).
   "The window's size" in [platform.md](platform.md)). This needs a width to
   fit at (from the app, or the content's natural width).
   For now, such a window gets a default size. [cleanup] {discuss}
-- Consider Inter for the stock sans and bold sans in place of Roboto (see
-  "Stock fonts" in [platform.md](platform.md)). It's designed for UI text and
-  has tabular figures, but the stock atlas and the subsetting would need
-  checking against it, and the blog's fonts should follow whatever the shell
-  ships. [probe] {discuss}
+- Replace `ALIA_ENABLE_STOCK_FONTS` with a setting that names the stock font
+  set: `latin` (the default), `ascii` or none. (The names are the character
+  sets in [assets.md](assets.md).) CI should publish both sets. [cleanup]
+- Choose the stock fonts (see "Stock fonts" in [platform.md](platform.md)). The
+  contenders are Roboto (the current one), Inter, IBM Plex Sans, Source Sans 3,
+  Geist and Atkinson Hyperlegible Next, each with its mono counterpart. The
+  blog's fonts should follow whatever the shell ships. [probe] {discuss}
+  - Add a font picker to a sandbox, to compare them in Alia's own renderers.
+  - Consider offering more than one as a stock set.
+- Let font atlases be loaded from files as an alternative to compiling them
+  into the app (e.g., for large atlases, or for web apps to cache separately).
+  Loading one after startup depends on the renderer interface in
+  [gpu_images.md](gpu_images.md). [cleanup] {discuss}
 - Restructure the platform so that it defines the host interface and its
   dependencies run in one direction (see "Structure" in
   [platform.md](platform.md)). [cleanup]
@@ -1207,10 +1215,14 @@ The design is described in [display_lists.md](display_lists.md).
 - Let renderers keep draw targets whose content didn't change (see "Kept draw
   targets" in [display_lists.md](display_lists.md)). Playback over a plot with
   thousands of spots is the motivating case. [probe]
-- Consider creating the D3D11 device on a worker thread during startup. Device
-  creation (mostly the GPU driver loading) is the largest part of desktop
-  startup, but the work it could overlap with is small (mainly stock text
-  setup), so the gain is limited. [probe]
+- Do other startup work while the GPU device is being created, by putting one or
+  the other on a worker thread. Device creation (mostly the GPU driver loading)
+  is the largest part of desktop startup. [probe]
+  - Unpack the font atlas, which takes about 26 ms for the `latin` set (see
+    "Font sets" in [assets.md](assets.md)). Only the upload needs the device.
+  - Find out what else could overlap with it (e.g., building the glyph tables,
+    the first refresh and layout, or work that the app supplies).
+  - Decide what to do on the web, where threads need special HTTP headers.
 - Separate building a display list from presenting it. (Currently, the
   platform is synchronized inside `build_display_list`.) [probe]
 - Hand keyboard focus between embedded GPU surfaces and the platform's tab

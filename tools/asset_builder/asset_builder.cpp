@@ -1,7 +1,7 @@
 // This is a tool that generates font sets (see `alia/platform/fonts.h`).
 //
 // Usage: alia_asset_builder <manifest.yaml>... --name <name> --out-dir <dir>
-// [--cache-dir <dir>]
+// [--cache-dir <dir>] [--characters <set>]
 //
 // It reads one or more YAML manifests, gets the fonts that they list and
 // generates a single font set with all of them.
@@ -26,15 +26,27 @@
 // - `files/<font ID>.ttf` is the font itself, for engines that use font files
 //   (e.g., the browser, through `@font-face`). Each one has the same glyphs as
 //   the atlas, and its variable axes are pinned to the manifest's values (or
-//   to their defaults), so text looks the same either way.
+//   to their defaults). The atlas is generated from these files, so text looks
+//   the same either way.
 //
 // - `licenses/<font ID>.txt` is the license of the font, if the manifest gives
 //   one (as `license`). It should go wherever the font goes.
 //
-// Text fonts get the glyphs for printable ASCII. Icon fonts (the ones with a
-// list of `icons` in the manifest) only get the glyphs for those icons, whose
-// codepoints are looked up in a `.codepoints` file, as Google publishes for
-// its icon fonts.
+// Text fonts get the glyphs for a set of characters, which is either `ascii`
+// (printable ASCII) or `latin` (which adds the accented letters and
+// punctuation that Western European languages use). A font's manifest entry
+// can choose one with `characters`. The ones that don't get the set that's
+// given on the command line, or `ascii` if there isn't one.
+//
+// Icon fonts (the ones with a list of `icons` in the manifest) only get the
+// glyphs for those icons, whose codepoints are looked up in a `.codepoints`
+// file, as Google publishes for its icon fonts.
+//
+// Optional ligatures (and other optional substitutions that depend on the
+// neighboring characters) are left out of the font files. The MSDF text engine
+// looks up the glyph for each character on its own, so it can't apply them. If
+// browsers did, text would look different on DOM surfaces. If a font has
+// substitutions that are required, they're kept, but there's a warning.
 
 #include <algorithm>
 #include <array>
@@ -46,6 +58,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <numeric>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -59,7 +72,6 @@
 // has already been included.
 #include <ft2build.h>
 #include FT_FREETYPE_H
-#include FT_MULTIPLE_MASTERS_H
 #include FT_TRUETYPE_TABLES_H
 
 #include <msdfgen-ext.h>
@@ -84,10 +96,14 @@
 #include <picosha2.h>
 #include <yaml-cpp/yaml.h>
 
+#include <hb-ot.h>
 #include <hb-subset.h>
 #include <hb.h>
 
+#include "atlas_format.hpp"
+
 namespace fs = std::filesystem;
+namespace atlas_format = alia::atlas_format;
 
 namespace {
 
@@ -195,10 +211,68 @@ struct icon_entry
 
 struct axis_setting
 {
-    // tag of the axis
+    // tag of the axis (e.g., "wght")
     std::string tag;
     double value;
 };
+
+// range of codepoints, including both ends
+struct codepoint_range
+{
+    uint32_t first;
+    uint32_t last;
+};
+
+constexpr codepoint_range ascii_ranges[] = {{0x20, 0x7e}};
+
+// These are the printable characters of Windows-1252.
+constexpr codepoint_range latin_ranges[] = {
+    {0x20, 0x7e},
+    // Latin-1, without the soft hyphen (0xad), which is normally invisible
+    {0xa0, 0xac},
+    {0xae, 0xff},
+    // letters that Latin-1 is missing (e.g., for French and Finnish)
+    {0x152, 0x153},
+    {0x160, 0x161},
+    {0x178, 0x178},
+    {0x17d, 0x17e},
+    {0x192, 0x192},
+    // spacing accents
+    {0x2c6, 0x2c6},
+    {0x2dc, 0x2dc},
+    // dashes, curly quotes and other punctuation
+    {0x2013, 0x2014},
+    {0x2018, 0x201a},
+    {0x201c, 0x201e},
+    {0x2020, 0x2022},
+    {0x2026, 0x2026},
+    {0x2030, 0x2030},
+    {0x2039, 0x203a},
+    // the euro and trademark signs
+    {0x20ac, 0x20ac},
+    {0x2122, 0x2122},
+};
+
+// Get the codepoints in the character set called `name`.
+std::vector<uint32_t>
+get_character_set(std::string const& name)
+{
+    std::vector<uint32_t> codepoints;
+    auto add_ranges = [&](auto const& ranges) {
+        for (codepoint_range const& range : ranges)
+        {
+            for (uint32_t c = range.first; c <= range.last; ++c)
+                codepoints.push_back(c);
+        }
+    };
+    if (name == "ascii")
+        add_ranges(ascii_ranges);
+    else if (name == "latin")
+        add_ranges(latin_ranges);
+    else
+        fail("unknown character set '", name, "'");
+    return codepoints;
+}
 
 struct font_entry
 {
@@ -213,6 +287,8 @@ struct font_entry
     std::vector<axis_setting> axes;
     // icons that the font provides - This is empty for a text font.
     std::vector<icon_entry> icons;
+    // codepoints of all of the characters (or icons) that the font should have
+    std::vector<uint32_t> codepoints;
 };
 
 struct font_set
@@ -395,6 +471,14 @@ struct manifest_dirs
     fs::path cache;
 };
 
+// options for loading manifests, from the command line
+struct manifest_options
+{
+    fs::path cache_dir;
+    // character set for text fonts that don't choose one
+    std::string characters;
+};
+
 // Get the path to the file that's described by the field `field` of the
 // manifest entry `entry`, downloading it if necessary. The field gives the
 // file either as a `path` (which can be relative to the manifest) or as a
@@ -520,13 +604,15 @@ load_icons(YAML::Node const& entry, manifest_dirs const& dirs)
 }
 
 // Load the font that the manifest entry `entry` describes and add it to
-// `set`. `id` is its ID.
+// `set`. `id` is its ID, and `default_characters` is the character set that it
+// gets if it's a text font that doesn't choose one.
 void
 load_font(
     font_set& set,
     YAML::Node const& entry,
     std::string const& id,
-    manifest_dirs const& dirs)
+    manifest_dirs const& dirs,
+    std::string const& default_characters)
 {
     font_entry font;
 
@@ -583,6 +669,19 @@ load_font(
     }
 
     font.icons = load_icons(entry, dirs);
+    if (font.icons.empty())
+    {
+        font.codepoints = get_character_set(
+            entry["characters"] ? entry["characters"].as<std::string>()
+                                : default_characters);
+    }
+    else
+    {
+        if (entry["characters"])
+            fail("a font can't have both 'icons' and 'characters'");
+        for (icon_entry const& icon : font.icons)
+            font.codepoints.push_back(icon.codepoint);
+    }
 
     if (YAML::Node const icons = entry["standard_icons"])
     {
@@ -627,11 +726,12 @@ load_font(
 
 // Add the fonts that are listed in the manifest at `path` to `set`.
 void
-load_manifest(font_set& set, fs::path const& path, fs::path const& cache_dir)
+load_manifest(
+    font_set& set, fs::path const& path, manifest_options const& options)
 {
     try
     {
-        manifest_dirs const dirs{path.parent_path(), cache_dir};
+        manifest_dirs const dirs{path.parent_path(), options.cache_dir};
         YAML::Node const manifest = YAML::LoadFile(path.string());
         if (!manifest.IsMap() || !manifest["fonts"].IsSequence())
             fail("a manifest must have a list of 'fonts'");
@@ -642,7 +742,7 @@ load_manifest(font_set& set, fs::path const& path, fs::path const& cache_dir)
             std::string const id = entry["id"].as<std::string>();
             try
             {
-                load_font(set, entry, id, dirs);
+                load_font(set, entry, id, dirs, options.characters);
             }
             catch (std::exception const& e)
             {
@@ -656,68 +756,52 @@ load_manifest(font_set& set, fs::path const& path, fs::path const& cache_dir)
     }
 }
 
-// VARIABLE FONTS
+// FONT FILES
 
-// variable axis of a font, as FreeType describes it
-struct axis_info
-{
-    std::string name;
-    double minimum;
-    double maximum;
-};
-
-// value to give to an axis
-struct axis_value
-{
-    // index of the axis
-    size_t index;
-    double value;
-};
-
-// Convert the name of an axis to a form that can be compared. FreeType gives
-// the names of axes (e.g., "Optical Size"), but manifests normally use their
-// tags (e.g., "opsz").
+// Convert an axis tag to a string.
 std::string
-normalize_axis_name(std::string const& name)
+tag_to_string(hb_tag_t tag)
 {
-    std::string normalized;
-    for (char c : name)
-    {
-        if (c >= 'A' && c <= 'Z')
-            normalized.push_back(char(c - 'A' + 'a'));
-        else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
-            normalized.push_back(c);
-    }
-    static std::unordered_map<std::string, std::string> const names_by_tag{
-        {"wght", "weight"},
-        {"wdth", "width"},
-        {"opsz", "opticalsize"},
-        {"slnt", "slant"},
-        {"ital", "italic"}};
-    auto const i = names_by_tag.find(normalized);
-    return i != names_by_tag.end() ? i->second : normalized;
+    char string[4];
+    hb_tag_to_string(tag, string);
+    std::string const name(string, 4);
+    return name.substr(0, name.find_last_not_of(' ') + 1);
 }
 
-// Work out which of `axes` the settings in `settings` are for, and limit their
-// values to what the axes allow.
-std::vector<axis_value>
-resolve_axes(
-    std::vector<axis_setting> const& settings,
-    std::vector<axis_info> const& axes)
+// Tell `input` to pin all of the variable axes of `face`, so that the result
+// isn't a variable font at all. They're pinned to the values in `settings`, or
+// else to their defaults.
+//
+// (Browsers can't apply most axes to canvas text, so text in a variable font
+// could be measured differently than it's drawn.)
+void
+pin_axes(
+    hb_subset_input_t* input,
+    hb_face_t* face,
+    std::vector<axis_setting> const& settings)
 {
-    std::vector<axis_value> values;
+    if (!hb_ot_var_has_data(face))
+    {
+        if (!settings.empty())
+            fail("it has 'axes', but it isn't a variable font");
+        return;
+    }
+
+    bool pinned = hb_subset_input_pin_all_axes_to_default(input, face);
     for (axis_setting const& setting : settings)
     {
-        auto const axis = std::find_if(
-            axes.begin(), axes.end(), [&](axis_info const& axis) {
-                return normalize_axis_name(axis.name)
-                    == normalize_axis_name(setting.tag);
-            });
-        if (axis == axes.end())
+        hb_tag_t const tag = hb_tag_from_string(setting.tag.c_str(), -1);
+        hb_ot_var_axis_info_t axis;
+        if (setting.tag.size() > 4
+            || !hb_ot_var_find_axis_info(face, tag, &axis))
         {
+            std::vector<hb_ot_var_axis_info_t> axes(
+                hb_ot_var_get_axis_count(face));
+            unsigned count = unsigned(axes.size());
+            hb_ot_var_get_axis_infos(face, 0, &count, axes.data());
             std::string available;
-            for (axis_info const& a : axes)
-                available += " '" + a.name + "'";
+            for (hb_ot_var_axis_info_t const& a : axes)
+                available += " '" + tag_to_string(a.tag) + "'";
             fail(
                 "unknown variable axis '",
                 setting.tag,
@@ -725,58 +809,203 @@ resolve_axes(
                 available,
                 ")");
         }
-        if (setting.value < axis->minimum || setting.value > axis->maximum)
+        if (setting.value < axis.min_value || setting.value > axis.max_value)
         {
             fail(
                 "the value of the variable axis '",
                 setting.tag,
                 "' must be from ",
-                axis->minimum,
+                axis.min_value,
                 " to ",
-                axis->maximum);
+                axis.max_value);
         }
-        values.push_back({size_t(axis - axes.begin()), setting.value});
+        pinned = pinned
+              && hb_subset_input_pin_axis_location(
+                     input, face, tag, float(setting.value));
     }
-    return values;
+    if (!pinned)
+        fail("cannot set the variable axes");
 }
 
-// Apply `settings` to `face`. (msdfgen also has functions for this, but the
-// axis names that `listFontVariationAxes` returns have already been freed.)
+// Report any of the characters in `font` that `face` doesn't have. This isn't
+// an error, since text engines can handle missing characters.
 void
-apply_axes(
-    FT_Library freetype,
-    FT_Face face,
-    std::vector<axis_setting> const& settings)
+report_missing_characters(font_entry const& font, hb_face_t* face)
 {
-    if (settings.empty())
-        return;
-    FT_MM_Var* description = nullptr;
-    if (FT_Get_MM_Var(face, &description))
-        fail("it has 'axes', but it isn't a variable font");
-    std::vector<axis_info> infos;
-    for (FT_UInt i = 0; i != description->num_axis; ++i)
+    handle<hb_set_t, hb_set_destroy> const available(hb_set_create());
+    hb_face_collect_unicodes(face, available.get());
+    std::ostringstream missing;
+    for (uint32_t c : font.codepoints)
     {
-        FT_Var_Axis const& axis = description->axis[i];
-        infos.push_back(
-            {axis.name ? axis.name : "",
-             double(axis.minimum) / 65536.0,
-             double(axis.maximum) / 65536.0});
+        if (!hb_set_has(available.get(), c))
+            missing << " U+" << std::hex << std::uppercase << c;
     }
-    FT_Done_MM_Var(freetype, description);
+    if (!missing.str().empty())
+    {
+        fprintf(
+            stderr,
+            "warning: font '%s' doesn't have these characters:%s\n",
+            font.id.c_str(),
+            missing.str().c_str());
+    }
+}
 
-    std::vector<FT_Fixed> coordinates(infos.size());
-    if (FT_Get_Var_Design_Coordinates(
-            face, FT_UInt(coordinates.size()), coordinates.data()))
+// Generate the font file for `font`, which only has the glyphs that the font
+// set needs. Return its contents.
+std::string
+generate_font_file(font_entry const& font)
+{
+    handle<hb_blob_t, hb_blob_destroy> const source(
+        hb_blob_create_from_file_or_fail(font.path.string().c_str()));
+    if (!source)
+        fail("cannot read ", font.path.string());
+    handle<hb_face_t, hb_face_destroy> const face(
+        hb_face_create(source.get(), 0));
+    if (hb_face_get_glyph_count(face.get()) == 0)
+        fail(font.path.string(), " isn't a font");
+    report_missing_characters(font, face.get());
+
+    handle<hb_subset_input_t, hb_subset_input_destroy> const input(
+        hb_subset_input_create_or_fail());
+    if (!input)
+        fail("cannot initialize HarfBuzz");
+    hb_set_t* const codepoints = hb_subset_input_unicode_set(input.get());
+    for (uint32_t c : font.codepoints)
+        hb_set_add(codepoints, c);
+    // Leave out the optional features that would replace the characters with
+    // other glyphs (e.g., ligatures).
+    hb_set_t* const features
+        = hb_subset_input_set(input.get(), HB_SUBSET_SETS_LAYOUT_FEATURE_TAG);
+    for (char const* tag : {"liga", "clig", "calt"})
+        hb_set_del(features, hb_tag_from_string(tag, -1));
+    pin_axes(input.get(), face.get(), font.axes);
+
+    handle<hb_face_t, hb_face_destroy> const subset(
+        hb_subset_or_fail(face.get(), input.get()));
+    if (!subset)
+        fail("cannot generate the font file");
+    handle<hb_blob_t, hb_blob_destroy> const result(
+        hb_face_reference_blob(subset.get()));
+    unsigned size = 0;
+    char const* const data = hb_blob_get_data(result.get(), &size);
+    return std::string(data, size);
+}
+
+struct kerning_pair
+{
+    uint32_t left;
+    uint32_t right;
+    // change in the space between the two, in ems
+    double adjustment;
+};
+
+// Get the kerning between all of the characters in the text font `entry`,
+// given the contents of its generated file.
+//
+// Fonts have complicated ways of specifying this, so rather than reading it
+// from the font, this measures how far apart HarfBuzz puts each pair of
+// characters. Browsers use HarfBuzz too (or something that's equivalent), so
+// this is the same kerning that they apply to text in the same file.
+//
+// This also reports any pairs that HarfBuzz draws with other glyphs. The
+// optional substitutions have been removed from the file, so these are ones
+// that the font considers necessary (e.g., required ligatures). This isn't an
+// error, since the text is probably still readable without them.
+std::vector<kerning_pair>
+measure_kerning(font_entry const& entry, std::string const& font_file)
+{
+    handle<hb_blob_t, hb_blob_destroy> const blob(hb_blob_create(
+        font_file.data(),
+        unsigned(font_file.size()),
+        HB_MEMORY_MODE_READONLY,
+        nullptr,
+        nullptr));
+    handle<hb_face_t, hb_face_destroy> const face(
+        hb_face_create(blob.get(), 0));
+    handle<hb_font_t, hb_font_destroy> const font(hb_font_create(face.get()));
+    handle<hb_buffer_t, hb_buffer_destroy> const buffer(hb_buffer_create());
+
+    // Measure the width of `left` followed by `right` in font units, with or
+    // without kerning.
+    auto measure = [&](uint32_t left, uint32_t right, bool kerning) {
+        hb_feature_t const feature
+            = {HB_TAG('k', 'e', 'r', 'n'),
+               kerning,
+               HB_FEATURE_GLOBAL_START,
+               HB_FEATURE_GLOBAL_END};
+        hb_buffer_clear_contents(buffer.get());
+        hb_buffer_add(buffer.get(), left, 0);
+        hb_buffer_add(buffer.get(), right, 1);
+        hb_buffer_set_content_type(
+            buffer.get(), HB_BUFFER_CONTENT_TYPE_UNICODE);
+        hb_buffer_set_direction(buffer.get(), HB_DIRECTION_LTR);
+        hb_buffer_set_script(buffer.get(), HB_SCRIPT_LATIN);
+        hb_buffer_set_language(
+            buffer.get(), hb_language_from_string("en", -1));
+        hb_shape(font.get(), buffer.get(), &feature, 1);
+
+        unsigned count = 0;
+        hb_glyph_position_t const* const positions
+            = hb_buffer_get_glyph_positions(buffer.get(), &count);
+        int width = 0;
+        for (unsigned i = 0; i != count; ++i)
+            width += positions[i].x_advance;
+        return width;
+    };
+
+    // Check if the pair that was just measured has the normal glyphs for
+    // `left` and `right`.
+    auto has_normal_glyphs = [&](uint32_t left, uint32_t right) {
+        unsigned count = 0;
+        hb_glyph_info_t const* const glyphs
+            = hb_buffer_get_glyph_infos(buffer.get(), &count);
+        // Missing characters are glyph 0.
+        hb_codepoint_t left_glyph = 0;
+        hb_codepoint_t right_glyph = 0;
+        hb_font_get_nominal_glyph(font.get(), left, &left_glyph);
+        hb_font_get_nominal_glyph(font.get(), right, &right_glyph);
+        return count == 2 && glyphs[0].codepoint == left_glyph
+            && glyphs[1].codepoint == right_glyph;
+    };
+
+    // This leaves out spaces, since text engines measure words separately (as
+    // does the browser's canvas, which the DOM text engine measures with).
+    std::vector<kerning_pair> pairs;
+    double const units_per_em = hb_face_get_upem(face.get());
+    int substituted_count = 0;
+    // first pair that's drawn with other glyphs
+    uint32_t substituted_left = 0;
+    uint32_t substituted_right = 0;
+    for (uint32_t left : entry.codepoints)
     {
-        fail("cannot get the values of the variable axes");
+        for (uint32_t right : entry.codepoints)
+        {
+            if (left == ' ' || right == ' ')
+                continue;
+            int const width = measure(left, right, true);
+            if (!has_normal_glyphs(left, right) && substituted_count++ == 0)
+            {
+                substituted_left = left;
+                substituted_right = right;
+            }
+            int const adjustment = width - measure(left, right, false);
+            if (adjustment != 0)
+                pairs.push_back({left, right, adjustment / units_per_em});
+        }
     }
-    for (axis_value const& value : resolve_axes(settings, infos))
-        coordinates[value.index] = FT_Fixed(value.value * 65536.0);
-    if (FT_Set_Var_Design_Coordinates(
-            face, FT_UInt(coordinates.size()), coordinates.data()))
+    if (substituted_count != 0)
     {
-        fail("cannot set the variable axes");
+        fprintf(
+            stderr,
+            "warning: font '%s' requires ligatures or other substitutions, "
+            "which the MSDF text engine doesn't support (pairs of characters "
+            "affected: %d, starting with U+%04X U+%04X)\n",
+            entry.id.c_str(),
+            substituted_count,
+            unsigned(substituted_left),
+            unsigned(substituted_right));
     }
+    return pairs;
 }
 
 // THE ATLAS
@@ -790,6 +1019,7 @@ struct font_atlas
     std::vector<msdf_atlas::FontGeometry> fonts;
     // height of a capital letter in each font, in ems
     std::vector<double> cap_heights;
+    std::vector<std::vector<kerning_pair>> kerning;
     // size of the image, in pixels
     int width = 0;
     int height = 0;
@@ -797,8 +1027,8 @@ struct font_atlas
     double em_size = 0;
     // range of distances that the image covers, in pixels
     double distance_range = 0;
-    // compressed channels of the image (red, green and blue)
-    std::array<std::vector<uint8_t>, 3> channels;
+    // compressed image
+    std::vector<uint8_t> image;
 
     font_atlas() = default;
     font_atlas(font_atlas const&) = delete;
@@ -819,69 +1049,187 @@ get_cap_height(FT_Face face)
     return double(face->ascender);
 }
 
-// Load the glyphs and measurements of `font` into `atlas`.
+// Load the glyphs and measurements of `font` into `atlas`. `file` has the
+// contents of its font file.
 void
 load_font_geometry(
-    font_atlas& atlas, font_entry const& font, FT_Library freetype)
+    font_atlas& atlas,
+    font_entry const& font,
+    std::string const& file,
+    FT_Library freetype)
 {
-    std::string const path = font.path.string();
-
     FT_Face face = nullptr;
-    if (FT_New_Face(freetype, path.c_str(), 0, &face))
-        fail("cannot load ", path);
+    if (FT_New_Memory_Face(
+            freetype,
+            reinterpret_cast<FT_Byte const*>(file.data()),
+            FT_Long(file.size()),
+            0,
+            &face))
+    {
+        fail("FreeType cannot load the font");
+    }
     handle<FT_FaceRec_, FT_Done_Face> const face_owner(face);
-    apply_axes(freetype, face, font.axes);
 
     // (This uses `face`, but it doesn't take ownership of it.)
     handle<msdfgen::FontHandle, msdfgen::destroyFont> const msdfgen_font(
         msdfgen::adoptFreetypeFont(face));
     if (!msdfgen_font)
-        fail("cannot load ", path);
+        fail("msdfgen cannot load the font");
 
-    msdf_atlas::Charset icon_charset;
-    for (icon_entry const& icon : font.icons)
-        icon_charset.add(icon.codepoint);
+    msdf_atlas::Charset charset;
+    for (uint32_t c : font.codepoints)
+        charset.add(c);
     msdf_atlas::FontGeometry geometry(&atlas.glyphs);
-    int const glyph_count = geometry.loadCharset(
-        msdfgen_font.get(),
-        1.0,
-        font.icons.empty() ? msdf_atlas::Charset::ASCII : icon_charset,
-        true,
-        true);
-    if (glyph_count <= 0)
-        fail("no glyphs were found in ", path);
+    if (geometry.loadCharset(msdfgen_font.get(), 1.0, charset, true, false)
+        <= 0)
+    {
+        fail("no glyphs were found in ", font.path.string());
+    }
 
     atlas.cap_heights.push_back(
         get_cap_height(face) * geometry.getGeometryScale());
+    atlas.kerning.push_back(
+        font.icons.empty() ? measure_kerning(font, file)
+                           : std::vector<kerning_pair>());
     atlas.fonts.push_back(std::move(geometry));
 }
 
-// Compress one channel of the atlas image.
-//
-// The image has large regions of 0x00 and 0xff, with smooth transitions
-// between them, so only those two values are run-length encoded. Each of them
-// is followed by a byte that says how many times it's repeated. All other
-// values are stored as they are. (`alia_font_atlas_decompress` reverses this.)
-std::vector<uint8_t>
-compress_channel(std::vector<uint8_t> const& channel)
+// Choose frequencies for the symbols of one context, which add up to
+// `atlas_format::frequency_total`. `counts` has the number of times that each
+// symbol is used, and every symbol that's used gets a nonzero frequency.
+std::vector<uint32_t>
+choose_frequencies(uint32_t const* counts)
 {
-    std::vector<uint8_t> compressed;
-    for (size_t i = 0; i < channel.size();)
+    constexpr uint32_t target = atlas_format::frequency_total;
+    std::vector<uint32_t> frequencies(atlas_format::symbol_count);
+
+    uint64_t const count = std::accumulate(
+        counts, counts + atlas_format::symbol_count, uint64_t(0));
+    if (count == 0)
     {
-        uint8_t const value = channel[i];
-        size_t run = 1;
-        compressed.push_back(value);
-        if (value == 0x00 || value == 0xff)
-        {
-            while (run < 255 && i + run < channel.size()
-                   && channel[i + run] == value)
-            {
-                ++run;
-            }
-            compressed.push_back(uint8_t(run));
-        }
-        i += run;
+        frequencies[0] = target;
+        return frequencies;
     }
+
+    uint32_t total = 0;
+    for (int i = 0; i != atlas_format::symbol_count; ++i)
+    {
+        if (counts[i] != 0)
+        {
+            frequencies[i]
+                = std::max(uint32_t(counts[i] * uint64_t(target) / count), 1u);
+            total += frequencies[i];
+        }
+    }
+    // Correct for rounding with the largest frequencies, where it matters the
+    // least.
+    while (total != target)
+    {
+        uint32_t& largest
+            = *std::max_element(frequencies.begin(), frequencies.end());
+        if (total < target)
+        {
+            largest += target - total;
+            total = target;
+        }
+        else
+        {
+            --largest;
+            --total;
+        }
+    }
+    return frequencies;
+}
+
+// Compress the atlas image `pixels`, which is tightly packed RGB. (See
+// `atlas_format.hpp` for the format.)
+std::vector<uint8_t>
+compress_atlas_image(std::vector<uint8_t> pixels, size_t width, size_t height)
+{
+    using namespace atlas_format;
+
+    struct coded_symbol
+    {
+        int context;
+        int symbol;
+    };
+    std::vector<coded_symbol> symbols;
+    std::vector<uint32_t> counts(size_t(context_count) * symbol_count);
+    code_atlas_image(
+        pixels.data(), width, height, [&](int context, auto&& get_symbol) {
+            int const symbol = get_symbol();
+            symbols.push_back({context, symbol});
+            ++counts[size_t(context) * symbol_count + symbol];
+            return symbol;
+        });
+
+    std::vector<uint8_t> compressed;
+    // frequencies of the symbols in each context
+    std::vector<std::vector<uint32_t>> frequencies;
+    // sum of the frequencies before each symbol
+    std::vector<std::vector<uint32_t>> starts;
+    for (int context = 0; context != context_count; ++context)
+    {
+        std::vector<uint32_t> const f = choose_frequencies(
+            counts.data() + size_t(context) * symbol_count);
+        for (int i = 0; i != symbol_count; ++i)
+        {
+            if (f[i] == 0)
+            {
+                int additional = 0;
+                while (additional != 255 && i + 1 != symbol_count
+                       && f[i + 1] == 0)
+                {
+                    ++additional;
+                    ++i;
+                }
+                compressed.push_back(0);
+                compressed.push_back(uint8_t(additional));
+            }
+            else if (f[i] < 128)
+            {
+                compressed.push_back(uint8_t(f[i]));
+            }
+            else
+            {
+                compressed.push_back(uint8_t(128 | f[i] >> 8));
+                compressed.push_back(uint8_t(f[i]));
+            }
+        }
+
+        std::vector<uint32_t> s(symbol_count);
+        for (int i = 1; i != symbol_count; ++i)
+            s[i] = s[i - 1] + f[i - 1];
+        frequencies.push_back(f);
+        starts.push_back(std::move(s));
+    }
+
+    // rANS works like a stack, so encode everything in reverse.
+    std::vector<uint8_t> stream;
+    std::array<uint32_t, stream_state_count> states;
+    states.fill(minimum_state);
+    for (size_t i = symbols.size(); i-- != 0;)
+    {
+        auto const [context, symbol] = symbols[i];
+        uint32_t const frequency = frequencies[context][symbol];
+        uint32_t& state = states[i % stream_state_count];
+        // Shift bytes out until there's room in the state for the symbol.
+        uint32_t const limit
+            = ((minimum_state >> frequency_bits) << 8) * frequency;
+        while (state >= limit)
+        {
+            stream.push_back(uint8_t(state));
+            state >>= 8;
+        }
+        state = ((state / frequency) << frequency_bits) + state % frequency
+              + starts[context][symbol];
+    }
+    for (size_t i = states.size(); i-- != 0;)
+    {
+        for (int shift = 0; shift != 32; shift += 8)
+            stream.push_back(uint8_t(states[i] >> shift));
+    }
+    compressed.insert(compressed.end(), stream.rbegin(), stream.rend());
     return compressed;
 }
 
@@ -895,8 +1243,12 @@ generate_atlas_image(font_atlas& atlas)
     packer.setDimensionsConstraint(
         msdf_atlas::DimensionsConstraint::MULTIPLE_OF_FOUR_SQUARE);
     packer.setSpacing(0);
-    packer.setScale(48.0);
-    packer.setPixelRange(msdfgen::Range(4.0));
+    // The number of pixels in an em determines how accurate large text is. The
+    // range is how much of the distance field the atlas covers (in pixels),
+    // and it determines how small text can get. It should be at least one
+    // pixel on the screen, which this is for text that's 8 pixels or larger.
+    packer.setScale(40.0);
+    packer.setPixelRange(msdfgen::Range(5.0));
     packer.setMiterLimit(1.0);
     packer.setOriginPixelAlignment(false, true);
     if (packer.pack(glyphs.data(), int(glyphs.size())) != 0)
@@ -916,7 +1268,9 @@ generate_atlas_image(font_atlas& atlas)
     }
 
     msdf_atlas::GeneratorAttributes attributes;
-    attributes.config.overlapSupport = false;
+    // Some glyphs are made of shapes that overlap (e.g., the hook on "c" with
+    // a cedilla).
+    attributes.config.overlapSupport = true;
     attributes.scanlinePass = true;
     msdf_atlas::ImmediateAtlasGenerator<
         float,
@@ -929,96 +1283,60 @@ generate_atlas_image(font_atlas& atlas)
     generator.generate(glyphs.data(), int(glyphs.size()));
     msdfgen::BitmapConstRef<float, 3> const image = generator.atlasStorage();
 
-    size_t const pixel_count = size_t(image.width) * size_t(image.height);
-    for (size_t c = 0; c != atlas.channels.size(); ++c)
+    std::vector<uint8_t> pixels;
+    size_t const value_count = size_t(image.width) * size_t(image.height) * 3;
+    for (size_t i = 0; i != value_count; ++i)
     {
-        std::vector<uint8_t> channel(pixel_count);
-        for (size_t i = 0; i != pixel_count; ++i)
-        {
-            float const value = std::clamp(image.pixels[i * 3 + c], 0.f, 1.f);
-            channel[i] = uint8_t(value * 255.f + 0.5f);
-        }
-        atlas.channels[c] = compress_channel(channel);
+        float const value = std::clamp(image.pixels[i], 0.f, 1.f);
+        pixels.push_back(uint8_t(value * 255.f + 0.5f));
     }
+
+    size_t const width = size_t(atlas.width);
+    size_t const height = size_t(atlas.height);
+    atlas.image = compress_atlas_image(pixels, width, height);
+
+    // Make sure that programs will get the same image back.
+    std::vector<uint8_t> decompressed(pixels.size());
+    std::vector<atlas_format::decoder_table_entry> tables(
+        atlas_format::decoder_table_entry_count);
+    atlas_format::decompress_atlas_image(
+        atlas.image.data(),
+        atlas.image.size(),
+        decompressed.data(),
+        width,
+        height,
+        tables.data());
+    if (decompressed != pixels)
+        fail("the compressed atlas is incorrect (this is a bug)");
 }
 
+// Generate the atlas for `set`. `files` has the contents of each font's file.
 void
-generate_atlas(font_atlas& atlas, font_set const& set)
+generate_atlas(
+    font_atlas& atlas,
+    font_set const& set,
+    std::vector<std::string> const& files)
 {
     FT_Library freetype = nullptr;
     if (FT_Init_FreeType(&freetype))
         fail("cannot initialize FreeType");
     handle<FT_LibraryRec_, FT_Done_FreeType> const freetype_owner(freetype);
 
-    for (font_entry const& font : set.fonts)
+    for (size_t i = 0; i != set.fonts.size(); ++i)
     {
         try
         {
-            load_font_geometry(atlas, font, freetype);
+            load_font_geometry(atlas, set.fonts[i], files[i], freetype);
         }
         catch (std::exception const& e)
         {
-            fail("font '", font.id, "': ", e.what());
+            fail("font '", set.fonts[i].id, "': ", e.what());
         }
     }
     generate_atlas_image(atlas);
 }
 
 // OUTPUT
-
-// Write the font file for `font` to `path`: the font with only the glyphs for
-// `codepoints` and with all of its variable axes pinned (to the values in the
-// manifest, or else to their defaults).
-void
-write_font_file(
-    fs::path const& path,
-    font_entry const& font,
-    std::vector<uint32_t> const& codepoints)
-{
-    handle<hb_blob_t, hb_blob_destroy> const source(
-        hb_blob_create_from_file_or_fail(font.path.string().c_str()));
-    if (!source)
-        fail("cannot read ", font.path.string());
-    handle<hb_face_t, hb_face_destroy> const face(
-        hb_face_create(source.get(), 0));
-    handle<hb_subset_input_t, hb_subset_input_destroy> const input(
-        hb_subset_input_create_or_fail());
-    if (!input)
-        fail("cannot initialize HarfBuzz");
-
-    for (uint32_t codepoint : codepoints)
-        hb_set_add(hb_subset_input_unicode_set(input.get()), codepoint);
-
-    // Every axis is pinned, so the result isn't a variable font at all.
-    // (Browsers can't apply most axes to canvas text, so a variable font could
-    // be measured differently than it's drawn.)
-    if (hb_ot_var_has_data(face.get()))
-    {
-        bool pinned
-            = hb_subset_input_pin_all_axes_to_default(input.get(), face.get());
-        for (axis_setting const& axis : font.axes)
-        {
-            pinned = pinned
-                  && hb_subset_input_pin_axis_location(
-                         input.get(),
-                         face.get(),
-                         hb_tag_from_string(axis.tag.c_str(), -1),
-                         float(axis.value));
-        }
-        if (!pinned)
-            fail("cannot set the variable axes of the font file");
-    }
-
-    handle<hb_face_t, hb_face_destroy> const subset(
-        hb_subset_or_fail(face.get(), input.get()));
-    if (!subset)
-        fail("cannot generate the font file");
-    handle<hb_blob_t, hb_blob_destroy> const result(
-        hb_face_reference_blob(subset.get()));
-    unsigned size = 0;
-    char const* const data = hb_blob_get_data(result.get(), &size);
-    write_file(path, std::string(data, size));
-}
 
 // comment at the start of every generated file
 char const* const generated_notice
@@ -1153,37 +1471,22 @@ write_glyphs(
 }
 
 // Write the kerning pairs of a font as an array called `<id>_kerning_pairs`.
-// (If there aren't any, there's no array.) Return the number of pairs.
-size_t
+// (If there aren't any, there's no array.)
+void
 write_kerning_pairs(
     std::ostream& out,
     std::string const& id,
-    msdf_atlas::FontGeometry const& font)
+    std::vector<kerning_pair> const& pairs)
 {
-    std::string pairs;
-    size_t count = 0;
-    for (auto const& [indices, adjustment] : font.getKerning())
+    if (pairs.empty())
+        return;
+    out << "alia_msdf_kerning_pair const " << id << "_kerning_pairs[] = {\n";
+    for (kerning_pair const& pair : pairs)
     {
-        // msdf-atlas-gen identifies the glyphs by index, but the text engine
-        // identifies them by codepoint.
-        msdf_atlas::GlyphGeometry const* const left
-            = font.getGlyph(msdfgen::GlyphIndex(indices.first));
-        msdf_atlas::GlyphGeometry const* const right
-            = font.getGlyph(msdfgen::GlyphIndex(indices.second));
-        if (!left || !right)
-            continue;
-        pairs += "    { " + std::to_string(left->getCodepoint()) + "u, "
-               + std::to_string(right->getCodepoint()) + "u, "
-               + std::to_string(float(adjustment)) + "f },\n";
-        ++count;
+        out << "    { " << pair.left << "u, " << pair.right << "u, "
+            << float(pair.adjustment) << "f },\n";
     }
-    if (count != 0)
-    {
-        out << "alia_msdf_kerning_pair const " << id
-            << "_kerning_pairs[] = {\n"
-            << pairs << "};\n\n";
-    }
-    return count;
+    out << "};\n\n";
 }
 
 // Write `data` as an array called `name`.
@@ -1213,12 +1516,10 @@ generate_atlas_source(
     out << generated_notice
         << "#include <alia/platform/fonts.h>\n\nnamespace {\n\n";
 
-    std::vector<size_t> kerning_pair_counts;
     for (size_t i = 0; i != set.fonts.size(); ++i)
     {
         write_glyphs(out, set.fonts[i].id, atlas.fonts[i]);
-        kerning_pair_counts.push_back(
-            write_kerning_pairs(out, set.fonts[i].id, atlas.fonts[i]));
+        write_kerning_pairs(out, set.fonts[i].id, atlas.kerning[i]);
     }
 
     out << "alia_msdf_font_description const fonts[] = {\n";
@@ -1230,7 +1531,7 @@ generate_atlas_source(
         // (The range's own `size` counts the glyphs of every font.)
         auto const glyphs = font.getGlyphs();
         auto const glyph_count = glyphs.end() - glyphs.begin();
-        size_t const kerning_pair_count = kerning_pair_counts[i];
+        size_t const kerning_pair_count = atlas.kerning[i].size();
         out << "    { {" << float(metrics.emSize) << "f, "
             << float(metrics.lineHeight) << "f, " << float(metrics.ascenderY)
             << "f, " << float(metrics.descenderY) << "f, "
@@ -1246,16 +1547,12 @@ generate_atlas_source(
     }
     out << "};\n\n";
 
-    write_byte_array(out, "red", atlas.channels[0]);
-    write_byte_array(out, "green", atlas.channels[1]);
-    write_byte_array(out, "blue", atlas.channels[2]);
+    write_byte_array(out, "image", atlas.image);
 
     out << "} // namespace\n\nextern \"C\" alia_font_atlas const " << name
         << "_atlas;\nalia_font_atlas const " << name
         << "_atlas = {\n    fonts,\n    " << atlas.width << ",\n    "
-        << atlas.height
-        << ",\n    {red, green, blue},\n"
-           "    {sizeof(red), sizeof(green), sizeof(blue)},\n};\n";
+        << atlas.height << ",\n    image,\n    sizeof(image),\n};\n";
     return out.str();
 }
 
@@ -1264,8 +1561,20 @@ void
 write_font_set(
     fs::path const& out_dir, font_set const& set, std::string const& name)
 {
+    std::vector<std::string> files;
+    for (font_entry const& font : set.fonts)
+    {
+        try
+        {
+            files.push_back(generate_font_file(font));
+        }
+        catch (std::exception const& e)
+        {
+            fail("font '", font.id, "': ", e.what());
+        }
+    }
     font_atlas atlas;
-    generate_atlas(atlas, set);
+    generate_atlas(atlas, set, files);
 
     fs::path const file_dir = out_dir / "files";
     fs::path const license_dir = out_dir / "licenses";
@@ -1275,11 +1584,7 @@ write_font_set(
     for (size_t i = 0; i != set.fonts.size(); ++i)
     {
         font_entry const& font = set.fonts[i];
-        // Give the font file the same glyphs as the atlas.
-        std::vector<uint32_t> codepoints;
-        for (msdf_atlas::GlyphGeometry const& g : atlas.fonts[i].getGlyphs())
-            codepoints.push_back(g.getCodepoint());
-        write_font_file(file_dir / (font.id + ".ttf"), font, codepoints);
+        write_file(file_dir / (font.id + ".ttf"), files[i]);
         if (!font.license_path.empty())
         {
             fs::copy_file(
@@ -1302,8 +1607,7 @@ write_font_set(
         out_dir.string().c_str(),
         atlas.width,
         atlas.height,
-        atlas.channels[0].size() + atlas.channels[1].size()
-            + atlas.channels[2].size());
+        atlas.image.size());
 }
 
 // THE COMMAND LINE
@@ -1313,7 +1617,8 @@ struct command_line
     std::vector<fs::path> manifests;
     std::string name;
     fs::path out_dir;
-    fs::path cache_dir = fs::temp_directory_path() / "alia_font_cache";
+    manifest_options options{
+        fs::temp_directory_path() / "alia_font_cache", "ascii"};
 };
 
 command_line
@@ -1336,7 +1641,9 @@ parse_command_line(int argc, char const* const* argv)
         else if (argument == "--out-dir")
             command.out_dir = value;
         else if (argument == "--cache-dir")
-            command.cache_dir = value;
+            command.options.cache_dir = value;
+        else if (argument == "--characters")
+            command.options.characters = value;
         else
             fail("unknown option: ", argument);
     }
@@ -1345,7 +1652,7 @@ parse_command_line(int argc, char const* const* argv)
     {
         fail(
             "usage: alia_asset_builder <manifest.yaml>... --name <name> "
-            "--out-dir <dir> [--cache-dir <dir>]");
+            "--out-dir <dir> [--cache-dir <dir>] [--characters <set>]");
     }
     if (!is_valid_c_identifier(command.name))
         fail("the name of a font set must be a valid C identifier");
@@ -1365,7 +1672,7 @@ main(int argc, char const* const* argv)
 
         font_set set;
         for (fs::path const& manifest : command.manifests)
-            load_manifest(set, manifest, command.cache_dir);
+            load_manifest(set, manifest, command.options);
         if (set.fonts.empty())
             fail("there are no fonts in the manifests");
 

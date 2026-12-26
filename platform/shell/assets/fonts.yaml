@@ -1,4 +1,3 @@
-# Use static Roboto from googlefonts/roboto. It has a non-GPOS kern table.
 fonts:
   - id: roboto_regular
     family: Roboto

@@ -46,7 +46,8 @@ setup_stock_text()
 {
     alia_font_atlas const& atlas = *alia_stock_fonts.atlas;
     std::vector<uint8_t> atlas_rgb(alia_font_atlas_image_size(&atlas));
-    alia_font_atlas_decompress(&atlas, atlas_rgb.data());
+    std::vector<uint8_t> scratch(alia_font_atlas_decompress_scratch_size());
+    alia_font_atlas_decompress(&atlas, atlas_rgb.data(), scratch.data());
 
     alia_msdf_atlas_image const atlas_image = {
         .rgb = atlas_rgb.data(),

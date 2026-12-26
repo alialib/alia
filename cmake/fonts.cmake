@@ -98,6 +98,7 @@ function(alia_get_asset_builder out_command out_depends)
         # External projects don't notice changes to their sources.
         ExternalProject_Add_StepDependencies(alia_asset_builder build
             "${_source_dir}/asset_builder.cpp"
+            "${ALIA_SOURCE_DIR}/platform/fonts/src/atlas_format.hpp"
             "${_source_dir}/CMakeLists.txt"
             "${_source_dir}/vcpkg.json")
     endif()
@@ -259,6 +260,7 @@ function(alia_get_stock_font_tag out_var)
         "${ALIA_FONT_MANIFEST_UI_ICONS}"
         "${ALIA_FONT_MANIFEST_TYPOGRAPHY}"
         "${_builder_dir}/asset_builder.cpp"
+        "${ALIA_SOURCE_DIR}/platform/fonts/src/atlas_format.hpp"
         "${_builder_dir}/CMakeLists.txt"
         "${_builder_dir}/vcpkg.json")
     set(_hashes "")

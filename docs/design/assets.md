@@ -36,12 +36,31 @@ demos. Terms are in [glossary.md](glossary.md).
     stock fonts, and optionally one per app). Each entry has an ID, a URL to
     download the font from (and the hash of its contents), the font's family
     and weight, the shell role that it fills (if any), and optionally variable
-    font axes, a list of icons and its license.
+    font axes, a character set or a list of icons, and its license.
   - `alia_asset_builder` downloads the fonts (caching them) and generates a
-    font set from them. Each font file has the same glyphs as the atlas, and
-    its variable axes are pinned to the same values (since browsers can't apply
-    most axes to canvas text, which DOM text is measured with), so text looks
-    the same on both kinds of surface.
+    font set from them. It first reduces each font to a font file with only the
+    glyphs that it needs and with its variable axes pinned (since browsers can't
+    apply most axes to canvas text, which DOM text is measured with). Then it
+    generates the atlas from those files, so text looks the same on both kinds
+    of surface.
+  - The kerning for the atlas is measured with HarfBuzz, one pair of characters
+    at a time, since fonts can specify it in ways that FreeType doesn't
+    understand. For Alia's own fonts, this was checked against Chromium. Every
+    pair of characters has the same width in both, except for ones with a
+    cedilla on its own (U+00B8), which Roboto treats as a combining mark.
+  - Text fonts get one of two character sets, and a manifest can choose one for
+    each font. `ascii` is printable ASCII. `latin` is the printable part of
+    Windows-1252, which has the accented letters and punctuation (e.g., curly
+    quotes and dashes) that Western European languages use.
+  - Optional ligatures are left out of the generated fonts, along with other
+    optional substitutions that depend on the neighboring characters. The MSDF
+    text engine looks up the glyph for each character on its own, so text would
+    look different on DOM surfaces if browsers applied them. They're only
+    cosmetic in the scripts that this pipeline is meant for (Latin, and
+    possibly Greek and Cyrillic). The ones that need more than that also need a
+    full text engine, with fonts of its own.
+  - If a font has required substitutions for the characters it's used for, the
+    asset builder keeps them in the font file and warns about them.
   - `alia_add_font_set` turns a list of manifests into a library, and
     `alia_configure_web_app` copies the font files into a web app's output
     directory.
@@ -81,7 +100,7 @@ demos. Terms are in [glossary.md](glossary.md).
   stock fonts that it still wants. Adding a set alongside the stock one will
   become possible once atlases are ordinary images (see
   [gpu_images.md](gpu_images.md)).
-- **The stock set is linked into every app that uses `alia_app`** (about 500
+- **The stock set is linked into every app that uses `alia_app`** (about 200
   KB, most of it the atlas), even if the app replaces it, unless it's turned off
   in CMake (`ALIA_ENABLE_STOCK_FONTS`). That's the cost of a zeroed config
   giving a normal app.
@@ -93,6 +112,36 @@ demos. Terms are in [glossary.md](glossary.md).
 - **The compression of atlases is part of the platform**
   (`alia_font_atlas_decompress`), since the core and the renderers only need
   the uncompressed image.
+- **Atlases have a lossless format of their own**
+  (`platform/fonts/src/atlas_format.hpp`, which the asset builder shares). It
+  predicts each value from its neighbors and from the pixel's other channels,
+  and codes the results with rANS. For the stock fonts, the `ascii` atlas takes
+  171 KB and the `latin` one takes 415 KB. Unpacking them takes about 12 and
+  26 ms (on a 2020 laptop at full speed, or up to three times that on battery),
+  once, at startup. The caller provides the scratch memory for this (1.2 MB,
+  for the lookup tables). Rejected (with sizes for an atlas with 48 pixels per
+  em, which took 186 KB for `ascii` in this format):
+  - **Only coding runs of 0 and 255** (the original format). It took over 2.5
+    times the space, though it was several times faster to unpack.
+  - **An adaptive version of the same idea.** It was about 13% smaller, but
+    unpacking took more than twice as long.
+  - **A general compressor** (e.g., zlib or Brotli). It would be another
+    dependency. Deflate did much worse (235 KB for `ascii` at best), and Brotli
+    was about as good.
+  - **Fewer bits per value.** Each one saves about 12%, but loses quality.
+- **Atlases have 40 pixels per em, and a range of 5 pixels.** These were chosen
+  by comparing text at sizes from 8 to 144 physical pixels with the real font
+  (for Roboto).
+  - The range determines how small text can get. If it covers less than a pixel
+    on the screen, the background of a glyph isn't fully transparent, which
+    looks like a faint box. These settings are good for text down to 8 pixels.
+    The original ones (48 and 4) were only good down to 12. The renderers also
+    limit the range to at least a pixel, which prevents the boxes at any size,
+    but it doesn't make up for the missing range.
+  - The resolution determines how accurate large text is. Above 40, it only
+    makes a slight difference, for text that's larger than about 72 pixels. At
+    32, atlases would be about 25% smaller, but corners are visibly rounded at
+    those sizes.
 
 ### Prebuilt fonts
 
@@ -105,9 +154,9 @@ demos. Terms are in [glossary.md](glossary.md).
   copies of the asset builder.
 - **Each set of files has a tag of its own**, with nothing else in it (and no
   history), so a build only downloads what it needs. The tags for fonts are
-  named after a hash of their inputs (`fonts-<hash>`, from the manifests and
-  the builder), which a build computes for itself, so there's no version to
-  update by hand.
+  named after a hash of their inputs (`fonts-<hash>`, from the manifests, the
+  builder and the format of atlases), which a build computes for itself, so
+  there's no version to update by hand.
 - **CI publishes them.** After a push to `main`, the job that bakes the fonts
   on Linux adds its results if there's no tag for their hash yet. Only one
   platform publishes, since tiny differences in floating point results could

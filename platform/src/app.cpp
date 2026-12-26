@@ -148,7 +148,8 @@ setup_msdf_fonts(alia_app* app, alia_font_set const& set)
 
     // The renderer copies the atlas, so it's only needed for the upload.
     std::vector<uint8_t> pixels(alia_font_atlas_image_size(set.atlas));
-    alia_font_atlas_decompress(set.atlas, pixels.data());
+    std::vector<uint8_t> scratch(alia_font_atlas_decompress_scratch_size());
+    alia_font_atlas_decompress(set.atlas, pixels.data(), scratch.data());
     alia_msdf_atlas_image const image = {
         .rgb = pixels.data(),
         .width = set.atlas->width,

@@ -317,7 +317,10 @@ vec4 sample_primitive(vec2 p)
         {
             vec3 msd = texture(u_msdf, v_uv_msdf).rgb;
             float sd = median_msdf(msd) - 0.5;
-            float screen_px_distance = v_msdf_sdf_scale * sd;
+            // The atlas only covers a limited range of distances. If that's
+            // less than a pixel wide on the screen (i.e., for very small
+            // text), the background wouldn't be fully transparent.
+            float screen_px_distance = max(v_msdf_sdf_scale, 1.0) * sd;
             float opacity = clamp(screen_px_distance + 0.5, 0.0, 1.0);
             return v_color * opacity;
         }

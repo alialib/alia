@@ -47,20 +47,28 @@ typedef struct alia_font_atlas
     // size of the image, in pixels
     int width;
     int height;
-    // red, green and blue channels of the image, each compressed separately
-    // (see `alia_font_atlas_decompress`)
-    uint8_t const* channels[3];
-    size_t channel_sizes[3];
+    // compressed image (see `alia_font_atlas_decompress`) and its size, in
+    // bytes
+    uint8_t const* image;
+    size_t image_size;
 } alia_font_atlas;
 
 // Get the size of the uncompressed image of `atlas`, in bytes.
 size_t
 alia_font_atlas_image_size(alia_font_atlas const* atlas);
 
+// Get the number of bytes of scratch memory that `alia_font_atlas_decompress`
+// needs.
+size_t
+alia_font_atlas_decompress_scratch_size(void);
+
 // Decompress the image of `atlas` into `out`, as tightly packed RGB pixels.
-// `out` must have room for `alia_font_atlas_image_size` bytes.
+// `out` must have room for `alia_font_atlas_image_size` bytes. `scratch` must
+// have room for `alia_font_atlas_decompress_scratch_size` bytes and be aligned
+// for a `uint32_t`. It's only needed for the duration of the call.
 void
-alia_font_atlas_decompress(alia_font_atlas const* atlas, uint8_t* out);
+alia_font_atlas_decompress(
+    alia_font_atlas const* atlas, uint8_t* out, void* scratch);
 
 typedef struct alia_font_set
 {

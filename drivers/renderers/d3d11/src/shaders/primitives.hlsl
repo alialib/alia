@@ -265,7 +265,10 @@ float4 ps_main(PSIn input) : SV_TARGET
     {
         float3 msd = u_msdf.Sample(u_msdf_samp, input.uv_msdf).rgb;
         float sd = median_msdf(msd) - 0.5;
-        float screen_px_distance = input.msdf_sdf_scale * sd;
+        // The atlas only covers a limited range of distances. If that's less
+        // than a pixel wide on the screen (i.e., for very small text), the
+        // background wouldn't be fully transparent.
+        float screen_px_distance = max(input.msdf_sdf_scale, 1.0) * sd;
         float opacity = saturate(screen_px_distance + 0.5);
         return input.color * opacity;
     }

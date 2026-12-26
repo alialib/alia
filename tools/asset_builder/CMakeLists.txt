@@ -6,7 +6,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(alia_asset_builder LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include(FetchContent)
@@ -19,9 +19,6 @@ FetchContent_Declare(freetype
     URL https://github.com/freetype/freetype/archive/refs/tags/VER-2-14-2.tar.gz
     URL_HASH SHA256=bfb1eabd7833ee0b559f450a9a9de33337e89b7f2d6a03a556c08a5fb9f0607e)
 FetchContent_MakeAvailable(freetype)
-# Let `FT_Get_Kerning` use the GPOS table, which is where modern fonts have
-# their kerning.
-target_compile_definitions(freetype PRIVATE TT_CONFIG_OPTION_GPOS_KERNING)
 # With this target defined, msdfgen doesn't look for a FreeType of its own.
 add_library(Freetype::Freetype ALIAS freetype)
 
@@ -39,10 +36,9 @@ FetchContent_Declare(msdf-atlas-gen
     GIT_SUBMODULES msdfgen)
 FetchContent_MakeAvailable(msdf-atlas-gen)
 
-# HarfBuzz's subsetter writes the font files (with variable axes pinned and
-# only the glyphs that the atlas has). It's built from HarfBuzz's single-file
-# source for the subsetter (which includes the rest of HarfBuzz), so its own
-# build system isn't needed. SOURCE_SUBDIR names a directory that doesn't
+# HarfBuzz generates the font files (with its subsetter) and measures kerning.
+# It's built from its single-file source for the subsetter (which includes the
+# rest of HarfBuzz), so its own build system isn't needed. SOURCE_SUBDIR names a directory that doesn't
 # exist, which keeps FetchContent from using it.
 FetchContent_Declare(harfbuzz
     URL https://github.com/harfbuzz/harfbuzz/archive/refs/tags/10.1.0.tar.gz
@@ -71,7 +67,9 @@ endif()
 
 add_executable(alia_asset_builder asset_builder.cpp)
 target_include_directories(alia_asset_builder PRIVATE
-    "${PICOSHA2_INCLUDE_DIR}")
+    "${PICOSHA2_INCLUDE_DIR}"
+    # for `atlas_format.hpp`, which defines how atlases are compressed
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../platform/fonts/src")
 target_link_libraries(alia_asset_builder PRIVATE
     msdfgen::msdfgen
     msdf-atlas-gen::msdf-atlas-gen

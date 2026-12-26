@@ -1,33 +1,6 @@
 #include <alia/platform/fonts.h>
 
-namespace {
-
-// Decompress one channel of an atlas image into every third byte of `out`,
-// for `count` pixels. The compressed data is a sequence of single bytes,
-// except that 0x00 and 0xff are each followed by the number of times that
-// they're repeated.
-void
-decompress_channel(
-    uint8_t const* data, size_t size, uint8_t* out, size_t count)
-{
-    size_t position = 0;
-    size_t i = 0;
-    while (i < size && position < count)
-    {
-        uint8_t const value = data[i++];
-        size_t run = 1;
-        if (value == 0x00 || value == 0xff)
-        {
-            if (i >= size)
-                break;
-            run = data[i++];
-        }
-        for (; run != 0 && position < count; --run, ++position)
-            out[position * 3] = value;
-    }
-}
-
-} // namespace
+#include "atlas_format.hpp"
 
 extern "C" {
 
@@ -38,20 +11,27 @@ alia_font_atlas_image_size(alia_font_atlas const* atlas)
     return size_t(atlas->width) * size_t(atlas->height) * 3;
 }
 
+size_t
+alia_font_atlas_decompress_scratch_size(void)
+{
+    return alia::atlas_format::decoder_table_entry_count
+         * sizeof(alia::atlas_format::decoder_table_entry);
+}
+
 void
-alia_font_atlas_decompress(alia_font_atlas const* atlas, uint8_t* out)
+alia_font_atlas_decompress(
+    alia_font_atlas const* atlas, uint8_t* out, void* scratch)
 {
     ALIA_ASSERT(atlas);
     ALIA_ASSERT(out);
-    size_t const pixel_count = size_t(atlas->width) * size_t(atlas->height);
-    for (int channel = 0; channel != 3; ++channel)
-    {
-        decompress_channel(
-            atlas->channels[channel],
-            atlas->channel_sizes[channel],
-            out + channel,
-            pixel_count);
-    }
+    ALIA_ASSERT(scratch);
+    alia::atlas_format::decompress_atlas_image(
+        atlas->image,
+        atlas->image_size,
+        out,
+        size_t(atlas->width),
+        size_t(atlas->height),
+        static_cast<alia::atlas_format::decoder_table_entry*>(scratch));
 }
 
 } // extern "C"
