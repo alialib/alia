@@ -22,11 +22,15 @@ top of the C ABI (in `apis/cpp/`). None of it is final. Terms are in
   [principles.md](principles.md)), since it's a model for what idiomatic APIs
   in other languages should provide.
 - **The C++ API's headers require C++20.** Supporting older standards isn't a
-  goal. The core is compiled separately, so this doesn't limit what it uses,
-  and Alia's own build uses C++23. (`format` uses `std::format_string`, which
-  is nominally from C++23, but current standard libraries also provide it in
-  C++20.) Raising the requirement to C++23 should be a deliberate choice, made
-  for a feature that clearly improves the API (e.g., deducing `this`).
+  goal. (`format` uses `std::format_string`, which is nominally from C++23, but
+  current standard libraries also provide it in C++20.) Raising the requirement
+  to C++23 should be a deliberate choice, made for a feature that clearly
+  improves the API (e.g., deducing `this`).
+- **Everything else is built as C++20 too**, so there's only one standard to
+  keep track of, and building Alia's code is what checks the requirement. (With
+  MSVC, CMake's C++23 mode is `/std:c++latest`, which also turns on unfinished
+  features.) The core is compiled separately, so it could move to a newer
+  standard on its own if it had a reason to.
 - **Features from newer standards can be used as optional extras.** A feature
   that needs C++23 or C++26 (or a compiler extension) is gated on its
   feature-test macro, and the API still has a form that works without it.
