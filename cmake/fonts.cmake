@@ -4,6 +4,8 @@
 #   ALIA_SOURCE_DIR
 #
 # Optional:
+#   ALIA_STOCK_FONT_SET - which stock fonts to use (see below)
+#   ALIA_STOCK_FONT_CHARACTERS - which characters they have (see below)
 #   ALIA_ASSET_BUILDER - path to an `alia_asset_builder` to use instead of
 #     building one
 #   ALIA_FONT_CACHE_DIR - directory that holds downloaded fonts
@@ -13,12 +15,55 @@ if(NOT DEFINED ALIA_SOURCE_DIR)
     message(FATAL_ERROR "cmake/fonts.cmake requires ALIA_SOURCE_DIR")
 endif()
 
+# Define a setting called `name` that has to be one of the choices that are
+# given (as additional arguments). The first one is the default.
+#
+# This is a function because a project that uses Alia can set `name` as a
+# normal variable, and defining a cache variable can remove a normal one with
+# the same name. In a function, that only affects the function's own scope.
+#
+function(alia_define_choice name description)
+    set(_value "${${name}}")
+    list(GET ARGN 0 _default)
+    set(${name} "${_default}" CACHE STRING "${description}")
+    set_property(CACHE ${name} PROPERTY STRINGS ${ARGN})
+    if(_value STREQUAL "")
+        set(_value "$CACHE{${name}}")
+    endif()
+    if(NOT _value IN_LIST ARGN)
+        string(REPLACE ";" ", " _choices "${ARGN}")
+        message(FATAL_ERROR
+            "${name} is \"${_value}\", but it has to be one of these: "
+            "${_choices}")
+    endif()
+endfunction()
+
+# names of the stock font sets - Each one has a manifest in
+# `platform/shell/assets`, which has fonts for the shell's typeface roles
+# (except for the icons, which are the same for all of them).
+set(ALIA_STOCK_FONT_SETS roboto)
+
+# sets of characters that `alia_asset_builder` can generate fonts with
+set(ALIA_FONT_CHARACTER_SETS latin ascii)
+
+alia_define_choice(ALIA_STOCK_FONT_SET
+    "Stock font set that apps use by default (or none to leave it out)"
+    ${ALIA_STOCK_FONT_SETS} none)
+alia_define_choice(ALIA_STOCK_FONT_CHARACTERS
+    "Characters that the stock fonts have"
+    ${ALIA_FONT_CHARACTER_SETS})
+
+# manifests of the stock fonts (e.g., ALIA_FONT_MANIFEST_ROBOTO) and icons,
+# which apps can include in font sets of their own
 set(ALIA_FONT_MANIFEST_UI_ICONS
     "${ALIA_SOURCE_DIR}/platform/shell/assets/ui_icons.yaml"
     CACHE FILEPATH "Stock UI icon font manifest")
-set(ALIA_FONT_MANIFEST_TYPOGRAPHY
-    "${ALIA_SOURCE_DIR}/platform/shell/assets/fonts.yaml"
-    CACHE FILEPATH "Stock typography font manifest")
+foreach(_font_set IN LISTS ALIA_STOCK_FONT_SETS)
+    string(TOUPPER "${_font_set}" _upper_font_set)
+    set(ALIA_FONT_MANIFEST_${_upper_font_set}
+        "${ALIA_SOURCE_DIR}/platform/shell/assets/${_font_set}.yaml"
+        CACHE FILEPATH "Manifest of the stock font set called ${_font_set}")
+endforeach()
 
 set(ALIA_FONT_CACHE_DIR "${CMAKE_BINARY_DIR}/font_cache" CACHE PATH
     "Directory that holds downloaded fonts")
@@ -128,6 +173,7 @@ endfunction()
 #
 #   alia_add_font_set(<name>
 #     MANIFESTS <yaml> [<yaml>...]
+#     [CHARACTERS <latin|ascii>]
 #     [REPRESENTATIONS [atlas] [files]]
 #     [PREBUILT_DIR <dir>])
 #
@@ -136,6 +182,9 @@ endfunction()
 # `alia/platform/fonts.h`), which an app passes to the platform in its config.
 # It also has constants for the index of each font (`<name>_<font ID>`) and the
 # codepoint of each icon (`<name>_<font ID>_icon_<icon>`).
+#
+# CHARACTERS is the set of characters for text fonts whose manifest entries
+# don't choose one (with `characters`). It's `latin` by default.
 #
 # REPRESENTATIONS lists the forms of the fonts that programs get by linking to
 # the set. By default, it's whatever the platform's text engines use.
@@ -146,8 +195,8 @@ endfunction()
 #           library's ALIA_FONT_FILES property lists their paths.
 #
 # PREBUILT_DIR is a directory that has the files for the set already (i.e., the
-# output of `alia_asset_builder` for the same manifests and name), in which
-# case they aren't generated.
+# output of `alia_asset_builder` for the same manifests, characters and name),
+# in which case they aren't generated.
 #
 # An app's manifests normally include the stock icons, since the core's widgets
 # use some of them:
@@ -159,7 +208,8 @@ endfunction()
 #
 function(alia_add_font_set name)
     cmake_parse_arguments(
-        ARG "" "PREBUILT_DIR" "MANIFESTS;REPRESENTATIONS" ${ARGN})
+        ARG "" "CHARACTERS;PREBUILT_DIR" "MANIFESTS;REPRESENTATIONS"
+        ${ARGN})
     if(NOT ARG_MANIFESTS)
         message(FATAL_ERROR "alia_add_font_set(${name}) requires MANIFESTS")
     endif()
@@ -212,6 +262,10 @@ function(alia_add_font_set name)
 
     if(NOT ARG_PREBUILT_DIR)
         alia_get_asset_builder(_builder _builder_depends)
+        set(_character_args)
+        if(ARG_CHARACTERS)
+            set(_character_args --characters "${ARG_CHARACTERS}")
+        endif()
         add_custom_command(
             OUTPUT ${_sources} "${_atlas_source}" ${_files}
             COMMAND "${_builder}"
@@ -219,6 +273,7 @@ function(alia_add_font_set name)
                 --name "${name}"
                 --out-dir "${_out_dir}"
                 --cache-dir "${ALIA_FONT_CACHE_DIR}"
+                ${_character_args}
             DEPENDS ${_builder_depends} ${_manifests}
             COMMENT "Generating font set ${name}"
             VERBATIM)
@@ -251,14 +306,26 @@ function(alia_add_font_set name)
     endif()
 endfunction()
 
-# Set `out_var` to the tag that prebuilt stock fonts have in the repository of
-# prebuilt files. It's a hash of everything that they're generated from, so any
-# change that could affect them gives them a new tag.
-function(alia_get_stock_font_tag out_var)
+# Set `out_var` to the manifests for the stock font set called `font_set`
+# (including the icons), in the order that they should be given to the asset
+# builder.
+function(alia_get_stock_font_manifests out_var font_set)
+    string(TOUPPER "${font_set}" _upper_font_set)
+    set(${out_var}
+        "${ALIA_FONT_MANIFEST_UI_ICONS}"
+        "${ALIA_FONT_MANIFEST_${_upper_font_set}}"
+        PARENT_SCOPE)
+endfunction()
+
+# Set `out_var` to the tag that prebuilt copies of the stock font set called
+# `font_set` have in the repository of prebuilt files, with the characters in
+# `character_set`. It includes a hash of everything that they're generated from,
+# so any change that could affect them gives them a new tag.
+function(alia_get_stock_font_tag out_var font_set character_set)
+    alia_get_stock_font_manifests(_manifests "${font_set}")
     set(_builder_dir "${ALIA_SOURCE_DIR}/tools/asset_builder")
     set(_inputs
-        "${ALIA_FONT_MANIFEST_UI_ICONS}"
-        "${ALIA_FONT_MANIFEST_TYPOGRAPHY}"
+        ${_manifests}
         "${_builder_dir}/asset_builder.cpp"
         "${ALIA_SOURCE_DIR}/platform/fonts/src/atlas_format.hpp"
         "${_builder_dir}/CMakeLists.txt"
@@ -272,16 +339,17 @@ function(alia_get_stock_font_tag out_var)
     endforeach()
     string(SHA256 _hash "${_hashes}")
     string(SUBSTRING "${_hash}" 0 16 _hash)
-    set(${out_var} "fonts-${_hash}" PARENT_SCOPE)
+    set(${out_var} "fonts-${font_set}-${character_set}-${_hash}"
+        PARENT_SCOPE)
     if(NOT CMAKE_SCRIPT_MODE_FILE)
         set_property(DIRECTORY APPEND PROPERTY
             CMAKE_CONFIGURE_DEPENDS ${_inputs})
     endif()
 endfunction()
 
-# Set `out_var` to a directory that has prebuilt stock fonts, downloading them
-# if necessary. If they aren't available, say why and set it to an empty
-# string.
+# Set `out_var` to a directory that has prebuilt copies of the stock fonts that
+# the settings ask for, downloading them if necessary. If they aren't
+# available, say why and set it to an empty string.
 #
 # FetchContent can't be used for this, since it stops with an error if there's
 # nothing to download. But this follows its settings, as if the fonts were a
@@ -296,7 +364,8 @@ function(alia_get_prebuilt_stock_fonts out_var)
         return()
     endif()
 
-    alia_get_stock_font_tag(_tag)
+    alia_get_stock_font_tag(_tag
+        "${ALIA_STOCK_FONT_SET}" "${ALIA_STOCK_FONT_CHARACTERS}")
     set(_dir "${FETCHCONTENT_BASE_DIR}/alia_stock_${_tag}")
     if(NOT EXISTS "${_dir}")
         if(FETCHCONTENT_FULLY_DISCONNECTED)
@@ -345,16 +414,20 @@ function(alia_get_prebuilt_stock_fonts out_var)
     set(${out_var} "${_dir}" PARENT_SCOPE)
 endfunction()
 
-# Add the stock fonts, as a font set called `alia_stock_fonts`. They're
-# downloaded if possible, and otherwise they're generated as part of the build.
+# Add the stock fonts that the settings ask for (if any), as a font set called
+# `alia_stock_fonts`. They're downloaded if possible, and otherwise they're
+# generated as part of the build.
 function(alia_add_stock_fonts)
+    if(ALIA_STOCK_FONT_SET STREQUAL "none")
+        return()
+    endif()
     set(_prebuilt_dir "")
     if(ALIA_USE_PREBUILT_FONTS)
         alia_get_prebuilt_stock_fonts(_prebuilt_dir)
     endif()
+    alia_get_stock_font_manifests(_manifests "${ALIA_STOCK_FONT_SET}")
     alia_add_font_set(alia_stock_fonts
-        MANIFESTS
-            "${ALIA_FONT_MANIFEST_UI_ICONS}"
-            "${ALIA_FONT_MANIFEST_TYPOGRAPHY}"
+        MANIFESTS ${_manifests}
+        CHARACTERS "${ALIA_STOCK_FONT_CHARACTERS}"
         PREBUILT_DIR "${_prebuilt_dir}")
 endfunction()

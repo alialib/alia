@@ -315,9 +315,6 @@ The design is described in [platform.md](platform.md).
   "The window's size" in [platform.md](platform.md)). This needs a width to
   fit at (from the app, or the content's natural width).
   For now, such a window gets a default size. [cleanup] {discuss}
-- Replace `ALIA_ENABLE_STOCK_FONTS` with a setting that names the stock font
-  set: `latin` (the default), `ascii` or none. (The names are the character
-  sets in [assets.md](assets.md).) CI should publish both sets. [cleanup]
 - Choose the stock fonts (see "Stock fonts" in [platform.md](platform.md)). The
   contenders are Roboto (the current one), Inter, IBM Plex Sans, Source Sans 3,
   Geist and Atkinson Hyperlegible Next, each with its mono counterpart. The

@@ -76,7 +76,7 @@ jobs:
             -DALIA_ENABLE_BENCHMARKS=${{ matrix.config == 'Release' && 'ON' || 'OFF' }} \
             -DALIA_ENABLE_OPENGL=OFF \
             -DALIA_ENABLE_GLFW=OFF \
-            -DALIA_ENABLE_STOCK_FONTS=OFF \
+            -DALIA_STOCK_FONT_SET=none \
             "${FLAGS[@]}"
 
       - name: Build
@@ -238,18 +238,10 @@ jobs:
         run: cmake --build build
 
       - name: Bake the stock fonts
-        id: bake
         run: |
-          # The manifests must be in the same order as in Alia's own build.
-          build/alia_asset_builder \
-            platform/shell/assets/ui_icons.yaml \
-            platform/shell/assets/fonts.yaml \
-            --name alia_stock_fonts --out-dir stock-fonts \
-            --cache-dir font_cache
+          cmake -DBUILDER=build/alia_asset_builder -DOUT_DIR=stock-fonts \
+            -DCACHE_DIR=font_cache -P scripts/bake_stock_fonts.cmake
           ls -lR stock-fonts
-          tag="$(cmake -P scripts/print_stock_font_tag.cmake)"
-          echo "These are $tag."
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Upload the stock fonts
         uses: actions/upload-artifact@v7
@@ -257,9 +249,6 @@ jobs:
           name: stock-fonts
           path: stock-fonts
           retention-days: 7
-
-    outputs:
-      tag: ${{ steps.bake.outputs.tag }}
 
   # Publish the stock fonts for other builds to download, if they're new.
   # Only one platform does this, which avoids tiny deviations creeping in
@@ -282,7 +271,12 @@ jobs:
       - name: Publish
         env:
           DEPLOY_KEY: ${{ secrets.ALIA_PREBUILT_DEPLOY_KEY }}
-        run: bash scripts/publish_prebuilt.sh "${{ needs.fonts-linux.outputs.tag }}" stock-fonts
+        run: |
+          # Each directory is named after the tag that it's published as.
+          for directory in stock-fonts/*/; do
+            bash scripts/publish_prebuilt.sh \
+              "$(basename "$directory")" "$directory"
+          done
 
   # This builds a separate project that uses Alia and bakes fonts of its own.
   fonts-windows:

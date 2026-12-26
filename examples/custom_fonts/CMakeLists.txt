@@ -21,7 +21,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(FetchContent)
 FetchContent_Declare(alia SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 # The program doesn't use Alia's stock fonts, so leave them out.
-set(ALIA_ENABLE_STOCK_FONTS OFF)
+set(ALIA_STOCK_FONT_SET none)
 FetchContent_MakeAvailable(alia)
 
 # Combine Alia's icons (which its widgets use) with the program's own fonts.

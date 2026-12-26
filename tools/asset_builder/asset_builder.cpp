@@ -36,7 +36,7 @@
 // (printable ASCII) or `latin` (which adds the accented letters and
 // punctuation that Western European languages use). A font's manifest entry
 // can choose one with `characters`. The ones that don't get the set that's
-// given on the command line, or `ascii` if there isn't one.
+// given on the command line, or `latin` if there isn't one.
 //
 // Icon fonts (the ones with a list of `icons` in the manifest) only get the
 // glyphs for those icons, whose codepoints are looked up in a `.codepoints`
@@ -1619,7 +1619,7 @@ struct command_line
     std::string name;
     fs::path out_dir;
     manifest_options options{
-        fs::temp_directory_path() / "alia_font_cache", "ascii"};
+        fs::temp_directory_path() / "alia_font_cache", "latin"};
 };
 
 command_line

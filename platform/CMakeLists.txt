@@ -10,7 +10,7 @@ target_link_libraries(alia_platform PUBLIC
     alia_host)
 
 # The stock fonts are what an app gets if it doesn't supply its own.
-if(ALIA_ENABLE_STOCK_FONTS)
+if(NOT ALIA_STOCK_FONT_SET STREQUAL "none")
     target_link_libraries(alia_platform PUBLIC alia_stock_fonts)
     target_compile_definitions(alia_platform PRIVATE ALIA_HAS_STOCK_FONTS=1)
 endif()

@@ -49,9 +49,10 @@ demos. Terms are in [glossary.md](glossary.md).
     pair of characters has the same width in both, except for ones with a
     cedilla on its own (U+00B8), which Roboto treats as a combining mark.
   - Text fonts get one of two character sets, and a manifest can choose one for
-    each font. `ascii` is printable ASCII. `latin` is the printable part of
-    Windows-1252, which has the accented letters and punctuation (e.g., curly
-    quotes and dashes) that Western European languages use.
+    each font. `latin` (the default) is the printable part of Windows-1252,
+    which has the accented letters and punctuation (e.g., curly quotes and
+    dashes) that Western European languages use. `ascii` is printable ASCII,
+    for apps that need to be smaller.
   - Optional ligatures are left out of the generated fonts, along with other
     optional substitutions that depend on the neighboring characters. The MSDF
     text engine looks up the glyph for each character on its own, so text would
@@ -100,10 +101,16 @@ demos. Terms are in [glossary.md](glossary.md).
   stock fonts that it still wants. Adding a set alongside the stock one will
   become possible once atlases are ordinary images (see
   [gpu_images.md](gpu_images.md)).
-- **The stock set is linked into every app that uses `alia_app`** (about 200
-  KB, most of it the atlas), even if the app replaces it, unless it's turned off
-  in CMake (`ALIA_ENABLE_STOCK_FONTS`). That's the cost of a zeroed config
-  giving a normal app.
+- **Two CMake settings choose the stock set**: `ALIA_STOCK_FONT_SET` names one
+  of the stock font sets (just `roboto` for now) or `none`, and
+  `ALIA_STOCK_FONT_CHARACTERS` is `latin` (the default) or `ascii`. They're
+  separate so that more sets can be added. Each one is a manifest in
+  `platform/shell/assets`, and they all use the same icons. The fonts in a set
+  go together, but they don't have to be from the same family.
+- **The stock set is linked into every app that uses `alia_app`** (about 470 KB
+  for `latin` or 210 KB for `ascii`, most of it the atlas), even if the app
+  replaces it, unless `ALIA_STOCK_FONT_SET` is `none`. That's the cost of a
+  zeroed config giving a normal app.
 - **Whatever provides a text engine sets up its fonts.** That's `alia_app` for
   now and the pairings eventually (see "Proposed names" in
   [platform.md](platform.md)). The shell is only given typefaces (through
@@ -154,9 +161,10 @@ demos. Terms are in [glossary.md](glossary.md).
   copies of the asset builder.
 - **Each set of files has a tag of its own**, with nothing else in it (and no
   history), so a build only downloads what it needs. The tags for fonts are
-  named after a hash of their inputs (`fonts-<hash>`, from the manifests, the
-  builder and the format of atlases), which a build computes for itself, so
-  there's no version to update by hand.
+  `fonts-<font set>-<character set>-<hash>`. The hash is of their inputs (the
+  manifests, the builder and the format of atlases), and a build computes it
+  for itself, so there's no version to update by hand. Adding a font set
+  doesn't change the tags of the others.
 - **CI publishes them.** After a push to `main`, the job that bakes the fonts
   on Linux adds its results if there's no tag for their hash yet. Only one
   platform publishes, since tiny differences in floating point results could

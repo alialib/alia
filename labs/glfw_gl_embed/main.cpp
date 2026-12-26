@@ -110,7 +110,7 @@ embed_controller(void* /*user*/, alia_ui_context* ctx)
                 28.f,
                 {40.f, 48.f},
                 text_color,
-                alia_stock_fonts_roboto_regular);
+                alia_stock_fonts.roles[ALIA_SHELL_TYPEFACE_TEXT]);
         }
 
         alia_draw_rounded_box(

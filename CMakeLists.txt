@@ -68,12 +68,6 @@ if(ALIA_ENABLE_GLFW AND NOT ALIA_IS_EMSCRIPTEN)
   list(APPEND VCPKG_MANIFEST_FEATURES "glfw")
 endif()
 
-# stock fonts (icons and typography)
-option(
-    ALIA_ENABLE_STOCK_FONTS
-    "Include the stock fonts and use them by default"
-    ON)
-
 # This turns on the development features (recording sites, describing the
 # substrate and checking substrate uses) in optimized builds, for demos that
 # show inspection. Debug builds always have them.
@@ -101,6 +95,9 @@ if(MSVC)
     add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF>
         $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
+
+# This also defines the settings for the stock fonts.
+include(cmake/fonts.cmake)
 
 add_subdirectory(core)
 add_subdirectory(drivers/platforms/dom)
@@ -134,20 +131,18 @@ endif()
 
 add_subdirectory(apis/cpp)
 
-include(cmake/fonts.cmake)
 include(cmake/shaders.cmake)
 if(EMSCRIPTEN)
     include(cmake/web.cmake)
 endif()
 
-if(ALIA_ENABLE_STOCK_FONTS)
-    alia_add_stock_fonts()
-endif()
+alia_add_stock_fonts()
 
 if(ALIA_ENABLE_EXAMPLES)
     if(NOT TARGET alia_stock_fonts)
         message(FATAL_ERROR
-            "ALIA_ENABLE_EXAMPLES requires ALIA_ENABLE_STOCK_FONTS")
+            "ALIA_ENABLE_EXAMPLES requires stock fonts, but "
+            "ALIA_STOCK_FONT_SET is none")
     endif()
 
     set(ALIA_DEMO_COMMON_SOURCES
