@@ -48,6 +48,11 @@ demos. Terms are in [glossary.md](glossary.md).
     understand. For Alia's own fonts, this was checked against Chromium. Every
     pair of characters has the same width in both, except for ones with a
     cedilla on its own (U+00B8), which Roboto treats as a combining mark.
+  - Kerning is stored as a table that's indexed by groups of characters, since
+    many characters kern the same way (e.g., "A" with and without an accent).
+    It's lossless, and the text engine uses it directly. Rejected: a list of
+    pairs. It took over 30 times the space for Geist (160 KB, when its table is
+    under 5 KB), and it had to be turned into a hash table at startup.
   - Text fonts get one of two character sets, and a manifest can choose one for
     each font. `latin` (the default) is the printable part of Windows-1252,
     which has the accented letters and punctuation (e.g., curly quotes and

@@ -19,6 +19,7 @@ add_executable(test_core_impl
     ui/styling/test_color_math.cpp
     ui/system/test_refresh.cpp
     ui/system/test_timers.cpp
+    ui/text/test_msdf.cpp
     ui/text/test_text.cpp)
 # Some tests run UI systems on separate threads. They're skipped if the core
 # isn't thread-safe.

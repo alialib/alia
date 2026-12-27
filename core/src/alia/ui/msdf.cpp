@@ -13,30 +13,6 @@
 
 namespace {
 
-struct kerning_pair_index
-{
-    uint32_t left;
-    uint32_t right;
-
-    bool
-    operator==(kerning_pair_index const& other) const
-    {
-        return left == other.left && right == other.right;
-    }
-};
-
-struct kerning_pair_index_hash
-{
-    std::size_t
-    operator()(kerning_pair_index const& pair) const
-    {
-        return (pair.left << 4) ^ pair.right;
-    }
-};
-
-using kerning_lookup
-    = std::unordered_map<kerning_pair_index, float, kerning_pair_index_hash>;
-
 using glyph_lookup = std::unordered_map<int, alia_msdf_glyph>;
 
 struct cached_glyph_data
@@ -49,7 +25,10 @@ struct msdf_font_data
     alia_msdf_font_metrics metrics;
     glyph_lookup glyphs;
     std::unordered_map<int, cached_glyph_data> glyph_cache;
-    kerning_lookup kerning;
+    // kerning table (see `alia_msdf_font_description`)
+    int16_t const* kerning;
+    size_t kerning_column_count;
+    float kerning_unit;
 };
 
 // Get the glyph for `unicode`, or NULL if the font doesn't have one.
@@ -77,13 +56,20 @@ make_glyph_quad(
     return quad;
 }
 
+// Get the change in the space between `left` and `right`, in ems. Either one
+// can be NULL, in which case there's no change.
 float
-get_kerning(msdf_font_data const& font, uint32_t left, uint32_t right)
+get_kerning(
+    msdf_font_data const& font,
+    alia_msdf_glyph const* left,
+    alia_msdf_glyph const* right)
 {
-    auto it = font.kerning.find(kerning_pair_index{left, right});
-    if (it != font.kerning.end())
-        return it->second;
-    return 0.0f;
+    if (!font.kerning || !left || !right)
+        return 0.f;
+    return font.kerning
+               [left->kerning_row * font.kerning_column_count
+                + right->kerning_column]
+         * font.kerning_unit;
 }
 
 // Allocate a glyph run command (with `glyph_count` quads) and return its
@@ -147,8 +133,8 @@ emit_text_run(
         glyph_count,
         color,
         scale * atlas.distance_range / atlas.font_size);
-    // the previous glyph's codepoint (for kerning), or 0 at the start
-    uint32_t previous = 0;
+    // the previous glyph (for kerning), or NULL if there isn't one
+    alia_msdf_glyph const* previous = nullptr;
     for (size_t i = 0; i != length;)
     {
         uint32_t const unicode = alia_utf8_decode(text, length, &i);
@@ -156,16 +142,15 @@ emit_text_run(
             = unicode >= 32 ? find_glyph(font, unicode) : nullptr;
         if (!glyph)
         {
-            previous = 0;
+            previous = nullptr;
             continue;
         }
-        if (previous != 0)
-            cursor.x += get_kerning(font, previous, unicode) * scale;
+        cursor.x += get_kerning(font, previous, glyph) * scale;
         auto const& cached_glyph
             = font.glyph_cache.at(static_cast<int>(unicode));
         *quads++ = make_glyph_quad(*glyph, cached_glyph, cursor, scale);
         cursor.x += glyph->advance * scale;
-        previous = unicode;
+        previous = glyph;
     }
 }
 
@@ -239,10 +224,6 @@ msdf_engine_prepare_block(
     // between consecutive characters within a single segment. Characters that
     // the font doesn't have are treated as having no advance (and they're
     // skipped when drawing).
-    auto const advance_of = [&](uint32_t unicode) {
-        alia_msdf_glyph const* glyph = find_glyph(*font, unicode);
-        return glyph ? glyph->advance : 0.f;
-    };
     size_t i = 0;
     while (i < length)
     {
@@ -270,18 +251,19 @@ msdf_engine_prepare_block(
         bool const is_space = (c == ' ');
         size_t const start = i;
         float width = 0.0f;
-        // the previous character's codepoint (for kerning), or 0 at the start
-        uint32_t previous = 0;
+        // the previous glyph (for kerning), or NULL if there isn't one
+        alia_msdf_glyph const* previous = nullptr;
         while (i < length)
         {
             char const d = utf8[i];
             if (d == '\n' || d == '\r' || ((d == ' ') != is_space))
                 break;
             uint32_t const unicode = alia_utf8_decode(utf8, length, &i);
-            if (previous != 0)
-                width += get_kerning(*font, previous, unicode);
-            width += advance_of(unicode);
-            previous = unicode;
+            alia_msdf_glyph const* glyph = find_glyph(*font, unicode);
+            width += get_kerning(*font, previous, glyph);
+            if (glyph)
+                width += glyph->advance;
+            previous = glyph;
         }
 
         alia_text_segment seg{};
@@ -465,12 +447,9 @@ alia_msdf_create_text_engine(
         alia_msdf_font_description const& font = font_descriptions[f];
         msdf_font_data fd;
         fd.metrics = font.metrics;
-        for (size_t i = 0; i < font.kerning_pair_count; ++i)
-        {
-            fd.kerning[kerning_pair_index{
-                font.kerning_pairs[i].left, font.kerning_pairs[i].right}]
-                = font.kerning_pairs[i].adjustment;
-        }
+        fd.kerning = font.kerning;
+        fd.kerning_column_count = font.kerning_column_count;
+        fd.kerning_unit = font.kerning_unit;
         for (size_t i = 0; i < font.glyph_count; ++i)
         {
             fd.glyphs[font.glyphs[i].unicode] = font.glyphs[i];
@@ -535,9 +514,11 @@ alia_msdf_measure_text_width(
 
         if (i + 1 < length)
         {
-            width += (glyph.advance
-                      + get_kerning(ctx->fonts[font_index], c, text[i + 1]))
-                   * font_size;
+            msdf_font_data const& font = ctx->fonts[font_index];
+            width
+                += (glyph.advance
+                    + get_kerning(font, &glyph, find_glyph(font, text[i + 1])))
+                 * font_size;
         }
         else
         {
@@ -583,7 +564,10 @@ alia_msdf_break_text(
 
         float kern = 0;
         if (i + 1 < end)
-            kern = get_kerning(ctx->fonts[font_index], c, text[i + 1]);
+        {
+            msdf_font_data const& font = ctx->fonts[font_index];
+            kern = get_kerning(font, &glyph, find_glyph(font, text[i + 1]));
+        }
 
         x += (glyph.advance + kern) * scale;
         if (x > width)

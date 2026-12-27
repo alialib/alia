@@ -318,10 +318,14 @@ The design is described in [platform.md](platform.md).
 - Choose the stock fonts (see "Stock fonts" in [platform.md](platform.md)). The
   contenders are Roboto (the current one), Inter, IBM Plex Sans, Source Sans 3,
   Geist and Atkinson Hyperlegible Next. The font picker (`labs/font_picker`)
-  compares them, along with Nunito, Source Serif 4 and Literata. The blog's
-  fonts should follow whatever the shell ships. [probe] {discuss}
-  - Pick the mono separately. It doesn't have to be from the same family as the
-    rest of the set.
+  compares them, along with Nunito, Source Serif 4 and Literata. This is
+  deferred on purpose, and nothing depends on it. IBM Plex Sans with Commit Mono
+  looked promising. The blog's fonts should follow whatever the shell ships.
+  [probe] {discuss}
+  - Decide whether Alia's own look (its docs, demos and logo) should have fonts
+    of its own. The idea is clean and minimal with a hint of 8-bit, like
+    headings in Departure Mono and a logo that's made of pixels. Apps shouldn't
+    get that by default.
   - Consider offering a small menu of stock sets that suit different kinds of
     apps (e.g., one that's friendlier or more legible).
   - Only offer one with a serif along with a `prose` role for it (see "Open
@@ -1092,6 +1096,9 @@ The text engines and the goals for their interface are described in
 - Support input methods (IME). [probe]
 - Cache text layout and draw commands. [cleanup]
 - Test text with newlines. [cleanup] {atomic}
+- Make invalid UTF-8 visible (e.g., as U+FFFD, like browsers do). It currently
+  disappears, which is confusing. One way to get it is to write characters as
+  escapes (e.g., `\u00e9`) and compile with MSVC without `/utf-8`. [cleanup]
 - Improve the C++ API for fonts and text colors (e.g., palette indices).
   [cleanup]
 - Find out why text scales differently from other geometry when moving between

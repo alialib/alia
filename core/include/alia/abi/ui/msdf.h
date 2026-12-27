@@ -69,14 +69,12 @@ typedef struct alia_msdf_glyph
     bool visible;
     float plane_left, plane_bottom, plane_right, plane_top;
     float atlas_left, atlas_bottom, atlas_right, atlas_top;
+    // row and column of the font's kerning table that are for this glyph when
+    // it's the left and right glyph in a pair, respectively - Glyphs that kern
+    // the same way (e.g., an "A" with and without an accent) share them.
+    uint16_t kerning_row;
+    uint16_t kerning_column;
 } alia_msdf_glyph;
-
-typedef struct alia_msdf_kerning_pair
-{
-    uint32_t left;
-    uint32_t right;
-    float adjustment;
-} alia_msdf_kerning_pair;
 
 typedef struct alia_msdf_font_description
 {
@@ -86,8 +84,13 @@ typedef struct alia_msdf_font_description
     alia_msdf_glyph const* glyphs;
     size_t glyph_count;
 
-    alia_msdf_kerning_pair const* kerning_pairs;
-    size_t kerning_pair_count;
+    // changes to the space between pairs of glyphs, in units of
+    // `kerning_unit`, or null if the font has none - The value for a pair is
+    // at `left.kerning_row * kerning_column_count + right.kerning_column`.
+    int16_t const* kerning;
+    size_t kerning_column_count;
+    // size of a kerning unit, in ems
+    float kerning_unit;
 } alia_msdf_font_description;
 
 typedef struct alia_msdf_break_result
@@ -103,6 +106,8 @@ typedef struct alia_msdf_atlas_image
     int height;
 } alia_msdf_atlas_image;
 
+// Create an engine for the given fonts, which must all use the same atlas. The
+// kerning tables must outlive the engine. (It copies everything else.)
 alia_msdf_text_engine*
 alia_msdf_create_text_engine(
     alia_msdf_font_description const* font_descriptions, size_t font_count);

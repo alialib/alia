@@ -63,6 +63,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <sstream>
@@ -1109,13 +1110,78 @@ generate_font_file(font_entry const& font)
     return std::string(data, size);
 }
 
-struct kerning_pair
+// kerning of a font, in the form that text engines take it (see
+// `alia_msdf_font_description`)
+struct kerning_table
 {
-    uint32_t left;
-    uint32_t right;
-    // change in the space between the two, in ems
-    double adjustment;
+    // row and column for each character
+    std::unordered_map<uint32_t, size_t> rows;
+    std::unordered_map<uint32_t, size_t> columns;
+    size_t column_count = 0;
+    // changes in the space between characters, in font units - This is empty
+    // if the font has no kerning.
+    std::vector<int> values;
+    int units_per_em = 1;
 };
+
+// Make a table from the kerning between all pairs of characters in
+// `codepoints`. `values` has a row for each one as the left character, with a
+// column for each one as the right character.
+//
+// Many characters kern the same way (e.g., "A" with and without an accent), so
+// this combines the rows that are the same, along with the columns that are.
+kerning_table
+make_kerning_table(
+    std::vector<uint32_t> const& codepoints,
+    std::vector<std::vector<int>> const& values,
+    int units_per_em)
+{
+    size_t const count = codepoints.size();
+    kerning_table table;
+    table.units_per_em = units_per_em;
+
+    // indices of the characters whose row (or column) represents each group
+    std::vector<size_t> rows;
+    std::vector<size_t> columns;
+    std::map<std::vector<int>, size_t> known_rows;
+    std::map<std::vector<int>, size_t> known_columns;
+    for (size_t i = 0; i != count; ++i)
+    {
+        auto const [row, is_new_row]
+            = known_rows.emplace(values[i], rows.size());
+        if (is_new_row)
+            rows.push_back(i);
+        table.rows[codepoints[i]] = row->second;
+
+        std::vector<int> column_values(count);
+        for (size_t j = 0; j != count; ++j)
+            column_values[j] = values[j][i];
+        auto const [column, is_new_column]
+            = known_columns.emplace(std::move(column_values), columns.size());
+        if (is_new_column)
+            columns.push_back(i);
+        table.columns[codepoints[i]] = column->second;
+    }
+
+    table.column_count = columns.size();
+    for (size_t row : rows)
+    {
+        for (size_t column : columns)
+        {
+            int const value = values[row][column];
+            if (value < INT16_MIN || value > INT16_MAX)
+                fail("the font's kerning is too large");
+            table.values.push_back(value);
+        }
+    }
+    if (std::all_of(table.values.begin(), table.values.end(), [](int value) {
+            return value == 0;
+        }))
+    {
+        return kerning_table();
+    }
+    return table;
+}
 
 // Get the kerning between all of the characters in the text font `entry`,
 // given the contents of its generated file.
@@ -1129,7 +1195,7 @@ struct kerning_pair
 // optional substitutions have been removed from the file, so these are ones
 // that the font considers necessary (e.g., required ligatures). This isn't an
 // error, since the text is probably still readable without them.
-std::vector<kerning_pair>
+kerning_table
 measure_kerning(font_entry const& entry, std::string const& font_file)
 {
     handle<hb_blob_t, hb_blob_destroy> const blob(hb_blob_create(
@@ -1188,16 +1254,19 @@ measure_kerning(font_entry const& entry, std::string const& font_file)
 
     // This leaves out spaces, since text engines measure words separately (as
     // does the browser's canvas, which the DOM text engine measures with).
-    std::vector<kerning_pair> pairs;
-    double const units_per_em = hb_face_get_upem(face.get());
+    size_t const character_count = entry.codepoints.size();
+    std::vector<std::vector<int>> values(
+        character_count, std::vector<int>(character_count));
     int substituted_count = 0;
     // first pair that's drawn with other glyphs
     uint32_t substituted_left = 0;
     uint32_t substituted_right = 0;
-    for (uint32_t left : entry.codepoints)
+    for (size_t i = 0; i != character_count; ++i)
     {
-        for (uint32_t right : entry.codepoints)
+        for (size_t j = 0; j != character_count; ++j)
         {
+            uint32_t const left = entry.codepoints[i];
+            uint32_t const right = entry.codepoints[j];
             if (left == ' ' || right == ' ')
                 continue;
             int const width = measure(left, right, true);
@@ -1206,9 +1275,7 @@ measure_kerning(font_entry const& entry, std::string const& font_file)
                 substituted_left = left;
                 substituted_right = right;
             }
-            int const adjustment = width - measure(left, right, false);
-            if (adjustment != 0)
-                pairs.push_back({left, right, adjustment / units_per_em});
+            values[i][j] = width - measure(left, right, false);
         }
     }
     if (substituted_count != 0)
@@ -1223,7 +1290,8 @@ measure_kerning(font_entry const& entry, std::string const& font_file)
             unsigned(substituted_left),
             unsigned(substituted_right));
     }
-    return pairs;
+    return make_kerning_table(
+        entry.codepoints, values, int(hb_face_get_upem(face.get())));
 }
 
 // THE ATLAS
@@ -1237,7 +1305,7 @@ struct font_atlas
     std::vector<msdf_atlas::FontGeometry> fonts;
     // height of a capital letter in each font, in ems
     std::vector<double> cap_heights;
-    std::vector<std::vector<kerning_pair>> kerning;
+    std::vector<kerning_table> kerning;
     // size of the image, in pixels
     int width = 0;
     int height = 0;
@@ -1307,8 +1375,7 @@ load_font_geometry(
     atlas.cap_heights.push_back(
         get_cap_height(face) * geometry.getGeometryScale());
     atlas.kerning.push_back(
-        font.icons.empty() ? measure_kerning(font, file)
-                           : std::vector<kerning_pair>());
+        font.icons.empty() ? measure_kerning(font, file) : kerning_table());
     atlas.fonts.push_back(std::move(geometry));
 }
 
@@ -1665,7 +1732,8 @@ void
 write_glyphs(
     std::ostream& out,
     std::string const& id,
-    msdf_atlas::FontGeometry const& font)
+    msdf_atlas::FontGeometry const& font,
+    kerning_table const& kerning)
 {
     out << "alia_msdf_glyph const " << id << "_glyphs[] = {\n";
     for (msdf_atlas::GlyphGeometry const& glyph : font.getGlyphs())
@@ -1683,28 +1751,34 @@ write_glyphs(
             out << ", " << float(x) << "f";
         for (double x : image)
             out << ", " << float(x) << "f";
-        out << " },\n";
+        size_t row = 0;
+        size_t column = 0;
+        if (!kerning.values.empty())
+        {
+            row = kerning.rows.at(glyph.getCodepoint());
+            column = kerning.columns.at(glyph.getCodepoint());
+        }
+        out << ", " << row << ", " << column << " },\n";
     }
     out << "};\n\n";
 }
 
-// Write the kerning pairs of a font as an array called `<id>_kerning_pairs`.
-// (If there aren't any, there's no array.)
+// Write the kerning of a font as an array called `<id>_kerning`. (If the font
+// has none, there's no array.)
 void
-write_kerning_pairs(
-    std::ostream& out,
-    std::string const& id,
-    std::vector<kerning_pair> const& pairs)
+write_kerning(
+    std::ostream& out, std::string const& id, kerning_table const& kerning)
 {
-    if (pairs.empty())
+    if (kerning.values.empty())
         return;
-    out << "alia_msdf_kerning_pair const " << id << "_kerning_pairs[] = {\n";
-    for (kerning_pair const& pair : pairs)
+    out << "int16_t const " << id << "_kerning[] = {";
+    for (size_t i = 0; i != kerning.values.size(); ++i)
     {
-        out << "    { " << pair.left << "u, " << pair.right << "u, "
-            << float(pair.adjustment) << "f },\n";
+        if (i % kerning.column_count == 0)
+            out << "\n    ";
+        out << kerning.values[i] << ",";
     }
-    out << "};\n\n";
+    out << "\n};\n\n";
 }
 
 // Write `data` as an array called `name`.
@@ -1736,8 +1810,8 @@ generate_atlas_source(
 
     for (size_t i = 0; i != set.fonts.size(); ++i)
     {
-        write_glyphs(out, set.fonts[i].id, atlas.fonts[i]);
-        write_kerning_pairs(out, set.fonts[i].id, atlas.kerning[i]);
+        write_glyphs(out, set.fonts[i].id, atlas.fonts[i], atlas.kerning[i]);
+        write_kerning(out, set.fonts[i].id, atlas.kerning[i]);
     }
 
     out << "alia_msdf_font_description const fonts[] = {\n";
@@ -1749,7 +1823,7 @@ generate_atlas_source(
         // (The range's own `size` counts the glyphs of every font.)
         auto const glyphs = font.getGlyphs();
         auto const glyph_count = glyphs.end() - glyphs.begin();
-        size_t const kerning_pair_count = atlas.kerning[i].size();
+        kerning_table const& kerning = atlas.kerning[i];
         out << "    { {" << float(metrics.emSize) << "f, "
             << float(metrics.lineHeight) << "f, " << float(metrics.ascenderY)
             << "f, " << float(metrics.descenderY) << "f, "
@@ -1760,8 +1834,9 @@ generate_atlas_source(
             << float(atlas.em_size) << "f, " << float(atlas.width) << "f, "
             << float(atlas.height) << "f}, " << id << "_glyphs, "
             << glyph_count << ", "
-            << (kerning_pair_count ? id + "_kerning_pairs" : "nullptr") << ", "
-            << kerning_pair_count << " },\n";
+            << (kerning.values.empty() ? "nullptr" : id + "_kerning") << ", "
+            << kerning.column_count << ", 1.f / " << kerning.units_per_em
+            << ".f },\n";
     }
     out << "};\n\n";
 
