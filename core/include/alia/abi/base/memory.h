@@ -33,9 +33,11 @@ typedef enum alia_memory_retain
     ALIA_MEMORY_RETAIN_USED,
 } alia_memory_retain;
 
-// Drop this pool's pass-local memory from `alia_memory_release_idle`.
-// Illegal on a general pool. The caller of `alia_memory_release_idle` must
-// not have an open cursor on any pool that passes this flag.
+// Drop this pool's pass-local memory from `alia_memory_release_idle`. The
+// contents of the pool must not be used while it's closed. (AddressSanitizer
+// reports it if they are.) Illegal on a general pool. The caller of
+// `alia_memory_release_idle` must not have an open cursor on any pool that
+// passes this flag.
 #define ALIA_MEMORY_RELEASE_ON_IDLE (1u << 0)
 
 // vtable for an allocator that supports virtual memory management

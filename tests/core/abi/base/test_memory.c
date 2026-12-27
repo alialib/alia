@@ -14,6 +14,17 @@
 #include <malloc.h>
 #endif
 
+#if defined(__SANITIZE_ADDRESS__)
+#define HAS_ADDRESS_SANITIZER 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define HAS_ADDRESS_SANITIZER 1
+#endif
+#endif
+#if defined(HAS_ADDRESS_SANITIZER)
+#include <sanitizer/asan_interface.h>
+#endif
+
 static void*
 aligned_alloc_portable(size_t align, size_t size)
 {
@@ -533,6 +544,74 @@ test_short_grow_panics(void)
     aligned_free_portable(buffer);
 }
 
+#if defined(HAS_ADDRESS_SANITIZER)
+
+// Check that sanitizers would catch uses of the memory in a pass-local pool
+// while the pool is closed, but not while it's open or after it's released. If
+// `buffer` isn't NULL, it's used as the pool's storage.
+static void
+check_pass_local_poisoning(alia_memory_ops ops, void* buffer, size_t size)
+{
+    void* storage = NULL;
+    alia_memory_system* memory = make_system(ops, &storage);
+
+    alia_memory_pool_id const pass_local = alia_memory_register_pool(
+        memory, ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
+    if (buffer)
+        alia_memory_set_storage(memory, pass_local, buffer, size);
+    else
+        alia_memory_set_cap(memory, pass_local, size);
+    alia_memory_pool_id const retained
+        = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+    alia_memory_set_cap(memory, retained, size);
+
+    for (int pass = 0; pass != 2; ++pass)
+    {
+        alia_bump_allocator bump = alia_memory_open_bump(memory, pass_local);
+        char* const data
+            = (char*) alia_arena_ptr(&bump, alia_arena_alloc(&bump, 128));
+        TEST_CHECK(!__asan_region_is_poisoned(data, 128));
+        memset(data, 1, 128);
+
+        // The memory is still in use while any cursor is open.
+        alia_memory_open_bump(memory, pass_local);
+        alia_memory_discard_bump(memory, pass_local);
+        TEST_CHECK(!__asan_region_is_poisoned(data, 128));
+
+        alia_memory_commit_bump(memory, pass_local, &bump);
+        TEST_CHECK(__asan_address_is_poisoned(data));
+        TEST_CHECK(__asan_address_is_poisoned(data + 127));
+    }
+
+    // Contents of other pools can still be read after they're closed.
+    alia_bump_allocator bump = alia_memory_open_bump(memory, retained);
+    char* const data
+        = (char*) alia_arena_ptr(&bump, alia_arena_alloc(&bump, 128));
+    alia_memory_commit_bump(memory, retained, &bump);
+    TEST_CHECK(!__asan_region_is_poisoned(data, 128));
+
+    alia_memory_system_destroy(memory);
+    // The caller gets its storage back in a usable state.
+    if (buffer)
+        TEST_CHECK(!__asan_region_is_poisoned(buffer, size));
+    aligned_free_portable(storage);
+}
+
+static void
+test_pass_local_poisoning(void)
+{
+    alia_memory_ops ops = alia_memory_ops_system();
+    check_pass_local_poisoning(ops, NULL, 65536);
+    ops.vm = NULL;
+    check_pass_local_poisoning(ops, NULL, 4096);
+    void* const buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 4096);
+    TEST_ASSERT(buffer != NULL);
+    check_pass_local_poisoning(ops, buffer, 4096);
+    aligned_free_portable(buffer);
+}
+
+#endif
+
 void
 memory_tests(void)
 {
@@ -546,4 +625,7 @@ memory_tests(void)
     test_stack_near_cap();
     test_grow_request_is_exact();
     test_short_grow_panics();
+#if defined(HAS_ADDRESS_SANITIZER)
+    test_pass_local_poisoning();
+#endif
 }

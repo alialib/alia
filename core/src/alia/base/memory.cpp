@@ -1,6 +1,7 @@
 #include <alia/base/memory.h>
 
 #include <alia/abi/panic.h>
+#include <alia/base/poisoning.h>
 #include <alia/impl/base/prelude.hpp>
 
 #include <cstddef>
@@ -85,10 +86,23 @@ pool_registered(alia_memory_system* memory, alia_memory_pool_id id)
     return pool;
 }
 
+// Is the memory in `pool` only meaningful while the pool is open? (Other pools
+// are closed and then read, or opened in order to be read.)
+bool
+is_pass_local(alia_memory_pool const* pool)
+{
+    return (pool->flags & ALIA_MEMORY_RELEASE_ON_IDLE) != 0;
+}
+
+// Pass-local memory is poisoned while its pool is closed, so that sanitizers
+// catch anything that uses it after its pass.
+
 void
 note_open(alia_memory_pool* pool)
 {
     ALIA_ASSERT(pool->cursor.open_count < UINT8_MAX);
+    if (pool->cursor.open_count == 0 && is_pass_local(pool))
+        unpoison_memory(pool->cursor.base, pool->cursor.committed);
     ++pool->cursor.open_count;
 }
 
@@ -97,6 +111,8 @@ note_close(alia_memory_pool* pool)
 {
     ALIA_ASSERT(pool->cursor.open_count > 0);
     --pool->cursor.open_count;
+    if (pool->cursor.open_count == 0 && is_pass_local(pool))
+        poison_memory(pool->cursor.base, pool->cursor.committed);
 }
 
 size_t
@@ -124,6 +140,7 @@ release_backing(alia_memory_pool* pool)
     if (pool->kind == ALIA_MEMORY_POOL_GENERAL)
         return;
 
+    unpoison_memory(pool->cursor.base, pool->cursor.committed);
     if (!pool->cursor.base
         || pool->cursor.backing == ALIA_MEMORY_BACKING_CALLER)
     {
@@ -420,8 +437,9 @@ decommit_tail(alia_memory_pool* pool, size_t keep)
         return;
 
     void* tail = static_cast<uint8_t*>(pool->cursor.base) + keep;
-    system->ops.vm->decommit(
-        system->ops.vm->user, tail, pool->cursor.committed - keep);
+    size_t const tail_size = pool->cursor.committed - keep;
+    unpoison_memory(tail, tail_size);
+    system->ops.vm->decommit(system->ops.vm->user, tail, tail_size);
     pool->cursor.committed = keep;
 }
 

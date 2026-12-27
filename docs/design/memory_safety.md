@@ -1,7 +1,8 @@
 # Memory Safety
 
-Status: partially implemented. The first checks exist, all in the substrate
-(see "Identity validation" in [substrate.md](substrate.md)):
+Status: partially implemented. Sanitizers can see uses of pass-local pools
+after their passes. The other checks that exist are all in the substrate (see
+"Identity validation" in [substrate.md](substrate.md)):
 
 - identity validation, in development builds (`ALIA_DEVELOPMENT`)
 - the hardened checks of each substrate use's field type and size, in every
@@ -171,18 +172,15 @@ the proposals below have to cover.
 ### Pools that sanitizers can see
 
 - **Pooled memory hides bugs from sanitizers.** A pass-local pool is one long
-  allocation to ASan, so reading last pass's scratch memory looks valid. (The
-  build has a sanitizer configuration, `ALIA_ENABLE_SANITIZERS`, and CI runs the
-  tests with it, but it can't see inside of pools yet.)
-- **Pass-local pools would be poisoned when their cursor is closed and
-  unpoisoned when it's opened** (in `alia_memory_commit_bump`,
-  `alia_memory_discard_bump`, the stack equivalents and the open functions),
-  which catches any use of pass memory after its pass. Those are exported
-  functions, so the inline allocation path isn't touched. A pool has to say
-  that it's pass-local, since some pools are closed and then read (layout
-  nodes) or opened in order to be read (placements).
-  `ALIA_MEMORY_RELEASE_ON_IDLE` is close to that statement already.
-- **Pools with longer lifetimes are poisoned when their contents are
+  allocation to ASan, so reading last pass's scratch memory would look valid.
+- **Pass-local pools are poisoned while they're closed**, which catches any use
+  of pass memory after its pass. This is implemented. (`ALIA_ENABLE_SANITIZERS`
+  builds with ASan, and CI runs the tests that way.) It's done where cursors
+  are opened and closed, which are exported functions, so the inline allocation
+  path isn't touched. The pools are the ones with
+  `ALIA_MEMORY_RELEASE_ON_IDLE`. Others are closed and then read (layout nodes)
+  or opened in order to be read (placements).
+- **Pools with longer lifetimes would be poisoned when their contents are
   replaced** (layout nodes and placements at the next refresh, and a display
   list's buffers when the next list is finished). That's what catches a
   driver that kept a pointer into an old list.

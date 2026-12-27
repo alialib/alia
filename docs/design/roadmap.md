@@ -723,10 +723,8 @@ The design is described in [assets.md](assets.md).
     against wrong data, and keep the second kind on in every build.
   - Record the thread that drives each system, and assert it at the system's
     entry points. {atomic}
-- Make pooled memory visible to sanitizers (see "Pools that sanitizers can
-  see" in [memory_safety.md](memory_safety.md)). [cleanup]
-  - Poison pass-local pools when their cursors are closed, and unpoison them
-    when they're opened.
+- Make the rest of the pooled memory visible to sanitizers (see "Pools that
+  sanitizers can see" in [memory_safety.md](memory_safety.md)). [cleanup]
   - Poison layout nodes, placements and display list buffers when their
     contents are replaced.
   - Fill closed pass memory with a pattern in debug builds that have no
