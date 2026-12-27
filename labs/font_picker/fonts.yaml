@@ -1,0 +1,150 @@
+# Fonts that the font picker compares with the stock ones. They have no roles,
+# since the picker assigns those itself. All of them are under the SIL Open Font
+# License. (See the repositories that they come from.)
+fonts:
+  # Neutral sans fonts, which are the contenders for the default
+  - id: inter_regular
+    family: Inter
+    tabular_digits: true
+    axes:
+      opsz: 14
+      wght: 400
+    font:
+      url: "https://raw.githubusercontent.com/rsms/inter/353b61b9f4430d5f420d56605a6e7993e0941470/docs/font-files/InterVariable.ttf"
+      sha256: "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf"
+  - id: inter_bold
+    family: Inter
+    weight: 700
+    tabular_digits: true
+    axes:
+      opsz: 14
+      wght: 700
+    font:
+      url: "https://raw.githubusercontent.com/rsms/inter/353b61b9f4430d5f420d56605a6e7993e0941470/docs/font-files/InterVariable.ttf"
+      sha256: "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf"
+  - id: plex_sans_regular
+    family: IBM Plex Sans
+    font:
+      url: "https://raw.githubusercontent.com/IBM/plex/8b06138d4db20ddf4436d25717e9e6fe0be7ed7f/packages/plex-sans/fonts/complete/ttf/IBMPlexSans-Regular.ttf"
+      sha256: "b47ebd72b5ce53b60f909033ff84d6fc12358cc147e2981f8c321ad3f36246b6"
+  - id: plex_sans_bold
+    family: IBM Plex Sans
+    weight: 700
+    font:
+      url: "https://raw.githubusercontent.com/IBM/plex/8b06138d4db20ddf4436d25717e9e6fe0be7ed7f/packages/plex-sans/fonts/complete/ttf/IBMPlexSans-Bold.ttf"
+      sha256: "22f59d358e8b9b9fb38ac6ee26a7ea7263ffa1c89a9056c101acff5add91f5d6"
+  - id: plex_mono
+    family: IBM Plex Mono
+    font:
+      url: "https://raw.githubusercontent.com/IBM/plex/8b06138d4db20ddf4436d25717e9e6fe0be7ed7f/packages/plex-mono/fonts/complete/ttf/IBMPlexMono-Regular.ttf"
+      sha256: "7c6fbddca4b700be918f5f6183d9bd4464fa427fe435f0b480d77fe2bb8c5a43"
+  - id: source_sans_regular
+    family: Source Sans 3
+    font:
+      url: "https://raw.githubusercontent.com/adobe-fonts/source-sans/6ff242b93a9b863cbe55a27630e0d2d26bcc11de/TTF/SourceSans3-Regular.ttf"
+      sha256: "4644c81b86ec9caaa76b634889968ed3c4f4f52f054855933acc7c2b21e53b0f"
+  - id: source_sans_bold
+    family: Source Sans 3
+    weight: 700
+    font:
+      url: "https://raw.githubusercontent.com/adobe-fonts/source-sans/6ff242b93a9b863cbe55a27630e0d2d26bcc11de/TTF/SourceSans3-Bold.ttf"
+      sha256: "9214b9d95e4231c609802815c2646c98174e2102d0d37f88978a7f8e71006e6a"
+  - id: source_code
+    family: Source Code Pro
+    font:
+      url: "https://raw.githubusercontent.com/adobe-fonts/source-code-pro/803b7e23ec97ae58b6232ea76519a76d428ba268/TTF/SourceCodePro-Regular.ttf"
+      sha256: "74bd80d3e42a08517cd7e1108ba3d86f2da29ac0f3065be95e0357956ab9db37"
+  - id: geist_regular
+    family: Geist
+    tabular_digits: true
+    font:
+      url: "https://raw.githubusercontent.com/vercel/geist-font/d07fbc10040381664adb11ca590ba9402ee1914c/fonts/Geist/ttf/Geist-Regular.ttf"
+      sha256: "85a1c6b18a6b0a06dfe9fd4f6d6a5d4979f74ec861eaef4bc7868b5492b8a117"
+  - id: geist_bold
+    family: Geist
+    weight: 700
+    tabular_digits: true
+    font:
+      url: "https://raw.githubusercontent.com/vercel/geist-font/d07fbc10040381664adb11ca590ba9402ee1914c/fonts/Geist/ttf/Geist-Bold.ttf"
+      sha256: "3f21f02b827228c3f0c5fb230d027b5a1a263013618e8052bc1b3c5692812c88"
+  - id: geist_mono
+    family: Geist Mono
+    font:
+      url: "https://raw.githubusercontent.com/vercel/geist-font/d07fbc10040381664adb11ca590ba9402ee1914c/fonts/GeistMono/ttf/GeistMono-Regular.ttf"
+      sha256: "5a0de4b3d54ab272f76a1d8c84b7fb24c67bbec6591d5300e61c7bc10094b6c8"
+  - id: atkinson_regular
+    family: Atkinson Hyperlegible Next
+    tabular_digits: true
+    font:
+      url: "https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-Regular.ttf"
+      sha256: "88ed5c31a71584c7772963b02d04bef1eb7e3d2e9c8b9cb204339b1f82cf432c"
+  - id: atkinson_bold
+    family: Atkinson Hyperlegible Next
+    weight: 700
+    tabular_digits: true
+    font:
+      url: "https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-Bold.ttf"
+      sha256: "994414047df66bb4998d01c1cb1eeb4a2ddc4622d1aa56bbb8adbeca7645b041"
+  - id: atkinson_mono
+    family: Atkinson Hyperlegible Mono
+    font:
+      url: "https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next-mono/154d50362016cc3e873eb21d242cd0772384c8f9/fonts/ttf/AtkinsonHyperlegibleMono-Regular.ttf"
+      sha256: "2c9a7b9fabebd5c746a808d8a1ef2f52e618850caad6ec4fd9f5c48f56e1c1af"
+  # A friendlier font with rounded shapes
+  - id: nunito_regular
+    family: Nunito
+    axes:
+      wght: 400
+    font:
+      url: "https://raw.githubusercontent.com/googlefonts/nunito/8c6a9bb9732545b9ed53f29ec5e1ab0ff53c4e6f/fonts/variable/Nunito%5Bwght%5D.ttf"
+      sha256: "bb55a5ca5c2042335b3991af27c4d0705d0ef41cac6164ac737fd8f2a1e85207"
+  - id: nunito_bold
+    family: Nunito
+    weight: 700
+    axes:
+      wght: 700
+    font:
+      url: "https://raw.githubusercontent.com/googlefonts/nunito/8c6a9bb9732545b9ed53f29ec5e1ab0ff53c4e6f/fonts/variable/Nunito%5Bwght%5D.ttf"
+      sha256: "bb55a5ca5c2042335b3991af27c4d0705d0ef41cac6164ac737fd8f2a1e85207"
+  # Serifs, for long-form text
+  - id: source_serif_regular
+    family: Source Serif 4
+    font:
+      url: "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/TTF/SourceSerif4-Regular.ttf"
+      sha256: "e5a4ee6a3d87bb9024796be390c6771e2a0eb1883dae25effaf57ca01668e24b"
+  - id: source_serif_bold
+    family: Source Serif 4
+    weight: 700
+    font:
+      url: "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/TTF/SourceSerif4-Bold.ttf"
+      sha256: "7cf4f4e1ad74f45058d5bc61716b82560442fbdcd9d3654d2dea96bf6c683d86"
+  - id: literata_regular
+    family: Literata
+    tabular_digits: true
+    font:
+      url: "https://raw.githubusercontent.com/googlefonts/literata/0c2761b727a1b3a7cffd313c37f0f5163dfc7a63/fonts/ttf/Literata-Regular.ttf"
+      sha256: "0390890de9bb9d5862a6ba4125b82c61792ccc3d66b63e73eee75c1a16fcd208"
+  - id: literata_bold
+    family: Literata
+    weight: 700
+    tabular_digits: true
+    font:
+      url: "https://raw.githubusercontent.com/googlefonts/literata/0c2761b727a1b3a7cffd313c37f0f5163dfc7a63/fonts/ttf/Literata-Bold.ttf"
+      sha256: "b6af95b3b443cdbce964aa06741596987f2f5c3ede46a2bc846e5addd99d061f"
+  # Monos to mix with any of the above
+  - id: jetbrains_mono
+    family: JetBrains Mono
+    font:
+      url: "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/fonts/ttf/JetBrainsMono-Regular.ttf"
+      sha256: "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+  - id: commit_mono
+    family: Commit Mono
+    font:
+      url: "https://raw.githubusercontent.com/eigilnikolajsen/commit-mono/d407cd2bf8e01ca1db70544052fbbb9606406c3b/src/fonts/fontlab/CommitMonoV143-400Regular.otf"
+      sha256: "04fdcd6c5db353f8f420bcbaf0bc1e2058f639f6c65a933b7c51e53987ae902e"
+  # This one is made of pixels, so it's also a choice for headings.
+  - id: departure_mono
+    family: Departure Mono
+    font:
+      url: "https://raw.githubusercontent.com/rektdeckard/departure-mono/75152a3f1e6dacdd248a6c397c97dbf27e33eea0/public/assets/DepartureMono-Regular.otf"
+      sha256: "4d53f663155cf8bf7ffc8e688776e719625f7bbb80a8d90073438b249261a2e0"

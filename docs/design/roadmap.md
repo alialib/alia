@@ -317,9 +317,11 @@ The design is described in [platform.md](platform.md).
   For now, such a window gets a default size. [cleanup] {discuss}
 - Choose the stock fonts (see "Stock fonts" in [platform.md](platform.md)). The
   contenders are Roboto (the current one), Inter, IBM Plex Sans, Source Sans 3,
-  Geist and Atkinson Hyperlegible Next, each with its mono counterpart. The
-  blog's fonts should follow whatever the shell ships. [probe] {discuss}
-  - Add a font picker to a sandbox, to compare them in Alia's own renderers.
+  Geist and Atkinson Hyperlegible Next. The font picker (`labs/font_picker`)
+  compares them, along with Nunito, Source Serif 4 and Literata. The blog's
+  fonts should follow whatever the shell ships. [probe] {discuss}
+  - Pick the mono separately. It doesn't have to be from the same family as the
+    rest of the set.
   - Consider offering a small menu of stock sets that suit different kinds of
     apps (e.g., one that's friendlier or more legible).
   - Only offer one with a serif along with a `prose` role for it (see "Open
