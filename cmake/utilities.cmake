@@ -66,6 +66,35 @@ function(alia_set_development_warning_flags)
     endif()
 endfunction()
 
+# Build everything that's added after this with sanitizers: AddressSanitizer,
+# and also UndefinedBehaviorSanitizer where it's available (i.e., not in MSVC).
+# Any problem that they find ends the program with an error. This only applies
+# to the current directory and the ones under it, so a project that uses Alia
+# has to do the same for its own programs. `alia_detect_compiler` must be
+# called first.
+#
+# On Windows, programs need MSVC's `clang_rt.asan_dynamic-x86_64.dll`, which is
+# only on the path in a Visual Studio command prompt.
+#
+macro(alia_enable_sanitizers)
+    if(ALIA_IS_MSVC)
+        # These don't work with AddressSanitizer.
+        foreach(_language C CXX)
+            string(REGEX REPLACE "/RTC[1csu]+" "" CMAKE_${_language}_FLAGS_DEBUG
+                "${CMAKE_${_language}_FLAGS_DEBUG}")
+        endforeach()
+        add_link_options(/INCREMENTAL:NO)
+        add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/fsanitize=address>
+            $<$<COMPILE_LANGUAGE:C,CXX>:/Zi>)
+        add_link_options(/DEBUG)
+    else()
+        set(_flags -fsanitize=address,undefined)
+        add_compile_options(${_flags} -fno-sanitize-recover=all
+            -fno-omit-frame-pointer -g)
+        add_link_options(${_flags})
+    endif()
+endmacro()
+
 # Product hosts only: Win32 on Windows desktop, web on Emscripten.
 function(alia_add_host_library)
     if(TARGET alia_host)

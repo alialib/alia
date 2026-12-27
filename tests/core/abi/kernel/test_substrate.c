@@ -6087,6 +6087,9 @@ test_conditional_second_branch_panics(void)
 {
     conditional_fixture s;
     conditional_fixture_init(&s, ALIA_SUBSTRATE_RETAIN_ALL);
+    // The substrate has to know the root block's fields in order to clean it
+    // up after the panic, and it learns them from a complete pass.
+    run_conditional_pass(&s, 0);
     TEST_CHECK(panics(&s.t, take_two_branches, &s));
     TEST_CHECK(strstr(panic_message, "second branch") != NULL);
     TEST_MSG("message: %s", panic_message);

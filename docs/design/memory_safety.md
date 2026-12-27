@@ -171,8 +171,9 @@ the proposals below have to cover.
 ### Pools that sanitizers can see
 
 - **Pooled memory hides bugs from sanitizers.** A pass-local pool is one long
-  allocation to ASan, so reading last pass's scratch memory looks valid.
-  There's no sanitizer configuration in the build today.
+  allocation to ASan, so reading last pass's scratch memory looks valid. (The
+  build has a sanitizer configuration, `ALIA_ENABLE_SANITIZERS`, and CI runs the
+  tests with it, but it can't see inside of pools yet.)
 - **Pass-local pools would be poisoned when their cursor is closed and
   unpoisoned when it's opened** (in `alia_memory_commit_bump`,
   `alia_memory_discard_bump`, the stack equivalents and the open functions),

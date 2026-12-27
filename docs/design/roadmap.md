@@ -1766,8 +1766,6 @@ The inspector is described in [inspection.md](inspection.md).
     in the current one. {atomic}
   - Raise the minimum CMake version from 3.16 to 3.20. `cmake/fonts.cmake` and
     `cmake/shaders.cmake` already use features from newer versions. {atomic}
-- Add a sanitizer configuration (ASan and UBSan) to the build, and run the
-  tests under it. There isn't one today. [cleanup] {atomic}
 - Fuzz the kernel with generated component programs (random trees of
   conditionals, loops, keyed blocks and state writes, driven by random
   events), under the checked mode and a sanitizer (see "Testing" in

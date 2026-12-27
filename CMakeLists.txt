@@ -76,6 +76,13 @@ option(
     "Turn on the development features in optimized builds"
     OFF)
 
+# This is for finding bugs by running the tests (or anything else). It makes
+# programs slower, so it isn't on by default, even in Debug builds.
+option(
+    ALIA_ENABLE_SANITIZERS
+    "Check for memory errors and undefined behavior while programs run"
+    OFF)
+
 # We can only declare the project after we've set the vcpkg manifest features.
 project(alia)
 
@@ -94,6 +101,10 @@ if(MSVC)
         $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:/FS>)
     add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF>
         $<$<CONFIG:Release>:/OPT:ICF>)
+endif()
+
+if(ALIA_ENABLE_SANITIZERS)
+    alia_enable_sanitizers()
 endif()
 
 # This also defines the settings for the stock fonts.

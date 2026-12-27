@@ -41,10 +41,12 @@ jobs:
       fail-fast: false
       matrix:
         compiler: [clang-19, gcc-14]
-        config: [Debug, Release]
+        # (Sanitizers is a Debug build with ALIA_ENABLE_SANITIZERS.)
+        config: [Debug, Release, Sanitizers]
 
     env:
       COVERAGE: ${{ matrix.compiler == 'clang-19' && matrix.config == 'Debug' }}
+      UBSAN_OPTIONS: print_stacktrace=1
 
     steps:
       - uses: actions/checkout@v7
@@ -53,9 +55,12 @@ jobs:
         if: matrix.compiler == 'clang-19'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-19 llvm-19 gcovr
+          sudo apt-get install -y clang-19 llvm-19 libclang-rt-19-dev gcovr
           echo "CC=clang-19" >> "$GITHUB_ENV"
           echo "CXX=clang++-19" >> "$GITHUB_ENV"
+          # The sanitizers use this to report where problems are.
+          echo "ASAN_SYMBOLIZER_PATH=/usr/lib/llvm-19/bin/llvm-symbolizer" \
+            >> "$GITHUB_ENV"
 
       - name: Choose GCC
         if: matrix.compiler == 'gcc-14'
@@ -71,7 +76,8 @@ jobs:
             FLAGS+=(-DCMAKE_EXE_LINKER_FLAGS=--coverage)
           fi
           cmake -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=${{ matrix.config }} \
+            -DCMAKE_BUILD_TYPE=${{ matrix.config == 'Release' && 'Release' || 'Debug' }} \
+            -DALIA_ENABLE_SANITIZERS=${{ matrix.config == 'Sanitizers' && 'ON' || 'OFF' }} \
             -DALIA_ENABLE_EXAMPLES=OFF \
             -DALIA_ENABLE_BENCHMARKS=${{ matrix.config == 'Release' && 'ON' || 'OFF' }} \
             -DALIA_ENABLE_OPENGL=OFF \
