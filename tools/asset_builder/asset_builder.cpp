@@ -38,6 +38,11 @@
 // can choose one with `characters`. The ones that don't get the set that's
 // given on the command line, or `latin` if there isn't one.
 //
+// Digits that all have the same width make columns of numbers line up. Some
+// fonts have them by default, and some have them as an alternative. For the
+// latter, `tabular_digits: true` in the manifest entry makes those the font's
+// digits.
+//
 // Icon fonts (the ones with a list of `icons` in the manifest) only get the
 // glyphs for those icons, whose codepoints are looked up in a `.codepoints`
 // file, as Google publishes for its icon fonts.
@@ -288,6 +293,9 @@ struct font_entry
     fs::path license_path;
     // values for the font's variable axes (if it has any)
     std::vector<axis_setting> axes;
+    // whether to use the font's alternative digits that all have the same
+    // width
+    bool tabular_digits = false;
     // icons that the font provides - This is empty for a text font.
     std::vector<icon_entry> icons;
     // codepoints of all of the characters (or icons) that the font should have
@@ -708,6 +716,9 @@ load_font(
         }
     }
 
+    if (entry["tabular_digits"])
+        font.tabular_digits = entry["tabular_digits"].as<bool>();
+
     if (entry["role"])
     {
         std::string const role = entry["role"].as<std::string>();
@@ -736,6 +747,8 @@ load_font(
     {
         if (entry["characters"])
             fail("a font can't have both 'icons' and 'characters'");
+        if (font.tabular_digits)
+            fail("a font can't have both 'icons' and 'tabular_digits'");
         for (icon_entry const& icon : font.icons)
             font.codepoints.push_back(icon.codepoint);
     }
@@ -907,6 +920,153 @@ report_missing_characters(font_entry const& font, hb_face_t* face)
     }
 }
 
+// Get the glyph that `font` uses for the digit `codepoint` when its tabular
+// digits are turned on.
+hb_codepoint_t
+get_tabular_digit(hb_font_t* font, uint32_t codepoint)
+{
+    handle<hb_buffer_t, hb_buffer_destroy> const buffer(hb_buffer_create());
+    hb_buffer_add(buffer.get(), codepoint, 0);
+    hb_buffer_set_content_type(buffer.get(), HB_BUFFER_CONTENT_TYPE_UNICODE);
+    hb_buffer_set_direction(buffer.get(), HB_DIRECTION_LTR);
+    hb_buffer_set_script(buffer.get(), HB_SCRIPT_LATIN);
+    hb_buffer_set_language(buffer.get(), hb_language_from_string("en", -1));
+    hb_feature_t const feature
+        = {HB_TAG('t', 'n', 'u', 'm'),
+           1,
+           HB_FEATURE_GLOBAL_START,
+           HB_FEATURE_GLOBAL_END};
+    hb_shape(font, buffer.get(), &feature, 1);
+    unsigned count = 0;
+    hb_glyph_info_t const* const glyphs
+        = hb_buffer_get_glyph_infos(buffer.get(), &count);
+    if (count != 1)
+        fail("the font's tabular digits aren't single glyphs");
+    return glyphs[0].codepoint;
+}
+
+// Make a `cmap` table (which maps characters to glyphs) from `glyphs`, which
+// is a list of codepoints and their glyphs, in order.
+std::string
+make_cmap(std::vector<std::pair<uint32_t, hb_codepoint_t>> const& glyphs)
+{
+    std::string table;
+    auto write = [&](size_t value) {
+        table.push_back(char(value >> 8 & 0xff));
+        table.push_back(char(value & 0xff));
+    };
+
+    // The table has a single subtable, which is listed as both Unicode and
+    // Windows Unicode.
+    write(0);
+    write(2);
+    size_t const subtable_offset = 4 + 2 * 8;
+    for (auto const& [platform, encoding] : {std::pair(0, 3), std::pair(3, 1)})
+    {
+        write(size_t(platform));
+        write(size_t(encoding));
+        write(0);
+        write(subtable_offset);
+    }
+
+    // The subtable is in format 4, which consists of ranges of characters.
+    // This uses a range for each character, plus one that ends the list.
+    size_t const count = glyphs.size() + 1;
+    size_t entry_selector = 0;
+    while ((size_t(2) << entry_selector) <= count)
+        ++entry_selector;
+    size_t const search_range = size_t(2) << entry_selector;
+    write(4);
+    write(16 + count * 8);
+    write(0);
+    write(count * 2);
+    write(search_range);
+    write(entry_selector);
+    write(count * 2 - search_range);
+    // last character of each range
+    for (auto const& [codepoint, glyph] : glyphs)
+        write(codepoint);
+    write(0xffff);
+    write(0);
+    // first character of each range
+    for (auto const& [codepoint, glyph] : glyphs)
+        write(codepoint);
+    write(0xffff);
+    // difference between the glyph and the character (modulo 65536)
+    for (auto const& [codepoint, glyph] : glyphs)
+        write(size_t(glyph - codepoint) & 0xffff);
+    write(1);
+    // offsets into a list of glyphs, which isn't used
+    for (size_t i = 0; i != count; ++i)
+        write(0);
+    return table;
+}
+
+// Make a version of `face` (the font described by `entry`) whose digits are
+// its tabular ones. It only has the characters that `entry` needs.
+//
+// This only applies the font's tabular feature to the digits themselves, since
+// some fonts (e.g., Inter) also use it to change the widths of spaces and
+// punctuation, which wouldn't suit ordinary text.
+handle<hb_face_t, hb_face_destroy>
+make_tabular_face(font_entry const& entry, hb_face_t* face)
+{
+    handle<hb_font_t, hb_font_destroy> const font(hb_font_create(face));
+    std::vector<uint32_t> codepoints = entry.codepoints;
+    std::sort(codepoints.begin(), codepoints.end());
+
+    std::vector<std::pair<uint32_t, hb_codepoint_t>> glyphs;
+    hb_position_t digit_width = -1;
+    for (uint32_t c : codepoints)
+    {
+        // This limit comes from the format that `make_cmap` uses.
+        if (c >= 0xffff)
+            fail("'tabular_digits' only supports characters below U+FFFF");
+        hb_codepoint_t glyph = 0;
+        if (!hb_font_get_nominal_glyph(font.get(), c, &glyph))
+            continue;
+        if (c >= '0' && c <= '9')
+        {
+            glyph = get_tabular_digit(font.get(), c);
+            hb_position_t const width
+                = hb_font_get_glyph_h_advance(font.get(), glyph);
+            if (digit_width < 0)
+                digit_width = width;
+            if (width != digit_width)
+                fail("the font doesn't have tabular digits");
+        }
+        glyphs.emplace_back(c, glyph);
+    }
+
+    handle<hb_face_t, hb_face_destroy> result(hb_face_builder_create());
+    auto add_table = [&](hb_tag_t tag, hb_blob_t* blob) {
+        if (!hb_face_builder_add_table(result.get(), tag, blob))
+            fail("cannot change the font's digits");
+    };
+    unsigned const table_count
+        = hb_face_get_table_tags(face, 0, nullptr, nullptr);
+    std::vector<hb_tag_t> tags(table_count);
+    unsigned count = table_count;
+    hb_face_get_table_tags(face, 0, &count, tags.data());
+    for (hb_tag_t tag : tags)
+    {
+        if (tag == HB_TAG('c', 'm', 'a', 'p'))
+            continue;
+        handle<hb_blob_t, hb_blob_destroy> const table(
+            hb_face_reference_table(face, tag));
+        add_table(tag, table.get());
+    }
+    std::string const cmap = make_cmap(glyphs);
+    handle<hb_blob_t, hb_blob_destroy> const cmap_blob(hb_blob_create(
+        cmap.data(),
+        unsigned(cmap.size()),
+        HB_MEMORY_MODE_DUPLICATE,
+        nullptr,
+        nullptr));
+    add_table(HB_TAG('c', 'm', 'a', 'p'), cmap_blob.get());
+    return result;
+}
+
 // Generate the font file for `font`, which only has the glyphs that the font
 // set needs. Return its contents.
 std::string
@@ -916,11 +1076,12 @@ generate_font_file(font_entry const& font)
         hb_blob_create_from_file_or_fail(font.path.string().c_str()));
     if (!source)
         fail("cannot read ", font.path.string());
-    handle<hb_face_t, hb_face_destroy> const face(
-        hb_face_create(source.get(), 0));
+    handle<hb_face_t, hb_face_destroy> face(hb_face_create(source.get(), 0));
     if (hb_face_get_glyph_count(face.get()) == 0)
         fail(font.path.string(), " isn't a font");
     report_missing_characters(font, face.get());
+    if (font.tabular_digits)
+        face = make_tabular_face(font, face.get());
 
     handle<hb_subset_input_t, hb_subset_input_destroy> const input(
         hb_subset_input_create_or_fail());

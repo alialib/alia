@@ -62,6 +62,12 @@ demos. Terms are in [glossary.md](glossary.md).
     full text engine, with fonts of its own.
   - If a font has required substitutions for the characters it's used for, the
     asset builder keeps them in the font file and warns about them.
+  - A manifest can ask for a font's tabular digits (`tabular_digits`), which
+    all have the same width, so that columns of numbers line up. They replace
+    the font's normal digits, so text engines don't have to know about them.
+    Rejected: a general list of font features to apply. It would be easy to get
+    unwanted changes that way. (For example, Inter's `tnum` feature also changes
+    its spaces and punctuation.)
   - `alia_add_font_set` turns a list of manifests into a library, and
     `alia_configure_web_app` copies the font files into a web app's output
     directory.
