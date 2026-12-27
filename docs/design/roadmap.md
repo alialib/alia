@@ -1288,30 +1288,14 @@ The design is described in [display_lists.md](display_lists.md).
   before paint order, so overlapping commands with different materials can be
   drawn in the wrong order (see [display_lists.md](display_lists.md)).
   [cleanup] {discuss}
-- Fix the web host's input and scheduling. [cleanup]
-  - Sleep until the next timer is due. `dom_host_should_tick` treats any
-    pending timer as a reason to run, so frames run continuously until it
-    fires. {atomic}
-  - Report keys that have no mapping as unknown. They currently fall back to
-    the browser's key codes, so Delete arrives as a period. {atomic}
-  - Release the buttons that are actually held when a pointer is cancelled.
-    The host always releases the left one, so the others stay held. {atomic}
-  - Track each pointer separately. The host keeps one flag for whether it has
-    the capture, so several pointers at once can confuse it, and taps of two
-    fingers close together count as a double click. This is part of unifying
-    pointer events (see "Input and focus").
-- Fix the Win32 host's input and presentation. [cleanup]
-  - Tell right Ctrl and right Alt apart from the left ones. The scan code
-    that's passed to `MapVirtualKeyW` needs its extended prefix. {atomic}
-  - Reverse the horizontal wheel, which is the opposite of what
-    `alia/abi/ui/input/scroll.h` specifies. {atomic}
-  - Deliver double clicks of the right and middle buttons. Their second press
-    is lost, since the host only handles `WM_LBUTTONDBLCLK`. {atomic}
-  - Handle failures of `Present`, including a lost device. Its result is
-    ignored, so the window would just stop updating. Decide whether the
-    renderer can recreate its device or the app is told to. {discuss}
-- Fix the GLFW glue's right and middle buttons, which are swapped, since GLFW
-  and Alia number them differently. [cleanup] {atomic}
+- Track each pointer separately in the web host. It keeps one flag for whether
+  it has the capture (and one set of held buttons), so several pointers at once
+  can confuse it, and taps of two fingers close together count as a double
+  click. This is part of unifying pointer events (see "Input and focus").
+  [cleanup]
+- Handle failures of `Present` in the Win32 host, including a lost device. Its
+  result is ignored, so the window would just stop updating. Decide whether the
+  renderer can recreate its device or the app is told to. [cleanup] {discuss}
 - Clip user shaders in the GL renderer, as the D3D11 renderer does. [cleanup]
   {atomic}
 - Check that GL shader programs link, and don't go on to use a shader that

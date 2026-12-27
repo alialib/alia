@@ -810,50 +810,83 @@ host_wait_timeout_ms(alia_win32_host* host)
     return DWORD(delta_ms);
 }
 
+// what a Win32 mouse button message says about its button - A double click
+// takes the place of the second press.
+enum class mouse_button_action
+{
+    release,
+    press,
+    double_click
+};
+
 // Map a Win32 mouse button message to the Alia button that it refers to and
-// whether it's a press. Return false if `msg` isn't a button message.
+// what happened to it. Return false if `msg` isn't a button message.
 bool
 mouse_button_from_msg(
-    UINT msg, WPARAM wParam, alia_button_t* button, bool* pressed)
+    UINT msg,
+    WPARAM wParam,
+    alia_button_t* button,
+    mouse_button_action* action)
 {
     switch (msg)
     {
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:
+        case WM_LBUTTONDBLCLK:
             *button = ALIA_BUTTON_LEFT;
-            *pressed = msg == WM_LBUTTONDOWN;
-            return true;
+            break;
         case WM_RBUTTONDOWN:
         case WM_RBUTTONUP:
+        case WM_RBUTTONDBLCLK:
             *button = ALIA_BUTTON_RIGHT;
-            *pressed = msg == WM_RBUTTONDOWN;
-            return true;
+            break;
         case WM_MBUTTONDOWN:
         case WM_MBUTTONUP:
+        case WM_MBUTTONDBLCLK:
             *button = ALIA_BUTTON_MIDDLE;
-            *pressed = msg == WM_MBUTTONDOWN;
-            return true;
+            break;
         case WM_XBUTTONDOWN:
         case WM_XBUTTONUP:
+        case WM_XBUTTONDBLCLK:
             *button = GET_XBUTTON_WPARAM(wParam) == XBUTTON1
                         ? ALIA_BUTTON_4
                         : ALIA_BUTTON_5;
-            *pressed = msg == WM_XBUTTONDOWN;
-            return true;
+            break;
         default:
             return false;
     }
+    switch (msg)
+    {
+        case WM_LBUTTONUP:
+        case WM_RBUTTONUP:
+        case WM_MBUTTONUP:
+        case WM_XBUTTONUP:
+            *action = mouse_button_action::release;
+            break;
+        case WM_LBUTTONDBLCLK:
+        case WM_RBUTTONDBLCLK:
+        case WM_MBUTTONDBLCLK:
+        case WM_XBUTTONDBLCLK:
+            *action = mouse_button_action::double_click;
+            break;
+        default:
+            *action = mouse_button_action::press;
+            break;
+    }
+    return true;
 }
 
-// Forward a mouse button press or release to the UI. The mouse is captured
-// while any button is held, so that drags keep receiving input outside the
-// window.
+// Forward mouse button input to the UI. The mouse is captured while any button
+// is held, so that drags keep receiving input outside the window.
 void
 host_handle_mouse_button(
-    alia_win32_host* host, LPARAM lParam, alia_button_t button, bool pressed)
+    alia_win32_host* host,
+    LPARAM lParam,
+    alia_button_t button,
+    mouse_button_action action)
 {
     unsigned const bit = 1u << button;
-    if (pressed)
+    if (action != mouse_button_action::release)
     {
         if (host->held_buttons == 0)
             SetCapture(host->hwnd);
@@ -865,12 +898,18 @@ host_handle_mouse_button(
         if (host->held_buttons == 0 && GetCapture() == host->hwnd)
             ReleaseCapture();
     }
-    alia_win32_enqueue_mouse_button(
-        host->ui,
-        float(GET_X_LPARAM(lParam)),
-        float(GET_Y_LPARAM(lParam)),
-        button,
-        pressed);
+
+    float const x = float(GET_X_LPARAM(lParam));
+    float const y = float(GET_Y_LPARAM(lParam));
+    if (action == mouse_button_action::double_click)
+    {
+        alia_win32_enqueue_double_click(host->ui, x, y, button);
+    }
+    else
+    {
+        alia_win32_enqueue_mouse_button(
+            host->ui, x, y, button, action == mouse_button_action::press);
+    }
 }
 
 LRESULT CALLBACK
@@ -881,12 +920,15 @@ host_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     alia_ui_system* ui = host ? host->ui : nullptr;
 
     alia_button_t button;
-    bool pressed;
-    if (ui && mouse_button_from_msg(msg, wParam, &button, &pressed))
+    mouse_button_action action;
+    if (ui && mouse_button_from_msg(msg, wParam, &button, &action))
     {
-        host_handle_mouse_button(host, lParam, button, pressed);
+        host_handle_mouse_button(host, lParam, button, action);
         // WM_XBUTTON* messages expect TRUE. The others expect zero.
-        return (msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP) ? TRUE : 0;
+        return (msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP
+                || msg == WM_XBUTTONDBLCLK)
+                 ? TRUE
+                 : 0;
     }
 
     switch (msg)
@@ -1016,16 +1058,6 @@ host_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
                 host->tracking_mouse_leave = false;
             if (ui)
                 alia_ui_enqueue_mouse_loss(ui);
-            return 0;
-        case WM_LBUTTONDBLCLK:
-            if (ui)
-            {
-                alia_win32_enqueue_double_click(
-                    ui,
-                    float(GET_X_LPARAM(lParam)),
-                    float(GET_Y_LPARAM(lParam)),
-                    ALIA_BUTTON_LEFT);
-            }
             return 0;
         case WM_MOUSEWHEEL:
         case WM_MOUSEHWHEEL:

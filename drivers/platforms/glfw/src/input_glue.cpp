@@ -142,6 +142,22 @@ glfw_key_to_hid(int key)
     }
 }
 
+// Get the Alia button for a GLFW one. They only number the right and middle
+// buttons differently.
+static alia_button_t
+glfw_button_to_alia(int button)
+{
+    switch (button)
+    {
+        case GLFW_MOUSE_BUTTON_RIGHT:
+            return ALIA_BUTTON_RIGHT;
+        case GLFW_MOUSE_BUTTON_MIDDLE:
+            return ALIA_BUTTON_MIDDLE;
+        default:
+            return static_cast<alia_button_t>(button);
+    }
+}
+
 extern "C" {
 
 alia_kmods_t
@@ -203,6 +219,7 @@ alia_glfw_enqueue_mouse_button(
 {
     ALIA_ASSERT(ui);
     ALIA_ASSERT(window);
+    alia_button_t const alia_button = glfw_button_to_alia(button);
 
     double x = 0;
     double y = 0;
@@ -213,10 +230,10 @@ alia_glfw_enqueue_mouse_button(
     switch (action)
     {
         case GLFW_PRESS:
-            alia_ui_enqueue_mouse_press(ui, p, button, km);
+            alia_ui_enqueue_mouse_press(ui, p, alia_button, km);
             break;
         case GLFW_RELEASE:
-            alia_ui_enqueue_mouse_release(ui, p, button, km);
+            alia_ui_enqueue_mouse_release(ui, p, alia_button, km);
             break;
         default:
             break;

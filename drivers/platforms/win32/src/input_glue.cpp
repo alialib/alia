@@ -131,8 +131,11 @@ vk_to_logical(UINT vk, LPARAM lParam)
 {
     bool const extended = (lParam & (1 << 24)) != 0;
 
-    // Prefer scancode-based extended VKs for left/right modifiers.
-    UINT const scancode = UINT((lParam >> 16) & 0xff);
+    // Prefer scancode-based extended VKs for left/right modifiers. (The right
+    // Ctrl and Alt keys have the same scancodes as the left ones, but with a
+    // prefix.)
+    UINT const scancode
+        = UINT((lParam >> 16) & 0xff) | (extended ? 0xe000u : 0u);
     UINT const vk_ex = MapVirtualKeyW(scancode, MAPVK_VSC_TO_VK_EX);
     if (vk_ex == VK_LSHIFT)
         return ALIA_KEY_LEFT_SHIFT;
@@ -350,10 +353,11 @@ alia_win32_enqueue_wheel(
 {
     ALIA_ASSERT(ui);
     float const notches = float(wheel_delta) / float(WHEEL_DELTA);
-    // Match GLFW glue: positive Alia scroll Y is wheel-down / content-up.
+    // Windows reports positive values for up and right. For Alia, they mean
+    // down and right.
     alia_vec2f delta{};
     if (horizontal)
-        delta.x = -notches * ALIA_SCROLL_PIXELS_PER_WHEEL_NOTCH;
+        delta.x = notches * ALIA_SCROLL_PIXELS_PER_WHEEL_NOTCH;
     else
         delta.y = -notches * ALIA_SCROLL_PIXELS_PER_WHEEL_NOTCH;
     alia_ui_enqueue_scroll(ui, {x, y}, delta);

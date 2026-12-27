@@ -1,5 +1,6 @@
 #include <alia/platforms/web/dom_host.h>
 
+#include <alia/abi/base/clock.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/drawing/materials.h>
@@ -11,6 +12,7 @@
 #include <alia/abi/ui/system/work.h>
 
 #include <emscripten.h>
+#include <emscripten/eventloop.h>
 #include <emscripten/html5.h>
 
 #include <cmath>
@@ -34,6 +36,9 @@ struct alia_web_dom_host
     bool installed = false;
     bool frame_scheduled = false;
     long animation_frame_handle = 0;
+    // timeout that schedules a frame when the UI's next timer is due (or 0 if
+    // there isn't one)
+    int wake_timeout = 0;
     int js_mount_id = 0;
     // JS-side ID of the watcher for the environment (see
     // `alia_js_environment_watch`)
@@ -230,11 +235,6 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
         return el && root.contains(el) && isAliaInteractive(el);
     }
 
-    function onPointerMove(ev) {
-        var pos = rootCoords(ev);
-        _alia_web_dom_on_pointer_move(host_ptr, pos[0], pos[1]);
-    }
-
     // Double clicks are detected by hand. Alia expects a double click to
     // replace the second press of the pair (as WM_LBUTTONDBLCLK does on
     // Win32), so the sequence is press, release, double click, release. The
@@ -266,14 +266,22 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
             && Math.abs(ev.clientY - last.y) <= limit;
     }
 
-    function onPointerDown(ev) {
-        var pos = rootCoords(ev);
-        if (interactiveAt(ev)) {
-            capturing = true;
-            try { root.setPointerCapture(ev.pointerId); } catch (e) {}
-            root.focus({ preventScroll: true });
-            ev.preventDefault();
+    // the buttons that Alia has been told are pressed
+    var heldButtons = new Set();
+
+    // Report a change to `button`. `kind` is 0 for a release, 1 for a press or
+    // 2 for a double click.
+    function reportButton(ev, kind, button) {
+        if (kind === 0) {
+            heldButtons.delete(button);
+        } else {
+            heldButtons.add(button);
         }
+        var pos = rootCoords(ev);
+        _alia_web_dom_on_pointer_button(host_ptr, kind, button, modMask(ev), pos[0], pos[1]);
+    }
+
+    function reportPress(ev) {
         // After a double click, the next press starts a new pair.
         var kind = isDoubleClick(ev) ? 2 : 1;
         lastPress = kind === 2 ? null : {
@@ -283,11 +291,39 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
             x: ev.clientX,
             y: ev.clientY
         };
-        _alia_web_dom_on_pointer_button(host_ptr, kind, ev.button, modMask(ev), pos[0], pos[1]);
+        reportButton(ev, kind, ev.button);
+    }
+
+    // the bit for each button in an event's `buttons` (which has them in
+    // another order)
+    var BUTTON_BITS = [1, 4, 2, 8, 16, 32];
+
+    function onPointerMove(ev) {
+        // While one button is held, the browser reports changes to the others
+        // as movement. (Otherwise, `button` is -1.)
+        if (ev.button >= 0) {
+            if (ev.buttons & BUTTON_BITS[ev.button]) {
+                reportPress(ev);
+            } else {
+                reportButton(ev, 0, ev.button);
+            }
+            return;
+        }
+        var pos = rootCoords(ev);
+        _alia_web_dom_on_pointer_move(host_ptr, pos[0], pos[1]);
+    }
+
+    function onPointerDown(ev) {
+        if (interactiveAt(ev)) {
+            capturing = true;
+            try { root.setPointerCapture(ev.pointerId); } catch (e) {}
+            root.focus({ preventScroll: true });
+            ev.preventDefault();
+        }
+        reportPress(ev);
     }
 
     function onPointerUp(ev) {
-        var pos = rootCoords(ev);
         if (capturing) {
             capturing = false;
             try {
@@ -296,14 +332,15 @@ EM_JS(int, alia_js_dom_mount_init, (char const* selector_utf8, void* host_ptr), 
                 }
             } catch (e) {}
         }
-        _alia_web_dom_on_pointer_button(host_ptr, 0, ev.button, modMask(ev), pos[0], pos[1]);
+        reportButton(ev, 0, ev.button);
     }
 
     function onPointerCancel(ev) {
-        var pos = rootCoords(ev);
         capturing = false;
         lastPress = null;
-        _alia_web_dom_on_pointer_button(host_ptr, 0, 0, 0, pos[0], pos[1]);
+        Array.from(heldButtons).forEach(function(button) {
+            reportButton(ev, 0, button);
+        });
     }
 
     function onPointerLeave(ev) {
@@ -1140,15 +1177,60 @@ dom_host_render_gpu_surface(
         host->js_mount_id, node, host->gpu_canvas_id, w, h);
 }
 
+// Get whether the host should issue a frame now.
 bool
 dom_host_should_tick(alia_web_dom_host* host)
 {
     if (host->config.continuous)
         return true;
-    if (alia_ui_needs_tick(host->config.ui))
-        return true;
+    // Whether a timer is due depends on the UI's clock.
+    alia_ui_system_poll_clock(host->config.ui);
+    return alia_ui_needs_tick(host->config.ui);
+}
+
+void
+dom_host_clear_wake_timeout(alia_web_dom_host* host)
+{
+    if (host->wake_timeout != 0)
+    {
+        emscripten_clear_timeout(host->wake_timeout);
+        host->wake_timeout = 0;
+    }
+}
+
+void
+dom_host_wake(void* user_data)
+{
+    auto* host = static_cast<alia_web_dom_host*>(user_data);
+    host->wake_timeout = 0;
+    dom_host_schedule_frame(host);
+}
+
+// Schedule the frame after the one that was just issued (or considered). If
+// there's nothing to do yet, this waits for the UI's next timer. If there
+// isn't one, it leaves it to the next input event to schedule a frame.
+void
+dom_host_schedule_next_frame(alia_web_dom_host* host)
+{
+    dom_host_clear_wake_timeout(host);
+    if (dom_host_should_tick(host))
+    {
+        dom_host_schedule_frame(host);
+        return;
+    }
+
     alia_nanosecond_count wake_ns = 0;
-    return alia_ui_next_wake_ns(host->config.ui, &wake_ns);
+    if (!alia_ui_next_wake_ns(host->config.ui, &wake_ns))
+        return;
+    alia_nanosecond_count const now = alia_steady_clock_now();
+    // Browsers store timeouts as 32-bit integers. Waking up early is harmless,
+    // since this will just wait again.
+    double const max_delay_ms = 1e9;
+    double const delay_ms
+        = wake_ns > now
+            ? std::fmin(std::ceil(double(wake_ns - now) / 1e6), max_delay_ms)
+            : 0;
+    host->wake_timeout = emscripten_set_timeout(dom_host_wake, delay_ms, host);
 }
 
 void
@@ -1182,8 +1264,7 @@ dom_host_animation_frame(double /*time*/, void* user_data)
         }
     }
 
-    if (dom_host_should_tick(host))
-        dom_host_schedule_frame(host);
+    dom_host_schedule_next_frame(host);
 
     return true;
 }
@@ -1509,6 +1590,7 @@ alia_web_dom_host_destroy(alia_web_dom_host* host)
         return;
     if (host->frame_scheduled && host->animation_frame_handle)
         emscripten_cancel_animation_frame(host->animation_frame_handle);
+    dom_host_clear_wake_timeout(host);
     if (host->js_mount_id != 0)
         alia_js_dom_mount_destroy(host->js_mount_id);
     if (host->js_environment_id != 0)
