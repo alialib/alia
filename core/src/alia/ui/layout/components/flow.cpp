@@ -431,6 +431,9 @@ process_flow_fragment(
 
     float fragment_width = fragment->content.size.x;
 
+    // Is there anything on this line that the fragment could wrap away from?
+    bool const can_wrap = state.have_anchors;
+
     if (!state.have_anchors)
     {
         if (fragment->flags & ALIA_FLOW_FRAGMENT_SUPPRESS_AT_LINE_START)
@@ -444,12 +447,11 @@ process_flow_fragment(
     float x_at_fragment = state.current_x;
     float const end_of_run_edge_offsets
         = alia_flow_layout_run_total_right(state.run_stack, state.run_depth);
-    // Note that we only allow wrapping to occur if we already have anchors.
-    // This prevents large fragments from throwing us into an infinite wrapping
-    // loop. (In theory this shouldn't happen with the current width
-    // calculation logic, so this is mostly a check for the future and/or a
-    // guard against floating point imprecision errors.)
-    if (state.have_anchors
+    // Note that we only allow wrapping to occur if we already had anchors.
+    // Otherwise, a fragment that's wider than the flow would leave an empty
+    // line before it. (Flows are normally at least as wide as their widest
+    // fragment, but they can be given less than that.)
+    if (can_wrap
         && x_at_fragment + fragment_width + end_of_run_edge_offsets
                > ctx.available_width + ALIA_LAYOUT_FIT_TOLERANCE
         && !flow_fragment_can_hang(*fragment))

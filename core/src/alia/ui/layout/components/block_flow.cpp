@@ -305,9 +305,6 @@ block_flow_assign_boxes(
     auto* child_scratch = arena_alloc_array<block_flow_child_scratch>(
         ctx->scratch, scratch.child_count);
 
-    if (scratch.child_count == 0)
-        return;
-
     auto const placement = alia_resolve_container_box(
         alia_resolve_alignment_flags(block_flow.flags, main_axis),
         box.size,
@@ -326,6 +323,9 @@ block_flow_assign_boxes(
         reported_box->min = box.min + placement.min;
         reported_box->size = placement.size;
     }
+
+    if (scratch.child_count == 0)
+        return;
 
     // If there isn't enough height, the lines share what there is.
     alia_layout_sharing_terms const height_terms

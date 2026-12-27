@@ -176,3 +176,48 @@ TEST_CASE("layout empty inset reports one box in a flow")
     CHECK(check_box_eq(
         leaves[1], alia_vec2f_make(20.f, 10.f), alia_vec2f_make(20.f, 10.f)));
 }
+
+TEST_CASE("layout containers without children report their boxes")
+{
+    // Check that the empty container that `emit` adds to a column reports a
+    // box with the given height, and that the leaf after it still gets its own
+    // box.
+    auto check = [](float height, auto&& emit) {
+        alia_box container;
+        alia_box leaf;
+        run_layout_case(alia_vec2f_make(100.f, 80.f), [&](ui_context ctx) {
+            column(ctx, [&]() {
+                emit(ctx, container);
+                test_leaf(ctx, alia_vec2f_make(40.f, 20.f), NO_FLAGS, &leaf);
+            });
+        });
+        CHECK(check_box_eq(
+            container,
+            alia_vec2f_make(0.f, 0.f),
+            alia_vec2f_make(100.f, height)));
+        CHECK(check_box_eq(
+            leaf, alia_vec2f_make(0.f, height), alia_vec2f_make(40.f, 20.f)));
+    };
+    check(0.f, [](ui_context ctx, alia_box& box) {
+        row(ctx, report_box(box), FILL, [] {});
+    });
+    check(0.f, [](ui_context ctx, alia_box& box) {
+        column(ctx, report_box(box), FILL, [] {});
+    });
+    check(0.f, [](ui_context ctx, alia_box& box) {
+        zstack(ctx, report_box(box), FILL, [] {});
+    });
+    check(0.f, [](ui_context ctx, alia_box& box) {
+        grid(ctx, report_box(box), FILL, [](alia_layout_grid_handle) {});
+    });
+    check(8.f, [](ui_context ctx, alia_box& box) {
+        inset(ctx, padding(4.f) | report_box(box), FILL, [] {});
+    });
+    check(0.f, [](ui_context ctx, alia_box& box) {
+        block_flow(ctx, report_box(box), FILL, [] {});
+    });
+    check(30.f, [](ui_context ctx, alia_box& box) {
+        block_flow(
+            ctx, minimum_line_height(30.f) | report_box(box), FILL, [] {});
+    });
+}

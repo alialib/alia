@@ -73,6 +73,34 @@ TEST_CASE("layout flow line wrap")
         leaf2, alia_vec2f_make(0.f, 10.f), alia_vec2f_make(20.f, 10.f)));
 }
 
+TEST_CASE("layout flow that's narrower than its first fragment")
+{
+    // The first fragment doesn't fit, but wrapping wouldn't help, so it's
+    // still on the first line.
+    alia_box leaves[3];
+    alia_box after;
+    run_layout_case(alia_vec2f_make(10.f, 100.f), [&](ui_context ctx) {
+        column(ctx, [&]() {
+            flow(ctx, line_gap(5.f), FILL, [&]() {
+                for (alia_box& leaf : leaves)
+                {
+                    test_leaf(
+                        ctx, alia_vec2f_make(20.f, 10.f), NO_FLAGS, &leaf);
+                }
+            });
+            test_leaf(ctx, alia_vec2f_make(10.f, 10.f), NO_FLAGS, &after);
+        });
+    });
+    CHECK(check_box_eq(
+        leaves[0], alia_vec2f_make(0.f, 0.f), alia_vec2f_make(20.f, 10.f)));
+    CHECK(check_box_eq(
+        leaves[1], alia_vec2f_make(0.f, 15.f), alia_vec2f_make(20.f, 10.f)));
+    CHECK(check_box_eq(
+        leaves[2], alia_vec2f_make(0.f, 30.f), alia_vec2f_make(20.f, 10.f)));
+    CHECK(check_box_eq(
+        after, alia_vec2f_make(0.f, 40.f), alia_vec2f_make(10.f, 10.f)));
+}
+
 TEST_CASE("layout block flow vertical stack")
 {
     alia_box leaf1;

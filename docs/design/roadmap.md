@@ -1028,14 +1028,6 @@ The layout model and its planned work are described in [layout.md](layout.md).
   on the web" in [platform.md](platform.md)). It reserves a fixed height
   instead, which keeps the post from moving when nodes are expanded.
   [demo:sandbox] {discuss}
-- Keep flows from starting with an empty line when their first fragment is
-  wider than they are (e.g., a flow that fills less than its minimum width).
-  `process_flow_fragment` means to wrap only if the line already has anchors,
-  but it checks after it has counted the fragment itself as one. [cleanup]
-  {atomic}
-- Make every container that's asked for its box write one. When one doesn't,
-  every box that's read after it belongs to some other node. An empty block
-  flow is the one that's left. [cleanup] {atomic}
 - Let the growth override have no children, which currently crashes.
   [cleanup] {atomic}
 

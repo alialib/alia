@@ -103,6 +103,12 @@ Alia has its own box model, not CSS's, with four kinds of space:
   [text.md](text.md).)
   Whoever wants a single box around a flow puts it in an inset, which also
   keeps it in one piece.
+- **A block flow reports a single box**, however many lines it has. A box is
+  the area that a container is given, not an outline of its content, so the
+  space that's left at the ends of the lines is part of it (as it is for a flow
+  that isn't nested). Only a nested flow needs several boxes, because it shares
+  its lines with the content around it. A block flow never does, since an outer
+  flow places it as a unit.
 - **In a flow, only text and nested flows break across lines.** Everything else
   is placed as a unit. Margins and growth overrides take on their child's
   behavior. Wrapping text in an inset (or giving it a size) keeps it in one
