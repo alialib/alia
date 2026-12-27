@@ -1028,8 +1028,6 @@ The layout model and its planned work are described in [layout.md](layout.md).
   on the web" in [platform.md](platform.md)). It reserves a fixed height
   instead, which keeps the post from moving when nodes are expanded.
   [demo:sandbox] {discuss}
-- Let the growth override have no children, which currently crashes.
-  [cleanup] {atomic}
 
 ## Text
 

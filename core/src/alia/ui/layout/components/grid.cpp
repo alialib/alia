@@ -331,7 +331,7 @@ alia_layout_grid_begin(alia_ui_context* ctx, alia_layout_flags_t flags)
         grid_layout_node* node = arena_alloc<grid_layout_node>(emission.arena);
         scope.grid = node;
         scope.next_row_ptr = &node->first_row;
-        *node = grid_layout_node{
+        new (node) grid_layout_node{
             .base = {.vtable = &grid_vtable, .next_sibling = nullptr},
             .first_row = nullptr,
             .scratch = nullptr,
@@ -378,7 +378,7 @@ alia_layout_grid_row_begin(
             = stack_push<grid_row_layout_node_scope>(alia_ctx_kernel(ctx));
         auto& emission = alia_ctx_layout(ctx)->emission;
         auto* node = arena_alloc<grid_row_layout_node>(emission.arena);
-        *node = grid_row_layout_node{
+        new (node) grid_row_layout_node{
             .container
             = {.base = {.vtable = &grid_row_vtable, .next_sibling = nullptr},
                .flags = flags,

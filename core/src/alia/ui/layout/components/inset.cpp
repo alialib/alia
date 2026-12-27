@@ -190,7 +190,7 @@ alia_layout_inset_begin(
             = stack_push<alia_layout_inset_scope>(alia_ctx_kernel(ctx));
         inset_layout_node* node = arena_alloc<inset_layout_node>(
             alia_ctx_layout(ctx)->emission.arena);
-        *node = inset_layout_node{
+        new (node) inset_layout_node{
             .container
             = {.base = {.vtable = &inset_vtable, .next_sibling = 0},
                .flags = flags,

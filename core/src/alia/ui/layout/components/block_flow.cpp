@@ -455,7 +455,7 @@ alia_layout_block_flow_begin(
         auto* node
             = alia::arena_alloc<alia::block_flow_layout_node>(emission.arena);
         scope.node = node;
-        *node = alia::block_flow_layout_node{
+        new (node) alia::block_flow_layout_node{
             .base = {.vtable = &alia::block_flow_vtable, .next_sibling = 0},
             .flags = flags,
             .first_child = 0,

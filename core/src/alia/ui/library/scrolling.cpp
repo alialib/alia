@@ -663,7 +663,7 @@ alia_scroll_region_begin(
     {
         auto* node = arena_alloc<scroll_region_layout_node>(
             alia_ctx_layout(ctx)->emission.arena);
-        *node = scroll_region_layout_node{
+        new (node) scroll_region_layout_node{
             .base
             = {.base
                = {.vtable = &scroll_region_vtable, .next_sibling = nullptr},

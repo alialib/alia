@@ -19,8 +19,12 @@ growth_override_measure_horizontal(
     alia_layout_node* node)
 {
     auto& override = *reinterpret_cast<growth_override_node*>(node);
-    auto const child_x = alia_measure_horizontal(
-        ctx, main_axis, override.container.first_child);
+    alia_horizontal_requirements child_x = {};
+    if (override.container.first_child)
+    {
+        child_x = alia_measure_horizontal(
+            ctx, main_axis, override.container.first_child);
+    }
     return alia_horizontal_requirements{
         .min_size = child_x.min_size,
         .natural_size = child_x.natural_size,
@@ -35,8 +39,12 @@ growth_override_measure_vertical(
     float assigned_width)
 {
     auto& override = *reinterpret_cast<growth_override_node*>(node);
-    auto const child_y = alia_measure_vertical(
-        ctx, main_axis, override.container.first_child, assigned_width);
+    alia_vertical_requirements child_y = {};
+    if (override.container.first_child)
+    {
+        child_y = alia_measure_vertical(
+            ctx, main_axis, override.container.first_child, assigned_width);
+    }
     return alia_vertical_requirements{
         .min_size = child_y.min_size,
         .natural_size = child_y.natural_size,
@@ -55,8 +63,11 @@ growth_override_assign_boxes(
     float baseline)
 {
     auto& override = *reinterpret_cast<growth_override_node*>(node);
-    alia_assign_boxes(
-        ctx, main_axis, override.container.first_child, box, baseline);
+    if (override.container.first_child)
+    {
+        alia_assign_boxes(
+            ctx, main_axis, override.container.first_child, box, baseline);
+    }
 }
 
 alia_flow_emission_counts
@@ -64,6 +75,8 @@ growth_override_count_flow_emissions(
     alia_measurement_context* ctx, alia_layout_node* node)
 {
     auto& override = *reinterpret_cast<growth_override_node*>(node);
+    if (!override.container.first_child)
+        return alia_flow_emission_counts{};
     return alia_count_flow_emissions(ctx, override.container.first_child);
 }
 
@@ -74,7 +87,8 @@ growth_override_emit_flow_fragments(
     alia_flow_fragment_emitter* emitter)
 {
     auto& override = *reinterpret_cast<growth_override_node*>(node);
-    alia_emit_flow_fragments(ctx, override.container.first_child, emitter);
+    if (override.container.first_child)
+        alia_emit_flow_fragments(ctx, override.container.first_child, emitter);
 }
 
 void
@@ -84,8 +98,11 @@ growth_override_read_fragment_placements(
     alia_flow_fragment_reader* reader)
 {
     auto& override = *reinterpret_cast<growth_override_node*>(node);
-    alia_layout_read_fragment_placements(
-        ctx, override.container.first_child, reader);
+    if (override.container.first_child)
+    {
+        alia_layout_read_fragment_placements(
+            ctx, override.container.first_child, reader);
+    }
 }
 
 alia_layout_node_vtable growth_override_vtable
@@ -116,7 +133,7 @@ alia_layout_growth_override_begin(alia_ui_context* ctx, float growth)
             alia_ctx_kernel(ctx));
         auto* node = arena_alloc<growth_override_node>(
             alia_ctx_layout(ctx)->emission.arena);
-        *node = growth_override_node{
+        new (node) growth_override_node{
             .container
             = {.base = {.vtable = &growth_override_vtable, .next_sibling = 0},
                .flags = 0,

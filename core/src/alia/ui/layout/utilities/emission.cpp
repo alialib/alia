@@ -45,7 +45,10 @@ alia_layout_container_simple_begin(
         auto& emission = alia_ctx_layout(ctx)->emission;
         auto* container = arena_alloc<alia_layout_container>(emission.arena);
         scope.container = container;
-        *container = alia_layout_container{
+        // Container nodes are constructed in place because MSVC assigns them
+        // by building them on the stack and copying them in wider pieces than
+        // it wrote, which stalls.
+        new (container) alia_layout_container{
             .base = {.vtable = vtable, .next_sibling = 0},
             .flags = flags,
             .first_child = 0,

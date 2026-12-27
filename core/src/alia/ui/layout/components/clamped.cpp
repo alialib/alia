@@ -172,7 +172,7 @@ alia_layout_clamped_begin(
             = stack_push<alia_layout_clamped_scope>(alia_ctx_kernel(ctx));
         auto* node
             = arena_alloc<clamped_node>(alia_ctx_layout(ctx)->emission.arena);
-        *node = clamped_node{
+        new (node) clamped_node{
             .container
             = {.base = {.vtable = &clamped_vtable, .next_sibling = 0},
                .flags = 0,

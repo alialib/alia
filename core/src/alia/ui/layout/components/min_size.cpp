@@ -109,7 +109,7 @@ alia_layout_min_size_begin(alia_ui_context* ctx, alia_vec2f min_size)
             = stack_push<alia_layout_min_size_scope>(alia_ctx_kernel(ctx));
         auto* node
             = arena_alloc<min_size_node>(alia_ctx_layout(ctx)->emission.arena);
-        *node = min_size_node{
+        new (node) min_size_node{
             .container
             = {.base = {.vtable = &min_size_vtable, .next_sibling = 0},
                .flags = 0,

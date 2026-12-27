@@ -159,7 +159,7 @@ alia_layout_margin_begin(alia_ui_context* ctx, alia_edge_offsets offsets)
             = stack_push<alia_layout_margin_scope>(alia_ctx_kernel(ctx));
         auto* node = arena_alloc<margin_layout_node>(
             alia_ctx_layout(ctx)->emission.arena);
-        *node = margin_layout_node{
+        new (node) margin_layout_node{
             .container
             = {.base = {.vtable = &margin_vtable, .next_sibling = 0},
                .flags = 0,

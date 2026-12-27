@@ -158,7 +158,7 @@ test_contains_edges(void)
 }
 
 void
-box_tests()
+box_tests(void)
 {
     test_make_and_equal();
     test_expand_and_shrink_roundtrip();

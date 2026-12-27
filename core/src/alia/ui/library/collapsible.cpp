@@ -191,7 +191,7 @@ alia_collapsible_begin(
         // TODO: Layout could be conditional based on the expansion value.
         auto* node = arena_alloc<collapsible_layout_node>(
             alia_ctx_layout(ctx)->emission.arena);
-        *node = collapsible_layout_node{
+        new (node) collapsible_layout_node{
             .base
             = {.base
                = {.vtable = &collapsible_vtable, .next_sibling = nullptr},

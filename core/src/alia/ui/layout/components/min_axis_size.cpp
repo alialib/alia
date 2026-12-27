@@ -122,7 +122,7 @@ alia_layout_min_axis_size_begin(alia_ui_context* ctx, alia_vec2f min_lb)
             alia_ctx_kernel(ctx));
         auto* node = arena_alloc<min_axis_size_node>(
             alia_ctx_layout(ctx)->emission.arena);
-        *node = min_axis_size_node{
+        new (node) min_axis_size_node{
             .container
             = {.base = {.vtable = &min_axis_size_vtable, .next_sibling = 0},
                .flags = 0,

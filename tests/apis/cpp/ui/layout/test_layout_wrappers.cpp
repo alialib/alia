@@ -68,6 +68,34 @@ TEST_CASE("layout growth override")
         leaf2, alia_vec2f_make(100.f, 0.f), alia_vec2f_make(200.f, 100.f)));
 }
 
+TEST_CASE("layout growth override without children")
+{
+    // It still takes its share of the extra space.
+    alia_box leaves[2];
+    run_layout_case(alia_vec2f_make(300.f, 100.f), [&](ui_context ctx) {
+        row(ctx, [&]() {
+            test_leaf(ctx, alia_vec2f_make(50.f, 10.f), NO_FLAGS, &leaves[0]);
+            growth_override(ctx, 1.f, [] {});
+            test_leaf(ctx, alia_vec2f_make(50.f, 10.f), NO_FLAGS, &leaves[1]);
+        });
+    });
+    CHECK(check_box_eq(
+        leaves[0], alia_vec2f_make(0.f, 0.f), alia_vec2f_make(50.f, 10.f)));
+    CHECK(check_box_eq(
+        leaves[1], alia_vec2f_make(250.f, 0.f), alia_vec2f_make(50.f, 10.f)));
+
+    // In a flow, it has nothing to contribute.
+    run_layout_case(alia_vec2f_make(300.f, 100.f), [&](ui_context ctx) {
+        flow(ctx, [&]() {
+            test_leaf(ctx, alia_vec2f_make(50.f, 10.f), NO_FLAGS, &leaves[0]);
+            growth_override(ctx, 1.f, [] {});
+            test_leaf(ctx, alia_vec2f_make(50.f, 10.f), NO_FLAGS, &leaves[1]);
+        });
+    });
+    CHECK(check_box_eq(
+        leaves[1], alia_vec2f_make(50.f, 0.f), alia_vec2f_make(50.f, 10.f)));
+}
+
 TEST_CASE("layout inset with flags")
 {
     alia_box box;

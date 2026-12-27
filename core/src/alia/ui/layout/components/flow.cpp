@@ -1255,7 +1255,7 @@ alia_layout_flow_begin(
         auto& emission = alia_ctx_layout(ctx)->emission;
         auto* node = alia::arena_alloc<alia::flow_layout_node>(emission.arena);
         scope.node = node;
-        *node = alia::flow_layout_node{
+        new (node) alia::flow_layout_node{
             .base = {.vtable = &alia::flow_vtable, .next_sibling = 0},
             .flags = flags,
             .first_child = 0,

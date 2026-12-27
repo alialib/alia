@@ -224,6 +224,14 @@ Rejected:
   block flow whose first line is.
 - **Minimum sizes can be imposed by wrappers** (`min_size`, `min_axis_size`,
   `clamped`).
+- **A wrapper without a child acts as if it held something of zero size.** An
+  empty margin still takes up its margins, and an empty growth override still
+  grows. Content that's conditional should have its wrappers inside the
+  conditional.
+  - *Rejected:* leaving out margins and growth overrides that are empty. It
+    would only help where the wrapper is directly empty. A margin on a column
+    without children would still take up space, so code that looks equivalent
+    would behave differently. It would also need a check whenever one ends.
 - **Boxes can be reported back** to component code that must act on a region
   before emitting its content (e.g., drawing a background, clipping, pushing a
   nested surface). Containers do it given `REPORT_BOX` (`report_box` in C++).
@@ -249,6 +257,13 @@ Rejected:
   assign widths and measure the resulting vertical requirements (which lets
   text wrap), and assign 2D boxes. Later passes consume the placements by
   walking the same structure.
+- **Container and wrapper nodes are constructed in place** (with placement
+  `new`). For an assignment, MSVC builds the node on the stack and then copies
+  it in wider pieces than it wrote, which stalls. Avoiding that made refreshing
+  the application screens in the benchmarks 18 to 24% faster with MSVC (on one
+  Intel laptop). It made no clear difference with GCC. Leaves are still
+  assigned. MSVC already writes the plain leaf directly, and constructing it in
+  place was slower.
 - **Flows only break lines when they have to.** A flow works out what its
   content looks like on a single line while it adds up its widths, so if the
   content fits, measuring and placing it skip the line breaker. (Flows with a
