@@ -49,10 +49,12 @@ struct display_system
 {
     // scratch pool for per-scope build state (shared by all builds)
     alia_memory_pool_id frame_pool = 0;
-    // the latest display list that was built with draw commands
-    display_buffer drawn;
-    // the latest display list that was built with only elements
-    display_buffer elements_only;
+    // the latest display list that was built for rendering, which has both
+    // elements and draw commands
+    display_buffer render;
+    // the latest display list that was built for hit testing before an event,
+    // which only has elements
+    display_buffer hit_test;
     // whichever of the two was built most recently
     display_buffer* latest = nullptr;
     // revision for the next display list
@@ -72,9 +74,9 @@ init_display_system(alia_ui_system& ui);
 alia_display_list const&
 build_display_list(alia_ui_system& ui, alia_output_flags_t flags);
 
-// Determine if the stored drawn display list is up to date with the surface
-// size and display metrics of `ui`.
+// Determine if the stored display list for rendering is up to date with the
+// surface size and display metrics of `ui`.
 bool
-drawn_display_list_is_current(alia_ui_system const& ui);
+render_list_is_current(alia_ui_system const& ui);
 
 } // namespace alia

@@ -22,30 +22,39 @@ namespace alia {
 namespace {
 
 alia_memory_pool_id
-register_pool(alia_memory_system* memory)
+register_pool(alia_memory_system* memory, char const* name)
 {
-    return alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+    return alia_memory_register_pool(memory, name, ALIA_MEMORY_POOL_BUMP, 0);
 }
 
 void
-register_buffer_pools(
-    alia_memory_system* memory,
-    display_buffer& buffer,
-    bool stores_draw_commands)
+register_render_pools(alia_memory_system* memory, display_buffer& buffer)
 {
-    buffer.scope_pool = register_pool(memory);
-    buffer.scope_item_pool = register_pool(memory);
-    buffer.clip_pool = register_pool(memory);
-    buffer.scroll_pool = register_pool(memory);
-    buffer.surface_pool = register_pool(memory);
-    buffer.element_pool = register_pool(memory);
-    buffer.finish_pool = register_pool(memory);
-    buffer.stores_draw_commands = stores_draw_commands;
-    if (stores_draw_commands)
-    {
-        buffer.header_pool = register_pool(memory);
-        buffer.payload_pool = register_pool(memory);
-    }
+    buffer.stores_draw_commands = true;
+    buffer.scope_pool = register_pool(memory, "display/render/scopes");
+    buffer.scope_item_pool
+        = register_pool(memory, "display/render/scope_items");
+    buffer.clip_pool = register_pool(memory, "display/render/clips");
+    buffer.scroll_pool = register_pool(memory, "display/render/scrolls");
+    buffer.surface_pool = register_pool(memory, "display/render/surfaces");
+    buffer.element_pool = register_pool(memory, "display/render/elements");
+    buffer.finish_pool = register_pool(memory, "display/render/finish");
+    buffer.header_pool = register_pool(memory, "display/render/commands");
+    buffer.payload_pool = register_pool(memory, "display/render/payloads");
+}
+
+void
+register_hit_test_pools(alia_memory_system* memory, display_buffer& buffer)
+{
+    buffer.stores_draw_commands = false;
+    buffer.scope_pool = register_pool(memory, "display/hit_test/scopes");
+    buffer.scope_item_pool
+        = register_pool(memory, "display/hit_test/scope_items");
+    buffer.clip_pool = register_pool(memory, "display/hit_test/clips");
+    buffer.scroll_pool = register_pool(memory, "display/hit_test/scrolls");
+    buffer.surface_pool = register_pool(memory, "display/hit_test/surfaces");
+    buffer.element_pool = register_pool(memory, "display/hit_test/elements");
+    buffer.finish_pool = register_pool(memory, "display/hit_test/finish");
 }
 
 void
@@ -111,10 +120,10 @@ take_deactivations(
     buffer.deactivation_cursor = end;
     // Sequence numbers wrap, so cursors are compared by how far they are
     // behind the end.
-    uint32_t const drawn = ui.display.drawn.deactivation_cursor;
-    uint32_t const elements = ui.display.elements_only.deactivation_cursor;
+    uint32_t const render = ui.display.render.deactivation_cursor;
+    uint32_t const hit_test = ui.display.hit_test.deactivation_cursor;
     alia_substrate_trim_deactivation_log(
-        substrate, end - drawn > end - elements ? drawn : elements);
+        substrate, end - render > end - hit_test ? render : hit_test);
 }
 
 } // namespace
@@ -123,9 +132,9 @@ void
 init_display_system(alia_ui_system& ui)
 {
     alia_memory_system* memory = alia_ui_memory(&ui);
-    register_buffer_pools(memory, ui.display.drawn, true);
-    register_buffer_pools(memory, ui.display.elements_only, false);
-    ui.display.frame_pool = register_pool(memory);
+    register_render_pools(memory, ui.display.render);
+    register_hit_test_pools(memory, ui.display.hit_test);
+    ui.display.frame_pool = register_pool(memory, "display/build_state");
     ui.display.latest = nullptr;
     ui.display.next_revision = 1;
     ui.display.active_output = nullptr;
@@ -133,8 +142,8 @@ init_display_system(alia_ui_system& ui)
     // from here on.
     uint32_t const log_end
         = alia_substrate_deactivation_log_end(&ui.kernel.substrate);
-    ui.display.drawn.deactivation_cursor = log_end;
-    ui.display.elements_only.deactivation_cursor = log_end;
+    ui.display.render.deactivation_cursor = log_end;
+    ui.display.hit_test.deactivation_cursor = log_end;
 }
 
 alia_display_list const&
@@ -147,8 +156,7 @@ build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
     // The record covers the whole build (including finishing the list and
     // syncing the native layer), not just the output event.
     pass_record_builder pass(ui, ALIA_PASS_KIND_OUTPUT);
-    display_buffer& buffer
-        = drawing ? ui.display.drawn : ui.display.elements_only;
+    display_buffer& buffer = drawing ? ui.display.render : ui.display.hit_test;
     alia_memory_system* memory = alia_ui_memory(&ui);
 
     alia_display_list_builder builder{};
@@ -256,9 +264,9 @@ build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
 }
 
 bool
-drawn_display_list_is_current(alia_ui_system const& ui)
+render_list_is_current(alia_ui_system const& ui)
 {
-    display_buffer const& buffer = ui.display.drawn;
+    display_buffer const& buffer = ui.display.render;
     return buffer.list.revision != 0
         && buffer.surface_size.x == ui.surface_size.x
         && buffer.surface_size.y == ui.surface_size.y
@@ -284,8 +292,8 @@ alia_ui_latest_display_list(
     ALIA_ASSERT(ui);
     if ((flags & ALIA_OUTPUT_DRAW) != 0)
     {
-        alia::display_buffer const& drawn = ui->display.drawn;
-        return drawn.list.revision != 0 ? &drawn.list : nullptr;
+        alia::display_buffer const& render = ui->display.render;
+        return render.list.revision != 0 ? &render.list : nullptr;
     }
     return ui->display.latest ? &ui->display.latest->list : nullptr;
 }
@@ -307,10 +315,10 @@ void
 alia_ui_render(alia_ui_system* ui)
 {
     ALIA_ASSERT(ui);
-    if (!alia::drawn_display_list_is_current(*ui))
+    if (!alia::render_list_is_current(*ui))
         alia::finalize_update(*ui);
 
-    alia_display_list const& list = ui->display.drawn.list;
+    alia_display_list const& list = ui->display.render.list;
     for (alia_surface_index i = 0; i != list.surface_count; ++i)
     {
         alia_surface_kind const kind = list.surfaces[i].kind;

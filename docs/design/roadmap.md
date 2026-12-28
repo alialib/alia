@@ -1654,7 +1654,7 @@ The inspector is described in [inspection.md](inspection.md).
   - Add drilling into a single instance.
   - Show source code next to the selected node.
   - Add the inspector to the sample shell.
-- Add memory introspection with labeled and grouped pools (see "Memory" in
+- Add memory introspection, with pools grouped by their names (see "Memory" in
   [inspection.md](inspection.md)). [demo:inspector, demo:zero-alloc]
 - Show the ABI calls made by each node (see "ABI calls" in
   [inspection.md](inspection.md)). [demo:abi-calls]

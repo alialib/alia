@@ -68,7 +68,7 @@ test_heap_bump_and_idle_release(void)
     alia_memory_system* memory = make_system(ops, &storage);
 
     alia_memory_pool_id id = alia_memory_register_pool(
-        memory, ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
+        memory, "test", ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
     alia_memory_set_cap(memory, id, 4096);
 
     alia_bump_allocator bump = alia_memory_open_bump(memory, id);
@@ -112,7 +112,7 @@ test_publish_keeps_peak(void)
     alia_memory_system* memory = make_system(ops, &storage);
 
     alia_memory_pool_id id
-        = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+        = alia_memory_register_pool(memory, "test", ALIA_MEMORY_POOL_BUMP, 0);
     alia_memory_set_cap(memory, id, 4096);
 
     alia_bump_allocator bump = alia_memory_open_bump(memory, id);
@@ -151,7 +151,7 @@ test_caller_storage_is_kept(void)
     TEST_ASSERT(buffer != NULL);
 
     alia_memory_pool_id id = alia_memory_register_pool(
-        memory, ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
+        memory, "test", ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
     alia_memory_set_storage(memory, id, buffer, 4096);
 
     alia_bump_allocator bump = alia_memory_open_bump(memory, id);
@@ -180,7 +180,7 @@ test_virtual_commit_follows_use(void)
     alia_memory_system* memory = make_system(ops, &storage);
 
     alia_memory_pool_id id = alia_memory_register_pool(
-        memory, ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
+        memory, "test", ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
     alia_memory_set_cap(memory, id, 1024u * 1024u);
 
     alia_bump_allocator bump = alia_memory_open_bump(memory, id);
@@ -227,7 +227,7 @@ test_stack_virtual_commit(void)
     alia_memory_system* memory = make_system(ops, &storage);
 
     alia_memory_pool_id id = alia_memory_register_pool(
-        memory, ALIA_MEMORY_POOL_STACK, ALIA_MEMORY_RELEASE_ON_IDLE);
+        memory, "test", ALIA_MEMORY_POOL_STACK, ALIA_MEMORY_RELEASE_ON_IDLE);
     alia_memory_set_cap(memory, id, 1024u * 1024u);
 
     alia_stack stack = alia_memory_open_stack(memory, id);
@@ -282,7 +282,7 @@ test_trim_retain(void)
     alia_memory_system* memory = make_system(ops, &storage);
 
     alia_memory_pool_id id
-        = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+        = alia_memory_register_pool(memory, "test", ALIA_MEMORY_POOL_BUMP, 0);
     alia_memory_set_cap(memory, id, 1024u * 1024u);
 
     alia_bump_allocator bump = alia_memory_open_bump(memory, id);
@@ -341,7 +341,7 @@ test_bump_near_cap(void)
     memory = make_system(ops, &storage);
     alia_memory_set_exhausted_handler(memory, catch_exhausted, NULL);
 
-    id = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+    id = alia_memory_register_pool(memory, "test", ALIA_MEMORY_POOL_BUMP, 0);
     alia_memory_set_cap(memory, id, 192u * 1024u);
 
     // This commits 128K, which leaves the cap 64K away.
@@ -371,7 +371,7 @@ test_bump_near_cap(void)
     // The same holds for aligned allocations, where the padding counts
     // toward what's needed. (The cap is a multiple of ALIA_MAX_ALIGN, so
     // padding alone can't push an allocation over it.)
-    id = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+    id = alia_memory_register_pool(memory, "test", ALIA_MEMORY_POOL_BUMP, 0);
     alia_memory_set_cap(memory, id, 192u * 1024u);
     bump = alia_memory_open_bump(memory, id);
     (void) alia_arena_alloc(&bump, ALIA_MIN_ALIGN);
@@ -413,7 +413,7 @@ test_stack_near_cap(void)
     memory = make_system(ops, &storage);
     alia_memory_set_exhausted_handler(memory, catch_exhausted, NULL);
 
-    id = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_STACK, 0);
+    id = alia_memory_register_pool(memory, "test", ALIA_MEMORY_POOL_STACK, 0);
     alia_memory_set_cap(memory, id, 192u * 1024u);
 
     // Four 48K entries fill the pool exactly.
@@ -556,13 +556,13 @@ check_pass_local_poisoning(alia_memory_ops ops, void* buffer, size_t size)
     alia_memory_system* memory = make_system(ops, &storage);
 
     alia_memory_pool_id const pass_local = alia_memory_register_pool(
-        memory, ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
+        memory, "test", ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
     if (buffer)
         alia_memory_set_storage(memory, pass_local, buffer, size);
     else
         alia_memory_set_cap(memory, pass_local, size);
     alia_memory_pool_id const retained
-        = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+        = alia_memory_register_pool(memory, "test", ALIA_MEMORY_POOL_BUMP, 0);
     alia_memory_set_cap(memory, retained, size);
 
     for (int pass = 0; pass != 2; ++pass)
@@ -612,6 +612,62 @@ test_pass_local_poisoning(void)
 
 #endif
 
+static jmp_buf pool_panic_jump;
+static char pool_panic_message[256];
+
+// Keep the message of the panic and jump out.
+static void
+catch_pool_panic(void* user, alia_panic_info const* info)
+{
+    (void) user;
+    TEST_CHECK(info->reason == ALIA_PANIC_OUT_OF_MEMORY);
+    strncpy(pool_panic_message, info->msg, sizeof(pool_panic_message) - 1);
+    longjmp(pool_panic_jump, 1);
+}
+
+static void*
+fail_to_alloc(void* user, size_t size, size_t alignment)
+{
+    (void) user;
+    (void) size;
+    (void) alignment;
+    return NULL;
+}
+
+static void
+test_exhaustion_names_the_pool(void)
+{
+    // These are static so that the jump can't leave them indeterminate.
+    static void* storage;
+    static alia_memory_system* memory;
+    static alia_memory_pool_id id;
+    alia_memory_ops ops = alia_memory_ops_system();
+    ops.heap.alloc = fail_to_alloc;
+    memory = make_system(ops, &storage);
+    id = alia_memory_register_pool(
+        memory, "some/pool", ALIA_MEMORY_POOL_GENERAL, 0);
+    TEST_CHECK(
+        strcmp(alia_memory_pool_query(memory, id).name, "some/pool") == 0);
+
+    // If the heap can't provide what's asked of it, the pool's allocator
+    // doesn't return null (or anything else).
+    alia_set_panic_handler(catch_pool_panic, NULL);
+    pool_panic_message[0] = '\0';
+    if (setjmp(pool_panic_jump) == 0)
+    {
+        alia_general_allocator const allocator
+            = alia_memory_bind_general(memory, id);
+        (void) allocator.alloc(allocator.user_data, 100, ALIA_MIN_ALIGN);
+        TEST_CHECK(!"The allocation returned.");
+    }
+    alia_set_panic_handler(NULL, NULL);
+    TEST_CHECK(strstr(pool_panic_message, "some/pool") != NULL);
+
+    alia_memory_unregister_pool(memory, id);
+    alia_memory_system_destroy(memory);
+    aligned_free_portable(storage);
+}
+
 void
 memory_tests(void)
 {
@@ -625,6 +681,7 @@ memory_tests(void)
     test_stack_near_cap();
     test_grow_request_is_exact();
     test_short_grow_panics();
+    test_exhaustion_names_the_pool();
 #if defined(HAS_ADDRESS_SANITIZER)
     test_pass_local_poisoning();
 #endif

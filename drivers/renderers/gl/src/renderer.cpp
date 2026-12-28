@@ -741,10 +741,12 @@ renderer_init_gpu(alia_ui_system* system, alia_gl_renderer* renderer)
 
     renderer->rect_instance_pool = alia_memory_register_pool(
         alia_ui_memory(system),
+        "gl_renderer/instances",
         ALIA_MEMORY_POOL_BUMP,
         ALIA_MEMORY_RELEASE_ON_IDLE);
     renderer->batch_scratch_pool = alia_memory_register_pool(
         alia_ui_memory(system),
+        "gl_renderer/scratch",
         ALIA_MEMORY_POOL_BUMP,
         ALIA_MEMORY_RELEASE_ON_IDLE);
     renderer->pools_registered = true;

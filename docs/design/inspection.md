@@ -897,13 +897,12 @@ ABI: a `checkbox(ctx, ...)` call in C++ visibly turns into a handful of
 ### Memory
 
 The inspector should show the memory system as a whole: its pools, their caps
-and their usage. Pools will need labels and some form of grouping before a
-dump of them is readable. For example, the display system alone registers 17
-pools (one per array for each of its two display list buffers, plus scratch
-space). The pools themselves aren't the problem, since each array has to grow
-independently. The likely shape is that a pool registers with a short label
-and an optional parent group (e.g., "display/drawn/scopes"), and
-introspection walks the groups.
+and their usage. Each pool has a name, which is a path (e.g.,
+"display/render/scopes"), so a tool can group them. It needs to, since there
+are a lot of them. For example, the display system alone registers 17 pools
+(one per array for each of its two display list buffers, plus scratch space).
+The pools themselves aren't the problem, since each array has to grow
+independently.
 
 The pools answer where the memory is, but not who's holding it. A field's
 describe function could report the memory that its value owns exclusively

@@ -230,7 +230,7 @@ style_catalog_init(style_catalog& catalog, alia_ui_system* ui)
     catalog.steps = nullptr;
     catalog.steps_count = 0;
     catalog.styles_pool = alia_memory_register_pool(
-        alia_ui_memory(ui), ALIA_MEMORY_POOL_GENERAL, 0);
+        alia_ui_memory(ui), "styles", ALIA_MEMORY_POOL_GENERAL, 0);
     catalog.allocator
         = alia_memory_bind_general(alia_ui_memory(ui), catalog.styles_pool);
 

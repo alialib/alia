@@ -110,10 +110,16 @@ void
 alia_memory_set_exhausted_handler(
     alia_memory_system* memory, alia_memory_exhausted_fn fn, void* user);
 
-// Register a pool and return its ID.
+// Register a pool and return its ID. `name` says what the pool holds, for
+// tools and error messages. It's a path, so that related pools can be shown
+// together (e.g., "display/render/scopes"). It isn't copied, so it must live
+// as long as the pool does. (It's normally a literal.)
 alia_memory_pool_id
 alia_memory_register_pool(
-    alia_memory_system* memory, alia_memory_pool_kind kind, uint32_t flags);
+    alia_memory_system* memory,
+    char const* name,
+    alia_memory_pool_kind kind,
+    uint32_t flags);
 
 // Drop a pool and release its backing. (Caller-provided storage is not freed.)
 void
@@ -190,6 +196,8 @@ alia_memory_release_idle(alia_memory_system* memory);
 
 typedef struct alia_memory_pool_stats
 {
+    // name that the pool was registered with
+    char const* name;
     size_t cap;
     size_t reserved;
     size_t committed;

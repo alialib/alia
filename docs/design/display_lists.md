@@ -104,7 +104,9 @@ Goals:
 
 - **The UI system keeps two display lists**: the latest drawn one and the
   latest elements-only one (built before each input event). Building an
-  elements-only list doesn't invalidate the last drawn one.
+  elements-only list doesn't invalidate the last drawn one. In the code and the
+  names of memory pools, they're called `render` and `hit_test`, after what
+  they're for.
 - **A display list stays valid until the next one of the same kind is
   built.** Its pools are never released by `alia_memory_release_idle`.
 

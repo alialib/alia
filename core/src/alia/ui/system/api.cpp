@@ -142,7 +142,7 @@ alia_ui_pool(alia_ui_system* ui, alia_ui_pool_name name)
         case ALIA_UI_POOL_LAYOUT_PLACEMENT:
             return ui->layout.placement_pool;
         case ALIA_UI_POOL_DRAW_COMMANDS:
-            return ui->display.drawn.payload_pool;
+            return ui->display.render.payload_pool;
         case ALIA_UI_POOL_STYLES:
             return ui->styling.styles.styles_pool;
     }

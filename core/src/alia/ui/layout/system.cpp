@@ -22,12 +22,15 @@ alia_layout_system_init(alia_layout_system* system, alia_memory_system* memory)
     system->placement.high_water = 0;
     system->content_height = 0;
 
-    system->node_pool
-        = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+    system->node_pool = alia_memory_register_pool(
+        memory, "layout/nodes", ALIA_MEMORY_POOL_BUMP, 0);
     system->scratch_pool = alia_memory_register_pool(
-        memory, ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
-    system->placement_pool
-        = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_BUMP, 0);
+        memory,
+        "layout/scratch",
+        ALIA_MEMORY_POOL_BUMP,
+        ALIA_MEMORY_RELEASE_ON_IDLE);
+    system->placement_pool = alia_memory_register_pool(
+        memory, "layout/placements", ALIA_MEMORY_POOL_BUMP, 0);
 }
 
 void

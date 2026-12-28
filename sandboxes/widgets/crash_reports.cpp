@@ -61,29 +61,6 @@ write_dump(EXCEPTION_POINTERS* exception)
         stderr, ok ? "wrote %s\n" : "couldn't write %s\n", k_dump_path);
 }
 
-// Get the name of the pool `id` if it's one of the UI system's.
-char const*
-pool_name(alia_memory_pool_id id)
-{
-    if (!the_ui)
-        return "?";
-    if (id == the_ui->kernel.stack_pool)
-        return "kernel stack";
-    if (id == the_ui->kernel.scratch_pool)
-        return "kernel scratch";
-    if (id == the_ui->kernel.substrate_discovery_pool)
-        return "substrate discovery";
-    if (id == the_ui->kernel.substrate_storage_pool)
-        return "substrate storage";
-    if (id == the_ui->layout.node_pool)
-        return "layout nodes";
-    if (id == the_ui->layout.scratch_pool)
-        return "layout scratch";
-    if (id == the_ui->layout.placement_pool)
-        return "layout placements";
-    return "?";
-}
-
 void
 on_exhausted(void*, alia_memory_pool_id id, size_t needed)
 {
@@ -94,7 +71,7 @@ on_exhausted(void*, alia_memory_pool_id id, size_t needed)
         "memory pool %u (%s) exhausted: needed %zu bytes (cap %zu, committed "
         "%zu, used %zu)\n",
         unsigned(id),
-        pool_name(id),
+        stats.name,
         needed,
         stats.cap,
         stats.committed,

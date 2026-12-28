@@ -118,7 +118,8 @@ alia_pass_log_init(
 
     log->memory = memory;
     log->config = config;
-    log->pool = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_GENERAL, 0);
+    log->pool = alia_memory_register_pool(
+        memory, "pass_log", ALIA_MEMORY_POOL_GENERAL, 0);
     alia_general_allocator allocator
         = alia_memory_bind_general(memory, log->pool);
     void* storage = allocator.alloc(

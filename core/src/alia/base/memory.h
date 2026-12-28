@@ -4,9 +4,10 @@
 
 #include <stdint.h>
 
-// fixed count of memory pool slots - The kernel, the UI and a renderer pool
-// fit with room for a few custom pools.
-#define ALIA_MEMORY_POOL_SLOT_COUNT 32
+// fixed count of memory pool slots - An app uses about 30 for the kernel, the
+// UI, a renderer, a text engine and the pass log. The rest are for its own
+// pools and whatever else it uses.
+#define ALIA_MEMORY_POOL_SLOT_COUNT 64
 
 #define ALIA_MEMORY_COMMIT_CHUNK (64u * 1024u)
 #define ALIA_MEMORY_DEFAULT_VM_CAP (64u * 1024u * 1024u)
@@ -16,6 +17,8 @@
 // backing of one pool slot - The memory system is the only owner.
 struct alia_memory_pool
 {
+    // what the pool holds (see `alia_memory_register_pool`)
+    char const* name;
     // hard ceiling in bytes
     size_t cap;
 

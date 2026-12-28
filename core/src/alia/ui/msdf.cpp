@@ -719,8 +719,8 @@ alia_msdf_create_text_engine(
     size_t font_count)
 {
     ALIA_ASSERT(memory);
-    alia_memory_pool_id const pool
-        = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_GENERAL, 0);
+    alia_memory_pool_id const pool = alia_memory_register_pool(
+        memory, "msdf_text", ALIA_MEMORY_POOL_GENERAL, 0);
     alia_general_allocator const allocator
         = alia_memory_bind_general(memory, pool);
     void* const storage

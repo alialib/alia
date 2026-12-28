@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -67,7 +68,16 @@ call_exhausted(alia_memory_pool* pool, size_t needed)
     alia_memory_system* system = memory_from_pool(pool);
     if (system->on_exhausted)
         system->on_exhausted(system->exhausted_user, pool->id, needed);
-    panic_memory(ALIA_PANIC_OUT_OF_MEMORY, "pool exhausted");
+    char message[128];
+    std::snprintf(
+        message,
+        sizeof(message),
+        "The pool \"%s\" is exhausted. (It needed %zu bytes, and its cap is "
+        "%zu.)",
+        pool->name,
+        needed,
+        pool->cap);
+    panic_memory(ALIA_PANIC_OUT_OF_MEMORY, message);
 }
 
 alia_memory_pool*
@@ -539,9 +549,13 @@ alia_memory_set_exhausted_handler(
 
 alia_memory_pool_id
 alia_memory_register_pool(
-    alia_memory_system* memory, alia_memory_pool_kind kind, uint32_t flags)
+    alia_memory_system* memory,
+    char const* name,
+    alia_memory_pool_kind kind,
+    uint32_t flags)
 {
     ALIA_ASSERT(memory);
+    ALIA_ASSERT(name);
     ALIA_ASSERT(
         kind == ALIA_MEMORY_POOL_BUMP || kind == ALIA_MEMORY_POOL_STACK
         || kind == ALIA_MEMORY_POOL_GENERAL);
@@ -564,6 +578,7 @@ alia_memory_register_pool(
         if (pool->registered)
             continue;
         *pool = {};
+        pool->name = name;
         pool->id = id;
         pool->kind = static_cast<uint8_t>(kind);
         pool->flags = flags;
@@ -767,6 +782,7 @@ alia_memory_pool_query(
     if (!pool->registered)
         return stats;
 
+    stats.name = pool->name;
     stats.cap = pool->cap;
     if (pool->kind == ALIA_MEMORY_POOL_GENERAL)
     {

@@ -15,13 +15,22 @@ init_kernel(alia_kernel& kernel, alia_memory_ops memory_ops)
 {
     alia_memory_system_init(&kernel.memory, memory_ops);
     kernel.stack_pool = alia_memory_register_pool(
-        &kernel.memory, ALIA_MEMORY_POOL_STACK, ALIA_MEMORY_RELEASE_ON_IDLE);
+        &kernel.memory,
+        "kernel/stack",
+        ALIA_MEMORY_POOL_STACK,
+        ALIA_MEMORY_RELEASE_ON_IDLE);
     kernel.scratch_pool = alia_memory_register_pool(
-        &kernel.memory, ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
+        &kernel.memory,
+        "kernel/scratch",
+        ALIA_MEMORY_POOL_BUMP,
+        ALIA_MEMORY_RELEASE_ON_IDLE);
     kernel.substrate_discovery_pool = alia_memory_register_pool(
-        &kernel.memory, ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_RELEASE_ON_IDLE);
+        &kernel.memory,
+        "substrate/discovery",
+        ALIA_MEMORY_POOL_BUMP,
+        ALIA_MEMORY_RELEASE_ON_IDLE);
     kernel.substrate_storage_pool = alia_memory_register_pool(
-        &kernel.memory, ALIA_MEMORY_POOL_GENERAL, 0);
+        &kernel.memory, "substrate/storage", ALIA_MEMORY_POOL_GENERAL, 0);
 
     alia_instance_id_pool_init(&kernel.instance_ids);
 
