@@ -40,6 +40,14 @@ typedef enum alia_memory_retain
 // passes this flag.
 #define ALIA_MEMORY_RELEASE_ON_IDLE (1u << 0)
 
+// Let a bump pool's contents move to a bigger block when they outgrow the one
+// that they're in. Without this, a pool that's backed by the heap can't grow.
+// (One that's backed by virtual memory grows in place either way.) Everything
+// in the pool keeps its offset, but a pointer into it is only good until the
+// next allocation, and the contents can't include pointers to each other. Only
+// one cursor can be open at a time.
+#define ALIA_MEMORY_MOVABLE (1u << 1)
+
 // vtable for an allocator that supports virtual memory management
 typedef struct alia_memory_ops_virtual
 {

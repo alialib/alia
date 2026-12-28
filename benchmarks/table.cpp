@@ -49,6 +49,9 @@
 // UI is using afterwards and how much there is to draw. It also checks that
 // each operation did what it was supposed to, and fails if one didn't.
 //
+// On the web, it also prints how big the heap gets and how much of it is
+// unused.
+//
 // `scripts/compare_benchmarks.py` compares two builds of this.
 // `ALIA_BENCHMARK_LAYOUT_SEED` gives the machine stack and the heap a random
 // offset, as it does for the layout benchmarks.
@@ -75,7 +78,7 @@
 #include <string>
 #include <vector>
 
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) || defined(__EMSCRIPTEN__)
 #include <malloc.h>
 #endif
 
@@ -332,15 +335,27 @@ struct table_fixture
     bool probing = false;
     headless_ui ui;
 
-    explicit table_fixture(int row_count)
-        : ui({1000, 800}, [this](alia_ui_context* ctx) {
-              table_view(ui_context{ctx}, data, probing ? &probe : nullptr);
-          })
+    // `max_row_count` is the most rows that the table will have.
+    table_fixture(int row_count, int max_row_count)
+        : ui(
+              {1000, 800},
+              [this](alia_ui_context* ctx) {
+                  table_view(
+                      ui_context{ctx}, data, probing ? &probe : nullptr);
+              },
+              max_row_count > 2'400)
     {
         data.add_rows(row_count);
         ui.run_frame();
     }
 };
+
+// Get the most rows that the table has while `op` is run.
+int
+max_row_count(operation const& op)
+{
+    return (std::max) (op.row_count, op.expected_row_count);
+}
 
 // Get the center of the label button of the row at `index`, which must be
 // visible.
@@ -450,7 +465,7 @@ total_label_length(table_data const& data)
 bool
 check_and_report(operation const& op)
 {
-    table_fixture fixture(op.row_count);
+    table_fixture fixture(op.row_count, max_row_count(op));
     // Apply the operation once first, so that the counts aren't those of the
     // first time that anything happens.
     op.apply(fixture.data);
@@ -512,7 +527,7 @@ check_and_report(operation const& op)
 bool
 check_input()
 {
-    table_fixture fixture(1'000);
+    table_fixture fixture(1'000, 1'000);
     fixture.probing = true;
     alia_ui_system* const ui = fixture.ui.ui;
     alia_vec2f const positions[2]
@@ -579,10 +594,9 @@ samples_for(int row_count)
 void
 time_operation(operation const& op)
 {
-    table_fixture fixture(op.row_count);
+    table_fixture fixture(op.row_count, max_row_count(op));
     std::vector<double> refresh, layout, output, total;
-    sample_counts const samples
-        = samples_for((std::max) (op.row_count, op.expected_row_count));
+    sample_counts const samples = samples_for(max_row_count(op));
     for (int i = -samples.warmup; i != samples.timed; ++i)
     {
         op.apply(fixture.data);
@@ -610,7 +624,7 @@ time_operation(operation const& op)
 void
 time_hover()
 {
-    table_fixture fixture(1'000);
+    table_fixture fixture(1'000, 1'000);
     alia_ui_system* const ui = fixture.ui.ui;
     alia_vec2f const positions[2]
         = {label_center(fixture, 1), label_center(fixture, 2)};
@@ -629,9 +643,50 @@ time_hover()
     print_time("hover/total", total);
 }
 
+#if defined(__EMSCRIPTEN__)
+
+void
+print_heap_use(char const* name)
+{
+    struct mallinfo const info = mallinfo();
+    auto const kb = [](size_t size) { return double(size) / 1024.; };
+    std::printf(
+        "%-12s  %10.0f  %10.0f  %10.0f\n",
+        name,
+        kb(info.arena),
+        kb(info.uordblks),
+        kb(info.fordblks));
+}
+
+// Print how big the heap gets and how much of that is free (i.e., the holes
+// between the blocks that are in use). Memory pools can't grow in place on the
+// web, so they leave blocks behind, and the heap never shrinks. This has to
+// run before anything else, since it can't tell who left what.
+void
+report_heap()
+{
+    std::printf(
+        "%-12s  %10s  %10s  %10s\n", "heap", "total KB", "used KB", "free KB");
+    table_fixture fixture(1'000, 2'000);
+    print_heap_use("1,000 rows");
+    // Grow the table a bit at a time, like a UI that's in use for a while.
+    while (fixture.data.rows.size() < 2'000)
+    {
+        fixture.data.add_rows(100);
+        fixture.ui.run_frame();
+    }
+    print_heap_use("2,000 rows");
+    std::printf("\n");
+}
+
+#endif
+
 int
 run_benchmarks()
 {
+#if defined(__EMSCRIPTEN__)
+    report_heap();
+#endif
     std::printf(
         "%-12s  %6s  %8s  %10s  %14s  %10s  %8s  %8s  %10s\n",
         "operation",

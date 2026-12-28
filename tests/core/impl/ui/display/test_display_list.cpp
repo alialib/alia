@@ -229,6 +229,13 @@ center_of(alia_box const& box)
     return {box.min.x + box.size.x * 0.5f, box.min.y + box.size.y * 0.5f};
 }
 
+bool
+same_box(alia_box const& a, alia_box const& b)
+{
+    return a.min.x == b.min.x && a.min.y == b.min.y && a.size.x == b.size.x
+        && a.size.y == b.size.y;
+}
+
 // Find the element whose ID is `id`.
 alia_display_element const*
 find_element(alia_display_list const& list, alia_element_id id)
@@ -898,6 +905,126 @@ TEST_CASE("display list: both kinds report deactivated blocks")
     alia_ui_mark_dirty(rig.ui);
     alia_ui_system_update(rig.ui);
     CHECK(reported(elements_list()).empty());
+}
+
+TEST_CASE("display list: its pools can move while it's built")
+{
+    // Without virtual memory, the pools start small and move as they grow.
+    // Freed blocks are overwritten, so anything that still refers to one shows
+    // up as a difference from a UI whose pools don't move.
+    static alia_memory_ops const system = alia_memory_ops_system();
+    alia_memory_ops moving_ops = system;
+    moving_ops.vm = nullptr;
+    moving_ops.heap.free
+        = [](void* user, void* ptr, size_t size, size_t alignment) {
+              if (ptr)
+                  std::memset(ptr, 0xcd, size);
+              system.heap.free(user, ptr, size, alignment);
+          };
+
+    // Each box is in a block and a scope of its own. The first group of boxes
+    // is replaced by a bigger one. That makes the pools outgrow their blocks
+    // on both passes, including the pool that holds the results of finishing
+    // the list, which has deactivations in it when it moves on the second one.
+    constexpr int first_group_count = 500;
+    constexpr int second_group_count = 1000;
+    bool show_second = false;
+    static alia_substrate_block_type_slot slot = {};
+    auto const controller = [&](alia_ui_context* ctx) {
+        alia_kernel_context* const kernel = alia_ctx_kernel(ctx);
+        for (int i = 0; i != first_group_count + second_group_count; ++i)
+        {
+            alia_substrate_mount_point* const mount
+                = alia_substrate_use_mount_point(kernel, ALIA_SITE(nullptr));
+            if ((i >= first_group_count) != show_second)
+            {
+                alia_substrate_deactivate_mount_point(
+                    alia_ctx_substrate_system(kernel), mount);
+                continue;
+            }
+            alia_substrate_begin_block(
+                kernel, mount, &slot, alia_substrate_site{});
+            alia_instance_id const id
+                = alia_substrate_use_id(kernel, ALIA_SITE(nullptr));
+            float const x = float(i % 40) * 10.f;
+            float const y = float(i / 40) * 10.f;
+            alia_geometry_push_clip_box(
+                ctx, alia_draw_id_make(id, 1), {{x, y}, {8, 8}});
+            leaf(ctx, alia_element_id_here(kernel, id), {{x, y}, {20, 20}});
+            alia_geometry_pop_clip_box(ctx);
+            alia_substrate_end_block(kernel);
+        }
+    };
+    display_test_rig fixed({400, 300}, controller);
+    display_test_rig moving({400, 300}, controller, moving_ops);
+
+    for (int pass = 0; pass != 2; ++pass)
+    {
+        CAPTURE(pass);
+        show_second = pass == 1;
+        for (display_test_rig* rig : {&fixed, &moving})
+        {
+            alia_ui_mark_dirty(rig->ui);
+            rig->update_and_render();
+        }
+
+        alia_display_list const& a = fixed.drawn();
+        alia_display_list const& b = moving.drawn();
+        int const visible
+            = show_second ? second_group_count : first_group_count;
+        REQUIRE(b.scope_count == alia_scope_index(visible + 1));
+        REQUIRE(a.scope_count == b.scope_count);
+        REQUIRE(a.element_count == b.element_count);
+        REQUIRE(a.header_count == b.header_count);
+        int differences = 0;
+        for (alia_scope_index i = 0; i != a.scope_count; ++i)
+        {
+            if (!same_box(a.resolved[i].clip, b.resolved[i].clip)
+                || a.resolved[i].origin.x != b.resolved[i].origin.x
+                || a.resolved[i].origin.y != b.resolved[i].origin.y)
+                ++differences;
+        }
+        CHECK(differences == 0);
+
+        REQUIRE(
+            b.deactivated_count
+            == uint32_t(show_second ? first_group_count : 0));
+        REQUIRE(a.deactivated_count == b.deactivated_count);
+        for (uint32_t i = 0; i != a.deactivated_count; ++i)
+        {
+            if (a.deactivated[i].base.value != b.deactivated[i].base.value
+                || b.deactivated[i].count != 1)
+                ++differences;
+        }
+        CHECK(differences == 0);
+
+        // What the renderer sees is the same too.
+        REQUIRE(fixed.gpu.batches.size() == moving.gpu.batches.size());
+        int drawn = 0;
+        for (size_t i = 0; i != fixed.gpu.batches.size(); ++i)
+        {
+            observed_batch const& batch_a = fixed.gpu.batches[i];
+            observed_batch const& batch_b = moving.gpu.batches[i];
+            REQUIRE(batch_a.commands.size() == batch_b.commands.size());
+            if (!same_box(batch_a.clip, batch_b.clip))
+                ++differences;
+            for (size_t j = 0; j != batch_a.commands.size(); ++j)
+            {
+                if (!same_box(
+                        batch_a.commands[j].resolved_box,
+                        batch_b.commands[j].resolved_box))
+                    ++differences;
+                ++drawn;
+            }
+        }
+        CHECK(differences == 0);
+        CHECK(drawn == visible);
+
+        // So is what's under the pointer.
+        alia_vec2f const point = {214.f, show_second ? 124.f : 4.f};
+        CHECK(alia_element_id_is_valid(moving.hit(point)));
+        CHECK(alia_element_id_equal(fixed.hit(point), moving.hit(point)));
+    }
 }
 
 TEST_CASE("display list: nested scroll containers restore their frames")

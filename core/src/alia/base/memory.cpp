@@ -63,7 +63,7 @@ panic_memory(alia_panic_reason reason, char const* msg)
 // Recover the system from a slot. `pools` is an embedded array and `id` is
 // the slot index, so this is the inverse of `&system->pools[id]`.
 alia_memory_system*
-memory_from_pool(alia_memory_pool* pool)
+system_from_pool(alia_memory_pool* pool)
 {
     return reinterpret_cast<alia_memory_system*>(
         reinterpret_cast<char*>(pool - pool->id)
@@ -73,7 +73,7 @@ memory_from_pool(alia_memory_pool* pool)
 void
 call_exhausted(alia_memory_pool* pool, size_t needed)
 {
-    alia_memory_system* system = memory_from_pool(pool);
+    alia_memory_system* system = system_from_pool(pool);
     if (system->on_exhausted)
         system->on_exhausted(system->exhausted_user, pool->id, needed);
     char message[128];
@@ -112,6 +112,13 @@ is_pass_local(alia_memory_pool const* pool)
     return (pool->flags & ALIA_MEMORY_RELEASE_ON_IDLE) != 0;
 }
 
+// Can the contents of `pool` move to a bigger heap block?
+bool
+is_movable(alia_memory_pool const* pool)
+{
+    return (pool->flags & ALIA_MEMORY_MOVABLE) != 0;
+}
+
 // Pass-local memory is poisoned while its pool is closed, so that sanitizers
 // catch anything that uses it after its pass.
 
@@ -119,6 +126,8 @@ void
 note_open(alia_memory_pool* pool)
 {
     ALIA_ASSERT(pool->cursor.open_count < UINT8_MAX);
+    // If the contents moved, another cursor would still have the old block.
+    ALIA_ASSERT(pool->cursor.open_count == 0 || !is_movable(pool));
     if (pool->cursor.open_count == 0 && is_pass_local(pool))
         unpoison_memory(pool->cursor.base, pool->cursor.committed);
     ++pool->cursor.open_count;
@@ -147,9 +156,10 @@ default_cap(alia_memory_pool const* pool, alia_memory_ops const* ops)
 {
     if (pool->kind == ALIA_MEMORY_POOL_GENERAL)
         return ALIA_MEMORY_DEFAULT_GENERAL_CAP;
-    if (pool->kind == ALIA_MEMORY_POOL_STACK || ops->vm == nullptr)
+    if (pool->kind == ALIA_MEMORY_POOL_STACK
+        || (ops->vm == nullptr && !is_movable(pool)))
         return ALIA_MEMORY_DEFAULT_HEAP_CAP;
-    return ALIA_MEMORY_DEFAULT_VM_CAP;
+    return ALIA_MEMORY_DEFAULT_GROWABLE_CAP;
 }
 
 void
@@ -168,7 +178,7 @@ release_backing(alia_memory_pool* pool)
         return;
     }
 
-    alia_memory_system* system = memory_from_pool(pool);
+    alia_memory_system* system = system_from_pool(pool);
     alia_memory_ops const* ops = &system->ops;
     if (pool->cursor.backing == ALIA_MEMORY_BACKING_VM && ops->vm
         && ops->vm->release)
@@ -180,7 +190,10 @@ release_backing(alia_memory_pool* pool)
         pool->cursor.backing == ALIA_MEMORY_BACKING_HEAP && ops->heap.free)
     {
         ops->heap.free(
-            ops->heap.user, pool->cursor.base, pool->cap, ALIA_MAX_ALIGN);
+            ops->heap.user,
+            pool->cursor.base,
+            pool->cursor.reserved,
+            ALIA_MAX_ALIGN);
     }
 
     pool->cursor.base = nullptr;
@@ -189,12 +202,14 @@ release_backing(alia_memory_pool* pool)
     pool->cursor.backing = ALIA_MEMORY_BACKING_NONE;
 }
 
+// Grow `pool` in place and return its new capacity. This is the grow callback
+// for stacks, and bump cursors use it where they don't move.
 size_t
-pool_grow(
+grow_in_place(
     void* user, void* base, size_t existing_capacity, size_t bytes_requested)
 {
     alia_memory_pool* pool = static_cast<alia_memory_pool*>(user);
-    alia_memory_system* system = memory_from_pool(pool);
+    alia_memory_system* system = system_from_pool(pool);
     if (pool->cursor.backing != ALIA_MEMORY_BACKING_VM
         || system->ops.vm == nullptr || system->ops.vm->commit == nullptr)
     {
@@ -238,13 +253,66 @@ pool_grow(
     return new_capacity;
 }
 
+// Move the contents of `pool` to a heap block that has room for
+// `bytes_requested` bytes past the offset of `bump` (the pool's cursor).
+void
+grow_by_moving(
+    alia_memory_pool* pool, alia_bump_allocator* bump, size_t bytes_requested)
+{
+    ALIA_ASSERT(bump->base == pool->cursor.base);
+    if (bytes_requested > pool->cap
+        || bump->offset > pool->cap - bytes_requested)
+    {
+        call_exhausted(pool, bytes_requested);
+    }
+    size_t const required = bump->offset + bytes_requested;
+
+    size_t new_size = pool->cursor.reserved;
+    while (new_size < required)
+        new_size = new_size > pool->cap / 2 ? pool->cap : new_size * 2;
+
+    alia_heap_ops const* heap = &system_from_pool(pool)->ops.heap;
+    void* const block = heap->alloc(heap->user, new_size, ALIA_MAX_ALIGN);
+    if (!block)
+        call_exhausted(pool, new_size);
+    std::memcpy(block, bump->base, bump->offset);
+    heap->free(heap->user, bump->base, pool->cursor.reserved, ALIA_MAX_ALIGN);
+
+    pool->cursor.base = block;
+    pool->cursor.reserved = new_size;
+    pool->cursor.committed = new_size;
+    bump->base = static_cast<uint8_t*>(block);
+    bump->capacity = new_size;
+}
+
+// This is the grow callback for bump cursors.
+void
+grow_bump(void* user, alia_bump_allocator* bump, size_t bytes_requested)
+{
+    alia_memory_pool* pool = static_cast<alia_memory_pool*>(user);
+    if (is_movable(pool) && pool->cursor.backing == ALIA_MEMORY_BACKING_HEAP)
+    {
+        grow_by_moving(pool, bump, bytes_requested);
+        return;
+    }
+    // `bytes_requested` counts from the offset, but growing in place takes
+    // what's needed beyond the current capacity.
+    if (bytes_requested > SIZE_MAX - bump->offset)
+        call_exhausted(pool, bytes_requested);
+    bump->capacity = grow_in_place(
+        pool,
+        bump->base,
+        bump->capacity,
+        bump->offset + bytes_requested - bump->capacity);
+}
+
 void
 freeze_cap(alia_memory_pool* pool)
 {
     if (pool->frozen)
         return;
 
-    alia_memory_system* memory = memory_from_pool(pool);
+    alia_memory_system* memory = system_from_pool(pool);
     if (pool->kind != ALIA_MEMORY_POOL_GENERAL
         && pool->cursor.backing == ALIA_MEMORY_BACKING_CALLER)
     {
@@ -271,7 +339,7 @@ ensure_backing(alia_memory_pool* pool)
     if (pool->kind == ALIA_MEMORY_POOL_GENERAL || pool->cursor.base)
         return;
 
-    alia_memory_system* memory = memory_from_pool(pool);
+    alia_memory_system* memory = system_from_pool(pool);
     if (memory->ops.vm)
     {
         void* base = memory->ops.vm->reserve(memory->ops.vm->user, pool->cap);
@@ -284,14 +352,19 @@ ensure_backing(alia_memory_pool* pool)
         return;
     }
 
-    void* base = memory->ops.heap.alloc(
-        memory->ops.heap.user, pool->cap, ALIA_MAX_ALIGN);
+    // A pool that can't move has to start with everything that it can use.
+    size_t const size
+        = is_movable(pool) && pool->cap > ALIA_MEMORY_FIRST_BLOCK_SIZE
+            ? ALIA_MEMORY_FIRST_BLOCK_SIZE
+            : pool->cap;
+    void* base
+        = memory->ops.heap.alloc(memory->ops.heap.user, size, ALIA_MAX_ALIGN);
     if (!base)
-        call_exhausted(pool, pool->cap);
+        call_exhausted(pool, size);
     pool->cursor.backing = ALIA_MEMORY_BACKING_HEAP;
     pool->cursor.base = base;
-    pool->cursor.reserved = pool->cap;
-    pool->cursor.committed = pool->cap;
+    pool->cursor.reserved = size;
+    pool->cursor.committed = size;
 }
 
 void*
@@ -304,7 +377,7 @@ general_alloc(void* user, size_t size, size_t alignment)
     if (size > pool->cap || pool->general.outstanding > pool->cap - size)
         call_exhausted(pool, size);
 
-    alia_memory_system* system = memory_from_pool(pool);
+    alia_memory_system* system = system_from_pool(pool);
     alia_heap_ops const* heap = &system->ops.heap;
     void* block = heap->alloc(heap->user, size, alignment);
     if (!block)
@@ -325,19 +398,10 @@ general_free(void* user, void* ptr, size_t size, size_t alignment)
     else
         pool->general.outstanding = 0;
 
-    alia_memory_system* system = memory_from_pool(pool);
+    alia_memory_system* system = system_from_pool(pool);
     alia_heap_ops const* heap = &system->ops.heap;
     if (heap->free)
         heap->free(heap->user, ptr, size, alignment);
-}
-
-alia_grow_callback
-pool_grow_callback(alia_memory_pool* pool)
-{
-    alia_grow_callback callback;
-    callback.user = pool;
-    callback.grow = pool_grow;
-    return callback;
 }
 
 void*
@@ -445,7 +509,7 @@ decommit_tail(alia_memory_pool* pool, size_t keep)
     if (pool->cursor.backing != ALIA_MEMORY_BACKING_VM || !pool->cursor.base)
         return;
 
-    alia_memory_system* system = memory_from_pool(pool);
+    alia_memory_system* system = system_from_pool(pool);
     if (system->ops.vm == nullptr || system->ops.vm->decommit == nullptr)
         return;
 
@@ -584,10 +648,14 @@ alia_memory_register_pool(
     ALIA_ASSERT(
         kind == ALIA_MEMORY_POOL_BUMP || kind == ALIA_MEMORY_POOL_STACK
         || kind == ALIA_MEMORY_POOL_GENERAL);
-    ALIA_ASSERT((flags & ~uint32_t(ALIA_MEMORY_RELEASE_ON_IDLE)) == 0);
+    ALIA_ASSERT(
+        (flags & ~uint32_t(ALIA_MEMORY_RELEASE_ON_IDLE | ALIA_MEMORY_MOVABLE))
+        == 0);
     ALIA_ASSERT(
         kind != ALIA_MEMORY_POOL_GENERAL
         || (flags & ALIA_MEMORY_RELEASE_ON_IDLE) == 0);
+    ALIA_ASSERT(
+        kind == ALIA_MEMORY_POOL_BUMP || (flags & ALIA_MEMORY_MOVABLE) == 0);
     if (memory->pool_count == ALIA_MEMORY_POOL_SLOT_COUNT)
     {
         panic_memory(ALIA_PANIC_API_MISUSE, "memory pool table is full");
@@ -677,7 +745,7 @@ alia_memory_open_bump(alia_memory_system* memory, alia_memory_pool_id id)
     bump.base = static_cast<uint8_t*>(pool->cursor.base);
     bump.capacity = pool->cursor.committed;
     bump.offset = 0;
-    bump.grow = pool_grow_callback(pool);
+    bump.grow = {.fn = grow_bump, .user_data = pool};
     return bump;
 }
 
@@ -697,7 +765,7 @@ alia_memory_open_stack(alia_memory_system* memory, alia_memory_pool_id id)
     stack.top = 0;
     stack.top_entry_size = 0;
     stack.peak = 0;
-    stack.grow = pool_grow_callback(pool);
+    stack.grow = {.fn = grow_in_place, .user_data = pool};
     return stack;
 }
 

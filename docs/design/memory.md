@@ -1,9 +1,9 @@
 # Memory
 
 Status: partially implemented. The rules for running out of memory are in
-place. How pools would grow without virtual memory is a proposal. Today, a bump
-pool that's backed by virtual memory grows in place, and one that's backed by
-the heap can't grow at all.
+place, and so are contiguous pools, which grow without virtual memory by moving
+(the ones for display lists do). Chunked pools are a proposal. Until they
+exist, the other bump pools and the stacks can't grow without virtual memory.
 
 This covers where memory comes from, what happens when it runs out and how the
 memory system's bump pools grow (`alia/abi/base/memory.h`,
@@ -40,8 +40,8 @@ people is under "Memory" in [inspection.md](inspection.md).
   | a pool has reached its limit        | probably a runaway loop   | panic    |
   | the system won't provide any memory | there's really none left  | panic    |
 
-  (On the web, the first one is treated as the second today, which is what the
-  proposal below fixes.)
+  (On the web, the first one is still treated as the second for pools that
+  can't grow there yet.)
 - **An allocator that's given to Alia never returns null.** If it can't provide
   what was asked for, it doesn't return, so code that allocates doesn't check.
   The allocators of pools go to the memory system's exhaustion handler
@@ -77,8 +77,6 @@ Open question:
 
 ## Growing without virtual memory
 
-The rest of this is the proposal.
-
 ### The problem
 
 - **Where there's virtual memory, a pool reserves 64 MB of addresses and
@@ -86,11 +84,12 @@ The rest of this is the proposal.
   offsets into it are both always good.
 - **WebAssembly has no way to reserve addresses.** Its memory only grows at the
   end, so a pool can't grow once something else is behind it. Pools there are
-  heap blocks of a fixed 1 MB, and running out is a panic. A table of 2,000
-  rows (`benchmarks/table.cpp`) needs about 1.6 MB of draw command payloads, so
-  it panics.
-- **A fixed size is wrong in both directions.** It's too small for a big UI,
-  and with about 25 pools, it's more than a small one needs.
+  heap blocks. One that can't move is a fixed 1 MB, and running out is a panic.
+- **A fixed size is wrong in both directions.** It's too small for a big UI. A
+  table of 2,000 rows (`benchmarks/table.cpp`) needs about 1.6 MB of draw
+  command payloads. (Now that those can grow, the limit is about 2,400 rows,
+  where the layout nodes run out.) And with about 25 pools, it's more than a
+  small UI needs.
 
 ### Two kinds of pools
 
@@ -108,8 +107,8 @@ How a pool grows depends on how its contents are found again:
 
 ### Chunked pools
 
-These are general scratch, substrate discovery, layout scratch and layout
-nodes.
+These would be general scratch, substrate discovery, layout scratch, layout
+nodes and the stacks.
 
 - **When an allocation doesn't fit, a new chunk is allocated, and the pool
   continues there.** It's twice the size of the last one, or more if the
@@ -123,6 +122,15 @@ nodes.
   that fits everything.** Nothing has to be moved, since the old contents
   aren't needed by then. So a pool settles into a single block after it
   overflows once.
+- **Allocation returns pointers.** An offset doesn't say which chunk it's in.
+  These would probably have an allocator type of their own, so that the
+  compiler keeps the two kinds apart.
+- **Stacks are chunked too, rather than having a fixed size.** Their size
+  depends on how deeply the UI nests, not on how big it is, but a fixed size
+  would still be a guess. They can't move, since code holds pointers to the
+  entries. An entry that doesn't fit goes at the start of a new chunk, and once
+  that's empty, the stack goes back to the previous one. It keeps the empty
+  one, so that pushing and popping at the boundary doesn't allocate each time.
 - Contents that outlive that (e.g., the layout nodes of memoized components)
   would need storage of their own. Compacting that is a separate problem.
 - Color programs are built one step at a time in general scratch and assume
@@ -131,10 +139,18 @@ nodes.
 
 ### Contiguous pools
 
-These are the arrays of a display list, which consumers index into.
+These are the arrays of a display list, which consumers index into. They're
+implemented (`ALIA_MEMORY_MOVABLE`).
 
 - **When an allocation doesn't fit, the contents are copied to a block that's
-  twice the size, and the old one is freed.** Everything keeps its offset.
+  twice the size, and the old one is freed.** Everything keeps its offset. The
+  first block is 4 KB. Most of the arrays never need more. A pool keeps its
+  size between passes, so a steady UI doesn't move anything.
+- **The bump allocator doesn't know how its pool grows.** It asks for room, and
+  the pool either raises the capacity (virtual memory) or changes the base
+  (moving). A chunked pool would change to another chunk.
+- **Only one cursor can be open at a time.** Another one would still have the
+  old block.
 - **A pointer into a contiguous pool is only good until the next allocation
   from that pool.** This is a rule for code, including components that fill in
   draw commands. Anything that's needed for longer is kept as an index.
@@ -143,20 +159,66 @@ These are the arrays of a display list, which consumers index into.
   the parameters of shaders) is part of the command's own payload, right after
   the command.
 
+### What growing does to the heap
+
+- **Moving leaves holes.** The blocks that a pool has outgrown add up to almost
+  the size of its current one, so it can never use that space itself, and web
+  memory never shrinks. While it moves, a pool needs both blocks at once.
+- **Smaller allocations can use the holes.** The substrate and text engine make
+  lots of them, and a pool can move into a hole that a bigger block left. (One
+  that's exactly the right size doesn't work, since the heap needs extra room
+  to align a block to `ALIA_MAX_ALIGN`. Lowering that to 16 would fix it, but
+  it only saves a few KB in the table benchmark.)
+- **In practice, little is wasted.** The table benchmark prints this on the
+  web. A table of 1,000 rows has 0.6 MB of holes in a heap of 9 MB, which was
+  17 MB when every pool was a fixed 1 MB. (6 MB of the 9 is the pools that
+  still are.) 10,000 rows created at once leave 5 MB of holes, with 26 MB in
+  use by the UI. Growing to that size bit by bit leaves less than 1 MB.
+- **Chunked pools have it easier**, since their contents aren't needed anymore
+  when the chunks are replaced. The chunks can be freed before the new block is
+  allocated.
+- If this turns out to matter, an app that knows that it's big could give a
+  hint, so that its pools start near their final sizes. After that, the heap
+  could be asked to extend a block when there's free space after it.
+
+### Compacting the heap (a direction, not a plan)
+
+An app that runs for hours and changes size a lot could still end up with a
+fragmented heap. (That hasn't been measured.) Little would have to be moved to
+fix it, since most of what's in the pools is rebuilt anyway:
+
+- **Pools whose contents are rebuilt would free their blocks while the UI is
+  idle**, and allocate ones of the right size when they're needed again. The
+  free space merges in between. `alia_memory_release_idle` does this for
+  scratch memory, but nothing calls it now (see "Kernel" in
+  [roadmap.md](roadmap.md)). Display lists and layout are harder, since hit
+  testing and rendering use the last ones, which would have to be rebuilt
+  first.
+- **What can't move would be kept apart.** Substrate blocks and prepared text
+  do the most harm when they're scattered among big blocks that come and go. If
+  they were handed out from slabs, they'd only pin the slabs, and blocks of a
+  similar size would reuse the slots (e.g., in a virtual list). That's the
+  small-object allocator on the roadmap.
+- **This can't give memory back to the browser**, since web memory never
+  shrinks. It only keeps the heap from having to grow later.
+
 ### Limits
 
 - **Pools keep a limit, as protection against runaway allocation.** A bug that
-  allocated in a loop was found because its pool hit the current one. It would
-  be a setting of the memory system that's the same on every platform, rather
-  than a result of how pools are backed.
+  allocated in a loop was found because its pool hit the current one. For a
+  pool that can grow, it's 64 MB on every platform. It only has to be far above
+  what a real UI needs and far below what the machine has, so there's little to
+  gain from choosing one for each pool. It should be a setting of the memory
+  system, so that an app with a very large UI can raise it.
 - **A pool with storage from the caller doesn't grow**, as now.
 
 ### Testing
 
-- **Test builds could start every pool tiny**, so that they grow all the time.
-- **Sanitizer builds poison a block as soon as its contents have moved**, so
-  they catch pointers that are kept for too long (see "Pools that sanitizers
-  can see" in [memory_safety.md](memory_safety.md)).
+- **A UI whose `alia_memory_ops` have no virtual memory grows its pools this
+  way on any platform.** One of the tests for display lists compares one with a
+  UI whose pools don't move.
+- **Sanitizers catch pointers that are kept for too long**, since the old block
+  is freed as soon as its contents have moved.
 
 ### Rejected
 
@@ -204,6 +266,4 @@ These are the arrays of a display list, which consumers index into.
   list, and each one is only reached through its command's header. If headers
   had pointers rather than offsets, payloads would never have to be copied.
   That gives up a display list that could be sent elsewhere as plain data.
-- **Does the scope stack need to grow?** Its size depends on how deeply the UI
-  nests, not on how big it is, so it could stay at a fixed size.
-- **How small should pools start, and when should they shrink?**
+- **When should pools shrink?**

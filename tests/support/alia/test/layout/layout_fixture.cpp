@@ -226,7 +226,7 @@ layout_fixture_create()
         &fixture->stack,
         fixture->stack_buffer,
         stack_buffer_size,
-        alia_grow_callback_none());
+        alia_stack_grow_callback_none());
 
     fixture->substrate_scratch_buffer
         = aligned_alloc_portable(ALIA_MAX_ALIGN, substrate_scratch_capacity);

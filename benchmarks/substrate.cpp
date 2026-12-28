@@ -239,7 +239,10 @@ struct substrate_harness
             scratch_capacity,
             alia_grow_callback_none());
         alia_stack_bind(
-            &stack, stack_buffer, stack_capacity, alia_grow_callback_none());
+            &stack,
+            stack_buffer,
+            stack_capacity,
+            alia_stack_grow_callback_none());
     }
 
     ~substrate_harness()

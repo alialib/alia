@@ -74,7 +74,9 @@ builder_begin(
     alia_surface_caps_t root_caps);
 
 // Close any open scopes, compute the resolved placement of every scope (using
-// `arena` for storage), and return a view of the finished display list.
+// `arena` for storage), and return a view of the finished display list. The
+// view points into the arenas of `builder` and into `arena`, so nothing else
+// can be allocated from them after this.
 // `revision` is stored in the view.
 alia_display_list
 builder_finish(

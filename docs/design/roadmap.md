@@ -444,11 +444,15 @@ The design is described in [assets.md](assets.md).
   widgets sandbox (most of the time that the pass log couldn't account for),
   and the memory was taken back on the next frame. Now they don't release it
   at all. Their waits would need a deadline for the release. [cleanup]
-- Let memory pools grow without virtual memory (see [memory.md](memory.md)).
-  Pools are fixed at 1 MB on the web, which a table of 2,000 rows exceeds, so a
-  UI of that size panics there. [cleanup] {discuss}
-  - Go through the other code that keeps pointers into the arrays of a display
-    list.
+- Let the rest of the memory pools grow without virtual memory (see
+  [memory.md](memory.md)). Only the ones for display lists do. The others are
+  fixed at 1 MB on the web, so a table of about 2,400 rows runs out of room for
+  its layout nodes and panics there. [cleanup] {discuss}
+  - Add chunked pools, and use them for scratch memory, substrate discovery,
+    layout and the stacks.
+  - Let the pools of the GL renderer grow. The one for instances can just be
+    movable, since it holds a single array. The scratch memory for batching
+    would be chunked.
   - Allocate the boxes that a nested flow reports together. (This is only
     needed if placements are chunked.) {atomic}
   - Measure growing the same way on the desktop, and decide whether to keep
@@ -574,7 +578,11 @@ The design is described in [assets.md](assets.md).
   wouldn't change. Size classes would bound the waste from rounding (fine
   steps for small sizes, then steps of about 25%), with larger requests
   going to the heap. Slabs would be kept until the pool is destroyed at
-  first. Sanitizer builds would pass every request to the heap, to keep the
+  first. Fragmentation is a second reason to do this, apart from speed. Blocks
+  can't move, so scattering them across the heap keeps free space from merging
+  on the web, and slabs would keep them together (see "Compacting the heap" in
+  [memory.md](memory.md)). Prepared text could use the same kind of pool.
+  Sanitizer builds would pass every request to the heap, to keep the
   coverage that it gives (see "Substrate blocks come from the general
   allocator" in [memory_safety.md](memory_safety.md)), and development
   builds would fill freed chunks with a pattern. [cleanup] {discuss}
@@ -805,6 +813,20 @@ The design is described in [assets.md](assets.md).
   system (the typefaces and the event queue), and the storage for top-level
   objects (`alia_object_alloc`). The ones for animations have their own item
   below. [cleanup]
+- Decide when sizes, offsets and counts are `size_t` and when they're
+  `uint32_t`, and make the code consistent. Storing them as `uint32_t` seems
+  right wherever there are a lot of them. The open question is parameters. A
+  `size_t` parameter can be checked before it's narrowed, but it hides the
+  limit, and it's pointless for values that are already 32 bits. [cleanup]
+  {discuss}
+  - Go through the use cases: lengths of text, sizes of draw command payloads,
+    shader parameters and stack entries, and counts and offsets that come from
+    our own data.
+  - Make sure that nothing is narrowed without a check or a guarantee. The
+    offsets of draw command payloads are, which is only safe while the cap of
+    their pool is below 4 GB. `alia_stack_push` takes its size as a `uint16_t`,
+    so a bigger one is cut off before it can be checked.
+  - Fix the structs that mix the two (`alia_stack` and `alia_display_list`).
 - Make every C++ API header compile on its own, and add a test that checks it.
   Eight don't, since `alia/ui/layout/api.hpp` doesn't include
   `alia/impl/events.hpp`. Others depend on private headers (in `core/src`)

@@ -21,10 +21,14 @@ namespace alia {
 
 namespace {
 
+// Register a pool for one of the arrays of a display list. Everything refers
+// to the entries of those by index (or offset) while the list is being built,
+// so they can move.
 alia_memory_pool_id
 register_pool(alia_memory_system* memory, char const* name)
 {
-    return alia_memory_register_pool(memory, name, ALIA_MEMORY_POOL_BUMP, 0);
+    return alia_memory_register_pool(
+        memory, name, ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_MOVABLE);
 }
 
 void
@@ -75,15 +79,20 @@ root_surface_caps(alia_native_ops const& native_ops)
              : 0;
 }
 
-// Copy the deactivations that `buffer` hasn't seen yet into `list` (using
-// `arena` for storage) and advance its cursor. Then trim the substrate's log
-// to whichever buffer's cursor is further behind.
-void
+// deactivations that were copied into an arena
+struct taken_deactivations
+{
+    // offset in the arena - This is only meaningful if `count` isn't 0.
+    alia_offset offset;
+    uint32_t count;
+};
+
+// Copy the deactivations that `buffer` hasn't seen yet into `arena` and
+// advance the buffer's cursor. Then trim the substrate's log to whichever
+// buffer's cursor is further behind.
+taken_deactivations
 take_deactivations(
-    alia_ui_system& ui,
-    display_buffer& buffer,
-    alia_bump_allocator& arena,
-    alia_display_list& list)
+    alia_ui_system& ui, display_buffer& buffer, alia_bump_allocator& arena)
 {
     alia_substrate_system* substrate = &ui.kernel.substrate;
 
@@ -99,22 +108,20 @@ take_deactivations(
             ++live_count;
     }
 
-    alia_instance_id_range* copy = nullptr;
+    taken_deactivations taken = {.offset = 0, .count = live_count};
     if (live_count != 0)
     {
-        alia_offset const offset = alia_arena_alloc(
+        taken.offset = alia_arena_alloc(
             &arena,
             ALIA_MIN_ALIGNED_SIZE(
                 sizeof(alia_instance_id_range) * live_count));
-        copy = reinterpret_cast<alia_instance_id_range*>(
-            alia_arena_ptr(&arena, offset));
+        auto* copy = static_cast<alia_instance_id_range*>(
+            alia_arena_ptr(&arena, taken.offset));
         std::copy_if(
             ranges, ranges + count, copy, [](alia_instance_id_range const& r) {
                 return r.count != 0;
             });
     }
-    list.deactivated = copy;
-    list.deactivated_count = live_count;
 
     uint32_t const end = alia_substrate_deactivation_log_end(substrate);
     buffer.deactivation_cursor = end;
@@ -124,6 +131,8 @@ take_deactivations(
     uint32_t const hit_test = ui.display.hit_test.deactivation_cursor;
     alia_substrate_trim_deactivation_log(
         substrate, end - render > end - hit_test ? render : hit_test);
+
+    return taken;
 }
 
 } // namespace
@@ -218,11 +227,19 @@ build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
     }
 
     // Everything that's produced when the display list is finished shares
-    // one pool.
+    // one pool. `builder_finish` can make that pool move, so the pointer to
+    // the deactivations has to wait until after it.
     alia_bump_allocator finish
         = alia_memory_open_bump(memory, buffer.finish_pool);
+    taken_deactivations const deactivations
+        = take_deactivations(ui, buffer, finish);
     buffer.list = builder_finish(builder, finish, ui.display.next_revision++);
-    take_deactivations(ui, buffer, finish, buffer.list);
+    if (deactivations.count != 0)
+    {
+        buffer.list.deactivated = static_cast<alia_instance_id_range const*>(
+            alia_arena_ptr(&finish, deactivations.offset));
+        buffer.list.deactivated_count = deactivations.count;
+    }
 
     commit_pool(memory, buffer.scope_pool, builder.scopes);
     commit_pool(memory, buffer.scope_item_pool, builder.scope_items);

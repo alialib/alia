@@ -174,8 +174,12 @@ class headless_ui
  public:
     alia_ui_system* ui = nullptr;
 
+    // `raise_caps` makes room for very big UIs where some pools can't grow
+    // (see `raise_pool_caps`).
     headless_ui(
-        alia_vec2i size, std::function<void(alia_ui_context*)> controller)
+        alia_vec2i size,
+        std::function<void(alia_ui_context*)> controller,
+        bool raise_caps = false)
         : controller_(std::move(controller)),
           storage_(alia_object_alloc(alia_ui_system_object_spec()))
     {
@@ -189,7 +193,8 @@ class headless_ui
                 .user_data = this},
             size,
             counting_memory_ops());
-        raise_pool_caps();
+        if (raise_caps)
+            raise_pool_caps();
         engine_ = make_benchmark_text_engine(alia_ui_memory(ui));
         alia_ui_surface_set_dpi(ui, 96.f);
         // The benchmark says when its data changes, as an application that
@@ -262,8 +267,9 @@ class headless_ui
     }
 
  private:
-    // Make room for big UIs where pools are backed by the heap (i.e., on the
-    // web). Their default cap of 1 MB isn't enough for a table of 2,000 rows.
+    // Make room for very big UIs where pools are backed by the heap (i.e., on
+    // the web). The ones for layout can't grow there yet, and their default
+    // cap of 1 MB is only enough for a table of about 2,400 rows.
     void
     raise_pool_caps()
     {

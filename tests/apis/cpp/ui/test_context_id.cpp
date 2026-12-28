@@ -60,7 +60,10 @@ struct id_pass
             sizeof(scratch_mem),
             alia_grow_callback_none());
         alia_stack_bind(
-            &stack, stack_mem, sizeof(stack_mem), alia_grow_callback_none());
+            &stack,
+            stack_mem,
+            sizeof(stack_mem),
+            alia_stack_grow_callback_none());
         ctx.kernel.stack = &stack;
         ctx.id.metrics = alia_id_unit();
         ctx.id.paint = alia_id_unit();

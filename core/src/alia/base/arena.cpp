@@ -29,26 +29,19 @@ void
 alia_arena_handle_out_of_memory(
     alia_bump_allocator* alloc, size_t bytes_requested)
 {
-    if (!alloc->grow.grow)
+    if (!alloc->grow.fn)
         panic_bump();
 
-    // `bytes_requested` counts from the offset, but the callback wants what's
-    // needed beyond the current capacity.
-    if (bytes_requested > SIZE_MAX - alloc->offset)
-        panic_bump();
-    size_t const required = alloc->offset + bytes_requested;
-    ALIA_ASSERT(required > alloc->capacity);
-
-    size_t const new_capacity = alloc->grow.grow(
-        alloc->grow.user,
-        alloc->base,
-        alloc->capacity,
-        required - alloc->capacity);
+    ALIA_ASSERT(bytes_requested > alloc->capacity - alloc->offset);
+    size_t const offset = alloc->offset;
+    alloc->grow.fn(alloc->grow.user_data, alloc, bytes_requested);
     // A callback that breaks its contract would let the bump overrun its
     // buffer, so this is checked in every build.
-    if (new_capacity < required)
+    if (alloc->offset != offset || alloc->capacity < offset
+        || bytes_requested > alloc->capacity - offset)
+    {
         panic_bump();
-    alloc->capacity = new_capacity;
+    }
 }
 
 alia_offset

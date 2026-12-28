@@ -8,19 +8,18 @@
 
 ALIA_EXTERN_C_BEGIN
 
-// in-place grow callback - `grow` returns the new capacity and must not move
-// `base`. `bytes_requested` is the number of bytes needed beyond
-// `existing_capacity`, so `grow` must return at least `existing_capacity +
-// bytes_requested` or not return at all. A null `grow` makes an overflow a
+typedef struct alia_bump_allocator alia_bump_allocator;
+
+// callback that makes room in a bump allocator - `fn` must make room for
+// `bytes_requested` bytes past `alloc->offset` or not return at all. It can
+// raise the capacity, or it can move the contents to a bigger block and change
+// `base` too. It can't change the offset. A null `fn` makes an overflow a
 // hard failure.
 typedef struct alia_grow_callback
 {
-    void* user;
-    size_t (*grow)(
-        void* user,
-        void* base,
-        size_t existing_capacity,
-        size_t bytes_requested);
+    void (*fn)(
+        void* user_data, alia_bump_allocator* alloc, size_t bytes_requested);
+    void* user_data;
 } alia_grow_callback;
 
 static inline alia_grow_callback
@@ -30,13 +29,13 @@ alia_grow_callback_none(void)
 }
 
 // bump cursor for one pass - The memory system owns the backing.
-typedef struct alia_bump_allocator
+struct alia_bump_allocator
 {
     uint8_t* base;
     size_t capacity;
     size_t offset;
     alia_grow_callback grow;
-} alia_bump_allocator;
+};
 
 // Bind a caller-owned buffer. The caller frees `base`.
 static inline void
@@ -59,7 +58,9 @@ alia_bump_allocator_is_bound(alia_bump_allocator const* alloc)
 }
 
 // Allocation gives offsets from the base, but these helpers can be used to
-// convert to/from pointers.
+// convert to/from pointers. Offsets are always good. If the allocator is for a
+// pool that can move (see `ALIA_MEMORY_MOVABLE`), a pointer is only good until
+// the next allocation.
 
 typedef size_t alia_offset;
 
@@ -75,8 +76,9 @@ alia_arena_offset(alia_bump_allocator const* alloc, void const* ptr)
     return (alia_offset) ((uint8_t const*) ptr - (uint8_t const*) alloc->base);
 }
 
-// Grow the bump in place so that `bytes_requested` bytes fit past its offset.
-// If this returns, the bump has enough capacity for the request.
+// Grow the bump so that `bytes_requested` bytes fit past its offset. (This can
+// change its base.) If this returns, the bump has enough capacity for the
+// request.
 void
 alia_arena_handle_out_of_memory(
     alia_bump_allocator* alloc, size_t bytes_requested);
