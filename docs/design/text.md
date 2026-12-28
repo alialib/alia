@@ -39,6 +39,17 @@ engines and a probe of selectable text on DOM surfaces. Terms are in
     weren't clearly faster to draw.
   - *Rejected:* only making the lookups faster (with an array for the most
     common codepoints). That was less than half of the gain.
+- **MSDF fonts find glyphs with a page table.** Codepoints are divided into
+  groups of 64, and each group with glyphs has a page of their indices. That
+  takes about 1.2 ns for each character, for any text and in fonts with 200 or
+  20,000 glyphs, against about 3.6 ns with `std::unordered_map`, and it takes a
+  tenth of the memory.
+  - *Rejected:* a binary search (about 11 ns, or 18 to 70 ns in a font with
+    20,000 glyphs), and an array for codepoints below 256 with a binary search
+    for the rest (faster for English, but slower for anything with curly
+    quotes, and far slower for Japanese).
+  - *Rejected:* a flat hash table. It's as fast, but it takes more memory, and
+    the time depends on collisions.
 - **Engines draw whole segments, by index** (`draw_segments`), so they can keep
   what they need for each one. A piece of a shaped word can look wrong by
   itself (e.g., because of ligatures or letters that join), so features that

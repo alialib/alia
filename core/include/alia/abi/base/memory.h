@@ -57,6 +57,19 @@ typedef struct alia_memory_ops_virtual
     void (*release)(void* user, void* base, size_t size);
 } alia_vm_ops;
 
+// vtable for a heap - This is like an `alia_general_allocator`, except that it
+// can fail. It's meant to be used through a memory system, which checks for
+// that and reports which pool ran out.
+typedef struct alia_heap_ops
+{
+    void* user;
+    // Allocate `size` bytes. `alignment` is a power of 2.
+    // A return value of `NULL` means that the allocation failed.
+    void* (*alloc)(void* user, size_t size, size_t alignment);
+    // Free `ptr`. `size` and `alignment` are what it was allocated with.
+    void (*free)(void* user, void* ptr, size_t size, size_t alignment);
+} alia_heap_ops;
+
 // platform allocation capabilities
 typedef struct alia_memory_ops
 {
@@ -64,7 +77,7 @@ typedef struct alia_memory_ops
     // will fall back to using the heap for all allocations.
     alia_vm_ops const* vm;
     // heap allocator capabilities - This is always present.
-    alia_general_allocator heap;
+    alia_heap_ops heap;
 } alia_memory_ops;
 
 // Get an `alia_memory_ops` structure that models the capabilities of the
@@ -162,7 +175,8 @@ alia_memory_trim(
     alia_memory_retain retain);
 
 // Return an allocator for a general pool. (This does not reserve any memory.)
-// The pool's `cap` freezes on the first allocation.
+// The pool's `cap` freezes on the first allocation. An allocation that can't
+// be provided goes to the exhaustion handler, so it never returns null.
 alia_general_allocator
 alia_memory_bind_general(alia_memory_system* memory, alia_memory_pool_id id);
 

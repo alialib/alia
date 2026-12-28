@@ -1,16 +1,16 @@
 #include <alia/abi/ui/msdf.h>
 
+#include <alia/abi/base/allocator.h>
 #include <alia/abi/base/geometry/vec2.h>
+#include <alia/abi/base/memory.h>
 #include <alia/abi/base/utf8.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/text.h>
 #include <alia/ui/system/object.h>
 
-#include <cassert>
+#include <cstdint>
 #include <cstring>
 #include <new>
-#include <unordered_map>
-#include <vector>
 
 namespace {
 
@@ -37,24 +37,50 @@ is_visible(msdf_glyph const& glyph)
     return glyph.box.size.x != 0.f;
 }
 
+// Glyphs are looked up by codepoint in two steps. Codepoints are divided into
+// groups of `CODEPOINT_GROUP_SIZE`, and each group that has glyphs gets a page
+// with the index of the glyph for each of its codepoints. All other groups
+// share page 0, which is empty. So a lookup takes the same time in any font,
+// and codepoints without glyphs take up little space.
+constexpr uint32_t CODEPOINT_GROUP_BITS = 6;
+constexpr uint32_t CODEPOINT_GROUP_SIZE = 1u << CODEPOINT_GROUP_BITS;
+
+// glyph index of a codepoint that the font doesn't have a glyph for
+constexpr uint16_t NO_GLYPH = 0xffff;
+
 struct msdf_font_data
 {
     alia_msdf_font_metrics metrics;
-    std::vector<msdf_glyph> glyphs;
-    // index in `glyphs` of the glyph for each codepoint
-    std::unordered_map<uint32_t, uint32_t> glyph_indices;
     // kerning table (see `alia_msdf_font_description`)
     int16_t const* kerning;
     size_t kerning_column_count;
     float kerning_unit;
+    // number of codepoint groups, up to the last one that has any glyphs
+    uint32_t group_count;
+    msdf_glyph* glyphs;
+    // page of each codepoint group
+    uint16_t* pages;
+    // indices in `glyphs`, with `CODEPOINT_GROUP_SIZE` for each page
+    uint16_t* page_entries;
+    // the allocation that holds all of the arrays above (except for the
+    // kerning table), and its size
+    void* memory;
+    size_t memory_size;
 };
 
 // Get the glyph for `unicode`, or NULL if the font doesn't have one.
 static inline msdf_glyph const*
 find_glyph(msdf_font_data const& font, uint32_t unicode)
 {
-    auto const it = font.glyph_indices.find(unicode);
-    return it != font.glyph_indices.end() ? &font.glyphs[it->second] : nullptr;
+    uint32_t const group = unicode >> CODEPOINT_GROUP_BITS;
+    if (group >= font.group_count)
+        return nullptr;
+    size_t const page_start
+        = size_t(font.pages[group]) << CODEPOINT_GROUP_BITS;
+    uint16_t const index
+        = font.page_entries
+              [page_start + (unicode & (CODEPOINT_GROUP_SIZE - 1))];
+    return index != NO_GLYPH ? &font.glyphs[index] : nullptr;
 }
 
 // Compute the quad for `glyph` with the pen at `cursor`.
@@ -177,10 +203,32 @@ struct alia_msdf_text_engine
     // dispatched by the core can be cast back to `alia_msdf_text_engine*`.
     alia_text_engine base;
     alia_msdf_atlas_description atlas;
-    std::vector<msdf_font_data> fonts;
+    // pool that holds everything that the engine allocates (including itself)
+    alia_memory_system* memory;
+    alia_memory_pool_id pool;
+    // allocator for `pool`
+    alia_general_allocator allocator;
+    // These are in the same allocation as the engine.
+    msdf_font_data* fonts;
+    size_t font_count;
 };
 
 namespace {
+
+// alignment of everything that the engine allocates
+constexpr size_t MSDF_ALIGNMENT = alignof(void*);
+
+void*
+msdf_alloc(alia_general_allocator const& allocator, size_t size)
+{
+    return allocator.alloc(allocator.user_data, size, MSDF_ALIGNMENT);
+}
+
+void
+msdf_free(alia_general_allocator const& allocator, void* memory, size_t size)
+{
+    allocator.free(allocator.user_data, memory, size, MSDF_ALIGNMENT);
+}
 
 // a visible glyph in a prepared text block
 struct msdf_placed_glyph
@@ -216,6 +264,8 @@ struct msdf_text_block
     uint32_t glyph_count;
     // number of characters that the font has no glyphs for
     uint32_t missing_glyph_count;
+    // size of the whole allocation
+    size_t memory_size;
     msdf_text_segment* segments;
     msdf_placed_glyph* glyphs;
 };
@@ -279,7 +329,7 @@ msdf_engine_prepare_block(
     char const* utf8,
     size_t length)
 {
-    (void) engine;
+    auto const& eng = *reinterpret_cast<alia_msdf_text_engine*>(engine);
     // MSDF is LTR-only; base direction is ignored.
     (void) base_direction;
     auto const* font = reinterpret_cast<msdf_font_data const*>(engine_handle);
@@ -289,16 +339,20 @@ msdf_engine_prepare_block(
     size_t const segments_offset = sizeof(msdf_text_block);
     size_t const glyphs_offset
         = segments_offset + segment_capacity * sizeof(msdf_text_segment);
+    size_t const memory_size
+        = glyphs_offset + length * sizeof(msdf_placed_glyph);
+    static_assert(alignof(msdf_text_block) <= MSDF_ALIGNMENT);
     static_assert(alignof(msdf_text_segment) <= alignof(msdf_text_block));
     static_assert(alignof(msdf_placed_glyph) <= alignof(msdf_text_segment));
-    auto* const memory = static_cast<uint8_t*>(
-        ::operator new(glyphs_offset + length * sizeof(msdf_placed_glyph)));
+    auto* const memory
+        = static_cast<uint8_t*>(msdf_alloc(eng.allocator, memory_size));
     auto* block = new (memory) msdf_text_block{
         .font = font,
         .font_size = font_size,
         .segment_count = 0,
         .glyph_count = 0,
         .missing_glyph_count = 0,
+        .memory_size = memory_size,
         .segments
         = reinterpret_cast<msdf_text_segment*>(memory + segments_offset),
         .glyphs
@@ -362,7 +416,7 @@ msdf_engine_prepare_block(
                 if (is_visible(*glyph))
                 {
                     block->glyphs[block->glyph_count++]
-                        = {.glyph = uint32_t(glyph - font->glyphs.data()),
+                        = {.glyph = uint32_t(glyph - font->glyphs),
                            .x = x + width * font_size};
                 }
                 width += glyph->advance;
@@ -392,8 +446,11 @@ msdf_engine_prepare_block(
 void
 msdf_engine_release_block(alia_text_engine* engine, alia_text_block* block)
 {
-    (void) engine;
-    ::operator delete(block);
+    auto const& eng = *reinterpret_cast<alia_msdf_text_engine*>(engine);
+    msdf_free(
+        eng.allocator,
+        block,
+        reinterpret_cast<msdf_text_block*>(block)->memory_size);
 }
 
 // Report how many characters of `block`'s text its font has no glyphs for
@@ -547,59 +604,163 @@ alia_text_engine_vtable const msdf_text_engine_vtable = {
     .draw_icon = msdf_engine_draw_icon,
 };
 
+// Copy what the engine needs from `description` to `font`.
+void
+init_font(
+    msdf_font_data& font,
+    alia_msdf_font_description const& description,
+    alia_general_allocator const& allocator)
+{
+    size_t const glyph_count = description.glyph_count;
+    // (This is the most that a TrueType or OpenType font can have.)
+    ALIA_ASSERT(glyph_count <= NO_GLYPH);
+
+    uint32_t group_count = 0;
+    for (size_t i = 0; i != glyph_count; ++i)
+    {
+        uint32_t const group
+            = description.glyphs[i].unicode >> CODEPOINT_GROUP_BITS;
+        if (group >= group_count)
+            group_count = group + 1;
+    }
+
+    // Assign a page to each group that has any glyphs. This is done in
+    // temporary space, since the number of pages has to be known to allocate
+    // the real one.
+    size_t const pages_size = group_count * sizeof(uint16_t);
+    uint16_t* const assigned_pages
+        = group_count != 0
+            ? static_cast<uint16_t*>(msdf_alloc(allocator, pages_size))
+            : nullptr;
+    if (group_count != 0)
+        std::memset(assigned_pages, 0, pages_size);
+    // Page 0 is the empty one.
+    uint16_t page_count = 1;
+    for (size_t i = 0; i != glyph_count; ++i)
+    {
+        uint16_t& page = assigned_pages
+            [description.glyphs[i].unicode >> CODEPOINT_GROUP_BITS];
+        if (page == 0)
+            page = page_count++;
+    }
+
+    size_t const entry_count = size_t(page_count) << CODEPOINT_GROUP_BITS;
+    size_t const pages_offset = glyph_count * sizeof(msdf_glyph);
+    size_t const entries_offset = pages_offset + pages_size;
+    size_t const memory_size = entries_offset + entry_count * sizeof(uint16_t);
+    static_assert(alignof(msdf_glyph) <= MSDF_ALIGNMENT);
+    static_assert(alignof(uint16_t) <= alignof(msdf_glyph));
+    auto* const memory
+        = static_cast<uint8_t*>(msdf_alloc(allocator, memory_size));
+
+    new (&font) msdf_font_data{
+        .metrics = description.metrics,
+        .kerning = description.kerning,
+        .kerning_column_count = description.kerning_column_count,
+        .kerning_unit = description.kerning_unit,
+        .group_count = group_count,
+        .glyphs = reinterpret_cast<msdf_glyph*>(memory),
+        .pages = reinterpret_cast<uint16_t*>(memory + pages_offset),
+        .page_entries = reinterpret_cast<uint16_t*>(memory + entries_offset),
+        .memory = memory,
+        .memory_size = memory_size};
+
+    if (group_count != 0)
+    {
+        std::memcpy(font.pages, assigned_pages, pages_size);
+        msdf_free(allocator, assigned_pages, pages_size);
+    }
+    for (size_t i = 0; i != entry_count; ++i)
+        font.page_entries[i] = NO_GLYPH;
+
+    alia_msdf_atlas_description const& atlas = description.atlas;
+    for (size_t i = 0; i != glyph_count; ++i)
+    {
+        alia_msdf_glyph const& glyph = description.glyphs[i];
+        size_t const page = font.pages[glyph.unicode >> CODEPOINT_GROUP_BITS];
+        font.page_entries
+            [(page << CODEPOINT_GROUP_BITS)
+             + (glyph.unicode & (CODEPOINT_GROUP_SIZE - 1))] = uint16_t(i);
+        new (&font.glyphs[i]) msdf_glyph{
+            .advance = glyph.advance,
+            .kerning_row = glyph.kerning_row,
+            .kerning_column = glyph.kerning_column,
+            .box = glyph.visible
+                     ? alia_box{
+                           .min = {glyph.plane_left, -glyph.plane_top},
+                           .size
+                           = {glyph.plane_right - glyph.plane_left,
+                              glyph.plane_top - glyph.plane_bottom}}
+                     : alia_box{},
+            .uv_rect
+            = {glyph.atlas_left / atlas.width,
+               glyph.atlas_bottom / atlas.height,
+               (glyph.atlas_right - glyph.atlas_left) / atlas.width,
+               (glyph.atlas_top - glyph.atlas_bottom) / atlas.height}};
+    }
+}
+
+// Get the size of the allocation that holds an engine and its array of
+// `font_count` fonts. (What each font points to is allocated separately.)
+size_t
+engine_allocation_size(size_t font_count)
+{
+    static_assert(alignof(alia_msdf_text_engine) <= MSDF_ALIGNMENT);
+    static_assert(alignof(msdf_font_data) <= alignof(alia_msdf_text_engine));
+    return sizeof(alia_msdf_text_engine) + font_count * sizeof(msdf_font_data);
+}
+
 } // namespace
 
 extern "C" alia_msdf_text_engine*
 alia_msdf_create_text_engine(
-    alia_msdf_font_description const* font_descriptions, size_t font_count)
+    alia_memory_system* memory,
+    alia_msdf_font_description const* font_descriptions,
+    size_t font_count)
 {
-    auto* ctx = new alia_msdf_text_engine{};
-    ctx->base.vtable = &msdf_text_engine_vtable;
-    ctx->base.surface_kinds = alia_surface_kind_bit(ALIA_SURFACE_KIND_GPU);
-    ctx->atlas = font_count > 0 ? font_descriptions[0].atlas
-                                : alia_msdf_atlas_description{};
-
-    ctx->fonts.reserve(font_count);
-    for (size_t f = 0; f < font_count; ++f)
-    {
-        alia_msdf_font_description const& font = font_descriptions[f];
-        msdf_font_data fd;
-        fd.metrics = font.metrics;
-        fd.kerning = font.kerning;
-        fd.kerning_column_count = font.kerning_column_count;
-        fd.kerning_unit = font.kerning_unit;
-        fd.glyphs.reserve(font.glyph_count);
-        for (size_t i = 0; i < font.glyph_count; ++i)
-        {
-            alia_msdf_glyph const& glyph = font.glyphs[i];
-            fd.glyph_indices[glyph.unicode] = uint32_t(i);
-            fd.glyphs.push_back(
-                {.advance = glyph.advance,
-                 .kerning_row = glyph.kerning_row,
-                 .kerning_column = glyph.kerning_column,
-                 .box = glyph.visible
-                          ? alia_box{
-                                .min = {glyph.plane_left, -glyph.plane_top},
-                                .size
-                                = {glyph.plane_right - glyph.plane_left,
-                                   glyph.plane_top - glyph.plane_bottom}}
-                          : alia_box{},
-                 .uv_rect
-                 = {glyph.atlas_left / font.atlas.width,
-                    glyph.atlas_bottom / font.atlas.height,
-                    (glyph.atlas_right - glyph.atlas_left) / font.atlas.width,
-                    (glyph.atlas_top - glyph.atlas_bottom)
-                        / font.atlas.height}});
-        }
-        ctx->fonts.push_back(std::move(fd));
-    }
-    return ctx;
+    ALIA_ASSERT(memory);
+    alia_memory_pool_id const pool
+        = alia_memory_register_pool(memory, ALIA_MEMORY_POOL_GENERAL, 0);
+    alia_general_allocator const allocator
+        = alia_memory_bind_general(memory, pool);
+    void* const storage
+        = msdf_alloc(allocator, engine_allocation_size(font_count));
+    auto* const engine = new (storage) alia_msdf_text_engine{
+        .base
+        = {.vtable = &msdf_text_engine_vtable,
+           .surface_kinds = alia_surface_kind_bit(ALIA_SURFACE_KIND_GPU)},
+        .atlas = font_count > 0 ? font_descriptions[0].atlas
+                                : alia_msdf_atlas_description{},
+        .memory = memory,
+        .pool = pool,
+        .allocator = allocator,
+        .fonts = reinterpret_cast<msdf_font_data*>(
+            static_cast<uint8_t*>(storage) + sizeof(alia_msdf_text_engine)),
+        .font_count = font_count};
+    for (size_t i = 0; i != font_count; ++i)
+        init_font(engine->fonts[i], font_descriptions[i], allocator);
+    return engine;
 }
 
 extern "C" void
-alia_msdf_destroy_text_engine(alia_msdf_text_engine* ctx)
+alia_msdf_destroy_text_engine(alia_msdf_text_engine* engine)
 {
-    delete ctx;
+    if (!engine)
+        return;
+    // The engine is in memory that it's about to free.
+    alia_general_allocator const allocator = engine->allocator;
+    alia_memory_system* const memory = engine->memory;
+    alia_memory_pool_id const pool = engine->pool;
+    for (size_t i = 0; i != engine->font_count; ++i)
+    {
+        msdf_free(
+            allocator, engine->fonts[i].memory, engine->fonts[i].memory_size);
+    }
+    msdf_free(allocator, engine, engine_allocation_size(engine->font_count));
+    // If anything is left, it's text that would refer to the engine when it's
+    // released.
+    ALIA_ASSERT(alia_memory_pool_query(memory, pool).used == 0);
+    alia_memory_unregister_pool(memory, pool);
 }
 
 extern "C" alia_typeface_id
@@ -607,7 +768,7 @@ alia_msdf_register_typeface(
     alia_ui_system* ui, alia_msdf_text_engine* engine, size_t font_index)
 {
     ALIA_ASSERT(ui && engine);
-    ALIA_ASSERT(font_index < engine->fonts.size());
+    ALIA_ASSERT(font_index < engine->font_count);
     return alia_register_typeface(
         ui, &engine->base, &engine->fonts[font_index]);
 }
@@ -616,90 +777,6 @@ extern "C" alia_msdf_font_metrics const*
 alia_msdf_get_font_metrics(alia_msdf_text_engine* ctx, size_t font_index)
 {
     return &ctx->fonts[font_index].metrics;
-}
-
-extern "C" float
-alia_msdf_measure_text_width(
-    alia_msdf_text_engine* ctx,
-    size_t font_index,
-    char const* text,
-    size_t length,
-    float font_size)
-{
-    msdf_font_data const& font = ctx->fonts[font_index];
-    float width = 0;
-    for (size_t i = 0; i < length; ++i)
-    {
-        char const c = text[i];
-
-        msdf_glyph const& glyph
-            = font.glyphs[font.glyph_indices.at(static_cast<uint32_t>(c))];
-
-        if (i + 1 < length)
-        {
-            width
-                += (glyph.advance
-                    + get_kerning(font, &glyph, find_glyph(font, text[i + 1])))
-                 * font_size;
-        }
-        else
-        {
-            width += glyph.advance * font_size;
-        }
-    }
-    return width;
-}
-
-extern "C" alia_msdf_break_result
-alia_msdf_break_text(
-    alia_msdf_text_engine* ctx,
-    size_t font_index,
-    char const* text,
-    size_t start,
-    size_t end,
-    size_t buffer_length,
-    float scale,
-    float width,
-    bool force_break)
-{
-    (void) buffer_length;
-    msdf_font_data const& font = ctx->fonts[font_index];
-    size_t last_space = start;
-    float x = 0;
-    for (size_t i = start; i < end; ++i)
-    {
-        char const c = text[i];
-
-        switch (c)
-        {
-            case '\r':
-                continue;
-            case '\n':
-                return {i + 1, x};
-            case ' ':
-                last_space = i + 1;
-                break;
-        }
-
-        msdf_glyph const& glyph
-            = font.glyphs[font.glyph_indices.at(static_cast<uint32_t>(c))];
-
-        float kern = 0;
-        if (i + 1 < end)
-        {
-            kern = get_kerning(font, &glyph, find_glyph(font, text[i + 1]));
-        }
-
-        x += (glyph.advance + kern) * scale;
-        if (x > width)
-        {
-            return {
-                last_space == start && force_break ? (i == start ? i + 1 : i)
-                                                   : last_space,
-                x};
-        }
-    }
-    return {end, x};
 }
 
 extern "C" alia_draw_id
@@ -715,7 +792,7 @@ alia_msdf_draw_text(
     alia_srgba8 color,
     size_t font_index)
 {
-    msdf_font_data& font = fonts->fonts[font_index];
+    msdf_font_data const& font = fonts->fonts[font_index];
     alia_vec2f const cursor = alia_vec2f_add(
         position, alia_vec2f{0, font.metrics.ascender * scale});
     emit_text_run(

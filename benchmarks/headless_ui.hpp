@@ -109,10 +109,11 @@ make_benchmark_glyphs()
     return glyphs;
 }
 
-// Create a text engine with the made-up font. It's the engine that real UIs
-// use on GPU surfaces, so its costs are real, but it doesn't need any files.
+// Create a text engine with the made-up font, in a pool in `memory`. It's the
+// engine that real UIs use on GPU surfaces, so its costs are real, but it
+// doesn't need any files.
 inline alia_msdf_text_engine*
-make_benchmark_text_engine()
+make_benchmark_text_engine(alia_memory_system* memory)
 {
     std::vector<alia_msdf_glyph> const glyphs = make_benchmark_glyphs();
     alia_msdf_font_description font = {};
@@ -134,7 +135,7 @@ make_benchmark_text_engine()
     };
     font.glyphs = glyphs.data();
     font.glyph_count = glyphs.size();
-    return alia_msdf_create_text_engine(&font, 1);
+    return alia_msdf_create_text_engine(memory, &font, 1);
 }
 
 // UI
@@ -176,7 +177,6 @@ class headless_ui
     headless_ui(
         alia_vec2i size, std::function<void(alia_ui_context*)> controller)
         : controller_(std::move(controller)),
-          engine_(make_benchmark_text_engine()),
           storage_(alia_object_alloc(alia_ui_system_object_spec()))
     {
         ui = alia_ui_system_init(
@@ -190,6 +190,7 @@ class headless_ui
             size,
             counting_memory_ops());
         raise_pool_caps();
+        engine_ = make_benchmark_text_engine(alia_ui_memory(ui));
         alia_ui_surface_set_dpi(ui, 96.f);
         // The benchmark says when its data changes, as an application that
         // cares about its performance would.
@@ -204,9 +205,12 @@ class headless_ui
 
     ~headless_ui()
     {
+        // The engine is in the UI's memory, and the UI holds text that the
+        // engine prepared.
+        alia_ui_clear_caches(ui);
+        alia_msdf_destroy_text_engine(engine_);
         alia_ui_system_destroy(ui);
         alia_object_free(storage_);
-        alia_msdf_destroy_text_engine(engine_);
     }
 
     headless_ui(headless_ui const&) = delete;

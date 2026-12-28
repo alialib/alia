@@ -142,6 +142,33 @@ union block_type_entry
 // types in the table (and the table's chunks), if any
 alia_general_allocator type_allocator = {};
 
+// Get an allocator for the system heap, which panics if the heap fails.
+alia_general_allocator
+get_system_allocator()
+{
+    static alia_heap_ops const heap = alia_memory_ops_system().heap;
+    return {
+        .alloc =
+            [](void*, size_t size, size_t alignment) {
+                void* const memory = heap.alloc(heap.user, size, alignment);
+                if (!memory)
+                {
+                    alia_panic_info const info = {
+                        .reason = ALIA_PANIC_OUT_OF_MEMORY,
+                        .subsystem = "substrate",
+                        .msg = "There's no memory for a block type.",
+                    };
+                    alia_panic_now(&info);
+                }
+                return memory;
+            },
+        .free =
+            [](void*, void* ptr, size_t size, size_t alignment) {
+                heap.free(heap.user, ptr, size, alignment);
+            },
+        .user_data = nullptr};
+}
+
 // Get the allocator for the types in the table (and the table's chunks). This
 // is the one that was set, or the system heap. It's decided on first use, and
 // the initialization of a local static is thread-safe.
@@ -149,8 +176,7 @@ alia_general_allocator const&
 get_type_allocator()
 {
     static alia_general_allocator const allocator
-        = type_allocator.alloc ? type_allocator
-                               : alia_memory_ops_system().heap;
+        = type_allocator.alloc ? type_allocator : get_system_allocator();
     return allocator;
 }
 

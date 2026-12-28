@@ -444,11 +444,19 @@ The design is described in [assets.md](assets.md).
   widgets sandbox (most of the time that the pass log couldn't account for),
   and the memory was taken back on the next frame. Now they don't release it
   at all. Their waits would need a deadline for the release. [cleanup]
-- Make the memory pool caps configurable through `alia_memory_ops` (they're
-  compile-time defaults in `base/memory.h`, and applications may need smaller
-  caps on wasm or larger ones for very large UIs). The default on the web is 1
-  MB for each pool, which a table of 2,000 rows exceeds, so a UI of that size
-  panics there. [cleanup] {atomic}
+- Let memory pools grow without virtual memory (see [memory.md](memory.md)).
+  Pools are fixed at 1 MB on the web, which a table of 2,000 rows exceeds, so a
+  UI of that size panics there. [cleanup] {discuss}
+  - Keep the parameters of a shader command out of a second allocation, so that
+    draw commands don't point into their own pool. {atomic}
+  - Go through the other code that keeps pointers into the arrays of a display
+    list.
+  - Allocate the boxes that a nested flow reports together. (This is only
+    needed if placements are chunked.) {atomic}
+  - Measure growing the same way on the desktop, and decide whether to keep
+    using virtual memory there. {discuss}
+  - Make the limits of pools a setting of the memory system. They're
+    compile-time defaults in `base/memory.h`. {atomic}
 - Make the substrate the only source of instance IDs (see "The substrate owns
   instance ID lifetimes" in [ids_and_routing.md](ids_and_routing.md)).
   [cleanup]
@@ -1185,6 +1193,15 @@ The design is described in [display_lists.md](display_lists.md).
 - Replace the renderer's MSDF hooks with GPU images (see
   [gpu_images.md](gpu_images.md)). This is best done before a WebGPU renderer
   is written. [cleanup]
+- Have the asset builder produce the tables that the MSDF engine uses (the
+  glyphs' boxes and texture coordinates, and the page table for looking them
+  up), so that the engine can point to them, as it does for kerning. The engine
+  builds them when it's created, which takes no time to speak of, but it means
+  that each font's glyphs are stored twice. That's about 10 KB for a stock font
+  and 860 KB for one with 21,000 glyphs. This changes the format of font
+  descriptions, which GPU images probably will too, so it's best done along
+  with them. Descriptions that are written by hand (e.g., in tests) or loaded
+  at run time would need a function that builds the tables. [cleanup]
 - Add a WebGPU renderer, and keep the GL renderer as the WebGL2 fallback.
   [probe]
 - Only redraw surfaces whose content changed. This is one layer of "Minimal
@@ -1295,9 +1312,6 @@ The design is described in [display_lists.md](display_lists.md).
   `alia_app_destroy`. [cleanup] {atomic}
 - Initialize the UI system's DPI. It's undefined until a host sets it.
   [cleanup] {atomic}
-- Remove `alia_msdf_measure_text_width`, which nothing uses, or make it handle
-  missing glyphs. It throws on characters that aren't in the font. [cleanup]
-  {atomic}
 
 ## UI library
 

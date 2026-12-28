@@ -52,7 +52,8 @@ because safety rests on them.
   delivered by path into a store (see [async.md](async.md)).
 - **Pools are bounded, and exhaustion never returns to the allocator**
   (`alia_memory_exhausted_fn`), so running out of memory is a panic and not a
-  null pointer or an overrun.
+  null pointer or an overrun. Any other allocator that's given to Alia has to
+  work the same way (see "Running out of memory" in [memory.md](memory.md)).
 - **Each UI system is single-threaded.** Other threads reach it through the
   event queue. (Separate systems can run on separate threads. See "Threads".)
 

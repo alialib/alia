@@ -1,6 +1,9 @@
+#include <alia/abi/base/memory.h>
 #include <alia/abi/ui/display/list.h>
 #include <alia/abi/ui/layout/api.h>
 #include <alia/abi/ui/msdf.h>
+#include <alia/abi/ui/system/api.h>
+#include <alia/abi/ui/system/memory.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/abi/ui/text.h>
 
@@ -10,6 +13,7 @@
 
 #include <cstring>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -77,10 +81,10 @@ TEST_CASE("msdf: kerning")
     fonts[1].glyphs = glyphs;
     fonts[1].glyph_count = std::size(glyphs);
 
+    alia::test::ui_system_rig rig({100, 100}, [](alia_ui_context*) {});
     alia_msdf_text_engine* const engine
-        = alia_msdf_create_text_engine(fonts, 2);
+        = alia_msdf_create_text_engine(alia_ui_memory(rig.ui), fonts, 2);
     {
-        alia::test::ui_system_rig rig({100, 100}, [](alia_ui_context*) {});
         auto width = [&](char const* text) {
             return doctest::Approx(measure(rig.ui, engine, 0, text));
         };
@@ -176,44 +180,41 @@ draw(std::string const& text, float width = 0.f)
     font.kerning_column_count = 2;
     font.kerning_unit = 1.f / 1000.f;
 
-    alia_msdf_text_engine* const engine
-        = alia_msdf_create_text_engine(&font, 1);
-    std::vector<drawn_glyph> drawn;
-    {
-        alia::test::ui_system_rig rig({500, 100}, [&](alia_ui_context* ctx) {
-            alia_text_input_signal const signal = alia_text_input_signal_make(
-                text.data(), text.size(), alia_id_make_u64(1));
-            alia_layout_min_size_begin(ctx, {width, 0.f});
-            if (width != 0.f)
-            {
-                alia_layout_flow_begin(
-                    ctx,
-                    ALIA_ALIGN_LEFT | ALIA_ALIGN_TOP,
-                    alia_edge_offsets{},
-                    0.f,
-                    0.f,
-                    0.f);
-            }
-            alia_text(
+    alia::test::ui_system_rig rig({500, 100}, [&](alia_ui_context* ctx) {
+        alia_text_input_signal const signal = alia_text_input_signal_make(
+            text.data(), text.size(), alia_id_make_u64(1));
+        alia_layout_min_size_begin(ctx, {width, 0.f});
+        if (width != 0.f)
+        {
+            alia_layout_flow_begin(
                 ctx,
-                ALIA_ALIGN_LEFT | ALIA_ALIGN_TOP | ALIA_FLUSH,
-                signal,
-                nullptr);
-            if (width != 0.f)
-                alia_layout_flow_end(ctx);
-            alia_layout_min_size_end(ctx);
-        });
-        alia_ui_surface_set_size(
-            rig.ui, {width != 0.f ? int(width) : 500, 100});
-        alia_ui_set_default_font(
-            rig.ui,
-            ALIA_SURFACE_KIND_GPU,
-            alia_font{
-                .typeface = alia_msdf_register_typeface(rig.ui, engine, 0),
-                .size = 10.f});
-        alia_ui_system_update(rig.ui);
-        drawn = get_drawn_glyphs(rig.ui);
-    }
+                ALIA_ALIGN_LEFT | ALIA_ALIGN_TOP,
+                alia_edge_offsets{},
+                0.f,
+                0.f,
+                0.f);
+        }
+        alia_text(
+            ctx,
+            ALIA_ALIGN_LEFT | ALIA_ALIGN_TOP | ALIA_FLUSH,
+            signal,
+            nullptr);
+        if (width != 0.f)
+            alia_layout_flow_end(ctx);
+        alia_layout_min_size_end(ctx);
+    });
+    alia_msdf_text_engine* const engine
+        = alia_msdf_create_text_engine(alia_ui_memory(rig.ui), &font, 1);
+    alia_ui_surface_set_size(rig.ui, {width != 0.f ? int(width) : 500, 100});
+    alia_ui_set_default_font(
+        rig.ui,
+        ALIA_SURFACE_KIND_GPU,
+        alia_font{
+            .typeface = alia_msdf_register_typeface(rig.ui, engine, 0),
+            .size = 10.f});
+    alia_ui_system_update(rig.ui);
+    std::vector<drawn_glyph> const drawn = get_drawn_glyphs(rig.ui);
+    alia_ui_clear_caches(rig.ui);
     alia_msdf_destroy_text_engine(engine);
     return drawn;
 }
@@ -286,4 +287,95 @@ TEST_CASE("msdf: drawing in a flow")
             == Approx(
                 expected[i].line * 10.f + (glyphs[i].u == 1.f ? 1 : -2)));
     }
+}
+
+namespace {
+
+// a heap that checks that everything is freed the way it was allocated
+struct checked_heap
+{
+    struct allocation
+    {
+        size_t size;
+        size_t alignment;
+    };
+    std::map<void*, allocation> live;
+
+    alia_heap_ops
+    get()
+    {
+        return {
+            .user = this,
+            .alloc =
+                [](void* user, size_t size, size_t alignment) {
+                    alia_heap_ops const heap = alia_memory_ops_system().heap;
+                    void* const p = heap.alloc(heap.user, size, alignment);
+                    static_cast<checked_heap*>(user)->live[p]
+                        = {size, alignment};
+                    return p;
+                },
+            .free =
+                [](void* user, void* p, size_t size, size_t alignment) {
+                    auto& live = static_cast<checked_heap*>(user)->live;
+                    auto const i = live.find(p);
+                    REQUIRE(i != live.end());
+                    CHECK(i->second.size == size);
+                    CHECK(i->second.alignment == alignment);
+                    live.erase(i);
+                    alia_heap_ops const heap = alia_memory_ops_system().heap;
+                    heap.free(heap.user, p, size, alignment);
+                }};
+    }
+};
+
+} // namespace
+
+TEST_CASE("msdf: glyph lookup")
+{
+    // The codepoints are out of order, and some of them are next to each
+    // other, at the edges of a group of 64, or far from any others.
+    uint32_t const codepoints[]
+        = {'b', 0x1f600, 'a', 0x7f, 0x80, 0x20ac, 0x10ffff, ' '};
+    std::vector<alia_msdf_glyph> glyphs;
+    for (uint32_t c : codepoints)
+    {
+        glyphs.push_back({.unicode = c, .advance = float(glyphs.size() + 1)});
+    }
+    alia_msdf_font_description fonts[2] = {};
+    fonts[0].glyphs = glyphs.data();
+    fonts[0].glyph_count = glyphs.size();
+    // The second font doesn't have any glyphs.
+
+    checked_heap heap;
+    alia_memory_ops ops = alia_memory_ops_system();
+    ops.heap = heap.get();
+    alia::test::ui_system_rig rig({100, 100}, [](alia_ui_context*) {}, ops);
+    size_t const count_before = heap.live.size();
+    alia_msdf_text_engine* const engine
+        = alia_msdf_create_text_engine(alia_ui_memory(rig.ui), fonts, 2);
+    // the engine and a block for each font (without any temporary space)
+    CHECK(heap.live.size() == count_before + 3);
+
+    auto width = [&](size_t font, char const* text) {
+        return measure(rig.ui, engine, font, text) / 100.f;
+    };
+    CHECK(width(0, "b") == 1.f);
+    CHECK(width(0, "\xf0\x9f\x98\x80") == 2.f);
+    CHECK(width(0, "a") == 3.f);
+    CHECK(width(0, "\x7f") == 4.f);
+    CHECK(width(0, "\xc2\x80") == 5.f);
+    CHECK(width(0, "\xe2\x82\xac") == 6.f);
+    CHECK(width(0, "\xf4\x8f\xbf\xbf") == 7.f);
+    CHECK(width(0, " ") == 8.f);
+    // These aren't in the font, but the first is in the same group as ones
+    // that are, and the second is in a group without any.
+    CHECK(width(0, "c") == 0.f);
+    CHECK(width(0, "\xe4\xb8\x80") == 0.f);
+    CHECK(width(1, "a") == 0.f);
+    CHECK(width(1, "\xf4\x8f\xbf\xbf") == 0.f);
+
+    // The text blocks were released, and the rest goes with the engine.
+    CHECK(heap.live.size() == count_before + 3);
+    alia_msdf_destroy_text_engine(engine);
+    CHECK(heap.live.size() == count_before);
 }

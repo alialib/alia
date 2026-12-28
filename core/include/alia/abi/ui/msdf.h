@@ -3,6 +3,7 @@
 
 #include <alia/abi/base/color.h>
 #include <alia/abi/base/geometry.h>
+#include <alia/abi/base/memory.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
@@ -93,12 +94,6 @@ typedef struct alia_msdf_font_description
     float kerning_unit;
 } alia_msdf_font_description;
 
-typedef struct alia_msdf_break_result
-{
-    size_t next;
-    float width;
-} alia_msdf_break_result;
-
 typedef struct alia_msdf_atlas_image
 {
     uint8_t const* rgb;
@@ -106,14 +101,23 @@ typedef struct alia_msdf_atlas_image
     int height;
 } alia_msdf_atlas_image;
 
-// Create an engine for the given fonts, which must all use the same atlas. The
-// kerning tables must outlive the engine. (It copies everything else.)
+// Create an engine for the given fonts, which must all use the same atlas.
+// Each font can have up to 65,535 glyphs. The kerning tables must outlive the
+// engine. (It copies everything else.)
+//
+// The engine and the text that it prepares are stored in a new pool in
+// `memory` (e.g., the memory system of the UI that uses the engine), which
+// must outlive the engine.
 alia_msdf_text_engine*
 alia_msdf_create_text_engine(
-    alia_msdf_font_description const* font_descriptions, size_t font_count);
+    alia_memory_system* memory,
+    alia_msdf_font_description const* font_descriptions,
+    size_t font_count);
 
+// Destroy an engine and unregister its pool. All of the text that it prepared
+// must be released first (see `alia_ui_clear_caches`).
 void
-alia_msdf_destroy_text_engine(alia_msdf_text_engine* ctx);
+alia_msdf_destroy_text_engine(alia_msdf_text_engine* engine);
 
 // Register one of the engine's fonts as a core typeface, returning its
 // `alia_typeface_id`. This adapts the MSDF engine to the abstract text engine
@@ -125,26 +129,6 @@ alia_msdf_register_typeface(
 
 alia_msdf_font_metrics const*
 alia_msdf_get_font_metrics(alia_msdf_text_engine* ctx, size_t font_index);
-
-float
-alia_msdf_measure_text_width(
-    alia_msdf_text_engine* ctx,
-    size_t font_index,
-    char const* text,
-    size_t length,
-    float font_size);
-
-alia_msdf_break_result
-alia_msdf_break_text(
-    alia_msdf_text_engine* ctx,
-    size_t font_index,
-    char const* text,
-    size_t start,
-    size_t end,
-    size_t buffer_length,
-    float scale,
-    float width,
-    bool force_break);
 
 // Draw `text` as a single glyph run, using the draw part `id`. Return the draw
 // ID after it.

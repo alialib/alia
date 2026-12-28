@@ -1346,9 +1346,9 @@ TEST_CASE("display list: survives idle memory release")
     alia_memory_ops memory_ops = {};
     memory_ops.vm = nullptr;
     memory_ops.heap = {
+        .user = nullptr,
         .alloc = poisoning_alloc,
         .free = poisoning_free,
-        .user_data = nullptr,
     };
 
     display_test_rig rig(

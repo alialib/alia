@@ -17,6 +17,7 @@
 #include <alia/abi/ui/old_styling/environment.h>
 #include <alia/abi/ui/old_styling/palette_generation.h>
 #include <alia/abi/ui/system/api.h>
+#include <alia/abi/ui/system/memory.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/system/work.h>
 #include <alia/ui/system/internal_api.h>
@@ -57,7 +58,7 @@ setup_stock_text()
     alia_gl_renderer_upload_msdf_atlas(g_renderer, &atlas_image);
 
     g_text_engine = alia_msdf_create_text_engine(
-        atlas.fonts, alia_stock_fonts.font_count);
+        alia_ui_memory(g_ui), atlas.fonts, alia_stock_fonts.font_count);
     return g_text_engine != nullptr;
 }
 

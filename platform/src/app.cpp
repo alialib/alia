@@ -7,6 +7,7 @@
 #include <alia/abi/ui/msdf.h>
 #include <alia/abi/ui/old_styling/palette_generation.h>
 #include <alia/abi/ui/system/api.h>
+#include <alia/abi/ui/system/memory.h>
 #include <alia/abi/ui/system/renderer.h>
 #include <alia/abi/ui/text.h>
 #include <alia/host/host.h>
@@ -157,8 +158,8 @@ setup_msdf_fonts(alia_app* app, alia_font_set const& set)
     };
     gpu->upload_msdf_atlas(gpu->user, &image);
 
-    app->msdf_engine
-        = alia_msdf_create_text_engine(set.atlas->fonts, set.font_count);
+    app->msdf_engine = alia_msdf_create_text_engine(
+        alia_ui_memory(app->ui), set.atlas->fonts, set.font_count);
     if (!app->msdf_engine)
         return false;
     for (size_t i = 0; i != set.font_count; ++i)

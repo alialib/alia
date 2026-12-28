@@ -162,7 +162,7 @@ release_backing(alia_memory_pool* pool)
         pool->cursor.backing == ALIA_MEMORY_BACKING_HEAP && ops->heap.free)
     {
         ops->heap.free(
-            ops->heap.user_data, pool->cursor.base, pool->cap, ALIA_MAX_ALIGN);
+            ops->heap.user, pool->cursor.base, pool->cap, ALIA_MAX_ALIGN);
     }
 
     pool->cursor.base = nullptr;
@@ -267,7 +267,7 @@ ensure_backing(alia_memory_pool* pool)
     }
 
     void* base = memory->ops.heap.alloc(
-        memory->ops.heap.user_data, pool->cap, ALIA_MAX_ALIGN);
+        memory->ops.heap.user, pool->cap, ALIA_MAX_ALIGN);
     if (!base)
         call_exhausted(pool, pool->cap);
     pool->cursor.backing = ALIA_MEMORY_BACKING_HEAP;
@@ -287,8 +287,8 @@ general_alloc(void* user, size_t size, size_t alignment)
         call_exhausted(pool, size);
 
     alia_memory_system* system = memory_from_pool(pool);
-    alia_general_allocator const* heap = &system->ops.heap;
-    void* block = heap->alloc(heap->user_data, size, alignment);
+    alia_heap_ops const* heap = &system->ops.heap;
+    void* block = heap->alloc(heap->user, size, alignment);
     if (!block)
         call_exhausted(pool, size);
 
@@ -308,9 +308,9 @@ general_free(void* user, void* ptr, size_t size, size_t alignment)
         pool->general.outstanding = 0;
 
     alia_memory_system* system = memory_from_pool(pool);
-    alia_general_allocator const* heap = &system->ops.heap;
+    alia_heap_ops const* heap = &system->ops.heap;
     if (heap->free)
-        heap->free(heap->user_data, ptr, size, alignment);
+        heap->free(heap->user, ptr, size, alignment);
 }
 
 alia_grow_callback
@@ -467,7 +467,7 @@ alia_memory_ops
 alia_memory_ops_system(void)
 {
     alia_memory_ops ops = {};
-    ops.heap.user_data = nullptr;
+    ops.heap.user = nullptr;
     ops.heap.alloc = system_heap_alloc;
     ops.heap.free = system_heap_free;
 
