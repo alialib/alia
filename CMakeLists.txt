@@ -401,4 +401,15 @@ if(ALIA_ENABLE_BENCHMARKS)
         alia_substrate_benchmark_placements
         ${ALIA_SOURCE_DIR}/benchmarks/substrate.cpp
         alia_core)
+    # the table benchmarks, which run a whole UI
+    alia_add_benchmarks(
+        alia_table_benchmarks
+        alia_table_benchmark_placements
+        ${ALIA_SOURCE_DIR}/benchmarks/table.cpp
+        alia_cpp alia_core)
+    if(EMSCRIPTEN)
+        # Its biggest table doesn't fit in the default heap.
+        target_link_options(alia_table_benchmarks PRIVATE
+            -sALLOW_MEMORY_GROWTH=1)
+    endif()
 endif()

@@ -446,7 +446,9 @@ The design is described in [assets.md](assets.md).
   at all. Their waits would need a deadline for the release. [cleanup]
 - Make the memory pool caps configurable through `alia_memory_ops` (they're
   compile-time defaults in `base/memory.h`, and applications may need smaller
-  caps on wasm or larger ones for very large UIs). [cleanup] {atomic}
+  caps on wasm or larger ones for very large UIs). The default on the web is 1
+  MB for each pool, which a table of 2,000 rows exceeds, so a UI of that size
+  panics there. [cleanup] {atomic}
 - Make the substrate the only source of instance IDs (see "The substrate owns
   instance ID lifetimes" in [ids_and_routing.md](ids_and_routing.md)).
   [cleanup]
@@ -1687,26 +1689,34 @@ The inspector is described in [inspection.md](inspection.md).
     type table a static array. The test suites fit in a limit of 255 (as
     checked by hand), but the substrate benchmarks don't, since they discover
     the same static slots over and over.
-- Add benchmarks of what the substrate and layout suites don't cover: drawing
-  and input handling, and the layout of scroll regions, collapsibles and
-  detached trees (which need a UI system, unlike the layout fixture).
-  [cleanup]
-- Add a keyed table benchmark modeled on js-framework-benchmark: a table of
-  1,000 keyed rows built from the widget library, with its operations
-  (create, replace all, append, update every tenth row, select, swap two
-  rows, remove one, clear). Time each operation's refresh and layout but not
-  painting, so that it compares with the part of a web framework's time that
-  is its own work, not the browser's (DOM creation, styling and layout).
-  That part can be estimated as a framework's time minus vanilla JS's in
-  that benchmark's published results. Report allocations per operation too,
-  and run it natively and on the web. The substrate benchmarks' key scope
-  cases have a single int per block, so they can't say what a realistic row
-  costs. The table could also be a blog post or a demo. [probe]
-- Track benchmark results over time in CI. Hosted runners are too noisy for
-  wall time, so the options are instruction counts under Cachegrind (which
-  are deterministic on any runner), a service with dedicated machines (e.g.,
-  Bencher or CodSpeed), or both. Results would live with the service, or on
-  a `gh-pages` branch, not in the main tree. [cleanup] {discuss}
+- Add more benchmarks of whole UIs, with the harness that the table benchmark
+  uses (`benchmarks/headless_ui.hpp`): a settings screen, a long document,
+  collapsibles and detached trees. [cleanup]
+- Compare Alia with web frameworks in js-framework-benchmark, whose operations
+  the table benchmark (`benchmarks/table.cpp`) uses. It measures from the click
+  until the browser has painted, so a fair comparison has to use the DOM
+  backend and include updating the DOM and the browser's own work, which the
+  table benchmark doesn't do. That takes a web app with the same table, measured
+  the way that the other frameworks are and on the same machine. (Published
+  results come from another one, and some are measured with the CPU slowed
+  down.) GPU rendering could be measured the same way. The app could also be a
+  blog post or a demo. [probe]
+- Track benchmark results over time. [cleanup] {discuss}
+  - Check the counts that the table benchmark prints (allocations, memory,
+    elements and draw commands) in CI. They're the same on every run, but
+    allocations depend on the standard library, so each compiler needs its own
+    expected values.
+  - Track times on machines that don't change, with a service that keeps the
+    results. Bencher looks like the best fit. It's free for public projects,
+    reads nanobench's output, accepts results from any machine and can export
+    them. Its own machines only run Linux, so results for MSVC would be
+    uploaded from our own. CodSpeed's machines don't run Windows either, and
+    it doesn't mention nanobench. Instruction counts aren't a substitute, since
+    they miss stalls (see "Container and wrapper nodes are constructed in
+    place" in [layout.md](layout.md)).
+- Pin the benchmarks to one core at high priority in
+  `scripts/compare_benchmarks.py`. On a laptop, that reduced how much the table
+  benchmark's times vary between runs from about 30% to 4%. [cleanup] {atomic}
 - Find out why some layouts make substrate uses much slower. On a Zen 2
   machine, moving all of the code of one build by 48 bytes made the tree
   scenario 49% slower (8.0 against 5.4 ns per use), and across ten shuffled

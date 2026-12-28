@@ -1,9 +1,9 @@
 """Build the benchmarks at every code placement and save them.
 
-Build each suite (the substrate's benchmarks or the layout system's, plus
-their variants with other code layouts) in the hardened and unhardened
-release configurations, and copy each combination's executables into a
-directory of their own (with their PDBs) under `build/benchmark_baselines`:
+Build each suite (the benchmarks of the substrate, the layout system or the
+table, plus their variants with other code layouts) in the hardened and
+unhardened release configurations, and copy each combination's executables into
+a directory of their own (with their PDBs) under `build/benchmark_baselines`:
 
     build/benchmark_baselines/<suite>-<label>-hardened/
     build/benchmark_baselines/<suite>-<label>-unhardened/
@@ -43,6 +43,7 @@ SUITES = {
         "alia_substrate_benchmarks",
         "alia_substrate_benchmark_placements",
     ),
+    "table": ("alia_table_benchmarks", "alia_table_benchmark_placements"),
 }
 
 

@@ -159,8 +159,8 @@ The core and C++ API share the same internal organization:
   the examples - These run as part of the build process for non-core parts of
   Alia. Their quality is judged on their output rather than their code.
 
-- `benchmarks/` *[monitored]* - benchmarks of the substrate and the layout
-  system
+- `benchmarks/` *[monitored]* - benchmarks of the substrate, the layout system
+  and whole UIs
 - `scripts/` *[monitored]* - various utility scripts
 - `cmake/` *[monitored]* - CMake utilities
 
