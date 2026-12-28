@@ -8,23 +8,41 @@
 
 #include <cassert>
 #include <cstring>
+#include <new>
 #include <unordered_map>
 #include <vector>
 
 namespace {
 
-using glyph_lookup = std::unordered_map<int, alia_msdf_glyph>;
-
-struct cached_glyph_data
+// what it takes to lay out and draw a glyph
+struct msdf_glyph
 {
+    // distance to the next glyph's pen position, in ems
+    float advance;
+    // see `alia_msdf_glyph`
+    uint16_t kerning_row;
+    uint16_t kerning_column;
+    // where the glyph is drawn, relative to its pen position (which is on the
+    // baseline), in ems - This has 0 size if there's nothing to draw (e.g.,
+    // for a space).
+    alia_box box;
+    // texture coordinates of the glyph within the atlas
     float uv_rect[4];
 };
+
+// Is there anything to draw for `glyph`?
+static inline bool
+is_visible(msdf_glyph const& glyph)
+{
+    return glyph.box.size.x != 0.f;
+}
 
 struct msdf_font_data
 {
     alia_msdf_font_metrics metrics;
-    glyph_lookup glyphs;
-    std::unordered_map<int, cached_glyph_data> glyph_cache;
+    std::vector<msdf_glyph> glyphs;
+    // index in `glyphs` of the glyph for each codepoint
+    std::unordered_map<uint32_t, uint32_t> glyph_indices;
     // kerning table (see `alia_msdf_font_description`)
     int16_t const* kerning;
     size_t kerning_column_count;
@@ -32,27 +50,23 @@ struct msdf_font_data
 };
 
 // Get the glyph for `unicode`, or NULL if the font doesn't have one.
-static inline alia_msdf_glyph const*
+static inline msdf_glyph const*
 find_glyph(msdf_font_data const& font, uint32_t unicode)
 {
-    auto it = font.glyphs.find(static_cast<int>(unicode));
-    return it != font.glyphs.end() ? &it->second : nullptr;
+    auto const it = font.glyph_indices.find(unicode);
+    return it != font.glyph_indices.end() ? &font.glyphs[it->second] : nullptr;
 }
 
 // Compute the quad for `glyph` with the pen at `cursor`.
 static inline alia_msdf_glyph_quad
-make_glyph_quad(
-    alia_msdf_glyph const& glyph,
-    cached_glyph_data const& cached_glyph,
-    alia_vec2f cursor,
-    float scale)
+make_glyph_quad(msdf_glyph const& glyph, alia_vec2f cursor, float scale)
 {
     alia_msdf_glyph_quad quad;
-    quad.box.min.x = cursor.x + glyph.plane_left * scale;
-    quad.box.min.y = cursor.y - glyph.plane_top * scale;
-    quad.box.size.x = (glyph.plane_right - glyph.plane_left) * scale;
-    quad.box.size.y = (glyph.plane_top - glyph.plane_bottom) * scale;
-    std::memcpy(quad.uv_rect, cached_glyph.uv_rect, sizeof(quad.uv_rect));
+    quad.box.min.x = cursor.x + glyph.box.min.x * scale;
+    quad.box.min.y = cursor.y + glyph.box.min.y * scale;
+    quad.box.size.x = glyph.box.size.x * scale;
+    quad.box.size.y = glyph.box.size.y * scale;
+    std::memcpy(quad.uv_rect, glyph.uv_rect, sizeof(quad.uv_rect));
     return quad;
 }
 
@@ -61,8 +75,8 @@ make_glyph_quad(
 float
 get_kerning(
     msdf_font_data const& font,
-    alia_msdf_glyph const* left,
-    alia_msdf_glyph const* right)
+    msdf_glyph const* left,
+    msdf_glyph const* right)
 {
     if (!font.kerning || !left || !right)
         return 0.f;
@@ -120,7 +134,9 @@ emit_text_run(
     for (size_t i = 0; i != length;)
     {
         uint32_t const unicode = alia_utf8_decode(text, length, &i);
-        if (unicode >= 32 && find_glyph(font, unicode))
+        msdf_glyph const* glyph
+            = unicode >= 32 ? find_glyph(font, unicode) : nullptr;
+        if (glyph && is_visible(*glyph))
             ++glyph_count;
     }
     if (glyph_count == 0)
@@ -134,11 +150,11 @@ emit_text_run(
         color,
         scale * atlas.distance_range / atlas.font_size);
     // the previous glyph (for kerning), or NULL if there isn't one
-    alia_msdf_glyph const* previous = nullptr;
+    msdf_glyph const* previous = nullptr;
     for (size_t i = 0; i != length;)
     {
         uint32_t const unicode = alia_utf8_decode(text, length, &i);
-        alia_msdf_glyph const* glyph
+        msdf_glyph const* glyph
             = unicode >= 32 ? find_glyph(font, unicode) : nullptr;
         if (!glyph)
         {
@@ -146,9 +162,8 @@ emit_text_run(
             continue;
         }
         cursor.x += get_kerning(font, previous, glyph) * scale;
-        auto const& cached_glyph
-            = font.glyph_cache.at(static_cast<int>(unicode));
-        *quads++ = make_glyph_quad(*glyph, cached_glyph, cursor, scale);
+        if (is_visible(*glyph))
+            *quads++ = make_glyph_quad(*glyph, cursor, scale);
         cursor.x += glyph->advance * scale;
         previous = glyph;
     }
@@ -167,16 +182,71 @@ struct alia_msdf_text_engine
 
 namespace {
 
-// a prepared text block for the MSDF engine - It holds a private copy of the
-// source bytes plus the segmentation/measurement produced by `prepare_block`.
-// This is what an opaque `alia_text_block*` points at for this engine.
+// a visible glyph in a prepared text block
+struct msdf_placed_glyph
+{
+    // index in the font's glyphs
+    uint32_t glyph;
+    // pen position, relative to where the block's text starts
+    float x;
+};
+
+struct msdf_text_segment
+{
+    alia_text_segment info;
+    // index of the segment's first glyph (or the next segment's, if it has
+    // none that are visible)
+    uint32_t first_glyph;
+    // pen position at the start of the segment, relative to where the block's
+    // text starts
+    float x;
+};
+
+// a prepared text block for the MSDF engine - It holds the results of looking
+// up, kerning and measuring the text, so drawing doesn't have to repeat any of
+// that. The text itself isn't needed after that. This is what an opaque
+// `alia_text_block*` points at for this engine.
+//
+// The segments and glyphs are in the same allocation as the block.
 struct msdf_text_block
 {
     msdf_font_data const* font;
     float font_size;
-    std::vector<char> text;
-    std::vector<alia_text_segment> segments;
+    uint32_t segment_count;
+    uint32_t glyph_count;
+    // number of characters that the font has no glyphs for
+    uint32_t missing_glyph_count;
+    msdf_text_segment* segments;
+    msdf_placed_glyph* glyphs;
 };
+
+// Count the segments that `msdf_engine_prepare_block` breaks a text into.
+size_t
+count_text_segments(char const* utf8, size_t length)
+{
+    size_t count = 0;
+    // the kind of the previous character - Carriage returns separate segments
+    // but aren't in any.
+    enum
+    {
+        SEPARATOR,
+        HARD_BREAK,
+        SPACE,
+        CONTENT
+    } previous = SEPARATOR;
+    for (size_t i = 0; i != length; ++i)
+    {
+        char const c = utf8[i];
+        auto const kind = c == '\n' ? HARD_BREAK
+                        : c == '\r' ? SEPARATOR
+                        : c == ' '  ? SPACE
+                                    : CONTENT;
+        if (kind == HARD_BREAK || (kind != SEPARATOR && kind != previous))
+            ++count;
+        previous = kind;
+    }
+    return count;
+}
 
 void
 msdf_engine_get_font_metrics(
@@ -214,10 +284,35 @@ msdf_engine_prepare_block(
     (void) base_direction;
     auto const* font = reinterpret_cast<msdf_font_data const*>(engine_handle);
 
-    auto* block = new msdf_text_block{};
-    block->font = font;
-    block->font_size = font_size;
-    block->text.assign(utf8, utf8 + length);
+    // There's at most one glyph for each byte.
+    size_t const segment_capacity = count_text_segments(utf8, length);
+    size_t const segments_offset = sizeof(msdf_text_block);
+    size_t const glyphs_offset
+        = segments_offset + segment_capacity * sizeof(msdf_text_segment);
+    static_assert(alignof(msdf_text_segment) <= alignof(msdf_text_block));
+    static_assert(alignof(msdf_placed_glyph) <= alignof(msdf_text_segment));
+    auto* const memory = static_cast<uint8_t*>(
+        ::operator new(glyphs_offset + length * sizeof(msdf_placed_glyph)));
+    auto* block = new (memory) msdf_text_block{
+        .font = font,
+        .font_size = font_size,
+        .segment_count = 0,
+        .glyph_count = 0,
+        .missing_glyph_count = 0,
+        .segments
+        = reinterpret_cast<msdf_text_segment*>(memory + segments_offset),
+        .glyphs
+        = reinterpret_cast<msdf_placed_glyph*>(memory + glyphs_offset)};
+
+    // pen position at the start of the current segment
+    float x = 0.0f;
+    auto const add_segment
+        = [&](alia_text_segment const& info, uint32_t first_glyph) {
+              ALIA_ASSERT(block->segment_count < segment_capacity);
+              block->segments[block->segment_count++]
+                  = {.info = info, .first_glyph = first_glyph, .x = x};
+              x += info.advance_width;
+          };
 
     // Break the text into content/space/hard-break segments and measure each
     // one's advance (in logical pixels at `font_size`). Kerning is accumulated
@@ -238,7 +333,7 @@ msdf_engine_prepare_block(
                 ALIA_TEXT_SEGMENT_HARD_BREAK);
             seg.direction
                 = static_cast<alia_text_direction>(ALIA_TEXT_DIRECTION_LTR);
-            block->segments.push_back(seg);
+            add_segment(seg, block->glyph_count);
             ++i;
             continue;
         }
@@ -250,19 +345,33 @@ msdf_engine_prepare_block(
 
         bool const is_space = (c == ' ');
         size_t const start = i;
+        uint32_t const first_glyph = block->glyph_count;
         float width = 0.0f;
         // the previous glyph (for kerning), or NULL if there isn't one
-        alia_msdf_glyph const* previous = nullptr;
+        msdf_glyph const* previous = nullptr;
         while (i < length)
         {
             char const d = utf8[i];
             if (d == '\n' || d == '\r' || ((d == ' ') != is_space))
                 break;
             uint32_t const unicode = alia_utf8_decode(utf8, length, &i);
-            alia_msdf_glyph const* glyph = find_glyph(*font, unicode);
+            msdf_glyph const* glyph = find_glyph(*font, unicode);
             width += get_kerning(*font, previous, glyph);
             if (glyph)
+            {
+                if (is_visible(*glyph))
+                {
+                    block->glyphs[block->glyph_count++]
+                        = {.glyph = uint32_t(glyph - font->glyphs.data()),
+                           .x = x + width * font_size};
+                }
                 width += glyph->advance;
+            }
+            else if (unicode >= 0x20)
+            {
+                // (Control characters aren't expected to have glyphs.)
+                ++block->missing_glyph_count;
+            }
             previous = glyph;
         }
 
@@ -274,7 +383,7 @@ msdf_engine_prepare_block(
             is_space ? ALIA_TEXT_SEGMENT_SPACE : ALIA_TEXT_SEGMENT_CONTENT);
         seg.direction
             = static_cast<alia_text_direction>(ALIA_TEXT_DIRECTION_LTR);
-        block->segments.push_back(seg);
+        add_segment(seg, first_glyph);
     }
 
     return reinterpret_cast<alia_text_block*>(block);
@@ -284,7 +393,7 @@ void
 msdf_engine_release_block(alia_text_engine* engine, alia_text_block* block)
 {
     (void) engine;
-    delete reinterpret_cast<msdf_text_block*>(block);
+    ::operator delete(block);
 }
 
 // Report how many characters of `block`'s text its font has no glyphs for
@@ -296,18 +405,10 @@ msdf_engine_describe_block(
     alia_value_sink const* sink)
 {
     (void) engine;
-    auto const& b = *reinterpret_cast<msdf_text_block const*>(block);
-    uint64_t missing = 0;
-    size_t i = 0;
-    while (i < b.text.size())
-    {
-        uint32_t const codepoint
-            = alia_utf8_decode(b.text.data(), b.text.size(), &i);
-        // Control characters (e.g., line breaks) aren't drawn anyway.
-        if (codepoint >= 0x20 && !find_glyph(*b.font, codepoint))
-            ++missing;
-    }
-    alia_report_uint(sink, "missing_glyphs", missing);
+    alia_report_uint(
+        sink,
+        "missing_glyphs",
+        reinterpret_cast<msdf_text_block const*>(block)->missing_glyph_count);
 }
 
 int
@@ -315,7 +416,7 @@ msdf_engine_segment_count(alia_text_engine* engine, alia_text_block* block)
 {
     (void) engine;
     return static_cast<int>(
-        reinterpret_cast<msdf_text_block*>(block)->segments.size());
+        reinterpret_cast<msdf_text_block*>(block)->segment_count);
 }
 
 void
@@ -326,18 +427,18 @@ msdf_engine_segment_info(
     alia_text_segment* out)
 {
     (void) engine;
-    *out = reinterpret_cast<msdf_text_block*>(block)->segments[index];
+    *out = reinterpret_cast<msdf_text_block*>(block)->segments[index].info;
 }
 
 alia_draw_id
-msdf_engine_draw_block_range(
+msdf_engine_draw_segments(
     alia_text_engine* engine,
     alia_ui_context* ctx,
     alia_draw_id first_id,
     alia_z_index z_index,
     alia_text_block* block_opaque,
-    size_t byte_start,
-    size_t byte_end,
+    int first_segment,
+    int segment_count,
     alia_vec2f baseline_origin,
     alia_srgba8 color,
     bool selectable,
@@ -353,26 +454,47 @@ msdf_engine_draw_block_range(
     alia_msdf_atlas_description const& atlas = eng.atlas;
     float const scale = block.font_size;
 
-    // Each range is drawn as a single run command with its own part. The part
-    // is reserved even if the range has no visible glyphs, so the parts of
-    // later ranges don't depend on it.
-    size_t const end
-        = byte_end < block.text.size() ? byte_end : block.text.size();
+    // Each call draws a single run command with its own part. The part is
+    // reserved even if there are no visible glyphs, so the parts of later runs
+    // don't depend on it.
+    alia_draw_id const next_id
+        = alia_draw_id_make(first_id.instance, first_id.part + 1);
+
+    if (segment_count == 0)
+        return next_id;
+
+    int const segments_end = first_segment + segment_count;
+    ALIA_ASSERT(
+        first_segment >= 0 && uint32_t(segments_end) <= block.segment_count);
+    msdf_text_segment const& first = block.segments[first_segment];
+    uint32_t const glyphs_begin = first.first_glyph;
+    uint32_t const glyphs_end
+        = uint32_t(segments_end) != block.segment_count
+            ? block.segments[segments_end].first_glyph
+            : block.glyph_count;
+    if (glyphs_begin == glyphs_end)
+        return next_id;
+
     // `baseline_origin` is the pen position on the baseline in the current
     // frame's local space. Glyph planes are measured from the baseline, so no
     // ascender offset is added here.
-    emit_text_run(
+    alia_msdf_glyph_quad* quads = alloc_glyph_run(
         ctx,
         first_id,
         z_index,
-        font,
-        atlas,
-        block.text.data() + byte_start,
-        end > byte_start ? end - byte_start : 0,
-        scale,
-        baseline_origin,
-        color);
-    return alia_draw_id_make(first_id.instance, first_id.part + 1);
+        glyphs_end - glyphs_begin,
+        color,
+        scale * atlas.distance_range / atlas.font_size);
+    float const text_x = baseline_origin.x - first.x;
+    for (uint32_t i = glyphs_begin; i != glyphs_end; ++i)
+    {
+        msdf_placed_glyph const& placed = block.glyphs[i];
+        *quads++ = make_glyph_quad(
+            font.glyphs[placed.glyph],
+            {text_x + placed.x, baseline_origin.y},
+            scale);
+    }
+    return next_id;
 }
 
 void
@@ -388,7 +510,7 @@ msdf_engine_draw_icon(
 {
     auto const& eng = *reinterpret_cast<alia_msdf_text_engine*>(engine);
     auto const& font = *reinterpret_cast<msdf_font_data const*>(engine_handle);
-    alia_msdf_glyph const* glyph = find_glyph(font, codepoint);
+    msdf_glyph const* glyph = find_glyph(font, codepoint);
     if (!glyph)
         return;
 
@@ -410,11 +532,7 @@ msdf_engine_draw_icon(
         1,
         color,
         size * atlas.distance_range / atlas.font_size)
-        = make_glyph_quad(
-            *glyph,
-            font.glyph_cache.at(static_cast<int>(codepoint)),
-            cursor,
-            size);
+        = make_glyph_quad(*glyph, cursor, size);
 }
 
 alia_text_engine_vtable const msdf_text_engine_vtable = {
@@ -425,7 +543,7 @@ alia_text_engine_vtable const msdf_text_engine_vtable = {
     .release_block = msdf_engine_release_block,
     .segment_count = msdf_engine_segment_count,
     .segment_info = msdf_engine_segment_info,
-    .draw_block_range = msdf_engine_draw_block_range,
+    .draw_segments = msdf_engine_draw_segments,
     .draw_icon = msdf_engine_draw_icon,
 };
 
@@ -450,23 +568,28 @@ alia_msdf_create_text_engine(
         fd.kerning = font.kerning;
         fd.kerning_column_count = font.kerning_column_count;
         fd.kerning_unit = font.kerning_unit;
+        fd.glyphs.reserve(font.glyph_count);
         for (size_t i = 0; i < font.glyph_count; ++i)
         {
-            fd.glyphs[font.glyphs[i].unicode] = font.glyphs[i];
-        }
-        for (size_t i = 0; i < font.glyph_count; ++i)
-        {
-            auto& cached_glyph = fd.glyph_cache[font.glyphs[i].unicode];
-            cached_glyph.uv_rect[0]
-                = font.glyphs[i].atlas_left / font.atlas.width;
-            cached_glyph.uv_rect[1]
-                = font.glyphs[i].atlas_bottom / font.atlas.height;
-            cached_glyph.uv_rect[2]
-                = (font.glyphs[i].atlas_right - font.glyphs[i].atlas_left)
-                / font.atlas.width;
-            cached_glyph.uv_rect[3]
-                = (font.glyphs[i].atlas_top - font.glyphs[i].atlas_bottom)
-                / font.atlas.height;
+            alia_msdf_glyph const& glyph = font.glyphs[i];
+            fd.glyph_indices[glyph.unicode] = uint32_t(i);
+            fd.glyphs.push_back(
+                {.advance = glyph.advance,
+                 .kerning_row = glyph.kerning_row,
+                 .kerning_column = glyph.kerning_column,
+                 .box = glyph.visible
+                          ? alia_box{
+                                .min = {glyph.plane_left, -glyph.plane_top},
+                                .size
+                                = {glyph.plane_right - glyph.plane_left,
+                                   glyph.plane_top - glyph.plane_bottom}}
+                          : alia_box{},
+                 .uv_rect
+                 = {glyph.atlas_left / font.atlas.width,
+                    glyph.atlas_bottom / font.atlas.height,
+                    (glyph.atlas_right - glyph.atlas_left) / font.atlas.width,
+                    (glyph.atlas_top - glyph.atlas_bottom)
+                        / font.atlas.height}});
         }
         ctx->fonts.push_back(std::move(fd));
     }
@@ -503,18 +626,17 @@ alia_msdf_measure_text_width(
     size_t length,
     float font_size)
 {
-    auto& glyphs = ctx->fonts[font_index].glyphs;
+    msdf_font_data const& font = ctx->fonts[font_index];
     float width = 0;
     for (size_t i = 0; i < length; ++i)
     {
         char const c = text[i];
 
-        alia_msdf_glyph const& glyph = glyphs.at(static_cast<int>(c));
-        assert(glyph.unicode == static_cast<uint32_t>(c));
+        msdf_glyph const& glyph
+            = font.glyphs[font.glyph_indices.at(static_cast<uint32_t>(c))];
 
         if (i + 1 < length)
         {
-            msdf_font_data const& font = ctx->fonts[font_index];
             width
                 += (glyph.advance
                     + get_kerning(font, &glyph, find_glyph(font, text[i + 1])))
@@ -541,7 +663,7 @@ alia_msdf_break_text(
     bool force_break)
 {
     (void) buffer_length;
-    auto& glyphs = ctx->fonts[font_index].glyphs;
+    msdf_font_data const& font = ctx->fonts[font_index];
     size_t last_space = start;
     float x = 0;
     for (size_t i = start; i < end; ++i)
@@ -559,13 +681,12 @@ alia_msdf_break_text(
                 break;
         }
 
-        alia_msdf_glyph const& glyph = glyphs.at(static_cast<int>(c));
-        assert(glyph.unicode == static_cast<uint32_t>(c));
+        msdf_glyph const& glyph
+            = font.glyphs[font.glyph_indices.at(static_cast<uint32_t>(c))];
 
         float kern = 0;
         if (i + 1 < end)
         {
-            msdf_font_data const& font = ctx->fonts[font_index];
             kern = get_kerning(font, &glyph, find_glyph(font, text[i + 1]));
         }
 

@@ -33,8 +33,8 @@ namespace {
 struct fake_draw
 {
     alia_draw_id first_id;
-    size_t byte_start;
-    size_t byte_end;
+    int first_segment;
+    int segment_count;
 };
 
 // icon draw call that a fake text engine received
@@ -48,7 +48,7 @@ struct fake_icon_draw
 // A text engine whose measurements can be changed (as if a font had finished
 // loading). Every glyph is `advance` wide, and each line of a block (separated
 // by newlines) is a single segment. Like a retained engine, it uses one part
-// for each range that it draws.
+// for each time that it draws segments.
 struct fake_text_engine
 {
     alia_text_engine base;
@@ -57,7 +57,7 @@ struct fake_text_engine
     int prepare_count = 0;
     std::vector<fake_draw> draws;
     std::vector<fake_icon_draw> icons;
-    // If this is set, ranges are drawn as text runs (as an engine serving a
+    // If this is set, segments are drawn as text runs (as an engine serving a
     // renderer with its own text rendering would). `typeface` is the
     // typeface that the runs are attributed to.
     bool emit_runs = false;
@@ -165,25 +165,33 @@ fake_segment_info(
 }
 
 alia_draw_id
-fake_draw_block_range(
+fake_draw_segments(
     alia_text_engine* engine,
     alia_ui_context* ctx,
     alia_draw_id first_id,
     alia_z_index z_index,
     alia_text_block* block,
-    size_t byte_start,
-    size_t byte_end,
+    int first_segment,
+    int segment_count,
     alia_vec2f baseline_origin,
     alia_srgba8 color,
     bool selectable,
     alia_text_direction direction)
 {
     fake_text_engine& e = fake_engine_from(engine);
-    e.draws.push_back(fake_draw{first_id, byte_start, byte_end});
+    e.draws.push_back(fake_draw{first_id, first_segment, segment_count});
     if (!e.emit_runs)
         return alia_draw_id_make(first_id.instance, first_id.part + 1);
 
     fake_text_block const& b = fake_block_from(block);
+    size_t byte_start = 0;
+    size_t byte_end = 0;
+    if (segment_count != 0)
+    {
+        byte_start = b.segments[size_t(first_segment)].byte_start;
+        byte_end
+            = b.segments[size_t(first_segment + segment_count - 1)].byte_end;
+    }
     alia_text_run_desc const run = {
         .text = b.text.data() + byte_start,
         .length = byte_end - byte_start,
@@ -240,7 +248,7 @@ alia_text_engine_vtable const fake_text_engine_vtable = {
     .release_block = fake_release_block,
     .segment_count = fake_segment_count,
     .segment_info = fake_segment_info,
-    .draw_block_range = fake_draw_block_range,
+    .draw_segments = fake_draw_segments,
     .draw_icon = fake_draw_icon,
 };
 
@@ -490,8 +498,8 @@ TEST_CASE("text: each range of text is drawn with its own part")
         CHECK(alia_instance_id_equal(first[i].first_id.instance, instance));
         CHECK(first[i].first_id.part == i);
     }
-    CHECK(first[1].byte_start == 4);
-    CHECK(first[2].byte_start == 8);
+    CHECK(first[1].first_segment == 2);
+    CHECK(first[2].first_segment == 4);
 
     // The draw IDs are stable from one frame to the next.
     std::vector<fake_draw> const second = drawn_parts();

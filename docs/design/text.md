@@ -28,6 +28,23 @@ engines and a probe of selectable text on DOM surfaces. Terms are in
   which the DOM driver turns into text nodes and the web DOM host renders as
   spans. The host gets each typeface's font from the engine, so text is always
   rendered in the font it was measured with.
+- **The MSDF engine does its lookups when it prepares a text**, not when it
+  draws it. A block keeps the index and position of each visible glyph (8
+  bytes for each), so drawing doesn't decode, look up or kern anything, and
+  spaces aren't drawn. In a table of 1,000 rows (with MSVC, on one laptop),
+  that and keeping each text's width made whole frames 12 to 22% faster.
+  - A block is a single allocation, since it never changes. With several,
+    creating rows was slower than before.
+  - *Rejected:* keeping finished quads. They take four times the memory and
+    weren't clearly faster to draw.
+  - *Rejected:* only making the lookups faster (with an array for the most
+    common codepoints). That was less than half of the gain.
+- **Engines draw whole segments, by index** (`draw_segments`), so they can keep
+  what they need for each one. A piece of a shaped word can look wrong by
+  itself (e.g., because of ligatures or letters that join), so features that
+  seem to need one shouldn't ask for it. Selected text would be the whole
+  segment, clipped. Truncating text with an ellipsis and breaking a word that's
+  too long for a line need the engine to decide what's left.
 - **Formatted text is a text signal, not a component.** `alia_snprintf`
   returns an `alia_text_input_signal`, as `printf` did in legacy Alia, so
   formatted text can feed any consumer (e.g., a text leaf or a button label).

@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace alia::test {
@@ -135,22 +136,30 @@ word_engine_segment_info(
 }
 
 inline alia_draw_id
-word_engine_draw_block_range(
+word_engine_draw_segments(
     alia_text_engine* engine,
     alia_ui_context*,
     alia_draw_id first_id,
     alia_z_index,
     alia_text_block* block,
-    size_t byte_start,
-    size_t byte_end,
+    int first_segment,
+    int segment_count,
     alia_vec2f baseline_origin,
     alia_srgba8,
     bool,
     alia_text_direction)
 {
+    word_text_block const& b = word_block_from(block);
+    std::string text;
+    for (int i = 0; i != segment_count; ++i)
+    {
+        alia_text_segment const& segment
+            = b.segments[size_t(first_segment + i)];
+        text += b.text.substr(
+            segment.byte_start, segment.byte_end - segment.byte_start);
+    }
     word_engine_from(engine).drawn_words.push_back(
-        {word_block_from(block).text.substr(byte_start, byte_end - byte_start),
-         baseline_origin});
+        {std::move(text), baseline_origin});
     return first_id;
 }
 
@@ -175,7 +184,7 @@ inline alia_text_engine_vtable const word_engine_vtable = {
     .release_block = word_engine_release_block,
     .segment_count = word_engine_segment_count,
     .segment_info = word_engine_segment_info,
-    .draw_block_range = word_engine_draw_block_range,
+    .draw_segments = word_engine_draw_segments,
     .draw_icon = word_engine_draw_icon,
 };
 

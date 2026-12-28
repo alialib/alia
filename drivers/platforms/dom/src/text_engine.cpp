@@ -234,36 +234,40 @@ dom_segment_info(
 }
 
 alia_draw_id
-dom_draw_block_range(
+dom_draw_segments(
     alia_text_engine*,
     alia_ui_context* ctx,
     alia_draw_id first_id,
     alia_z_index z_index,
     alia_text_block* block_opaque,
-    size_t byte_start,
-    size_t byte_end,
+    int first_segment,
+    int segment_count,
     alia_vec2f baseline_origin,
     alia_srgba8 color,
     bool selectable,
     alia_text_direction direction)
 {
     dom_text_block const& block = block_from(block_opaque);
-    if (byte_end > block.text.size())
-        byte_end = block.text.size();
-    if (byte_start > byte_end)
-        byte_start = byte_end;
+    ALIA_ASSERT(
+        first_segment >= 0 && segment_count >= 0
+        && size_t(first_segment + segment_count) <= block.segments.size());
 
-    // The range's advance is that of the segments within it. (Layout only
-    // draws ranges that consist of whole segments.)
+    // The segments are next to each other in the text.
+    size_t byte_start = 0;
+    size_t byte_end = 0;
     float advance = 0.f;
-    for (alia_text_segment const& seg : block.segments)
+    for (int i = 0; i != segment_count; ++i)
     {
-        if (seg.byte_start >= byte_start && seg.byte_end <= byte_end)
-            advance += seg.advance_width;
+        alia_text_segment const& seg
+            = block.segments[size_t(first_segment + i)];
+        if (i == 0)
+            byte_start = seg.byte_start;
+        byte_end = seg.byte_end;
+        advance += seg.advance_width;
     }
 
     // The run is drawn on a single line, so control characters (including
-    // any newlines in the range) are left out of it.
+    // any newlines in the segments) are left out of it.
     char const* text = block.text.data() + byte_start;
     size_t length = byte_end - byte_start;
     std::string filtered;
@@ -295,8 +299,8 @@ dom_draw_block_range(
         .ascender = block.ascender,
         .descender = block.descender,
     };
-    // Each range is a single run (with its own part), even if it's empty, so
-    // that the parts of later ranges don't depend on it.
+    // Each call draws a single run (with its own part), even if it's empty, so
+    // that the parts of later runs don't depend on it.
     alia_draw_text_run(ctx, first_id, z_index, &run);
     return alia_draw_id_make(first_id.instance, first_id.part + 1);
 }
@@ -367,7 +371,7 @@ alia_text_engine_vtable const dom_text_engine_vtable = {
     .release_block = dom_release_block,
     .segment_count = dom_segment_count,
     .segment_info = dom_segment_info,
-    .draw_block_range = dom_draw_block_range,
+    .draw_segments = dom_draw_segments,
     .draw_icon = dom_draw_icon,
 };
 

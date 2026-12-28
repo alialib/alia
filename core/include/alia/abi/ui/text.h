@@ -161,9 +161,10 @@ struct alia_text_engine_vtable
         int index,
         alia_text_segment* out);
 
-    // Draw the glyphs covering `[byte_start, byte_end)` with the baseline
-    // starting at `baseline_origin`. Return the draw ID after the parts that
-    // the engine used. `selectable` says whether the text can be selected.
+    // Draw `segment_count` segments of `block`, starting with the one at index
+    // `first_segment`, on a single line whose baseline starts at
+    // `baseline_origin`. Return the draw ID after the parts that the engine
+    // used. `selectable` says whether the text can be selected.
     // Engines that emit text runs pass it on (see `alia_text_run_desc`).
     //
     // `first_id` is the first draw ID of a block of parts that the engine can
@@ -173,14 +174,14 @@ struct alia_text_engine_vtable
     // glyphs that aren't retained (and so don't need draw IDs) return
     // `first_id` unchanged.
     //
-    alia_draw_id (*draw_block_range)(
+    alia_draw_id (*draw_segments)(
         alia_text_engine* engine,
         alia_ui_context* ctx,
         alia_draw_id first_id,
         alia_z_index z_index,
         alia_text_block* block,
-        size_t byte_start,
-        size_t byte_end,
+        int first_segment,
+        int segment_count,
         alia_vec2f baseline_origin,
         alia_srgba8 color,
         bool selectable,

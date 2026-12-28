@@ -17,7 +17,7 @@ ALIA_EXTERN_C_BEGIN
 // renderer shapes and rasterizes itself. This is how text reaches renderers
 // that have their own text rendering, like a DOM renderer, which hands each
 // run to the browser. Text engines that serve such renderers emit text runs
-// from `draw_block_range` (see `alia_draw_text_run`).
+// from `draw_segments` (see `alia_draw_text_run`).
 //
 // Note that the text is identified by typeface ID rather than by any
 // renderer-specific font description. A renderer resolves the typeface

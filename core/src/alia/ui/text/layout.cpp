@@ -30,10 +30,8 @@ struct text_layout_node
     float spacing;
     alia_text_engine* engine;
     alia_text_block* block;
-    // total byte length of the prepared text
-    size_t text_length;
-    // font size in physical pixels (logical size * geometry scale)
-    float font_size;
+    // width of the text on a single line
+    float width;
     // line metrics in physical pixels
     float line_height;
     float ascender;
@@ -55,25 +53,10 @@ struct text_placement_fragment
     alia_box box;
     // the baseline pen origin in layout space (for drawing)
     alia_vec2f baseline_origin;
-    // source byte range within the block
-    size_t byte_start;
-    size_t byte_end;
+    // range of segments within the block
+    int first_segment;
+    int segment_count;
 };
-
-static float
-text_measure_total_width(text_layout_node const& node)
-{
-    alia_text_engine* engine = node.engine;
-    int const count = engine->vtable->segment_count(engine, node.block);
-    float total = 0.f;
-    for (int i = 0; i < count; ++i)
-    {
-        alia_text_segment seg;
-        engine->vtable->segment_info(engine, node.block, i, &seg);
-        total += seg.advance_width;
-    }
-    return total;
-}
 
 static float
 text_effective_spacing(text_layout_node const& node)
@@ -93,7 +76,7 @@ text_measure_horizontal(
     (void) main_axis;
     auto& text = *reinterpret_cast<text_layout_node*>(node);
     float const spacing = text_effective_spacing(text);
-    float const width = text_measure_total_width(text) + spacing * 2;
+    float const width = text.width + spacing * 2;
     return alia_horizontal_requirements{
         .min_size = width,
         .natural_size = width,
@@ -131,13 +114,12 @@ text_assign_boxes(
 {
     auto& text = *reinterpret_cast<text_layout_node*>(node);
     float const spacing = text_effective_spacing(text);
-    float const width = text_measure_total_width(text);
 
     alia_box const placement = alia_resolve_leaf_box(
         alia_resolve_alignment_flags(text.flags, main_axis),
         box.size,
         baseline,
-        alia_vec2f{width, text.line_height},
+        alia_vec2f{text.width, text.line_height},
         text.ascender,
         alia_vec2f{spacing, spacing});
 
@@ -150,8 +132,9 @@ text_assign_boxes(
     frag->box = resolved;
     frag->baseline_origin
         = alia_vec2f{resolved.min.x, resolved.min.y + text.ascender};
-    frag->byte_start = 0;
-    frag->byte_end = text.text_length;
+    frag->first_segment = 0;
+    frag->segment_count
+        = text.engine->vtable->segment_count(text.engine, text.block);
 }
 
 // FLOW PROTOCOL
@@ -262,8 +245,8 @@ text_read_fragment_placements(
         frag->baseline_origin = alia_vec2f{
             placement->position.x,
             placement->position.y + placement->baseline};
-        frag->byte_start = seg.byte_start;
-        frag->byte_end = seg.byte_end;
+        frag->first_segment = i;
+        frag->segment_count = 1;
         ++header->fragment_count;
     }
 
@@ -297,8 +280,25 @@ struct text_block_handle
     // resolved byte length of the prepared text (a null-terminated signal's
     // length is computed here, once, when the block is prepared)
     size_t text_length;
+    // width of the prepared text on a single line, in physical pixels
+    float width;
     alia_captured_id value_id;
 };
+
+// Get the total width of a prepared text block.
+static float
+measure_block_width(alia_text_engine* engine, alia_text_block* block)
+{
+    int const count = engine->vtable->segment_count(engine, block);
+    float total = 0.f;
+    for (int i = 0; i < count; ++i)
+    {
+        alia_text_segment seg;
+        engine->vtable->segment_info(engine, block, i, &seg);
+        total += seg.advance_width;
+    }
+    return total;
+}
 
 static bool
 text_block_handle_cleanup(
@@ -448,6 +448,7 @@ alia_text(
                 ALIA_TEXT_DIRECTION_LTR,
                 text.text,
                 length);
+            handle->width = measure_block_width(engine, handle->block);
         }
 
         auto& emission = alia_ctx_layout(ctx)->emission;
@@ -463,8 +464,7 @@ alia_text(
             .spacing = alia_px(ctx, alia_spacing_active(ctx)),
             .engine = engine,
             .block = handle->block,
-            .text_length = handle->text_length,
-            .font_size = physical_size,
+            .width = handle->width,
             .line_height = font->metrics.line_height * geometry_scale,
             .ascender = font->metrics.ascender * geometry_scale,
             .descender = font->metrics.descender * geometry_scale};
@@ -492,14 +492,14 @@ alia_text(
         // it if it's selectable.
         if (drawing)
         {
-            next_id = handle->engine->vtable->draw_block_range(
+            next_id = handle->engine->vtable->draw_segments(
                 handle->engine,
                 ctx,
                 next_id,
                 z,
                 handle->block,
-                frag->byte_start,
-                frag->byte_end,
+                frag->first_segment,
+                frag->segment_count,
                 frag->baseline_origin,
                 color,
                 selectable,
