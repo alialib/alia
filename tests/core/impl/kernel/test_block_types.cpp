@@ -1,4 +1,5 @@
 #include <alia/abi/base/ids.h>
+#include <alia/abi/base/memory.h>
 #include <alia/abi/kernel/substrate.h>
 #include <alia/impl/events.hpp>
 #include <alia/impl/kernel/substrate.hpp>
@@ -37,11 +38,13 @@ counted_free(void* user_data, void* ptr, size_t size, size_t alignment)
     test_block_free(user_data, ptr, size, alignment);
 }
 
-// The type table's allocator has to be set before anything creates a type, so
-// this happens before any test runs.
-[[maybe_unused]] bool const type_allocator_is_set = [] {
-    alia_substrate_set_block_type_allocator(
-        {.alloc = counted_alloc, .free = counted_free, .user_data = nullptr});
+// The type table uses the default heap, which has to be set before anything
+// uses it, so this happens before any test runs. (Nothing else in these tests
+// uses the default heap.)
+[[maybe_unused]] bool const default_heap_is_set = [] {
+    alia_memory_ops ops = alia_memory_ops_system();
+    ops.heap = {.user = nullptr, .alloc = counted_alloc, .free = counted_free};
+    alia_memory_set_default_ops(ops);
     return true;
 }();
 
@@ -295,6 +298,14 @@ show_switched_content(
 }
 
 } // namespace
+
+TEST_CASE("the default memory ops are the ones that were set")
+{
+    alia_memory_ops const ops = alia_memory_default_ops();
+    CHECK(ops.heap.alloc == counted_alloc);
+    CHECK(ops.heap.free == counted_free);
+    CHECK(ops.vm == alia_memory_ops_system().vm);
+}
 
 TEST_CASE("blocks that share a dynamic slot share its type")
 {

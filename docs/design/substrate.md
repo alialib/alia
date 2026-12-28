@@ -83,11 +83,10 @@ Terms are in [glossary.md](glossary.md).
   chunk and a position within it. Static types stay in it for good. Dynamic
   ones leave it, and the indices that they free are reused, so the table only
   grows to the most types that have existed at once.
-- **Block types are allocated through a process-wide allocator**
-  (`alia_substrate_set_block_type_allocator`), which defaults to the system
-  heap. They can't come from any one system's memory, since every system
-  shares them. (One template's slot can serve several systems, so that goes
-  for dynamic types too.)
+- **Block types are allocated from the default heap** (see "Where memory comes
+  from" in [memory.md](memory.md)). They can't come from any one system's
+  memory, since every system shares them. (One template's slot can serve
+  several systems, so that goes for dynamic types too.)
   - **The table's size is a build option of the core**
     (`ALIA_SUBSTRATE_MAX_BLOCK_TYPES`). The default (about a million types)
     costs 32 KB of chunk pointers, which is nothing on a desktop, and leaves
@@ -100,8 +99,8 @@ Terms are in [glossary.md](glossary.md).
   - *Rejected:* making the chunk size an option too, so that a limit just
     above one chunk could still have a static array. Two chunks only cost
     an extra load when a type is looked up and two small allocations, and a
-    target that can't allocate at run time can give the type allocator a
-    static arena.
+    target that can't allocate at run time can set a default heap that uses
+    a static arena.
 - **Each site's slot holds the index of its type.** 0 means that the site
   hasn't been discovered. Discovery appends the type and publishes its index
   in the slot.

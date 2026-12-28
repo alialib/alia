@@ -800,6 +800,13 @@ The design is described in [assets.md](assets.md).
   - Make `alia_id_register_type` panic in every build when the table is full.
     It only asserts, so a release build writes past the end of the table.
     {atomic}
+- Have the rest of the core's memory go through the memory system, or at least
+  the default memory ops (see "Where memory comes from" in
+  [memory.md](memory.md)), so that an app can control all of it. What's left is
+  the standard containers in the kernel (the timer requests) and in the UI
+  system (the typefaces and the event queue), and the storage for top-level
+  objects (`alia_object_alloc`). The ones for animations have their own item
+  below. [cleanup]
 - Make every C++ API header compile on its own, and add a test that checks it.
   Eight don't, since `alia/ui/layout/api.hpp` doesn't include
   `alia/impl/events.hpp`. Others depend on private headers (in `core/src`)

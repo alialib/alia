@@ -85,6 +85,24 @@ typedef struct alia_memory_ops
 alia_memory_ops
 alia_memory_ops_system(void);
 
+// Set the memory ops that Alia uses wherever it isn't given any, in place of
+// the system's: for memory that every UI system shares (i.e., block types) and
+// for UI systems that the platform creates. This is intended to be used at the
+// application's discretion to exert broad control of memory management. It
+// must be called before anything else in Alia is used. `ops.vm` isn't copied,
+// so it must live as long as the process does.
+//
+// Note that a UI system that's created directly still uses the ops that it's
+// given, and that not everything goes through these yet (e.g., the storage for
+// top-level objects).
+void
+alia_memory_set_default_ops(alia_memory_ops ops);
+
+// Get the memory ops that `alia_memory_set_default_ops` set, or the system's
+// if it wasn't called.
+alia_memory_ops
+alia_memory_default_ops(void);
+
 // callback for when a pool hits its cap or the platform refuses a commit -
 // This must not return to the allocator.
 typedef void (*alia_memory_exhausted_fn)(

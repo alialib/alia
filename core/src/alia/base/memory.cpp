@@ -4,6 +4,7 @@
 #include <alia/base/poisoning.h>
 #include <alia/impl/base/prelude.hpp>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -27,6 +28,13 @@
 using namespace alia;
 
 namespace {
+
+// the ops that `alia_memory_set_default_ops` set, if any
+alia_memory_ops default_ops = {};
+
+// whether anything has asked for the default ops - This is only for catching
+// calls to `alia_memory_set_default_ops` that come too late.
+std::atomic<bool> default_ops_used{false};
 
 enum alia_memory_backing
 {
@@ -486,19 +494,36 @@ alia_memory_ops_system(void)
     // does nothing, so every bump or stack pool would cost its full VM cap up
     // front. Pools there fall back to (much smaller) heap blocks instead.
 #if !defined(__EMSCRIPTEN__)
-    static alia_vm_ops vm = {
+    static alia_vm_ops const vm = {
         .user = nullptr,
-        .page_size = 0,
+        .page_size = system_page_size(),
         .reserve = system_vm_reserve,
         .commit = system_vm_commit,
         .decommit = system_vm_decommit,
         .release = system_vm_release,
     };
-    vm.page_size = system_page_size();
     ops.vm = &vm;
 #endif
 
     return ops;
+}
+
+void
+alia_memory_set_default_ops(alia_memory_ops ops)
+{
+    // If something has already used the defaults, this is too late.
+    ALIA_ASSERT(!default_ops_used.load(std::memory_order_relaxed));
+    ALIA_ASSERT(ops.heap.alloc);
+    ALIA_ASSERT(ops.heap.free);
+    ALIA_ASSERT(!ops.vm || ops.vm->page_size != 0);
+    default_ops = ops;
+}
+
+alia_memory_ops
+alia_memory_default_ops(void)
+{
+    default_ops_used.store(true, std::memory_order_relaxed);
+    return default_ops.heap.alloc ? default_ops : alia_memory_ops_system();
 }
 
 alia_struct_spec

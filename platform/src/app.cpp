@@ -61,8 +61,8 @@ struct alia_app
     alia_palette platform_palette{};
     // MSDF text engine for GPU surfaces (if the app has an atlas for it)
     alia_msdf_text_engine* msdf_engine = nullptr;
-    // typefaces for the fonts in the app's font set on each kind of surface, in
-    // the order of the set - This is empty for a kind that has no fonts.
+    // typefaces for the fonts in the app's font set on each kind of surface,
+    // in the order of the set - This is empty for a kind that has no fonts.
     std::vector<alia_typeface_id> typefaces[ALIA_SURFACE_KIND_COUNT];
 };
 
@@ -185,9 +185,9 @@ setup_dom_fonts(alia_app* app, alia_font_set const& set)
         // The DOM text engine takes the family in CSS syntax, where some names
         // (e.g., ones with words that start with digits) must be quoted.
         std::string const family = std::string("\"") + font.family + "\"";
-        alia_dom_font_display const display = font.is_icon_font
-                                                ? ALIA_DOM_FONT_DISPLAY_BLOCK
-                                                : ALIA_DOM_FONT_DISPLAY_AUTO;
+        alia_dom_font_display const display
+            = font.is_icon_font ? ALIA_DOM_FONT_DISPLAY_BLOCK
+                                : ALIA_DOM_FONT_DISPLAY_AUTO;
         app->typefaces[ALIA_SURFACE_KIND_NATIVE].push_back(
             alia_dom_text_engine_add_typeface(
                 alia_host_dom_text_engine(app->host),
@@ -263,8 +263,7 @@ teardown_fonts(alia_app* app)
         {
             alia_icon icon;
             if (alia_standard_icon_get(app->ui, kind, which, &icon)
-                && std::find(
-                       typefaces.begin(), typefaces.end(), icon.typeface)
+                && std::find(typefaces.begin(), typefaces.end(), icon.typeface)
                        != typefaces.end())
             {
                 alia_standard_icon_clear(app->ui, kind, which);
@@ -456,7 +455,7 @@ init_app(alia_app_config const& config, alia_app* app)
         app->ui_storage,
         alia_shell_ui_controller(app->shell),
         {0, 0},
-        alia_memory_ops_system());
+        alia_memory_default_ops());
     if (!app->ui)
         return false;
     app->platform_palette = alia_ui_style_environment(app->ui)->palette;

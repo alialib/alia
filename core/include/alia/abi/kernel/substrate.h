@@ -765,12 +765,6 @@ alia_substrate_block_type_slot*
 alia_substrate_use_dynamic_slot(
     alia_kernel_context* ctx, alia_substrate_site site);
 
-// Set the allocator that the table of block types uses for the types that it
-// holds. This must be called before the first block type is created. By
-// default, the table uses the system heap.
-void
-alia_substrate_set_block_type_allocator(alia_general_allocator allocator);
-
 // Determine if the block type in `slot` needs to be discovered. (This mustn't
 // be called while another thread could be discovering it.)
 static inline bool

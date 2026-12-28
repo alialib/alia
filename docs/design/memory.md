@@ -5,11 +5,30 @@ place. How pools would grow without virtual memory is a proposal. Today, a bump
 pool that's backed by virtual memory grows in place, and one that's backed by
 the heap can't grow at all.
 
-This covers what happens when memory runs out and how the memory system's bump
-pools grow (`alia/abi/base/memory.h`, `alia/abi/base/allocator.h` and
-`alia/abi/base/arena.h`). What memory safety means for them is in
-[memory_safety.md](memory_safety.md), and showing them to people is under
-"Memory" in [inspection.md](inspection.md).
+This covers where memory comes from, what happens when it runs out and how the
+memory system's bump pools grow (`alia/abi/base/memory.h`,
+`alia/abi/base/allocator.h` and `alia/abi/base/arena.h`). What memory safety
+means for them is in [memory_safety.md](memory_safety.md), and showing them to
+people is under "Memory" in [inspection.md](inspection.md).
+
+## Where memory comes from
+
+- **A UI system uses the `alia_memory_ops` that it's given.**
+- **An app can set the default ops for the whole process**
+  (`alia_memory_set_default_ops`), so it can control Alia's memory in one
+  place. They're used where there's no one to give any: for block types, which
+  all UI systems share, and for UI systems that the platform creates.
+- **They're set once, before anything else.** Block types keep the heap that
+  they started with, since memory has to go back to the heap that it came from.
+  Debug builds assert that nothing has used the defaults yet. It's a decision
+  for the app, so libraries never set them.
+- **Not everything goes through them yet.** A few standard containers are left
+  in the core, the storage for top-level objects comes from the C heap
+  (`alia_object_alloc`), and drivers allocate for themselves. The first two are
+  on the [roadmap](roadmap.md).
+- *Rejected:* a separate setter for the allocator of block types. The default
+  covers the same uses, and with both, there'd have to be a rule for which one
+  wins.
 
 ## Running out of memory
 

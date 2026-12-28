@@ -138,60 +138,38 @@ union block_type_entry
     uint32_t next_free;
 };
 
-// allocator that `alia_substrate_set_block_type_allocator` gave for the
-// types in the table (and the table's chunks), if any
-alia_general_allocator type_allocator = {};
-
-// Get an allocator for the system heap, which panics if the heap fails.
-alia_general_allocator
-get_system_allocator()
+// Get the heap for the types in the table (and the table's chunks). These are
+// shared by all UI systems, so they come from the default heap rather than
+// from any one system's memory.
+alia_heap_ops const&
+get_type_heap()
 {
-    static alia_heap_ops const heap = alia_memory_ops_system().heap;
-    return {
-        .alloc =
-            [](void*, size_t size, size_t alignment) {
-                void* const memory = heap.alloc(heap.user, size, alignment);
-                if (!memory)
-                {
-                    alia_panic_info const info = {
-                        .reason = ALIA_PANIC_OUT_OF_MEMORY,
-                        .subsystem = "substrate",
-                        .msg = "There's no memory for a block type.",
-                    };
-                    alia_panic_now(&info);
-                }
-                return memory;
-            },
-        .free =
-            [](void*, void* ptr, size_t size, size_t alignment) {
-                heap.free(heap.user, ptr, size, alignment);
-            },
-        .user_data = nullptr};
-}
-
-// Get the allocator for the types in the table (and the table's chunks). This
-// is the one that was set, or the system heap. It's decided on first use, and
-// the initialization of a local static is thread-safe.
-alia_general_allocator const&
-get_type_allocator()
-{
-    static alia_general_allocator const allocator
-        = type_allocator.alloc ? type_allocator : get_system_allocator();
-    return allocator;
+    static alia_heap_ops const heap = alia_memory_default_ops().heap;
+    return heap;
 }
 
 void*
 type_alloc(size_t size, size_t align)
 {
-    alia_general_allocator const& allocator = get_type_allocator();
-    return allocator.alloc(allocator.user_data, size, align);
+    alia_heap_ops const& heap = get_type_heap();
+    void* const memory = heap.alloc(heap.user, size, align);
+    if (!memory)
+    {
+        alia_panic_info const info = {
+            .reason = ALIA_PANIC_OUT_OF_MEMORY,
+            .subsystem = "substrate",
+            .msg = "A substrate block type heap allocation failed.",
+        };
+        alia_panic_now(&info);
+    }
+    return memory;
 }
 
 void
 type_free(void* ptr, size_t size, size_t align)
 {
-    alia_general_allocator const& allocator = get_type_allocator();
-    allocator.free(allocator.user_data, ptr, size, align);
+    alia_heap_ops const& heap = get_type_heap();
+    heap.free(heap.user, ptr, size, align);
 }
 
 // The table fits in one chunk if it has room for the unused entry too.
@@ -2898,13 +2876,6 @@ alia_substrate_system_allocator(alia_substrate_system* system)
 {
     ALIA_ASSERT(system);
     return &system->allocator;
-}
-
-void
-alia_substrate_set_block_type_allocator(alia_general_allocator allocator)
-{
-    ALIA_ASSERT(type_count == 0);
-    type_allocator = allocator;
 }
 
 alia_substrate_field_use
