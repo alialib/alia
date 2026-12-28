@@ -15,6 +15,9 @@ using namespace alia::operators;
 
 using namespace alia;
 
+// The parameters follow the header, and they need the same alignment.
+static_assert(sizeof(alia_shader_draw_command) % ALIA_MIN_ALIGN == 0);
+
 ALIA_EXTERN_C_BEGIN
 
 int
@@ -45,7 +48,7 @@ alia_draw_shader(
     ALIA_ASSERT(ctx);
     ALIA_ASSERT(alia_is_draw_pass(ctx));
     ALIA_ASSERT(params_size == 0 || params != nullptr);
-    ALIA_ASSERT(params_size <= UINT16_MAX);
+    ALIA_ASSERT(params_size <= UINT32_MAX);
 
     alia_shader_draw_command* command
         = (alia_shader_draw_command*) alia_draw_command_alloc(
@@ -53,18 +56,15 @@ alia_draw_shader(
             id,
             z_index,
             material_id,
-            ALIA_MIN_ALIGNED_SIZE(sizeof(alia_shader_draw_command)));
-
-    command->region = region;
-    command->params_size = (uint16_t) params_size;
-    command->params = nullptr;
-
+            ALIA_MIN_ALIGNED_SIZE(
+                sizeof(alia_shader_draw_command) + params_size));
+    *command = alia_shader_draw_command{
+        .region = region,
+        .params_size = (uint32_t) params_size,
+        .reserved = 0,
+    };
     if (params_size > 0)
-    {
-        void* blob = alia_draw_payload_alloc(ctx, params_size);
-        std::memcpy(blob, params, params_size);
-        command->params = blob;
-    }
+        std::memcpy(command + 1, params, params_size);
 }
 
 alia_element_id
@@ -94,24 +94,14 @@ alia_do_shader(
 
     if (alia_is_draw_pass(ctx))
     {
-        alia_shader_draw_command* command
-            = (alia_shader_draw_command*) alia_draw_command_alloc(
-                ctx,
-                {id.instance, 0},
-                z_index,
-                material_id,
-                ALIA_MIN_ALIGNED_SIZE(sizeof(alia_shader_draw_command)));
-        command->region = box;
-        command->params_size = (uint16_t) params_size;
-        command->params = nullptr;
-        if (params_size > 0)
-        {
-            ALIA_ASSERT(params != nullptr);
-            ALIA_ASSERT(params_size <= UINT16_MAX);
-            void* blob = alia_draw_payload_alloc(ctx, params_size);
-            std::memcpy(blob, params, params_size);
-            command->params = blob;
-        }
+        alia_draw_shader(
+            ctx,
+            {id.instance, 0},
+            z_index,
+            material_id,
+            box,
+            params,
+            params_size);
     }
 
     return id;

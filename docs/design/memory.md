@@ -138,10 +138,10 @@ These are the arrays of a display list, which consumers index into.
 - **A pointer into a contiguous pool is only good until the next allocation
   from that pool.** This is a rule for code, including components that fill in
   draw commands. Anything that's needed for longer is kept as an index.
-- **Contents can't point into their own pool.** They can hold offsets.
-- Shader commands break both rules. `alia_shader_draw_command::params` points
-  to a second allocation in the payload pool. The parameters could follow the
-  command instead, as they do for text runs.
+- **Contents can't point into their own pool.** They can hold offsets. Draw
+  commands already follow this. Data whose size varies (e.g., text, glyphs and
+  the parameters of shaders) is part of the command's own payload, right after
+  the command.
 
 ### Limits
 

@@ -59,17 +59,28 @@ alia_ui_register_shader(
     alia_shader_desc const* desc,
     alia_draw_material_id* out_material_id);
 
+// shader draw command - The command's payload consists of this header followed
+// immediately by `params_size` bytes of parameters (see
+// `alia_shader_draw_params`).
 typedef struct alia_shader_draw_command
 {
     // allocated layout region in the local space of the command's scope
     alia_box region;
-    uint16_t params_size;
-    // parameter bytes - These point into the payload arena of the display list
-    // and remain valid as long as the display list.
-    void const* params;
+    // size of the parameters, in bytes
+    uint32_t params_size;
+    // This pads the header so that the parameters have `ALIA_MIN_ALIGN`
+    // alignment.
+    uint32_t reserved;
 } alia_shader_draw_command;
 
-// Emit a shader draw command.
+// Get the parameter bytes of `command`.
+static inline void const*
+alia_shader_draw_params(alia_shader_draw_command const* command)
+{
+    return command + 1;
+}
+
+// Emit a shader draw command. `params` is copied.
 void
 alia_draw_shader(
     alia_ui_context* ctx,

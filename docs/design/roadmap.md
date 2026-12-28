@@ -447,8 +447,6 @@ The design is described in [assets.md](assets.md).
 - Let memory pools grow without virtual memory (see [memory.md](memory.md)).
   Pools are fixed at 1 MB on the web, which a table of 2,000 rows exceeds, so a
   UI of that size panics there. [cleanup] {discuss}
-  - Keep the parameters of a shader command out of a second allocation, so that
-    draw commands don't point into their own pool. {atomic}
   - Go through the other code that keeps pointers into the arrays of a display
     list.
   - Allocate the boxes that a nested flow reports together. (This is only

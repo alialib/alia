@@ -8,6 +8,7 @@
 #include <alia/abi/ui/drawing/commands.h>
 #include <alia/abi/ui/drawing/materials.h>
 #include <alia/abi/ui/drawing/primitives.h>
+#include <alia/abi/ui/drawing/shader.h>
 #include <alia/abi/ui/geometry/api.h>
 #include <alia/abi/ui/input/pointer.h>
 #include <alia/abi/ui/layout/api.h>
@@ -1339,6 +1340,78 @@ poisoning_free(void* /*user*/, void* ptr, size_t size, size_t /*alignment*/)
 }
 
 } // namespace
+
+TEST_CASE("display list: shader commands hold their parameters")
+{
+    struct shader_params
+    {
+        double scale;
+        uint8_t mode;
+    };
+    shader_params params[2] = {{1.5, 3}, {2.5, 4}};
+    alia_draw_material_id material = 0;
+
+    display_test_rig rig({200, 100}, [&](alia_ui_context* ctx) {
+        alia_layout_column_begin(ctx, ALIA_DEFAULT_LAYOUT, 0.f);
+        for (shader_params const& p : params)
+        {
+            alia_do_shader(
+                ctx,
+                alia_z(ctx, ALIA_Z_PLANE_CONTENT),
+                material,
+                &p,
+                sizeof(p),
+                0,
+                {20.f, 10.f});
+        }
+        // This one has no parameters.
+        alia_do_shader(
+            ctx,
+            alia_z(ctx, ALIA_Z_PLANE_CONTENT),
+            material,
+            nullptr,
+            0,
+            0,
+            {20.f, 10.f});
+        alia_layout_column_end(ctx);
+    });
+    material = alia_material_alloc_ids(rig.ui, 1);
+    rig.update_and_render();
+
+    // Move the payloads to another block of memory and read the commands from
+    // there. This simulates what happens to them when their pool has to move
+    // to a bigger block. It only works if each command's parameters are found
+    // relative to the command. (If the command held a pointer to them, it
+    // would still point into the original block, which is overwritten here.)
+    alia_display_list const& list = rig.drawn();
+    REQUIRE(list.header_count == 3);
+    alia_draw_command_header const& last = list.headers[2];
+    size_t const size = last.payload_offset + last.payload_size;
+    std::vector<uint64_t> moved((size + 7) / 8);
+    std::memcpy(moved.data(), list.payloads, size);
+    std::memset(const_cast<uint8_t*>(list.payloads), 0xcd, size);
+
+    auto const get_command = [&](uint32_t i) {
+        return reinterpret_cast<alia_shader_draw_command const*>(
+            reinterpret_cast<uint8_t const*>(moved.data())
+            + list.headers[i].payload_offset);
+    };
+    for (uint32_t i = 0; i != 2; ++i)
+    {
+        CAPTURE(i);
+        alia_shader_draw_command const* const command = get_command(i);
+        CHECK(command->region.size.x == 20.f);
+        REQUIRE(command->params_size == sizeof(shader_params));
+        CHECK(
+            list.headers[i].payload_size
+            >= sizeof(*command) + sizeof(shader_params));
+        auto const* const p = static_cast<shader_params const*>(
+            alia_shader_draw_params(command));
+        CHECK(p->scale == params[i].scale);
+        CHECK(p->mode == params[i].mode);
+    }
+    CHECK(get_command(2)->params_size == 0);
+}
 
 TEST_CASE("display list: survives idle memory release")
 {

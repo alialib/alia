@@ -239,8 +239,8 @@ add_block_type(alia_substrate_block_type* type)
     return index;
 }
 
-// Panic because the table is full. (The table mustn't be locked, in case the
-// panic handler uses the substrate.)
+// Panic because the table is full. (The table must not be locked, in case
+// the panic handler uses the substrate.)
 [[noreturn]] void
 report_full_type_table()
 {

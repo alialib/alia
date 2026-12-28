@@ -1259,13 +1259,14 @@ render_user_shader_command_list(
         if (slot->params_ubo != 0 && slot->ubo_bytes > 0)
         {
             std::vector<unsigned char> blob(slot->ubo_bytes, 0);
-            if (shader_cmd->params_size > 0 && shader_cmd->params)
+            if (shader_cmd->params_size > 0)
             {
                 size_t const copy_n
                     = shader_cmd->params_size < slot->params_size
                         ? shader_cmd->params_size
                         : slot->params_size;
-                std::memcpy(blob.data(), shader_cmd->params, copy_n);
+                std::memcpy(
+                    blob.data(), alia_shader_draw_params(shader_cmd), copy_n);
             }
             glBindBuffer(GL_UNIFORM_BUFFER, slot->params_ubo);
             glBufferSubData(

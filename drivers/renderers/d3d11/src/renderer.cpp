@@ -1230,12 +1230,13 @@ render_user_shader_command_list(
                 slot->params_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
             continue;
         std::memset(mapped.pData, 0, slot->cb_bytes);
-        if (shader_cmd->params_size > 0 && shader_cmd->params)
+        if (shader_cmd->params_size > 0)
         {
             size_t const copy_n = shader_cmd->params_size < slot->params_size
                                     ? shader_cmd->params_size
                                     : slot->params_size;
-            std::memcpy(mapped.pData, shader_cmd->params, copy_n);
+            std::memcpy(
+                mapped.pData, alia_shader_draw_params(shader_cmd), copy_n);
         }
         ctx->Unmap(slot->params_cb, 0);
 

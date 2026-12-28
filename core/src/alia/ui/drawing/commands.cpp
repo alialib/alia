@@ -35,14 +35,4 @@ alia_draw_command_alloc(
     return alia_arena_ptr(&r.payloads, payload_offset);
 }
 
-void*
-alia_draw_payload_alloc(alia_ui_context* ctx, size_t size)
-{
-    ALIA_ASSERT(alia_is_draw_pass(ctx));
-    alia_display_list_builder& r = *alia_ctx_output(ctx)->builder;
-    return alia_arena_ptr(
-        &r.payloads,
-        alia_arena_alloc(&r.payloads, ALIA_MIN_ALIGNED_SIZE(size)));
-}
-
 } // extern "C"

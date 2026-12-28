@@ -75,7 +75,9 @@ alia_draw_header_id(alia_draw_command_header const* header)
 
 // Allocate a draw command payload with `ALIA_MIN_ALIGN` alignment and return
 // a pointer to it in the shared payload arena. The matching header is appended
-// automatically.
+// automatically. If a command has data whose size varies, `size` includes it,
+// and it follows the command. (A payload must not hold pointers into the
+// arena.)
 void*
 alia_draw_command_alloc(
     alia_ui_context* ctx,
@@ -83,12 +85,6 @@ alia_draw_command_alloc(
     alia_z_index z_index,
     alia_draw_material_id material_id,
     size_t size);
-
-// Allocate `size` additional bytes in the payload arena (e.g., for
-// variable-length data that a command's payload points to). The bytes remain
-// valid as long as the display list that they belong to.
-void*
-alia_draw_payload_alloc(alia_ui_context* ctx, size_t size);
 
 ALIA_EXTERN_C_END
 

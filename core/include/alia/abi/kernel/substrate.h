@@ -765,8 +765,8 @@ alia_substrate_block_type_slot*
 alia_substrate_use_dynamic_slot(
     alia_kernel_context* ctx, alia_substrate_site site);
 
-// Determine if the block type in `slot` needs to be discovered. (This mustn't
-// be called while another thread could be discovering it.)
+// Determine if the block type in `slot` needs to be discovered. (This must
+// not be called while another thread could be discovering it.)
 static inline bool
 alia_substrate_block_needs_discovery(
     alia_substrate_block_type_slot const* slot)

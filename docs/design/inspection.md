@@ -918,12 +918,12 @@ block (now its typeface or its missing glyphs, and its exclusive bytes
 once those are reported).
 
 - **An engine's details follow the core's, in the same list.** The sink is
-  flat, so an engine's detail names mustn't be ones that the text handle
-  uses itself (`font_size`, `length`, `segments` and `value_id`). Every
-  detail that the engine reports has a name, since the handle has already
-  reported its own value (the engine's name). (*Rejected:* nesting the engine's details under a name of
-  their own, which the sink has no way to express, for the sake of a few
-  names that are easy to avoid.)
+  flat, so an engine's detail names can't be ones that the text handle uses
+  itself (`font_size`, `length`, `segments` and `value_id`). Every detail that
+  the engine reports has a name, since the handle has already reported its own
+  value (the engine's name). (*Rejected:* nesting the engine's details under a
+  name of their own, which the sink has no way to express, for the sake of a
+  few names that are easy to avoid.)
 - **What the engines report:** the DOM engine reports its typeface's
   `family`, `weight` and `italic`, since the core only knows a typeface's
   number, and the MSDF engine reports `missing_glyphs` (how many characters

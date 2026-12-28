@@ -506,8 +506,9 @@ Terms are in [glossary.md](glossary.md).
   take over the old one's block.
 - *Rejected:* blocks that the application allocates and owns. Only the
   substrate can destroy a block correctly (its cleanups, its instance IDs and
-  the deactivation log), a block mustn't outlive its system, and key scopes
-  already guarantee that each block is visited at most once per pass.
+  the deactivation log), a block can't be allowed to outlive its system, and
+  key scopes already guarantee that each block is visited at most once per
+  pass.
 
 ### Identity validation
 
