@@ -115,6 +115,9 @@ How a pool grows depends on how its contents are found again:
 
 Arenas hold scratch memory, substrate discovery, layout nodes and placements.
 
+- **Where there's virtual memory, the first chunk grows in place**, up to the
+  pool's limit, so there's never a second one. The rest of this is about pools
+  that can't do that.
 - **When an allocation doesn't fit, a new chunk is allocated, and the pool
   continues there.** It's twice the size of the last one, or more if the
   request needs it. What's in the old chunk stays where it is.
@@ -141,9 +144,8 @@ Arenas hold scratch memory, substrate discovery, layout nodes and placements.
 - **Placements are in an arena rather than a buffer**, since a popup can be
   laid out while the pass is still reading them. Moving them would break the
   reader. Whatever is read as an array has to be written as one allocation.
-  (The boxes of a nested flow aren't yet.) Anything that skips content would
-  find its place in them with a marker (see "Skipping and placement structure"
-  in [layout.md](layout.md)).
+  Anything that skips content would find its place in them with a marker (see
+  "Skipping and placement structure" in [layout.md](layout.md)).
 - **Stacks are chunked too, rather than having a fixed size.** Their size
   depends on how deeply the UI nests, not on how big it is, but a fixed size
   would still be a guess. They can't move, since code holds pointers to the

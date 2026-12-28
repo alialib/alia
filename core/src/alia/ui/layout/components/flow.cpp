@@ -1134,26 +1134,21 @@ flow_emit_flow_fragments(
         alia_flow_emit_run_pop_control(emitter);
 }
 
-// Report the boxes that a run occupies, one for each line that it has content
-// on. `start` is the index of the run's push control.
+// Call `fn` with each box that a run occupies. There's one for each line that
+// it has content on. `start` is the index of the run's push control.
+template<class Fn>
 static void
-flow_report_run_boxes(
-    alia_placement_context* ctx,
+flow_for_each_run_box(
     alia_flow_fragment const* fragments,
     alia_flow_fragment_placement const* placements,
-    int start)
+    int start,
+    Fn&& fn)
 {
-    uint32_t* box_count = arena_alloc<uint32_t>(ctx->arena);
-    *box_count = 0;
-
     alia_box line_box = {};
     bool have_line = false;
     auto flush_line = [&]() {
         if (have_line)
-        {
-            *arena_alloc<alia_box>(ctx->arena) = line_box;
-            ++*box_count;
-        }
+            fn(line_box);
         have_line = false;
     };
 
@@ -1200,6 +1195,28 @@ flow_report_run_boxes(
     } while (depth > 1);
 
     flush_line();
+}
+
+// Report the boxes that a run occupies (see `flow_for_each_run_box`).
+static void
+flow_report_run_boxes(
+    alia_placement_context* ctx,
+    alia_flow_fragment const* fragments,
+    alia_flow_fragment_placement const* placements,
+    int start)
+{
+    // The boxes are read as an array, so they have to be allocated together,
+    // which means counting them first.
+    uint32_t box_count = 0;
+    flow_for_each_run_box(
+        fragments, placements, start, [&](alia_box const&) { ++box_count; });
+
+    *arena_alloc<uint32_t>(ctx->arena) = box_count;
+    alia_box* next_box = arena_alloc_array<alia_box>(ctx->arena, box_count);
+    flow_for_each_run_box(
+        fragments, placements, start, [&](alia_box const& box) {
+            *next_box++ = box;
+        });
 }
 
 void

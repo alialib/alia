@@ -448,8 +448,6 @@ The design is described in [assets.md](assets.md).
   [memory.md](memory.md)). Only the ones for display lists do. The others are
   fixed at 1 MB on the web, so a table of about 2,400 rows runs out of room for
   its layout nodes and panics there. [cleanup] {discuss}
-  - Allocate the boxes that a nested flow reports together, since they're read
-    as an array. {atomic}
   - Let arenas grow by adding chunks. This covers substrate discovery, layout
     and the GL renderer, but not general scratch (see the item about it under
     "Styling and visual effects").
