@@ -476,7 +476,7 @@ alia_text(
     // Non-refresh passes: replay the placement records the layout wrote (this
     // must happen on every pass to keep the placement arena walk in sync) and
     // act on them per category.
-    alia_bump_allocator* arena = alia_layout_placement_arena(ctx);
+    alia_arena* arena = alia_layout_placement_arena(ctx);
     auto const* header = arena_alloc<text_placement_header>(*arena);
     alia_z_index const z = alia_z(ctx, ALIA_Z_PLANE_CONTENT);
     bool const drawing = alia_is_draw_pass(ctx);

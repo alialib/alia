@@ -17,8 +17,8 @@ ALIA_EXTERN_C_BEGIN
 // The core never batches on its own. Renderers that don't need batching
 // (or that batch differently) can ignore this entirely.
 //
-// Batching doesn't allocate. All of its working memory comes from a bump
-// allocator that the caller provides.
+// Batching doesn't allocate. All of its working memory comes from an arena
+// that the caller provides.
 
 // callbacks that receive the batches of a surface
 typedef struct alia_draw_batch_ops
@@ -61,7 +61,7 @@ alia_draw_batch_stats
 alia_draw_batch_surface(
     alia_display_list const* list,
     alia_surface_index surface,
-    alia_bump_allocator* scratch,
+    alia_arena* scratch,
     alia_draw_batch_ops const* ops);
 
 ALIA_EXTERN_C_END

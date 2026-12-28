@@ -596,10 +596,10 @@ gl_render(
         .user = renderer,
     };
     alia_memory_system* memory = alia_ui_memory(renderer->system);
-    alia_bump_allocator scratch
-        = alia_memory_open_bump(memory, renderer->batch_scratch_pool);
+    alia_arena scratch
+        = alia_memory_open_arena(memory, renderer->batch_scratch_pool);
     alia_draw_batch_surface(list, surface, &scratch, &ops);
-    alia_memory_commit_bump(memory, renderer->batch_scratch_pool, &scratch);
+    alia_memory_commit_arena(memory, renderer->batch_scratch_pool, &scratch);
     gl_draw_pass_end(renderer);
 }
 
@@ -742,12 +742,12 @@ renderer_init_gpu(alia_ui_system* system, alia_gl_renderer* renderer)
     renderer->rect_instance_pool = alia_memory_register_pool(
         alia_ui_memory(system),
         "gl_renderer/instances",
-        ALIA_MEMORY_POOL_BUMP,
+        ALIA_MEMORY_POOL_ARENA,
         ALIA_MEMORY_RELEASE_ON_IDLE);
     renderer->batch_scratch_pool = alia_memory_register_pool(
         alia_ui_memory(system),
         "gl_renderer/scratch",
-        ALIA_MEMORY_POOL_BUMP,
+        ALIA_MEMORY_POOL_ARENA,
         ALIA_MEMORY_RELEASE_ON_IDLE);
     renderer->pools_registered = true;
 }
@@ -812,8 +812,8 @@ render_primitive_command_list(
     check_gl_errors();
 
     alia_memory_system* memory = alia_ui_memory(renderer->system);
-    alia_bump_allocator rect_alloc
-        = alia_memory_open_bump(memory, renderer->rect_instance_pool);
+    alia_arena rect_alloc
+        = alia_memory_open_arena(memory, renderer->rect_instance_pool);
     primitive_instance* primitive_instances
         = alia::arena_alloc_array<primitive_instance>(
             rect_alloc, batch->count);
@@ -926,7 +926,8 @@ render_primitive_command_list(
         primitive_instances,
         GL_STREAM_DRAW);
 
-    alia_memory_commit_bump(memory, renderer->rect_instance_pool, &rect_alloc);
+    alia_memory_commit_arena(
+        memory, renderer->rect_instance_pool, &rect_alloc);
     alia_memory_trim(
         memory, renderer->rect_instance_pool, ALIA_MEMORY_RETAIN_PEAK);
 
@@ -1014,8 +1015,8 @@ render_msdf_command_list(
         return;
 
     alia_memory_system* memory = alia_ui_memory(renderer->system);
-    alia_bump_allocator rect_alloc
-        = alia_memory_open_bump(memory, renderer->rect_instance_pool);
+    alia_arena rect_alloc
+        = alia_memory_open_arena(memory, renderer->rect_instance_pool);
     primitive_instance* primitive_instances
         = alia::arena_alloc_array<primitive_instance>(rect_alloc, glyph_count);
 
@@ -1063,7 +1064,8 @@ render_msdf_command_list(
         primitive_instances,
         GL_STREAM_DRAW);
 
-    alia_memory_commit_bump(memory, renderer->rect_instance_pool, &rect_alloc);
+    alia_memory_commit_arena(
+        memory, renderer->rect_instance_pool, &rect_alloc);
     alia_memory_trim(
         memory, renderer->rect_instance_pool, ALIA_MEMORY_RETAIN_PEAK);
 

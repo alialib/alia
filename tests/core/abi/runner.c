@@ -4,6 +4,8 @@
 void
 arena_tests(void);
 void
+growable_buffer_tests(void);
+void
 memory_tests(void);
 void
 color_tests(void);
@@ -70,6 +72,7 @@ TEST_LIST = {
     {"base/geometry/edge_offsets", edge_offsets_tests},
     {"base/geometry/vec2", vec2_tests},
     {"base/arena", arena_tests},
+    {"base/growable_buffer", growable_buffer_tests},
     {"base/memory", memory_tests},
     {"base/ids", ids_tests},
     {"base/introspection", introspection_tests},

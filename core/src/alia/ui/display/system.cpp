@@ -27,8 +27,7 @@ namespace {
 alia_memory_pool_id
 register_pool(alia_memory_system* memory, char const* name)
 {
-    return alia_memory_register_pool(
-        memory, name, ALIA_MEMORY_POOL_BUMP, ALIA_MEMORY_MOVABLE);
+    return alia_memory_register_pool(memory, name, ALIA_MEMORY_POOL_BUFFER, 0);
 }
 
 void
@@ -65,9 +64,9 @@ void
 commit_pool(
     alia_memory_system* memory,
     alia_memory_pool_id pool,
-    alia_bump_allocator& arena)
+    alia_growable_buffer& arena)
 {
-    alia_memory_commit_bump(memory, pool, &arena);
+    alia_memory_commit_buffer(memory, pool, &arena);
     alia_memory_trim(memory, pool, ALIA_MEMORY_RETAIN_PEAK);
 }
 
@@ -92,7 +91,7 @@ struct taken_deactivations
 // buffer's cursor is further behind.
 taken_deactivations
 take_deactivations(
-    alia_ui_system& ui, display_buffer& buffer, alia_bump_allocator& arena)
+    alia_ui_system& ui, display_buffer& buffer, alia_growable_buffer& arena)
 {
     alia_substrate_system* substrate = &ui.kernel.substrate;
 
@@ -111,12 +110,12 @@ take_deactivations(
     taken_deactivations taken = {.offset = 0, .count = live_count};
     if (live_count != 0)
     {
-        taken.offset = alia_arena_alloc(
+        taken.offset = alia_growable_buffer_alloc(
             &arena,
             ALIA_MIN_ALIGNED_SIZE(
                 sizeof(alia_instance_id_range) * live_count));
         auto* copy = static_cast<alia_instance_id_range*>(
-            alia_arena_ptr(&arena, taken.offset));
+            alia_growable_buffer_ptr(&arena, taken.offset));
         std::copy_if(
             ranges, ranges + count, copy, [](alia_instance_id_range const& r) {
                 return r.count != 0;
@@ -169,18 +168,20 @@ build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
     alia_memory_system* memory = alia_ui_memory(&ui);
 
     alia_display_list_builder builder{};
-    builder.scopes = alia_memory_open_bump(memory, buffer.scope_pool);
-    builder.build_state = alia_memory_open_bump(memory, ui.display.frame_pool);
+    builder.scopes = alia_memory_open_buffer(memory, buffer.scope_pool);
+    builder.build_state
+        = alia_memory_open_buffer(memory, ui.display.frame_pool);
     builder.scope_items
-        = alia_memory_open_bump(memory, buffer.scope_item_pool);
-    builder.clips = alia_memory_open_bump(memory, buffer.clip_pool);
-    builder.scrolls = alia_memory_open_bump(memory, buffer.scroll_pool);
-    builder.surfaces = alia_memory_open_bump(memory, buffer.surface_pool);
-    builder.elements = alia_memory_open_bump(memory, buffer.element_pool);
+        = alia_memory_open_buffer(memory, buffer.scope_item_pool);
+    builder.clips = alia_memory_open_buffer(memory, buffer.clip_pool);
+    builder.scrolls = alia_memory_open_buffer(memory, buffer.scroll_pool);
+    builder.surfaces = alia_memory_open_buffer(memory, buffer.surface_pool);
+    builder.elements = alia_memory_open_buffer(memory, buffer.element_pool);
     if (buffer.stores_draw_commands)
     {
-        builder.headers = alia_memory_open_bump(memory, buffer.header_pool);
-        builder.payloads = alia_memory_open_bump(memory, buffer.payload_pool);
+        builder.headers = alia_memory_open_buffer(memory, buffer.header_pool);
+        builder.payloads
+            = alia_memory_open_buffer(memory, buffer.payload_pool);
     }
     builder_begin(
         builder,
@@ -229,21 +230,21 @@ build_display_list(alia_ui_system& ui, alia_output_flags_t flags)
     // Everything that's produced when the display list is finished shares
     // one pool. `builder_finish` can make that pool move, so the pointer to
     // the deactivations has to wait until after it.
-    alia_bump_allocator finish
-        = alia_memory_open_bump(memory, buffer.finish_pool);
+    alia_growable_buffer finish
+        = alia_memory_open_buffer(memory, buffer.finish_pool);
     taken_deactivations const deactivations
         = take_deactivations(ui, buffer, finish);
     buffer.list = builder_finish(builder, finish, ui.display.next_revision++);
     if (deactivations.count != 0)
     {
         buffer.list.deactivated = static_cast<alia_instance_id_range const*>(
-            alia_arena_ptr(&finish, deactivations.offset));
+            alia_growable_buffer_ptr(&finish, deactivations.offset));
         buffer.list.deactivated_count = deactivations.count;
     }
 
     commit_pool(memory, buffer.scope_pool, builder.scopes);
     commit_pool(memory, buffer.scope_item_pool, builder.scope_items);
-    alia_memory_discard_bump(memory, ui.display.frame_pool);
+    alia_memory_discard(memory, ui.display.frame_pool);
     commit_pool(memory, buffer.clip_pool, builder.clips);
     commit_pool(memory, buffer.scroll_pool, builder.scrolls);
     commit_pool(memory, buffer.surface_pool, builder.surfaces);

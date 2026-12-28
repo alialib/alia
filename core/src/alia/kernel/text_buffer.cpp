@@ -163,11 +163,10 @@ vprintf_fixed(
     char* chars = stack_chars;
     if (capacity > max_stack_capacity)
     {
-        alia_bump_allocator* const scratch = alia_ctx_scratch(ctx);
-        ALIA_ASSERT(alia_bump_allocator_is_bound(scratch));
-        chars = static_cast<char*>(alia_arena_ptr(
-            scratch,
-            alia_arena_alloc(scratch, alia_min_aligned_size(capacity))));
+        alia_arena* const scratch = alia_ctx_scratch(ctx);
+        ALIA_ASSERT(alia_arena_is_bound(scratch));
+        chars = static_cast<char*>(
+            alia_arena_alloc(scratch, alia_min_aligned_size(capacity)));
     }
     int const result = std::vsnprintf(chars, capacity, format, args);
     ALIA_ASSERT(result >= 0);

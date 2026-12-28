@@ -63,8 +63,8 @@ resolve_env(
 TEST_CASE("button chrome uses color programs")
 {
     alignas(alia_color_program_step) unsigned char storage[4096];
-    alia_bump_allocator bump;
-    alia_bump_allocator_bind(
+    alia_arena bump;
+    alia_arena_bind(
         &bump, storage, sizeof(storage), alia_grow_callback_none());
     alia_color_program_emitter emitter
         = alia_color_program_emitter_begin(&bump);
@@ -171,8 +171,8 @@ TEST_CASE("color programs push roles and contrast")
     complete_palette(&palette, ALIA_UI_LIGHT_MODE, 4.5f);
 
     alignas(alia_color_program_step) unsigned char storage[4096];
-    alia_bump_allocator bump;
-    alia_bump_allocator_bind(
+    alia_arena bump;
+    alia_arena_bind(
         &bump, storage, sizeof(storage), alia_grow_callback_none());
     alia_color_program_emitter emitter
         = alia_color_program_emitter_begin(&bump);
@@ -255,8 +255,8 @@ TEST_CASE("color program set_hue and harmonize_hue")
         = alia_oklch_make(0.6f, 0.15f, alia_color_program_deg_to_rad(30.f));
 
     alignas(alia_color_program_step) unsigned char storage[1024];
-    alia_bump_allocator bump;
-    alia_bump_allocator_bind(
+    alia_arena bump;
+    alia_arena_bind(
         &bump, storage, sizeof(storage), alia_grow_callback_none());
     alia_color_program_emitter emitter
         = alia_color_program_emitter_begin(&bump);
@@ -302,8 +302,8 @@ TEST_CASE("color program lightness delta and strengthen")
         = alia_oklch_make(0.55f, 0.12f, 0.f);
 
     alignas(alia_color_program_step) unsigned char storage[1024];
-    alia_bump_allocator bump;
-    alia_bump_allocator_bind(
+    alia_arena bump;
+    alia_arena_bind(
         &bump, storage, sizeof(storage), alia_grow_callback_none());
     alia_color_program_emitter emitter
         = alia_color_program_emitter_begin(&bump);
@@ -349,8 +349,8 @@ TEST_CASE("highlight alpha follows surface and accent")
     CHECK(dark_a > 0.f);
 
     alignas(alia_color_program_step) unsigned char storage[256];
-    alia_bump_allocator bump;
-    alia_bump_allocator_bind(
+    alia_arena bump;
+    alia_arena_bind(
         &bump, storage, sizeof(storage), alia_grow_callback_none());
     alia_color_program_emitter emitter
         = alia_color_program_emitter_begin(&bump);
@@ -427,8 +427,8 @@ TEST_CASE("ensure_contrast respects require and absolute direction")
         = alia_oklch_make(0.20f, 0.02f, 0.f);
 
     alignas(alia_color_program_step) unsigned char storage[1024];
-    alia_bump_allocator bump;
-    alia_bump_allocator_bind(
+    alia_arena bump;
+    alia_arena_bind(
         &bump, storage, sizeof(storage), alia_grow_callback_none());
     alia_color_program_emitter emitter
         = alia_color_program_emitter_begin(&bump);
@@ -496,8 +496,8 @@ TEST_CASE("match and inverse use palette floats along SURFACE to TEXT")
         = alia_oklch_make(0.50f, 0.18f, 4.5f);
 
     alignas(alia_color_program_step) unsigned char storage[1024];
-    alia_bump_allocator bump;
-    alia_bump_allocator_bind(
+    alia_arena bump;
+    alia_arena_bind(
         &bump, storage, sizeof(storage), alia_grow_callback_none());
     alia_color_program_emitter emitter
         = alia_color_program_emitter_begin(&bump);
@@ -696,8 +696,8 @@ TEST_CASE("solid on-color is white or black vs the fill")
         = alia_oklch_make(0.78f, 0.18f, 4.5f);
 
     alignas(alia_color_program_step) unsigned char storage[512];
-    alia_bump_allocator bump;
-    alia_bump_allocator_bind(
+    alia_arena bump;
+    alia_arena_bind(
         &bump, storage, sizeof(storage), alia_grow_callback_none());
     alia_color_program_emitter emitter
         = alia_color_program_emitter_begin(&bump);

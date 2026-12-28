@@ -205,7 +205,7 @@ typedef struct alia_color_program_step
 // region. Refs are relative to that region's base (`base`).
 typedef struct alia_color_program_emitter
 {
-    alia_bump_allocator* bump;
+    alia_arena* bump;
     // first step of this style region (null until the first emit)
     alia_color_program_step* base;
     uint16_t count;
@@ -241,7 +241,7 @@ struct alia_general_allocator;
 
 // Begin a style region at the current bump cursor.
 alia_color_program_emitter
-alia_color_program_emitter_begin(alia_bump_allocator* bump);
+alia_color_program_emitter_begin(alia_arena* bump);
 
 // Return the step base for the current region, or null if nothing has been
 // emitted yet.

@@ -48,7 +48,7 @@ typedef struct alia_kernel_context
     // pass-local stack
     alia_stack* stack;
     // pass-local scratch allocator
-    alia_bump_allocator scratch;
+    alia_arena scratch;
     // tick count for this pass
     alia_nanosecond_count tick_count;
     // pass-local effect log
@@ -79,7 +79,7 @@ alia_ctx_stack(alia_kernel_context* ctx)
     return ctx->stack;
 }
 
-static inline alia_bump_allocator*
+static inline alia_arena*
 alia_ctx_scratch(alia_kernel_context* ctx)
 {
     return &ctx->scratch;

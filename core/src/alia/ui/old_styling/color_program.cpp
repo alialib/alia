@@ -533,7 +533,7 @@ alia_color_op_description(uint8_t op)
 }
 
 alia_color_program_emitter
-alia_color_program_emitter_begin(alia_bump_allocator* bump)
+alia_color_program_emitter_begin(alia_arena* bump)
 {
     ALIA_ASSERT(bump);
     alia_color_program_emitter emitter;
@@ -552,19 +552,10 @@ alia_color_program_emit_step(
     if (emitter->count == UINT16_MAX)
         return -1;
 
-    if (emitter->base != nullptr)
-    {
-        // Region must stay contiguous in the bump.
-        ALIA_ASSERT(
-            emitter->bump->offset
-            == alia_arena_offset(emitter->bump, emitter->base)
-                   + sizeof(alia_color_program_step) * emitter->count);
-    }
-
-    alia_offset const off
-        = alia_arena_alloc(emitter->bump, sizeof(alia_color_program_step));
     auto* slot = static_cast<alia_color_program_step*>(
-        alia_arena_ptr(emitter->bump, off));
+        alia_arena_alloc(emitter->bump, sizeof(alia_color_program_step)));
+    // Region must stay contiguous in the arena.
+    ALIA_ASSERT(!emitter->base || slot == emitter->base + emitter->count);
     *slot = step;
     if (emitter->base == nullptr)
         emitter->base = slot;

@@ -31,6 +31,7 @@ set(ALIA_CORE_LAYOUT_SOURCES
 
 add_library(alia_core STATIC
     src/alia/base/arena.cpp
+    src/alia/base/growable_buffer.cpp
     src/alia/base/clock.cpp
     src/alia/base/memory.cpp
     src/alia/base/panic.cpp

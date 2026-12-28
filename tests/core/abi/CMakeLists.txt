@@ -3,6 +3,7 @@ add_executable(test_core_abi
     test_abi_headers.c
     base/test_stack.c
     base/test_arena.c
+    base/test_growable_buffer.c
     base/test_memory.c
     base/test_color.c
     base/test_utf8.c

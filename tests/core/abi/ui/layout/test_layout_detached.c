@@ -86,11 +86,9 @@ static alia_layout_node_vtable shrinkable_vtable
 static void
 emit_shrinkable(alia_ui_context* ctx, bool* overflow)
 {
-    alia_bump_allocator* arena = &alia_ctx_layout(ctx)->emission.arena;
-    shrinkable_node* node = (shrinkable_node*) alia_arena_ptr(
-        arena,
-        alia_arena_alloc(
-            arena, alia_min_aligned_size(sizeof(shrinkable_node))));
+    alia_arena* arena = &alia_ctx_layout(ctx)->emission.arena;
+    shrinkable_node* node = (shrinkable_node*) alia_arena_alloc(
+        arena, alia_min_aligned_size(sizeof(shrinkable_node)));
     node->base.vtable = &shrinkable_vtable;
     node->base.next_sibling = NULL;
     node->overflow = overflow;
@@ -402,7 +400,7 @@ typedef struct same_generation_state
 {
     alia_layout_detached data;
     alia_box box;
-    alia_offset first_offset;
+    size_t first_offset;
     int saw_spatial;
 } same_generation_state;
 
@@ -420,7 +418,7 @@ same_generation_spatial(alia_ui_context* ctx, void* user)
 {
     same_generation_state* state = (same_generation_state*) user;
     alia_layout_detached_assign(ctx, &state->data, alia_vec2f_make(12.f, 6.f));
-    state->first_offset = state->data.region.offset;
+    state->first_offset = state->data.region.start.offset;
     alia_layout_detached_begin(ctx, &state->data);
     test_leaf(ctx, alia_vec2f_make(12.f, 6.f), 0, &state->box);
     alia_layout_detached_end(ctx);
@@ -428,7 +426,7 @@ same_generation_spatial(alia_ui_context* ctx, void* user)
     alia_layout_detached_assign(
         ctx, &state->data, alia_vec2f_make(10.f, 10.f));
     state->saw_spatial = 1;
-    TEST_CHECK(state->data.region.offset == state->first_offset);
+    TEST_CHECK(state->data.region.start.offset == state->first_offset);
     TEST_CHECK(near(state->data.size.x, 12.f));
     TEST_CHECK(near(state->data.size.y, 6.f));
 }

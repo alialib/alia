@@ -18,16 +18,16 @@ struct detached_emission_scope
 
 struct detached_placement_scope
 {
-    alia_offset old_placement_offset;
+    alia_arena_marker old_placement;
 };
 
 alia_vec2f
 measure_detached_size(
     alia_layout_system* system, alia_layout_node* root, alia_vec2f max_size)
 {
-    alia_offset scratch_high_water = 0;
+    size_t scratch_high_water = 0;
     alia_measurement_context ctx{};
-    ctx.scratch = alia_memory_open_bump(system->memory, system->scratch_pool);
+    ctx.scratch = alia_memory_open_arena(system->memory, system->scratch_pool);
     alia_horizontal_requirements const horizontal
         = alia_measure_horizontal(&ctx, ALIA_MAIN_AXIS_X, root);
 
@@ -80,8 +80,7 @@ alia_layout_detached_assign(
 
     if (!detached->root)
     {
-        detached->region
-            = {.offset = (alia_offset) system->placement.high_water};
+        detached->region = {.start = system->placement.end};
         detached->size = {0.f, 0.f};
         detached->generation = system->placement.generation;
         return;
@@ -117,8 +116,9 @@ alia_layout_detached_begin(
             == alia_ctx_layout(ctx)->system->placement.generation);
         auto& scope
             = stack_push<detached_placement_scope>(alia_ctx_kernel(ctx));
-        scope.old_placement_offset = alia_ctx_layout(ctx)->placement.offset;
-        alia_ctx_layout(ctx)->placement.offset = detached->region.offset;
+        alia_arena* placement = &alia_ctx_layout(ctx)->placement;
+        scope.old_placement = alia_arena_mark(placement);
+        alia_arena_jump(placement, detached->region.start);
     }
 }
 
@@ -138,7 +138,7 @@ alia_layout_detached_end(alia_ui_context* ctx)
     {
         auto& scope
             = stack_pop<detached_placement_scope>(alia_ctx_kernel(ctx));
-        alia_ctx_layout(ctx)->placement.offset = scope.old_placement_offset;
+        alia_arena_jump(&alia_ctx_layout(ctx)->placement, scope.old_placement);
     }
 }
 

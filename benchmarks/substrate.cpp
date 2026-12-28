@@ -196,7 +196,7 @@ struct substrate_harness
     alia_substrate_traversal traversal{};
 
     void* scratch_buffer = nullptr;
-    alia_bump_allocator scratch{};
+    alia_arena scratch{};
     void* stack_buffer = nullptr;
     alia_stack stack{};
     void* context_scratch_buffer = nullptr;
@@ -233,16 +233,13 @@ struct substrate_harness
                 .user_data = nullptr},
             &instance_ids);
 
-        alia_bump_allocator_bind(
+        alia_arena_bind(
             &scratch,
             scratch_buffer,
             scratch_capacity,
             alia_grow_callback_none());
         alia_stack_bind(
-            &stack,
-            stack_buffer,
-            stack_capacity,
-            alia_stack_grow_callback_none());
+            &stack, stack_buffer, stack_capacity, alia_grow_callback_none());
     }
 
     ~substrate_harness()
@@ -281,7 +278,7 @@ struct substrate_harness
         ctx.events = &events;
         ctx.refresh = true;
         ctx.stack = &stack;
-        alia_bump_allocator_bind(
+        alia_arena_bind(
             &ctx.scratch,
             context_scratch_buffer,
             context_scratch_capacity,

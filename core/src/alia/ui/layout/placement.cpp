@@ -15,7 +15,7 @@ namespace {
 
 struct placement_consume_scope
 {
-    alia_offset old_offset;
+    alia_arena_marker old_position;
 };
 
 } // namespace
@@ -27,7 +27,7 @@ alia_layout_placement_clear(alia_layout_system* system)
 {
     ALIA_ASSERT(system);
     ++system->placement.generation;
-    system->placement.high_water = 0;
+    system->placement.end = {};
 }
 
 alia_layout_placement_generation
@@ -52,13 +52,13 @@ alia_layout_placement_resolve(
     ALIA_ASSERT(root->next_sibling == nullptr);
 
     alia_layout_placement_region const region
-        = {.offset = (alia_offset) system->placement.high_water};
+        = {.start = system->placement.end};
 
     alia_memory_system* memory = system->memory;
-    alia_offset scratch_high_water = 0;
+    size_t scratch_high_water = 0;
 
     alia_measurement_context measurement{};
-    measurement.scratch = alia_memory_open_bump(memory, system->scratch_pool);
+    measurement.scratch = alia_memory_open_arena(memory, system->scratch_pool);
     alia_measure_horizontal(&measurement, ALIA_MAIN_AXIS_X, root);
     rewind_layout_scratch(measurement.scratch, scratch_high_water);
     alia_vertical_requirements const vertical = alia_measure_vertical(
@@ -69,18 +69,18 @@ alia_layout_placement_resolve(
     alia_placement_context placement;
     placement.scratch = measurement.scratch;
     rewind_layout_scratch(placement.scratch, scratch_high_water);
-    placement.arena = alia_memory_open_bump(memory, system->placement_pool);
-    placement.arena.offset = system->placement.high_water;
+    placement.arena = alia_memory_open_arena(memory, system->placement_pool);
+    alia_arena_jump(&placement.arena, region.start);
     alia_assign_boxes(
         &placement,
         ALIA_MAIN_AXIS_X,
         root,
         {.min = {0, 0}, .size = available_space},
         vertical.ascent);
-    system->placement.high_water = placement.arena.offset;
+    system->placement.end = alia_arena_mark(&placement.arena);
 
     commit_layout_scratch(system, placement.scratch, scratch_high_water);
-    alia_memory_commit_bump(memory, system->placement_pool, &placement.arena);
+    alia_memory_commit_arena(memory, system->placement_pool, &placement.arena);
     alia_memory_trim(memory, system->placement_pool, ALIA_MEMORY_RETAIN_USED);
 
     return region;
@@ -93,8 +93,9 @@ alia_layout_placement_push(
     ALIA_ASSERT(ctx);
     ALIA_ASSERT(alia_ctx_layout(ctx));
     auto& scope = stack_push<placement_consume_scope>(alia_ctx_kernel(ctx));
-    scope.old_offset = alia_ctx_layout(ctx)->placement.offset;
-    alia_ctx_layout(ctx)->placement.offset = region.offset;
+    alia_arena* placement = &alia_ctx_layout(ctx)->placement;
+    scope.old_position = alia_arena_mark(placement);
+    alia_arena_jump(placement, region.start);
 }
 
 void
@@ -103,7 +104,7 @@ alia_layout_placement_pop(alia_ui_context* ctx)
     ALIA_ASSERT(ctx);
     ALIA_ASSERT(alia_ctx_layout(ctx));
     auto& scope = stack_pop<placement_consume_scope>(alia_ctx_kernel(ctx));
-    alia_ctx_layout(ctx)->placement.offset = scope.old_offset;
+    alia_arena_jump(&alia_ctx_layout(ctx)->placement, scope.old_position);
 }
 
 } // extern "C"

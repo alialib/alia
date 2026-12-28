@@ -409,7 +409,7 @@ struct alia_substrate_traversal
     // the current block's state - This comes first, since it starts with the
     // cursor that inline uses read.
     alia_substrate_block_traversal_state block;
-    alia_bump_allocator scratch;
+    alia_arena scratch;
     alia_substrate_system* system;
     // serial number of this traversal (from the system's `pass_serial`)
     uint64_t pass;
@@ -451,7 +451,7 @@ void
 substrate_traversal_init(
     alia_substrate_traversal& traversal,
     alia_substrate_system& system,
-    alia_bump_allocator* scratch,
+    alia_arena* scratch,
     bool refresh);
 
 // Finish a traversal. This cleans up the fields of the blocks that were

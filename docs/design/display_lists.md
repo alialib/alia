@@ -219,10 +219,10 @@ Goals:
   begin/bind/clear/end.** `alia_ui_render` calls each surface's renderer. For
   GPU renderers that want it, `alia_draw_batch_surface`
   (`alia/abi/ui/drawing/batching.h`) sorts a surface's commands into batches
-  by target, Z, clip and material (keeping paint order within a batch, using
-  caller-provided bump-allocator scratch, never allocating itself), orders
-  targets so each is painted before anything compositing it, and issues
-  batches through two callbacks (begin a target, draw a batch). The GL and
+  by target, Z, clip and material (keeping paint order within a batch, using a
+  caller-provided arena, never allocating itself), orders targets so each is
+  painted before anything compositing it, and issues batches through two
+  callbacks (begin a target, draw a batch). The GL and
   D3D11 renderers dispatch batches through their own material callback
   tables.
 - **The core allocates material IDs** (`alia_material_alloc_ids`), since the

@@ -444,11 +444,11 @@ style_catalog_generate_defaults(
     catalog.defaults_size = blob_size;
     std::memset(catalog.defaults, 0, blob_size);
 
-    // Phase 1: emit into the kernel scratch bump (idle outside a pass).
+    // Phase 1: emit into the kernel scratch arena (idle outside a pass).
     alia_memory_system* memory = alia_ui_memory(catalog.ui);
     alia_memory_pool_id const scratch_pool
         = alia_kernel_pool(&catalog.ui->kernel, ALIA_KERNEL_POOL_SCRATCH);
-    alia_bump_allocator scratch = alia_memory_open_bump(memory, scratch_pool);
+    alia_arena scratch = alia_memory_open_arena(memory, scratch_pool);
     alia_arena_marker const session = alia_arena_mark(&scratch);
 
     uint16_t step_origins[ALIA_STYLE_SLOT_MAX];
@@ -480,8 +480,8 @@ style_catalog_generate_defaults(
     alia_color_program_step const* scratch_steps
         = scratch_bytes == 0
             ? nullptr
-            : static_cast<alia_color_program_step const*>(
-                  alia_arena_ptr(&scratch, session.offset));
+            : reinterpret_cast<alia_color_program_step const*>(
+                  scratch.base + session.offset);
 
     // Phase 2: exact durable steps block in the styles pool.
     if (catalog.steps && catalog.allocator.free)
@@ -588,7 +588,7 @@ style_catalog_generate_defaults(
                 + catalog.slots[ALIA_STYLE_SWATCH].offset));
     }
 
-    alia_memory_discard_bump(memory, scratch_pool);
+    alia_memory_discard(memory, scratch_pool);
 }
 
 } // namespace alia
@@ -942,11 +942,11 @@ alia_style_override_push(
     // the pass.
     if (!active->overrides)
     {
-        alia_bump_allocator* scratch = alia_ctx_scratch(alia_ctx_kernel(ctx));
+        alia_arena* scratch = alia_ctx_scratch(alia_ctx_kernel(ctx));
         size_t const bytes = align_up(
             sizeof(alia_style_override) * ALIA_STYLE_SLOT_MAX, ALIA_MIN_ALIGN);
         active->overrides = static_cast<alia_style_override*>(
-            alia_arena_ptr(scratch, alia_arena_alloc(scratch, bytes)));
+            alia_arena_alloc(scratch, bytes));
         std::memset(active->overrides, 0, bytes);
     }
 

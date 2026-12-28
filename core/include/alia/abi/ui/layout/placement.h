@@ -18,7 +18,7 @@ typedef uint64_t alia_layout_placement_generation;
 // a contiguous slice of the shared placement arena written by one resolution
 typedef struct alia_layout_placement_region
 {
-    alia_offset offset;
+    alia_arena_marker start;
 } alia_layout_placement_region;
 
 // Clear out the placement arena and begin a new generation of bookkeeping.

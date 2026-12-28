@@ -554,7 +554,7 @@ report_shape(scenario const& s, layout_fixture* fixture)
         unsigned(s.leaf_count),
         double(layout_fixture_node_arena_stats(fixture).used) / s.leaf_count,
         double(pool_peak(system, system.scratch_pool)) / s.leaf_count,
-        double(system.placement.high_water) / s.leaf_count,
+        double(system.placement.end.offset) / s.leaf_count,
         double(height));
     return height > 0.f;
 }

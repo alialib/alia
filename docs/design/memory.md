@@ -1,13 +1,14 @@
 # Memory
 
 Status: partially implemented. The rules for running out of memory are in
-place, and so are contiguous pools, which grow without virtual memory by moving
-(the ones for display lists do). Chunked pools are a proposal. Until they
-exist, the other bump pools and the stacks can't grow without virtual memory.
+place, and so are growable buffers, which grow without virtual memory by moving
+(display lists use them). Growing arenas and stacks by adding chunks is a
+proposal. Until that exists, they can't grow without virtual memory.
 
 This covers where memory comes from, what happens when it runs out and how the
-memory system's bump pools grow (`alia/abi/base/memory.h`,
-`alia/abi/base/allocator.h` and `alia/abi/base/arena.h`). What memory safety
+memory system's pools grow (`alia/abi/base/memory.h`,
+`alia/abi/base/allocator.h`, `alia/abi/base/arena.h` and
+`alia/abi/base/growable_buffer.h`). What memory safety
 means for them is in [memory_safety.md](memory_safety.md), and showing them to
 people is under "Memory" in [inspection.md](inspection.md).
 
@@ -95,65 +96,86 @@ Open question:
 
 How a pool grows depends on how its contents are found again:
 
-| Kind       | Found by  | Grows by                     | Pointers into it are good      |
-| ---------- | --------- | ---------------------------- | ------------------------------ |
-| chunked    | pointer   | adding a chunk               | as long as the contents are    |
-| contiguous | index     | moving to a bigger block     | until the next allocation      |
+| Kind             | Found by  | Grows by                 | Pointers into it are good   |
+| ---------------- | --------- | ------------------------ | --------------------------- |
+| arenas, stacks   | pointer   | adding a chunk           | as long as the contents are |
+| growable buffers | offset    | moving to a bigger block | until the next allocation   |
 
+- **They're separate types and separate kinds of pools** (`alia_arena` and
+  `alia_growable_buffer`), so that code can't mix them up. Allocating from an
+  arena returns a pointer, and allocating from a growable buffer returns an
+  offset. An offset into an arena wouldn't say which chunk it's in.
+- **An arena is the whole collection of chunks**, not one of them.
 - **Every pass completes with correct results, however often its pools grow.**
   Nothing is invalidated or run again.
 - **Growth costs nothing when there's room.** The check for space is the one
   that allocation already makes.
 
-### Chunked pools
+### Arenas and stacks
 
-These would be general scratch, substrate discovery, layout scratch, layout
-nodes and the stacks.
+Arenas hold scratch memory, substrate discovery, layout nodes and placements.
 
 - **When an allocation doesn't fit, a new chunk is allocated, and the pool
   continues there.** It's twice the size of the last one, or more if the
   request needs it. What's in the old chunk stays where it is.
 - **A marker says which chunk it's in**, not just an offset. Layout scratch
   relies on markers to go back over the same allocations in each of its phases.
-  Every phase makes the same allocations in the same order (the layout
-  protocol already requires that), so each one crosses from chunk to chunk at
-  the same places.
-- **The next time that the pool starts over, its chunks are replaced by one
-  that fits everything.** Nothing has to be moved, since the old contents
-  aren't needed by then. So a pool settles into a single block after it
-  overflows once.
-- **Allocation returns pointers.** An offset doesn't say which chunk it's in.
-  These would probably have an allocator type of their own, so that the
-  compiler keeps the two kinds apart.
+- **Chunks are only added at the end, and an allocation that doesn't fit goes
+  to the first later chunk that has room.** Every phase of layout makes the
+  same allocations in the same order (the layout protocol already requires
+  that), and reading placements repeats the allocations that wrote them. With
+  this rule, repeating them always leads to the same places, even if chunks
+  were added since.
+- **Once a pool's contents are dead, its chunks are replaced by one that fits
+  everything.** Nothing has to be moved. So a pool settles into a single block
+  after it overflows once. If this doesn't happen, the pool still works. It
+  just stays in chunks.
+  - Pass-local pools (the ones with `ALIA_MEMORY_RELEASE_ON_IDLE`) are dead
+    once they're closed. Alia replaces their chunks at the end of an update,
+    and only has to look for them if some pool has more than one.
+  - The contents of other arenas outlive the pass, so their owner says when
+    they're dead by clearing the pool. Those are the layout nodes and the
+    placements, and the layout system knows when it starts on new ones.
+  - *Rejected:* flags that say when to clear a pool (e.g., before layout). The
+    memory system would have to know about layout.
+- **Placements are in an arena rather than a buffer**, since a popup can be
+  laid out while the pass is still reading them. Moving them would break the
+  reader. Whatever is read as an array has to be written as one allocation.
+  (The boxes of a nested flow aren't yet.) Anything that skips content would
+  find its place in them with a marker (see "Skipping and placement structure"
+  in [layout.md](layout.md)).
 - **Stacks are chunked too, rather than having a fixed size.** Their size
   depends on how deeply the UI nests, not on how big it is, but a fixed size
   would still be a guess. They can't move, since code holds pointers to the
   entries. An entry that doesn't fit goes at the start of a new chunk, and once
   that's empty, the stack goes back to the previous one. It keeps the empty
   one, so that pushing and popping at the boundary doesn't allocate each time.
-- Contents that outlive that (e.g., the layout nodes of memoized components)
+  Every pop has to check if it emptied a chunk. That should be cheap, since it
+  has already loaded the size of the previous entry, but it has to be measured.
+- Layout nodes that outlive a refresh (e.g., those of memoized components)
   would need storage of their own. Compacting that is a separate problem.
 - Color programs are built one step at a time in general scratch and assume
   that the steps are contiguous. The new style system will replace them (see
-  [style_model.md](style_model.md)).
+  [style_model.md](style_model.md)). Until then, general scratch stays at a
+  fixed size.
 
-### Contiguous pools
+### Growable buffers
 
 These are the arrays of a display list, which consumers index into. They're
-implemented (`ALIA_MEMORY_MOVABLE`).
+implemented.
 
 - **When an allocation doesn't fit, the contents are copied to a block that's
   twice the size, and the old one is freed.** Everything keeps its offset. The
   first block is 4 KB. Most of the arrays never need more. A pool keeps its
   size between passes, so a steady UI doesn't move anything.
-- **The bump allocator doesn't know how its pool grows.** It asks for room, and
-  the pool either raises the capacity (virtual memory) or changes the base
-  (moving). A chunked pool would change to another chunk.
+- **The buffer doesn't know how its pool grows.** It asks for room, and the
+  pool either raises the capacity (virtual memory) or changes the base
+  (moving).
 - **Only one cursor can be open at a time.** Another one would still have the
   old block.
-- **A pointer into a contiguous pool is only good until the next allocation
-  from that pool.** This is a rule for code, including components that fill in
-  draw commands. Anything that's needed for longer is kept as an index.
+- **A pointer into a buffer is only good until the next allocation from it.**
+  This is a rule for code, including components that fill in draw commands.
+  Anything that's needed for longer is kept as an index.
 - **Contents can't point into their own pool.** They can hold offsets. Draw
   commands already follow this. Data whose size varies (e.g., text, glyphs and
   the parameters of shaders) is part of the command's own payload, right after
@@ -174,7 +196,7 @@ implemented (`ALIA_MEMORY_MOVABLE`).
   17 MB when every pool was a fixed 1 MB. (6 MB of the 9 is the pools that
   still are.) 10,000 rows created at once leave 5 MB of holes, with 26 MB in
   use by the UI. Growing to that size bit by bit leaves less than 1 MB.
-- **Chunked pools have it easier**, since their contents aren't needed anymore
+- **Arenas have it easier**, since their contents aren't needed anymore
   when the chunks are replaced. The chunks can be freed before the new block is
   allocated.
 - If this turns out to matter, an app that knows that it's big could give a
@@ -242,8 +264,8 @@ fix it, since most of what's in the pools is rebuilt anyway:
     gets used and tested the most. The rule about pointers would be enforced
     on the desktop too, rather than only failing on the web. Nothing would need
     virtual memory, so the operations for it could go. The cost is copying
-    contiguous pools as they grow.
-  - *virtual memory for contiguous pools only* - Nothing is copied where it's
+    growable buffers as they grow.
+  - *virtual memory for growable buffers only* - Nothing is copied where it's
     available, but there are two paths where the rules for pointers matter
     most.
   - *as now, where virtual memory is available* - The desktop keeps what it
@@ -252,13 +274,6 @@ fix it, since most of what's in the pools is rebuilt anyway:
   The table benchmark can measure the difference. `create_10k` shows the cost
   of growing (its biggest pool ends up at about 9 MB), and `unchanged` should
   show none.
-- **Which kind are placements?** They're read in the order that they were
-  written, so they could be chunked, and laying out a popup in the middle of a
-  pass couldn't move what the pass is reading. But anything that skips content
-  has to find its place in them (see "Skipping and placement structure" in
-  [layout.md](layout.md)), which is simpler with offsets. If they're chunked,
-  the boxes of a nested flow have to be allocated together, since they're
-  written one by one but read as an array.
 - **Which kind are layout nodes, once they can be retained?** Smaller nodes
   that refer to each other by offsets are under consideration (see "Layout" in
   [roadmap.md](roadmap.md)).

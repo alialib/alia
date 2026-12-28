@@ -10,13 +10,13 @@
 #define ALIA_MEMORY_POOL_SLOT_COUNT 64
 
 #define ALIA_MEMORY_COMMIT_CHUNK (64u * 1024u)
-// default cap for bump pools that can grow (in place or by moving)
+// default cap for arenas and buffers that can grow (in place or by moving)
 #define ALIA_MEMORY_DEFAULT_GROWABLE_CAP (64u * 1024u * 1024u)
-// default cap for heap blocks that can't grow, and for stacks
+// default cap for arenas that can't grow, and for stacks
 #define ALIA_MEMORY_DEFAULT_HEAP_CAP (1u * 1024u * 1024u)
 #define ALIA_MEMORY_DEFAULT_GENERAL_CAP (64u * 1024u * 1024u)
 
-// size of the first heap block of a movable pool - Each one after it is at
+// size of the first heap block of a buffer - Each one after it is at
 // least twice as big (unless that's over the cap).
 #define ALIA_MEMORY_FIRST_BLOCK_SIZE (4u * 1024u)
 
@@ -30,7 +30,7 @@ struct alia_memory_pool
 
     union
     {
-        // bump or stack pool
+        // arena, buffer or stack pool
         struct
         {
             // block address - This is null until the backing is installed,

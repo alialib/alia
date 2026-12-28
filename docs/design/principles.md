@@ -96,7 +96,7 @@ specified.
 The core doesn't allocate on its own. All of its memory comes either from
 pools in the memory system (which the application can cap, back with its own
 storage, and inspect) or from buffers and allocators that the caller
-provides. Pass-local memory should come from bump or stack allocators.
+provides. Pass-local memory should come from arenas or stacks.
 Anything that needs scratch memory should be able to bound it up front, so
 that callers with fixed buffers can size them.
 

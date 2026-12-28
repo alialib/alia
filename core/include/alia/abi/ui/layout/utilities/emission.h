@@ -13,7 +13,7 @@ typedef struct alia_layout_system alia_layout_system;
 
 typedef struct alia_layout_emission
 {
-    alia_bump_allocator arena;
+    alia_arena arena;
     alia_layout_node** next_ptr;
 } alia_layout_emission;
 
@@ -21,10 +21,10 @@ struct alia_layout_context
 {
     alia_layout_system* system;
     alia_layout_emission emission;
-    alia_bump_allocator placement;
+    alia_arena placement;
 };
 
-static inline alia_bump_allocator*
+static inline alia_arena*
 alia_layout_placement_arena(alia_ui_context* ctx)
 {
     ALIA_ASSERT(!alia_is_refresh_pass(alia_ctx_kernel(ctx)));

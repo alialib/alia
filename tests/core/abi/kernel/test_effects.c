@@ -47,7 +47,7 @@ effect_rig_init(effect_rig* rig)
     memset(rig, 0, sizeof(*rig));
     rig->buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 4096);
     TEST_ASSERT(rig->buffer != NULL);
-    alia_bump_allocator_bind(
+    alia_arena_bind(
         &rig->ctx.kernel.scratch,
         rig->buffer,
         4096,
@@ -108,11 +108,9 @@ test_fifo_order(void)
     int const first = 1;
     alia_post_write(alia_ctx_kernel(&rig.ctx), &value, &first, sizeof(first));
 
-    alia_bump_allocator* scratch = &rig.ctx.kernel.scratch;
-    increment_effect* inc = (increment_effect*) alia_arena_ptr(
-        scratch,
-        alia_arena_alloc(
-            scratch, ALIA_MIN_ALIGNED_SIZE(sizeof(increment_effect))));
+    alia_arena* scratch = &rig.ctx.kernel.scratch;
+    increment_effect* inc = (increment_effect*) alia_arena_alloc(
+        scratch, ALIA_MIN_ALIGNED_SIZE(sizeof(increment_effect)));
     inc->base.run = increment_effect_run;
     inc->counter = &value;
     alia_post_effect(alia_ctx_kernel(&rig.ctx), &inc->base);

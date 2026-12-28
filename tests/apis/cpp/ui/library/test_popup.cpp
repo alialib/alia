@@ -52,15 +52,15 @@ struct surface_rig
 struct scratch_rig
 {
     void* buffer = nullptr;
-    alia_bump_allocator bump{};
+    alia_arena arena{};
 
     scratch_rig()
     {
         buffer = alia_object_alloc(
             alia_struct_spec{.size = 4096u, .align = ALIA_MAX_ALIGN});
         REQUIRE(buffer != nullptr);
-        alia_bump_allocator_bind(
-            &bump, buffer, 4096u, alia_grow_callback_none());
+        alia_arena_bind(
+            &arena, buffer, 4096u, alia_grow_callback_none());
     }
 
     ~scratch_rig()
@@ -133,7 +133,7 @@ TEST_CASE("popup places content, resets clip, and raises z")
         if (!alia_layout_context_is_refresh(ctx))
         {
             ctx->system = surface.system;
-            *alia_ctx_scratch(alia_ctx_kernel(ctx)) = scratch.bump;
+            *alia_ctx_scratch(alia_ctx_kernel(ctx)) = scratch.arena;
             alia_ctx_geometry(ctx)->offset = incoming_offset;
             alia_ctx_geometry(ctx)->z_base = ALIA_DEFAULT_Z_BASE;
             alia_ctx_geometry(ctx)->clip.box = incoming_clip;
@@ -208,7 +208,7 @@ TEST_CASE("popup is as tall as its content needs at the width that it gets")
             if (!refresh)
             {
                 ctx->system = surface.system;
-                *alia_ctx_scratch(alia_ctx_kernel(ctx)) = scratch.bump;
+                *alia_ctx_scratch(alia_ctx_kernel(ctx)) = scratch.arena;
                 alia_ctx_geometry(ctx)->surface_box = alia_box_make(
                     alia_vec2f_make(0.f, 0.f),
                     alia_vec2i_to_vec2f(surface_size));

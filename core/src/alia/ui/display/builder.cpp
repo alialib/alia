@@ -6,8 +6,8 @@
 
 #include <new>
 
-// The display list arrays are bump-allocated one entry at a time, so each
-// entry size must already be a multiple of the minimum arena alignment.
+// The display list arrays are allocated one entry at a time, so each entry
+// size must already be a multiple of the minimum alignment.
 static_assert(sizeof(alia_display_scope) % ALIA_MIN_ALIGN == 0);
 static_assert(sizeof(alia_display_clip) % ALIA_MIN_ALIGN == 0);
 static_assert(sizeof(alia_display_scroll) % ALIA_MIN_ALIGN == 0);
@@ -34,7 +34,7 @@ using alia::scope_build_state;
 
 template<class T>
 T*
-array_base(alia_bump_allocator& arena)
+array_base(alia_growable_buffer& arena)
 {
     return reinterpret_cast<T*>(arena.base);
 }
@@ -42,10 +42,10 @@ array_base(alia_bump_allocator& arena)
 // Append `value` to the array in `arena` and return the stored copy.
 template<class T>
 T&
-append_entry(alia_bump_allocator& arena, T const& value)
+append_entry(alia_growable_buffer& arena, T const& value)
 {
-    alia_offset const offset = alia_arena_alloc(&arena, sizeof(T));
-    return *new (alia_arena_ptr(&arena, offset)) T(value);
+    alia_offset const offset = alia_growable_buffer_alloc(&arena, sizeof(T));
+    return *new (alia_growable_buffer_ptr(&arena, offset)) T(value);
 }
 
 alia_display_scope&
@@ -253,7 +253,7 @@ builder_begin(
 alia_display_list
 builder_finish(
     alia_display_list_builder& r,
-    alia_bump_allocator& arena,
+    alia_growable_buffer& arena,
     uint64_t revision)
 {
     close_run(r);
@@ -276,12 +276,12 @@ builder_finish(
     alia_resolved_scope* resolved = nullptr;
     if (r.scope_count != 0)
     {
-        alia_offset const offset = alia_arena_alloc(
+        alia_offset const offset = alia_growable_buffer_alloc(
             &arena,
             ALIA_MIN_ALIGNED_SIZE(
                 sizeof(alia_resolved_scope) * size_t(r.scope_count)));
         resolved = reinterpret_cast<alia_resolved_scope*>(
-            alia_arena_ptr(&arena, offset));
+            alia_growable_buffer_ptr(&arena, offset));
     }
 
     // Resolve the scope geometry.
@@ -384,7 +384,7 @@ builder_finish(
     list.headers = array_base<alia_draw_command_header>(r.headers);
     list.header_count = r.command_count;
     list.payloads = r.payloads.base;
-    list.payload_size = r.payloads.offset;
+    list.payload_size = r.payloads.size;
     return list;
 }
 

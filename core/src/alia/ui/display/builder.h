@@ -1,6 +1,6 @@
 #pragma once
 
-#include <alia/abi/base/arena.h>
+#include <alia/abi/base/growable_buffer.h>
 #include <alia/abi/ui/context.h>
 #include <alia/abi/ui/display/list.h>
 
@@ -14,16 +14,16 @@ struct alia_display_list_builder
     // output flags (normalized so that DRAW implies ELEMENTS)
     alia_output_flags_t flags;
 
-    alia_bump_allocator scopes;
+    alia_growable_buffer scopes;
     // per-scope build state (`alia::scope_build_state`), parallel to `scopes`
-    alia_bump_allocator build_state;
-    alia_bump_allocator scope_items;
-    alia_bump_allocator clips;
-    alia_bump_allocator scrolls;
-    alia_bump_allocator surfaces;
-    alia_bump_allocator elements;
-    alia_bump_allocator headers;
-    alia_bump_allocator payloads;
+    alia_growable_buffer build_state;
+    alia_growable_buffer scope_items;
+    alia_growable_buffer clips;
+    alia_growable_buffer scrolls;
+    alia_growable_buffer surfaces;
+    alia_growable_buffer elements;
+    alia_growable_buffer headers;
+    alia_growable_buffer payloads;
 
     alia_scope_index scope_count;
     alia_scope_item_index scope_item_count;
@@ -81,7 +81,7 @@ builder_begin(
 alia_display_list
 builder_finish(
     alia_display_list_builder& builder,
-    alia_bump_allocator& arena,
+    alia_growable_buffer& arena,
     uint64_t revision);
 
 // The following functions add to `builder`. The builder only exists during

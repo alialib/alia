@@ -52,9 +52,9 @@ struct alia_test_substrate_fixture
     alia_substrate_system system;
     alia_substrate_traversal traversal;
 
-    // scratch bump used by substrate discovery-mode allocations
+    // scratch arena used by substrate discovery-mode allocations
     void* scratch_buffer = nullptr;
-    alia_bump_allocator scratch = {};
+    alia_arena scratch = {};
 
     // minimal event state so discovery mode can mark refresh incomplete
     alia_event_traversal event_traversal = {};
@@ -85,7 +85,7 @@ alia_test_substrate_fixture_create(alia_general_allocator allocator)
         return nullptr;
     }
 
-    alia_bump_allocator_bind(
+    alia_arena_bind(
         &fixture->scratch,
         fixture->scratch_buffer,
         scratch_capacity,

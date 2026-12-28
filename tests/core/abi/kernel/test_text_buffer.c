@@ -66,16 +66,13 @@ buffer_fixture_init(buffer_fixture* t)
     t->stack_buffer = test_alloc(NULL, 64u * 1024u, ALIA_MAX_ALIGN);
     TEST_ASSERT(t->stack_buffer != NULL);
     alia_stack_bind(
-        &t->stack,
-        t->stack_buffer,
-        64u * 1024u,
-        alia_stack_grow_callback_none());
+        &t->stack, t->stack_buffer, 64u * 1024u, alia_grow_callback_none());
     t->ctx.kernel.substrate
         = alia_test_substrate_fixture_traversal(t->fixture);
     t->ctx.kernel.stack = &t->stack;
     t->scratch_buffer = test_alloc(NULL, 64u * 1024u, ALIA_MAX_ALIGN);
     TEST_ASSERT(t->scratch_buffer != NULL);
-    alia_bump_allocator_bind(
+    alia_arena_bind(
         &t->ctx.kernel.scratch,
         t->scratch_buffer,
         64u * 1024u,

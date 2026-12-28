@@ -21,10 +21,10 @@
 // densely in scope order, so the resulting batch order is the same as sorting
 // by (target, Z, clip scope index, material).
 //
-// All working memory comes from the caller's bump allocator. The size of
-// every array is bounded by the number of commands or scopes in the display
-// list, which is what `alia_draw_batch_scratch_size` uses to calculate the
-// needed memory size.
+// All working memory comes from the caller's arena. The size of every array is
+// bounded by the number of commands or scopes in the display list, which is
+// what `alia_draw_batch_scratch_size` uses to calculate the needed memory
+// size.
 
 namespace {
 
@@ -310,7 +310,7 @@ alia_draw_batch_stats
 alia_draw_batch_surface(
     alia_display_list const* list,
     alia_surface_index surface,
-    alia_bump_allocator* scratch,
+    alia_arena* scratch,
     alia_draw_batch_ops const* ops)
 {
     ALIA_ASSERT(list && scratch && ops);

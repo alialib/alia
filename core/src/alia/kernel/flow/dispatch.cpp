@@ -36,25 +36,22 @@ invoke_controller(ui_system& sys, event_traversal& events)
     {
         layout.emission.next_ptr = &sys.layout.root.first_child;
         layout.emission.arena
-            = alia_memory_open_bump(memory, sys.layout.node_pool);
+            = alia_memory_open_arena(memory, sys.layout.node_pool);
     }
     else
     {
         layout.placement
-            = alia_memory_open_bump(memory, sys.layout.placement_pool);
+            = alia_memory_open_arena(memory, sys.layout.placement_pool);
     }
 
     alia_stack pass_stack
         = alia_memory_open_stack(memory, sys.kernel.stack_pool);
 
     alia_substrate_traversal substrate_traversal;
-    alia_bump_allocator substrate_bump_allocator
-        = alia_memory_open_bump(memory, sys.kernel.substrate_discovery_pool);
+    alia_arena discovery_arena
+        = alia_memory_open_arena(memory, sys.kernel.substrate_discovery_pool);
     substrate_traversal_init(
-        substrate_traversal,
-        sys.kernel.substrate,
-        &substrate_bump_allocator,
-        refresh);
+        substrate_traversal, sys.kernel.substrate, &discovery_arena, refresh);
 
     alia_ui_context ctx = {};
     ctx.kernel.object = &sys.kernel;
@@ -64,7 +61,7 @@ invoke_controller(ui_system& sys, event_traversal& events)
     ctx.kernel.stack = &pass_stack;
     ctx.kernel.tick_count = sys.kernel.tick_count;
     ctx.kernel.scratch
-        = alia_memory_open_bump(memory, sys.kernel.scratch_pool);
+        = alia_memory_open_arena(memory, sys.kernel.scratch_pool);
 
     alia_box clip_box = {{0, 0}, alia_vec2i_to_vec2f(sys.surface_size)};
     alia_box* clip_pointer = arena_new<alia_box>(ctx.kernel.scratch);
@@ -144,24 +141,22 @@ invoke_controller(ui_system& sys, event_traversal& events)
     if (refresh)
     {
         *layout.emission.next_ptr = 0;
-        alia_memory_commit_bump(
+        alia_memory_commit_arena(
             memory, sys.layout.node_pool, &layout.emission.arena);
         alia_memory_trim(
             memory, sys.layout.node_pool, ALIA_MEMORY_RETAIN_USED);
     }
     else
     {
-        alia_memory_discard_bump(memory, sys.layout.placement_pool);
+        alia_memory_discard(memory, sys.layout.placement_pool);
     }
 
-    alia_memory_commit_bump(
+    alia_memory_commit_arena(
         memory, sys.kernel.scratch_pool, &ctx.kernel.scratch);
     alia_memory_trim(memory, sys.kernel.scratch_pool, ALIA_MEMORY_RETAIN_PEAK);
 
-    alia_memory_commit_bump(
-        memory,
-        sys.kernel.substrate_discovery_pool,
-        &substrate_bump_allocator);
+    alia_memory_commit_arena(
+        memory, sys.kernel.substrate_discovery_pool, &discovery_arena);
     alia_memory_trim(
         memory, sys.kernel.substrate_discovery_pool, ALIA_MEMORY_RETAIN_PEAK);
 

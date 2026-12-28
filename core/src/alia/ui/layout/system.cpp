@@ -19,18 +19,18 @@ alia_layout_system_init(alia_layout_system* system, alia_memory_system* memory)
         .flags = 0,
         .first_child = 0};
     system->placement.generation = 0;
-    system->placement.high_water = 0;
+    system->placement.end = {};
     system->content_height = 0;
 
     system->node_pool = alia_memory_register_pool(
-        memory, "layout/nodes", ALIA_MEMORY_POOL_BUMP, 0);
+        memory, "layout/nodes", ALIA_MEMORY_POOL_ARENA, 0);
     system->scratch_pool = alia_memory_register_pool(
         memory,
         "layout/scratch",
-        ALIA_MEMORY_POOL_BUMP,
+        ALIA_MEMORY_POOL_ARENA,
         ALIA_MEMORY_RELEASE_ON_IDLE);
     system->placement_pool = alia_memory_register_pool(
-        memory, "layout/placements", ALIA_MEMORY_POOL_BUMP, 0);
+        memory, "layout/placements", ALIA_MEMORY_POOL_ARENA, 0);
 }
 
 void

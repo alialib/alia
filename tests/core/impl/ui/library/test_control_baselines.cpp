@@ -44,7 +44,7 @@ peek_at_middle(alia_ui_context* ctx, float* middle)
 {
     if (alia::is_refresh_event(*ctx))
         return;
-    alia_bump_allocator* arena = alia_layout_placement_arena(ctx);
+    alia_arena* arena = alia_layout_placement_arena(ctx);
     alia_arena_marker const marker = alia_arena_mark(arena);
     alia_box const box = alia_layout_consume_box(ctx);
     alia_arena_jump(arena, marker);

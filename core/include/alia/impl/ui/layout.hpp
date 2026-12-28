@@ -18,7 +18,7 @@ namespace alia {
 // Note that no destructor is ever called, so T must be trivially destructible.
 template<class T>
 T&
-claim_scratch(alia_bump_allocator& arena)
+claim_scratch(alia_arena& arena)
 {
     return *arena_new<T>(arena);
 }
@@ -29,7 +29,7 @@ claim_scratch(alia_bump_allocator& arena)
 // measurement step.
 template<class T>
 T&
-use_scratch(alia_bump_allocator& arena)
+use_scratch(alia_arena& arena)
 {
     return *arena_alloc<T>(arena);
 }

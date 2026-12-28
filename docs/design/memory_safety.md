@@ -186,8 +186,8 @@ the proposals below have to cover.
   list's buffers when the next list is finished). That's what catches a
   driver that kept a pointer into an old list.
 - **Allocation could also unpoison only what it hands out**, so that reads
-  past the cursor are caught. That puts sanitizer macros in the inline bump
-  allocator in `alia/abi/base/arena.h`, so it's a second step.
+  past the cursor are caught. That puts sanitizer macros in the inline
+  allocation path in `alia/abi/base/arena.h`, so it's a second step.
 - **Substrate blocks come from the general allocator**, so sanitizers already
   see them individually, as long as that allocator is the system heap.
   Releasing them after effects (above) delays the report of a late write

@@ -3,6 +3,7 @@
 
 #include <alia/abi/base/allocator.h>
 #include <alia/abi/base/arena.h>
+#include <alia/abi/base/growable_buffer.h>
 #include <alia/abi/base/stack.h>
 #include <alia/abi/prelude.h>
 
@@ -13,12 +14,15 @@ typedef struct alia_memory_system alia_memory_system;
 // index of a pool slot
 typedef uint8_t alia_memory_pool_id;
 
-// cursor kind for a pool
+// kind of a pool, which is what it's opened as
 typedef enum alia_memory_pool_kind
 {
-    // bump cursor
-    ALIA_MEMORY_POOL_BUMP = 0,
-    // stack cursor
+    // `alia_arena`
+    ALIA_MEMORY_POOL_ARENA = 0,
+    // `alia_growable_buffer` - Without virtual memory, this grows by moving to
+    // a bigger block, so only one cursor can be open at a time.
+    ALIA_MEMORY_POOL_BUFFER,
+    // `alia_stack`
     ALIA_MEMORY_POOL_STACK,
     // counted heap allocations
     ALIA_MEMORY_POOL_GENERAL,
@@ -39,14 +43,6 @@ typedef enum alia_memory_retain
 // `alia_memory_release_idle` must not have an open cursor on any pool that
 // passes this flag.
 #define ALIA_MEMORY_RELEASE_ON_IDLE (1u << 0)
-
-// Let a bump pool's contents move to a bigger block when they outgrow the one
-// that they're in. Without this, a pool that's backed by the heap can't grow.
-// (One that's backed by virtual memory grows in place either way.) Everything
-// in the pool keeps its offset, but a pointer into it is only good until the
-// next allocation, and the contents can't include pointers to each other. Only
-// one cursor can be open at a time.
-#define ALIA_MEMORY_MOVABLE (1u << 1)
 
 // vtable for an allocator that supports virtual memory management
 typedef struct alia_memory_ops_virtual
@@ -168,23 +164,35 @@ alia_memory_set_storage(
     void* storage,
     size_t size);
 
-// Open a bump cursor at offset zero. This counts as a use of the pool in that
-// it will reserve the backing and freeze the cap.
-alia_bump_allocator
-alia_memory_open_bump(alia_memory_system* memory, alia_memory_pool_id id);
+// Open an arena pool at its start. This counts as a use of the pool in that it
+// will reserve the backing and freeze the cap.
+alia_arena
+alia_memory_open_arena(alia_memory_system* memory, alia_memory_pool_id id);
+
+// Open a buffer pool with a size of zero. This counts as a use of the pool in
+// that it will reserve the backing and freeze the cap.
+alia_growable_buffer
+alia_memory_open_buffer(alia_memory_system* memory, alia_memory_pool_id id);
 
 // Open a stack cursor at the bottom. This counts as a use of the pool in that
 // it will reserve the backing and freeze the cap.
 alia_stack
 alia_memory_open_stack(alia_memory_system* memory, alia_memory_pool_id id);
 
-// Publish `bump`'s cursor and close it. The cursor must already sit at the
+// Publish `arena`'s cursor and close it. The cursor must already sit at the
 // end of the allocated space for proper tracking of peak usage.
 void
-alia_memory_commit_bump(
+alia_memory_commit_arena(
     alia_memory_system* memory,
     alia_memory_pool_id id,
-    alia_bump_allocator const* bump);
+    alia_arena const* arena);
+
+// Publish `buffer`'s size and close it.
+void
+alia_memory_commit_buffer(
+    alia_memory_system* memory,
+    alia_memory_pool_id id,
+    alia_growable_buffer const* buffer);
 
 // Publish `stack`'s top and local peak, then close it.
 void
@@ -193,10 +201,10 @@ alia_memory_commit_stack(
     alia_memory_pool_id id,
     alia_stack const* stack);
 
-// Close a bump cursor without publishing. The pool's published usage stays as
-// it was.
+// Close a pool's cursor without publishing it. The pool's published usage
+// stays as it was.
 void
-alia_memory_discard_bump(alia_memory_system* memory, alia_memory_pool_id id);
+alia_memory_discard(alia_memory_system* memory, alia_memory_pool_id id);
 
 // If the pool is backed by virtual memory, drop commit above `retain`.
 // Otherwise, do nothing.

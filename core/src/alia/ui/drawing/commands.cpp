@@ -19,11 +19,14 @@ alia_draw_command_alloc(
     alia_display_list_builder& r = *alia_ctx_output(ctx)->builder;
     ALIA_ASSERT(r.current_scope != ALIA_SCOPE_INDEX_NONE);
 
-    alia_offset const payload_offset = alia_arena_alloc(&r.payloads, size);
+    alia_offset const payload_offset
+        = alia_growable_buffer_alloc(&r.payloads, size);
 
-    auto* header = static_cast<alia_draw_command_header*>(alia_arena_ptr(
-        &r.headers,
-        alia_arena_alloc(&r.headers, sizeof(alia_draw_command_header))));
+    auto* header
+        = static_cast<alia_draw_command_header*>(alia_growable_buffer_ptr(
+            &r.headers,
+            alia_growable_buffer_alloc(
+                &r.headers, sizeof(alia_draw_command_header))));
     header->material = material_id;
     header->z = z_index;
     header->scope = r.current_scope;
@@ -32,7 +35,7 @@ alia_draw_command_alloc(
     header->payload_size = static_cast<uint32_t>(size);
     ++r.command_count;
 
-    return alia_arena_ptr(&r.payloads, payload_offset);
+    return alia_growable_buffer_ptr(&r.payloads, payload_offset);
 }
 
 } // extern "C"

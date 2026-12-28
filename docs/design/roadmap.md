@@ -448,13 +448,13 @@ The design is described in [assets.md](assets.md).
   [memory.md](memory.md)). Only the ones for display lists do. The others are
   fixed at 1 MB on the web, so a table of about 2,400 rows runs out of room for
   its layout nodes and panics there. [cleanup] {discuss}
-  - Add chunked pools, and use them for scratch memory, substrate discovery,
-    layout and the stacks.
-  - Let the pools of the GL renderer grow. The one for instances can just be
-    movable, since it holds a single array. The scratch memory for batching
-    would be chunked.
-  - Allocate the boxes that a nested flow reports together. (This is only
-    needed if placements are chunked.) {atomic}
+  - Allocate the boxes that a nested flow reports together, since they're read
+    as an array. {atomic}
+  - Let arenas grow by adding chunks. This covers substrate discovery, layout
+    and the GL renderer, but not general scratch (see the item about it under
+    "Styling and visual effects").
+  - Let stacks grow by adding chunks, and measure what it costs to check for
+    the end of a chunk on every pop. {atomic}
   - Measure growing the same way on the desktop, and decide whether to keep
     using virtual memory there. {discuss}
   - Make the limits of pools a setting of the memory system. They're
@@ -795,7 +795,7 @@ The design is described in [assets.md](assets.md).
   rounding is applied (e.g., 17 with a step of 10 gives 10). [cleanup]
   {atomic}
 - Record how much of the discovery pool each pass uses. A traversal allocates
-  from its own copy of the allocator, so `alia_memory_commit_bump` always sees
+  from its own copy of the allocator, so `alia_memory_commit_arena` always sees
   the original offset, and the pool's memory is released and committed again
   each time it's used. [cleanup] {atomic}
 - Fix small problems in the base layer that nothing runs into yet. [cleanup]
@@ -1434,6 +1434,11 @@ is in [style_model.md](style_model.md), and what exists now is in
   - Add a basic style viewer along with the slice: pick a widget and trace a
     value back to what it's derived from.
   - Port the other widgets and remove the current system.
+  - Once color programs are gone (or no longer need their steps to be next to
+    each other), let the pool for general scratch grow without virtual memory.
+    Until then, it stays at a fixed 1 MB on the web, since a chunked pool could
+    put a gap between two steps, and only an assertion checks for that (see
+    "Arenas and stacks" in [memory.md](memory.md)).
   - Extend the viewer with a sheet for each context, the list of what uses a
     node and links to the source. Show light and dark side by side if it's
     cheap to do.

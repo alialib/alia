@@ -103,7 +103,7 @@ struct layout_fixture
     alia_substrate_system substrate_system{};
     alia_substrate_traversal substrate_traversal{};
     void* substrate_scratch_buffer = nullptr;
-    alia_bump_allocator substrate_scratch{};
+    alia_arena substrate_scratch{};
     bool substrate_ready = false;
 
     // type slot of the root substrate block - This is filled in by the
@@ -133,14 +133,14 @@ wire_context(layout_fixture& fixture, bool refresh)
         = &fixture.layout.root.first_child;
     if (refresh)
     {
-        fixture.layout_context.emission.arena
-            = alia_memory_open_bump(&fixture.memory, fixture.layout.node_pool);
+        fixture.layout_context.emission.arena = alia_memory_open_arena(
+            &fixture.memory, fixture.layout.node_pool);
         fixture.layout_context.placement = {};
     }
     else
     {
         fixture.layout_context.emission.arena = {};
-        fixture.layout_context.placement = alia_memory_open_bump(
+        fixture.layout_context.placement = alia_memory_open_arena(
             &fixture.memory, fixture.layout.placement_pool);
     }
 
@@ -226,7 +226,7 @@ layout_fixture_create()
         &fixture->stack,
         fixture->stack_buffer,
         stack_buffer_size,
-        alia_stack_grow_callback_none());
+        alia_grow_callback_none());
 
     fixture->substrate_scratch_buffer
         = aligned_alloc_portable(ALIA_MAX_ALIGN, substrate_scratch_capacity);
@@ -235,7 +235,7 @@ layout_fixture_create()
         layout_fixture_destroy(fixture);
         return nullptr;
     }
-    alia_bump_allocator_bind(
+    alia_arena_bind(
         &fixture->substrate_scratch,
         fixture->substrate_scratch_buffer,
         substrate_scratch_capacity,
@@ -361,14 +361,14 @@ layout_fixture_run_refresh_impl(
     {
         wire_context(*fixture, true);
         run_with_substrate_root(*fixture, fn, user);
-        alia_memory_discard_bump(&fixture->memory, fixture->layout.node_pool);
+        alia_memory_discard(&fixture->memory, fixture->layout.node_pool);
         fixture->layout.root.first_child = nullptr;
     }
 
     wire_context(*fixture, true);
     run_with_substrate_root(*fixture, fn, user);
     *fixture->layout_context.emission.next_ptr = nullptr;
-    alia_memory_commit_bump(
+    alia_memory_commit_arena(
         &fixture->memory,
         fixture->layout.node_pool,
         &fixture->layout_context.emission.arena);
@@ -401,7 +401,7 @@ layout_fixture_run_spatial_impl(
 
     wire_context(*fixture, false);
     run_with_substrate_root(*fixture, fn, user);
-    alia_memory_discard_bump(&fixture->memory, fixture->layout.placement_pool);
+    alia_memory_discard(&fixture->memory, fixture->layout.placement_pool);
 }
 
 bool

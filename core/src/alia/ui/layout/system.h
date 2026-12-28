@@ -12,8 +12,8 @@ struct alia_layout_placement_state
 {
     // generation counter - bumped by `alia_layout_placement_clear`
     uint64_t generation;
-    // end offset of the last resolved region
-    size_t high_water;
+    // end of the last resolved region
+    alia_arena_marker end;
 };
 
 struct alia_layout_system
@@ -46,7 +46,7 @@ namespace alia {
 // Rewind `scratch` to the start for the next phase, keeping its contents.
 // `high_water` tracks the furthest point that any phase has reached.
 inline void
-rewind_layout_scratch(alia_bump_allocator& scratch, alia_offset& high_water)
+rewind_layout_scratch(alia_arena& scratch, size_t& high_water)
 {
     if (scratch.offset > high_water)
         high_water = scratch.offset;
@@ -56,13 +56,11 @@ rewind_layout_scratch(alia_bump_allocator& scratch, alia_offset& high_water)
 // Publish the usage of all phases, close `scratch`, and trim its pool.
 inline void
 commit_layout_scratch(
-    alia_layout_system* system,
-    alia_bump_allocator& scratch,
-    alia_offset high_water)
+    alia_layout_system* system, alia_arena& scratch, size_t high_water)
 {
     if (scratch.offset < high_water)
         scratch.offset = high_water;
-    alia_memory_commit_bump(system->memory, system->scratch_pool, &scratch);
+    alia_memory_commit_arena(system->memory, system->scratch_pool, &scratch);
     alia_memory_trim(
         system->memory, system->scratch_pool, ALIA_MEMORY_RETAIN_PEAK);
 }

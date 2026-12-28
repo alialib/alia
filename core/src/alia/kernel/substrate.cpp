@@ -448,14 +448,12 @@ is_shadow_block(alia_substrate_block const* block)
 
 // Allocate `size` bytes with alignment `align` from `scratch`.
 void*
-scratch_alloc(alia_bump_allocator* scratch, size_t size, size_t align)
+scratch_alloc(alia_arena* scratch, size_t size, size_t align)
 {
     // The arena only hands out whole units of its minimum alignment.
     size_t const alignment = (std::max) (align, size_t(ALIA_MIN_ALIGN));
-    return alia_arena_ptr(
-        scratch,
-        alia_arena_alloc_aligned(
-            scratch, alia::align_offset(size, alignment), alignment));
+    return alia_arena_alloc_aligned(
+        scratch, alia::align_offset(size, alignment), alignment);
 }
 
 // Set up a block of type `type`, whose index is `index`, in `memory` (which
@@ -1176,12 +1174,11 @@ attach_recorded_fields(
 alia_substrate_type_recorder*
 new_recorder(alia_substrate_traversal& traversal)
 {
-    auto* recorder = static_cast<alia_substrate_type_recorder*>(alia_arena_ptr(
-        &traversal.scratch,
-        alia_arena_alloc_aligned(
+    auto* recorder
+        = static_cast<alia_substrate_type_recorder*>(alia_arena_alloc_aligned(
             &traversal.scratch,
             sizeof(alia_substrate_type_recorder),
-            alignof(alia_substrate_type_recorder))));
+            alignof(alia_substrate_type_recorder)));
     *recorder = alia_substrate_type_recorder{
         .last = nullptr,
         .field_count = 0,
@@ -1203,12 +1200,11 @@ record_field(
     alia_substrate_site const& site,
     void* ptr)
 {
-    auto* record = static_cast<alia_substrate_field_record*>(alia_arena_ptr(
-        &traversal.scratch,
-        alia_arena_alloc_aligned(
+    auto* record
+        = static_cast<alia_substrate_field_record*>(alia_arena_alloc_aligned(
             &traversal.scratch,
             sizeof(alia_substrate_field_record),
-            alignof(alia_substrate_field_record))));
+            alignof(alia_substrate_field_record)));
     *record = alia_substrate_field_record{
         .field = field, .site = site, .ptr = ptr, .prev = recorder->last};
     recorder->last = record;
@@ -1225,12 +1221,11 @@ record_marker(
     alia_substrate_type_recorder* recorder,
     alia_substrate_marker const& marker)
 {
-    auto* record = static_cast<alia_substrate_marker_record*>(alia_arena_ptr(
-        &traversal.scratch,
-        alia_arena_alloc_aligned(
+    auto* record
+        = static_cast<alia_substrate_marker_record*>(alia_arena_alloc_aligned(
             &traversal.scratch,
             sizeof(alia_substrate_marker_record),
-            alignof(alia_substrate_marker_record))));
+            alignof(alia_substrate_marker_record)));
     *record = alia_substrate_marker_record{
         .marker = marker, .prev = recorder->last_marker};
     recorder->last_marker = record;
@@ -1863,12 +1858,10 @@ begin_block(
             if (alia_kernel* kernel = alia_ctx_object(ctx))
                 alia_kernel_mark_dirty(kernel);
         }
-        block.cursor.block = new (alia_arena_ptr(
+        block.cursor.block = new (alia_arena_alloc_aligned(
             &traversal.scratch,
-            alia_arena_alloc_aligned(
-                &traversal.scratch,
-                sizeof(alia_substrate_block),
-                alignof(alia_substrate_block)))) alia_substrate_block{
+            sizeof(alia_substrate_block),
+            alignof(alia_substrate_block))) alia_substrate_block{
             .id_base = {traversal.next_discovery_id},
             .type_bits = 0,
             .log_entry = 0};
@@ -1982,17 +1975,15 @@ begin_block(
 }
 
 alia_id_pair*
-scratch_alloc_pair(alia_bump_allocator* scratch)
+scratch_alloc_pair(alia_arena* scratch)
 {
-    return static_cast<alia_id_pair*>(alia_arena_ptr(
-        scratch,
-        alia_arena_alloc_aligned(
-            scratch, sizeof(alia_id_pair), alignof(alia_id_pair))));
+    return static_cast<alia_id_pair*>(alia_arena_alloc_aligned(
+        scratch, sizeof(alia_id_pair), alignof(alia_id_pair)));
 }
 
 alia_id_view
 fold_id_segments(
-    alia_bump_allocator* scratch, alia_id_view const* segments, size_t count)
+    alia_arena* scratch, alia_id_view const* segments, size_t count)
 {
     ALIA_ASSERT(count > 0);
     alia_id_view acc = segments[count - 1];
@@ -2044,8 +2035,7 @@ count_path_blocks(alia_substrate_block_traversal_state const* block)
 // scope owns the block. (See "Path IDs" in `docs/design/ids_and_routing.md`.)
 alia_id_view
 block_path_segment(
-    alia_bump_allocator* scratch,
-    alia_substrate_block_traversal_state const*& state)
+    alia_arena* scratch, alia_substrate_block_traversal_state const*& state)
 {
     alia_substrate_block_traversal_state const* const parent = state->parent;
     // the index of the parent's field that holds the block (Nothing in the
@@ -2121,12 +2111,11 @@ push_path_segments_for_object(
     alia_substrate_block_traversal_state const* block,
     size_t* out_count)
 {
-    alia_bump_allocator* scratch = &alia_ctx_substrate(ctx)->scratch;
+    alia_arena* scratch = &alia_ctx_substrate(ctx)->scratch;
     size_t const capacity = 1 + count_path_blocks(block);
-    alia_id_view* segments = static_cast<alia_id_view*>(alia_arena_ptr(
-        scratch,
-        alia_arena_alloc_aligned(
-            scratch, capacity * sizeof(alia_id_view), alignof(alia_id_view))));
+    alia_id_view* segments
+        = static_cast<alia_id_view*>(alia_arena_alloc_aligned(
+            scratch, capacity * sizeof(alia_id_view), alignof(alia_id_view)));
 
     size_t count = 0;
     segments[count++] = alia_id_make_u64(
@@ -2342,12 +2331,10 @@ alia_substrate_store_entry*
 add_transient_entry(
     alia_substrate_traversal& traversal, alia_substrate_key_scope& scope)
 {
-    auto* entry = new (alia_arena_ptr(
+    auto* entry = new (alia_arena_alloc_aligned(
         &traversal.scratch,
-        alia_arena_alloc_aligned(
-            &traversal.scratch,
-            sizeof(alia_substrate_store_entry),
-            alignof(alia_substrate_store_entry)))) alia_substrate_store_entry{
+        sizeof(alia_substrate_store_entry),
+        alignof(alia_substrate_store_entry))) alia_substrate_store_entry{
         .mount = {.block = nullptr},
         .space = scope.record->space,
         .hash = 0,
@@ -2738,7 +2725,7 @@ void
 substrate_traversal_init(
     alia_substrate_traversal& traversal,
     alia_substrate_system& system,
-    alia_bump_allocator* scratch,
+    alia_arena* scratch,
     bool refresh)
 {
     memset(&traversal, 0, sizeof(traversal));

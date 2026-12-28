@@ -39,8 +39,7 @@ popup(ui_context ctx, alia_box anchor, alia_vec2f min_size, Content&& content)
     }
 
     ALIA_ASSERT(alia_ctx_system(ctx));
-    ALIA_ASSERT(
-        alia_bump_allocator_is_bound(alia_ctx_scratch(alia_ctx_kernel(ctx))));
+    ALIA_ASSERT(alia_arena_is_bound(alia_ctx_scratch(alia_ctx_kernel(ctx))));
 
     // The overlay doesn't change local coordinates, so the anchor and the
     // surface bounds are both in local coordinates here.
