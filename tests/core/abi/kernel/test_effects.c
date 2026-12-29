@@ -104,7 +104,7 @@ test_fifo_order(void)
     int const first = 1;
     alia_post_write(alia_ctx_kernel(&rig.ctx), &value, &first, sizeof(first));
 
-    alia_arena* scratch = &rig.ctx.kernel.scratch;
+    alia_arena_allocator* scratch = &rig.ctx.kernel.scratch;
     increment_effect* inc = (increment_effect*) alia_arena_alloc(
         scratch, ALIA_MIN_ALIGNED_SIZE(sizeof(increment_effect)));
     inc->base.run = increment_effect_run;

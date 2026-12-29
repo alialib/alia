@@ -44,23 +44,21 @@ struct surface_rig
 
     surface_rig(surface_rig const&) = delete;
     surface_rig&
-    operator=(surface_rig const&)
-        = delete;
+    operator=(surface_rig const&) = delete;
 };
 
 // scratch arena for geometry clip-box storage
 struct scratch_rig
 {
     void* buffer = nullptr;
-    alia_arena arena{};
+    alia_arena_allocator arena{};
 
     scratch_rig()
     {
         buffer = alia_object_alloc(
             alia_struct_spec{.size = 4096u, .align = ALIA_MAX_ALIGN});
         REQUIRE(buffer != nullptr);
-        alia_arena_bind(
-            &arena, buffer, 4096u);
+        alia_arena_bind(&arena, buffer, 4096u);
     }
 
     ~scratch_rig()
@@ -70,8 +68,7 @@ struct scratch_rig
 
     scratch_rig(scratch_rig const&) = delete;
     scratch_rig&
-    operator=(scratch_rig const&)
-        = delete;
+    operator=(scratch_rig const&) = delete;
 };
 
 } // namespace

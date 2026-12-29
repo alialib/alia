@@ -119,7 +119,7 @@ batch_with_exact_scratch(
 {
     size_t const size = alia_draw_batch_scratch_size(&list, surface);
     std::vector<uint64_t> buffer(size / sizeof(uint64_t) + 1);
-    alia_arena scratch;
+    alia_arena_allocator scratch;
     alia_arena_bind(&scratch, buffer.data(), size);
     alia_draw_batch_ops const ops = {
         .begin_target = batch_log::begin_target,

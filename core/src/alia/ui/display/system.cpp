@@ -64,9 +64,9 @@ void
 commit_pool(
     alia_memory_system* memory,
     alia_memory_pool_id pool,
-    alia_growable_buffer& arena)
+    alia_growable_buffer& buffer)
 {
-    alia_memory_commit_buffer(memory, pool, &arena);
+    alia_memory_commit_buffer(memory, pool, &buffer);
     alia_memory_trim(memory, pool, ALIA_MEMORY_RETAIN_PEAK);
 }
 
@@ -78,20 +78,20 @@ root_surface_caps(alia_native_ops const& native_ops)
              : 0;
 }
 
-// deactivations that were copied into an arena
+// deactivations that were copied into a growable buffer
 struct taken_deactivations
 {
-    // offset in the arena - This is only meaningful if `count` isn't 0.
+    // offset in the buffer - This is only meaningful if `count` isn't 0.
     alia_offset offset;
     uint32_t count;
 };
 
-// Copy the deactivations that `buffer` hasn't seen yet into `arena` and
+// Copy the deactivations that `buffer` hasn't seen yet into `storage` and
 // advance the buffer's cursor. Then trim the substrate's log to whichever
 // buffer's cursor is further behind.
 taken_deactivations
 take_deactivations(
-    alia_ui_system& ui, display_buffer& buffer, alia_growable_buffer& arena)
+    alia_ui_system& ui, display_buffer& buffer, alia_growable_buffer& storage)
 {
     alia_substrate_system* substrate = &ui.kernel.substrate;
 
@@ -111,11 +111,11 @@ take_deactivations(
     if (live_count != 0)
     {
         taken.offset = alia_growable_buffer_alloc(
-            &arena,
+            &storage,
             ALIA_MIN_ALIGNED_SIZE(
                 sizeof(alia_instance_id_range) * live_count));
         auto* copy = static_cast<alia_instance_id_range*>(
-            alia_growable_buffer_ptr(&arena, taken.offset));
+            alia_growable_buffer_ptr(&storage, taken.offset));
         std::copy_if(
             ranges, ranges + count, copy, [](alia_instance_id_range const& r) {
                 return r.count != 0;

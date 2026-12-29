@@ -448,7 +448,8 @@ style_catalog_generate_defaults(
     alia_memory_system* memory = alia_ui_memory(catalog.ui);
     alia_memory_pool_id const scratch_pool
         = alia_kernel_pool(&catalog.ui->kernel, ALIA_KERNEL_POOL_SCRATCH);
-    alia_arena scratch = alia_memory_open_arena(memory, scratch_pool);
+    alia_arena_allocator scratch
+        = alia_memory_open_arena(memory, scratch_pool);
     alia_arena_marker const session = alia_arena_mark(&scratch);
 
     uint16_t step_origins[ALIA_STYLE_SLOT_MAX];
@@ -942,7 +943,7 @@ alia_style_override_push(
     // the pass.
     if (!active->overrides)
     {
-        alia_arena* scratch = alia_ctx_scratch(alia_ctx_kernel(ctx));
+        alia_arena_allocator* scratch = alia_ctx_scratch(alia_ctx_kernel(ctx));
         size_t const bytes = align_up(
             sizeof(alia_style_override) * ALIA_STYLE_SLOT_MAX, ALIA_MIN_ALIGN);
         active->overrides = static_cast<alia_style_override*>(

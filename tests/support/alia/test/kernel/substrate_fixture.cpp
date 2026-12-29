@@ -54,7 +54,7 @@ struct alia_test_substrate_fixture
 
     // scratch arena used by substrate discovery-mode allocations
     void* scratch_buffer = nullptr;
-    alia_arena scratch = {};
+    alia_arena_allocator scratch = {};
 
     // minimal event state so discovery mode can mark refresh incomplete
     alia_event_traversal event_traversal = {};

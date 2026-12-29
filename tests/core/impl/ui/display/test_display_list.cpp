@@ -129,7 +129,7 @@ struct spy_renderer
         size_t const scratch_size
             = alia_draw_batch_scratch_size(list, surface);
         self->scratch.assign(scratch_size / sizeof(uint64_t), 0);
-        alia_arena alloc;
+        alia_arena_allocator alloc;
         alia_arena_bind(&alloc, self->scratch.data(), scratch_size);
         alia_draw_batch_stats const stats
             = alia_draw_batch_surface(list, surface, &alloc, &ops);

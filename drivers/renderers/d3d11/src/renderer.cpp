@@ -746,7 +746,7 @@ d3d11_render(
         .user = renderer,
     };
     alia_memory_system* memory = alia_ui_memory(renderer->system);
-    alia_arena scratch
+    alia_arena_allocator scratch
         = alia_memory_open_arena(memory, renderer->batch_scratch_pool);
     alia_draw_batch_surface(list, surface, &scratch, &ops);
     alia_memory_commit_arena(memory, renderer->batch_scratch_pool, &scratch);
@@ -896,7 +896,7 @@ render_primitive_command_list(
         return;
 
     alia_memory_system* memory = alia_ui_memory(renderer->system);
-    alia_arena rect_alloc
+    alia_arena_allocator rect_alloc
         = alia_memory_open_arena(memory, renderer->rect_instance_pool);
     auto* instances = alia::arena_alloc_array<primitive_instance>(
         rect_alloc, batch->count);
@@ -1029,7 +1029,7 @@ render_msdf_command_list(
     }
 
     alia_memory_system* memory = alia_ui_memory(renderer->system);
-    alia_arena rect_alloc
+    alia_arena_allocator rect_alloc
         = alia_memory_open_arena(memory, renderer->rect_instance_pool);
     auto* instances
         = alia::arena_alloc_array<primitive_instance>(rect_alloc, glyph_count);

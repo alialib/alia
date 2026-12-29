@@ -86,7 +86,7 @@ static alia_layout_node_vtable shrinkable_vtable
 static void
 emit_shrinkable(alia_ui_context* ctx, bool* overflow)
 {
-    alia_arena* arena = &alia_ctx_layout(ctx)->emission.arena;
+    alia_arena_allocator* arena = &alia_ctx_layout(ctx)->emission.arena;
     shrinkable_node* node = (shrinkable_node*) alia_arena_alloc(
         arena, alia_min_aligned_size(sizeof(shrinkable_node)));
     node->base.vtable = &shrinkable_vtable;

@@ -18,7 +18,7 @@ align_up(std::size_t value)
 
 template<class T>
 T*
-arena_alloc(alia_arena& arena)
+arena_alloc(alia_arena_allocator& arena)
 {
     static_assert(alignof(T) <= ALIA_MIN_ALIGN, "ALIA_MIN_ALIGN exceeded");
     return reinterpret_cast<T*>(alia_arena_alloc(&arena, align_up(sizeof(T))));
@@ -26,7 +26,7 @@ arena_alloc(alia_arena& arena)
 
 template<class T>
 T*
-arena_alloc_trailing(alia_arena& arena, std::size_t trailing_bytes)
+arena_alloc_trailing(alia_arena_allocator& arena, std::size_t trailing_bytes)
 {
     return reinterpret_cast<T*>(
         alia_arena_alloc(&arena, align_up(sizeof(T) + trailing_bytes)));
@@ -44,7 +44,7 @@ arena_array_bytes(std::size_t count)
 
 template<class T>
 T*
-arena_alloc_array(alia_arena& arena, std::size_t count)
+arena_alloc_array(alia_arena_allocator& arena, std::size_t count)
 {
     return reinterpret_cast<T*>(
         alia_arena_alloc(&arena, arena_array_bytes<T>(count)));
@@ -52,7 +52,7 @@ arena_alloc_array(alia_arena& arena, std::size_t count)
 
 template<class T>
 T*
-arena_new(alia_arena& arena)
+arena_new(alia_arena_allocator& arena)
 {
     static_assert(std::is_trivially_destructible_v<T>);
     static_assert(alignof(T) <= ALIA_MIN_ALIGN, "ALIA_MIN_ALIGN exceeded");

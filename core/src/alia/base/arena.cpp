@@ -26,7 +26,7 @@ panic_arena(void)
 extern "C" {
 
 void
-alia_arena_reserve(alia_arena* arena, size_t bytes_requested)
+alia_arena_reserve(alia_arena_allocator* arena, size_t bytes_requested)
 {
     if (bytes_requested <= arena->capacity - arena->offset)
         return;
@@ -53,7 +53,8 @@ alia_arena_reserve(alia_arena* arena, size_t bytes_requested)
 }
 
 void*
-alia_arena_alloc_aligned(alia_arena* arena, size_t bytes, size_t align)
+alia_arena_alloc_aligned(
+    alia_arena_allocator* arena, size_t bytes, size_t align)
 {
     ALIA_ASSERT((bytes & (align - 1)) == 0);
     ALIA_ASSERT(align <= ALIA_MAX_ALIGN);
@@ -76,7 +77,7 @@ alia_arena_alloc_aligned(alia_arena* arena, size_t bytes, size_t align)
 }
 
 void
-alia_arena_reset(alia_arena* arena)
+alia_arena_reset(alia_arena_allocator* arena)
 {
     alia_memory_chunk* first = arena->chunk;
     while (first && first->previous)

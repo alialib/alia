@@ -63,7 +63,7 @@ struct scope_build_state
     alia_scope_index return_scope;
 };
 
-// Reset `builder` and open the root surface. The caller binds the arenas
+// Reset `builder` and open the root surface. The caller opens the buffers
 // first.
 void
 builder_begin(
@@ -74,14 +74,14 @@ builder_begin(
     alia_surface_caps_t root_caps);
 
 // Close any open scopes, compute the resolved placement of every scope (using
-// `arena` for storage), and return a view of the finished display list. The
-// view points into the arenas of `builder` and into `arena`, so nothing else
-// can be allocated from them after this.
-// `revision` is stored in the view.
+// `storage` to hold it), and return a view of the finished display list. The
+// view points into the buffers of `builder` and into `storage`, so nothing
+// else can be allocated from them after this. `revision` is stored in the
+// view.
 alia_display_list
 builder_finish(
     alia_display_list_builder& builder,
-    alia_growable_buffer& arena,
+    alia_growable_buffer& storage,
     uint64_t revision);
 
 // The following functions add to `builder`. The builder only exists during

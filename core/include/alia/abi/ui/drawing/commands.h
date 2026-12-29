@@ -1,7 +1,6 @@
 #ifndef ALIA_ABI_UI_DRAWING_COMMANDS_H
 #define ALIA_ABI_UI_DRAWING_COMMANDS_H
 
-#include <alia/abi/base/arena.h>
 #include <alia/abi/base/geometry.h>
 #include <alia/abi/prelude.h>
 #include <alia/abi/ui/context.h>
@@ -74,10 +73,10 @@ alia_draw_header_id(alia_draw_command_header const* header)
 }
 
 // Allocate a draw command payload with `ALIA_MIN_ALIGN` alignment and return
-// a pointer to it in the shared payload arena. The matching header is appended
-// automatically. The arena can move as it grows, so the pointer is only good
-// until the next command is allocated, and a payload must not hold pointers
-// into the arena.
+// a pointer to it in the shared payload buffer. The matching header is
+// appended automatically. The buffer can move as it grows, so the pointer is
+// only good until the next command is allocated, and a payload must not hold
+// pointers into the buffer.
 void*
 alia_draw_command_alloc(
     alia_ui_context* ctx,

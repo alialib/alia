@@ -1,7 +1,7 @@
 #include <alia/ui/display/builder.h>
 
-#include <alia/abi/base/arena.h>
 #include <alia/abi/base/geometry.h>
+#include <alia/abi/base/growable_buffer.h>
 #include <alia/abi/prelude.h>
 
 #include <new>
@@ -34,18 +34,18 @@ using alia::scope_build_state;
 
 template<class T>
 T*
-array_base(alia_growable_buffer& arena)
+array_base(alia_growable_buffer& array)
 {
-    return reinterpret_cast<T*>(arena.base);
+    return reinterpret_cast<T*>(array.base);
 }
 
-// Append `value` to the array in `arena` and return the stored copy.
+// Append `value` to `array` and return the stored copy.
 template<class T>
 T&
-append_entry(alia_growable_buffer& arena, T const& value)
+append_entry(alia_growable_buffer& array, T const& value)
 {
-    alia_offset const offset = alia_growable_buffer_alloc(&arena, sizeof(T));
-    return *new (alia_growable_buffer_ptr(&arena, offset)) T(value);
+    alia_offset const offset = alia_growable_buffer_alloc(&array, sizeof(T));
+    return *new (alia_growable_buffer_ptr(&array, offset)) T(value);
 }
 
 alia_display_scope&
@@ -253,7 +253,7 @@ builder_begin(
 alia_display_list
 builder_finish(
     alia_display_list_builder& r,
-    alia_growable_buffer& arena,
+    alia_growable_buffer& storage,
     uint64_t revision)
 {
     close_run(r);
@@ -277,11 +277,11 @@ builder_finish(
     if (r.scope_count != 0)
     {
         alia_offset const offset = alia_growable_buffer_alloc(
-            &arena,
+            &storage,
             ALIA_MIN_ALIGNED_SIZE(
                 sizeof(alia_resolved_scope) * size_t(r.scope_count)));
         resolved = reinterpret_cast<alia_resolved_scope*>(
-            alia_growable_buffer_ptr(&arena, offset));
+            alia_growable_buffer_ptr(&storage, offset));
     }
 
     // Resolve the scope geometry.
@@ -448,9 +448,9 @@ builder_push_scroll(
             .native = static_cast<uint8_t>(native ? 1 : 0),
             .native_scrollbars
             = static_cast<uint8_t>(native && native_scrollbars ? 1 : 0),
-            .scrollbar_colors = native && native_scrollbars
-                                  ? *native_scrollbars
-                                  : alia_scrollbar_colors{},
+            .scrollbar_colors
+            = native && native_scrollbars ? *native_scrollbars
+                                          : alia_scrollbar_colors{},
         });
 
     scope.detail = r.scroll_count;

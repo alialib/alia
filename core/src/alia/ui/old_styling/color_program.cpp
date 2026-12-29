@@ -533,7 +533,7 @@ alia_color_op_description(uint8_t op)
 }
 
 alia_color_program_emitter
-alia_color_program_emitter_begin(alia_arena* bump)
+alia_color_program_emitter_begin(alia_arena_allocator* bump)
 {
     ALIA_ASSERT(bump);
     alia_color_program_emitter emitter;

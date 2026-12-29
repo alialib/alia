@@ -41,7 +41,7 @@ aligned_free_portable(void* p)
 typedef struct test_rig
 {
     void* buffer;
-    alia_arena alloc;
+    alia_arena_allocator alloc;
 } test_rig;
 
 static void
@@ -60,7 +60,7 @@ test_rig_destroy(test_rig* rig)
     rig->buffer = NULL;
 }
 
-static alia_arena*
+static alia_arena_allocator*
 test_rig_view(test_rig* rig)
 {
     return &rig->alloc;
@@ -221,14 +221,14 @@ test_provide_chunk(
 }
 
 // Open an arena whose first chunk has a capacity of 128 bytes.
-static alia_arena
+static alia_arena_allocator
 open_test_chunks(test_chunks* source)
 {
     memset(source, 0, sizeof(*source));
     source->chunks[0].base = (uint8_t*) source->memory[0];
     source->chunks[0].capacity = 128;
     source->count = 1;
-    return (alia_arena) {
+    return (alia_arena_allocator) {
         .base = source->chunks[0].base,
         .capacity = source->chunks[0].capacity,
         .offset = 0,
@@ -240,7 +240,7 @@ static void
 test_chunk_grows_in_place(void)
 {
     static test_chunks source;
-    alia_arena arena = open_test_chunks(&source);
+    alia_arena_allocator arena = open_test_chunks(&source);
     source.grow_first = true;
 
     void* const a = alia_arena_alloc(&arena, 96);
@@ -254,7 +254,7 @@ static void
 test_allocations_repeat_across_chunks(void)
 {
     static test_chunks source;
-    alia_arena arena = open_test_chunks(&source);
+    alia_arena_allocator arena = open_test_chunks(&source);
 
     void* const a = alia_arena_alloc(&arena, 96);
     alia_arena_marker const after_a = alia_arena_mark(&arena);
@@ -297,7 +297,7 @@ static void
 test_aligned_allocation_in_new_chunk(void)
 {
     static test_chunks source;
-    alia_arena arena = open_test_chunks(&source);
+    alia_arena_allocator arena = open_test_chunks(&source);
     (void) alia_arena_alloc(&arena, 120);
     // The padding was only needed in the first chunk.
     void* const p = alia_arena_alloc_aligned(&arena, 32, 32);
@@ -310,7 +310,7 @@ test_bad_grow_callback_panics(void)
 {
     // These are static so that the jump can't leave them indeterminate.
     static test_chunks source;
-    static alia_arena arena;
+    static alia_arena_allocator arena;
     static int panicked;
     arena = open_test_chunks(&source);
     source.break_contract = true;

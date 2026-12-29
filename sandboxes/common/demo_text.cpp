@@ -35,7 +35,7 @@ alia_srgba8
 resolve_expr(alia::ui_context ctx, alia::color::color_program_expr const& expr)
 {
     alignas(alia_color_program_step) unsigned char storage[256];
-    alia_arena bump;
+    alia_arena_allocator bump;
     alia_arena_bind(&bump, storage, sizeof(storage));
     alia_color_program_emitter emitter
         = alia_color_program_emitter_begin(&bump);

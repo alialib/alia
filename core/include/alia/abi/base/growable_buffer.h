@@ -25,9 +25,9 @@ typedef struct alia_growable_buffer_callback
 // `alia_growable_buffer` is a single block of memory that data is appended to.
 // The block can move when it grows, so anything in it that's needed for longer
 // than the next allocation has to be kept as an offset, and the contents can't
-// include pointers to each other. (See `alia_arena` for memory that doesn't
-// move.) Like an arena, this doesn't own the memory. It's a view of a pool
-// that is only good while the pool is open.
+// include pointers to each other. (See `alia_arena_allocator` for memory that
+// doesn't move.) Like an arena allocator, this doesn't own the memory. It's a
+// view of a pool that is only good while the pool is open.
 struct alia_growable_buffer
 {
     uint8_t* base;

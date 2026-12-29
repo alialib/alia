@@ -41,7 +41,7 @@ void
 post_call(kernel_context ctx, Fn fn)
 {
     using effect_type = detail::call_effect<std::decay_t<Fn>>;
-    alia_arena* scratch = alia_ctx_scratch(ctx);
+    alia_arena_allocator* scratch = alia_ctx_scratch(ctx);
     ALIA_ASSERT(alia_arena_is_bound(scratch));
     size_t const bytes = alia_min_aligned_size(sizeof(effect_type));
     size_t const align = alignof(effect_type) < ALIA_MIN_ALIGN

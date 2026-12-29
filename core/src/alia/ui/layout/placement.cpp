@@ -95,7 +95,7 @@ alia_layout_placement_push(
     ALIA_ASSERT(ctx);
     ALIA_ASSERT(alia_ctx_layout(ctx));
     auto& scope = stack_push<placement_consume_scope>(alia_ctx_kernel(ctx));
-    alia_arena* placement = &alia_ctx_layout(ctx)->placement;
+    alia_arena_allocator* placement = &alia_ctx_layout(ctx)->placement;
     scope.old_position = alia_arena_mark(placement);
     alia_arena_jump(placement, region.start);
 }

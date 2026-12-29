@@ -17,7 +17,8 @@ typedef uint8_t alia_memory_pool_id;
 // kind of a pool, which is what it's opened as
 typedef enum alia_memory_pool_kind
 {
-    // `alia_arena` - Without virtual memory, this grows by adding chunks.
+    // arena (see `alia_arena_allocator`) - Without virtual memory, this grows
+    // by adding chunks.
     ALIA_MEMORY_POOL_ARENA = 0,
     // `alia_growable_buffer` - Without virtual memory, this grows by moving to
     // a bigger block, so only one cursor can be open at a time.
@@ -171,7 +172,7 @@ alia_memory_set_storage(
 
 // Open an arena pool at its start. This counts as a use of the pool in that it
 // will reserve the backing and freeze the cap.
-alia_arena
+alia_arena_allocator
 alia_memory_open_arena(alia_memory_system* memory, alia_memory_pool_id id);
 
 // Get a marker for the start of an arena pool. This is good for as long as the
@@ -195,7 +196,7 @@ void
 alia_memory_commit_arena(
     alia_memory_system* memory,
     alia_memory_pool_id id,
-    alia_arena const* arena);
+    alia_arena_allocator const* arena);
 
 // Publish `buffer`'s size and close it.
 void

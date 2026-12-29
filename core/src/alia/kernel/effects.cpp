@@ -53,7 +53,7 @@ alia_post_write(
     ALIA_ASSERT(dst);
     ALIA_ASSERT(size == 0 || src != nullptr);
 
-    alia_arena* scratch = alia_ctx_scratch(ctx);
+    alia_arena_allocator* scratch = alia_ctx_scratch(ctx);
     ALIA_ASSERT(alia_arena_is_bound(scratch));
     size_t const bytes = alia_min_aligned_size(sizeof(write_effect) + size);
     auto* write

@@ -196,7 +196,7 @@ struct substrate_harness
     alia_substrate_traversal traversal{};
 
     void* scratch_buffer = nullptr;
-    alia_arena scratch{};
+    alia_arena_allocator scratch{};
     void* stack_buffer = nullptr;
     alia_stack stack{};
     void* context_scratch_buffer = nullptr;

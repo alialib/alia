@@ -14,7 +14,7 @@ ALIA_EXTERN_C_BEGIN
 
 // A display list is the output of one UI pass. It consists of an array of
 // scopes, an array of scope items, an array of draw command headers (with
-// their payloads in a shared arena), and an array of elements (interaction
+// their payloads in a shared buffer), and an array of elements (interaction
 // regions). Draw commands and elements refer to scopes, but neither refers to
 // the other. Renderers read scopes, scope items and draw commands. Hit testing
 // reads scopes, scope items and elements.
@@ -300,7 +300,7 @@ typedef struct alia_display_list
 
     alia_draw_command_header const* headers;
     alia_command_index header_count;
-    // base of the shared payload arena
+    // base of the shared payload buffer
     uint8_t const* payloads;
     size_t payload_size;
 

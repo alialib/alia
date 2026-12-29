@@ -448,7 +448,7 @@ is_shadow_block(alia_substrate_block const* block)
 
 // Allocate `size` bytes with alignment `align` from `scratch`.
 void*
-scratch_alloc(alia_arena* scratch, size_t size, size_t align)
+scratch_alloc(alia_arena_allocator* scratch, size_t size, size_t align)
 {
     // The arena only hands out whole units of its minimum alignment.
     size_t const alignment = (std::max) (align, size_t(ALIA_MIN_ALIGN));
@@ -1975,7 +1975,7 @@ begin_block(
 }
 
 alia_id_pair*
-scratch_alloc_pair(alia_arena* scratch)
+scratch_alloc_pair(alia_arena_allocator* scratch)
 {
     return static_cast<alia_id_pair*>(alia_arena_alloc_aligned(
         scratch, sizeof(alia_id_pair), alignof(alia_id_pair)));
@@ -1983,7 +1983,7 @@ scratch_alloc_pair(alia_arena* scratch)
 
 alia_id_view
 fold_id_segments(
-    alia_arena* scratch, alia_id_view const* segments, size_t count)
+    alia_arena_allocator* scratch, alia_id_view const* segments, size_t count)
 {
     ALIA_ASSERT(count > 0);
     alia_id_view acc = segments[count - 1];
@@ -2035,7 +2035,8 @@ count_path_blocks(alia_substrate_block_traversal_state const* block)
 // scope owns the block. (See "Path IDs" in `docs/design/ids_and_routing.md`.)
 alia_id_view
 block_path_segment(
-    alia_arena* scratch, alia_substrate_block_traversal_state const*& state)
+    alia_arena_allocator* scratch,
+    alia_substrate_block_traversal_state const*& state)
 {
     alia_substrate_block_traversal_state const* const parent = state->parent;
     // the index of the parent's field that holds the block (Nothing in the
@@ -2111,7 +2112,7 @@ push_path_segments_for_object(
     alia_substrate_block_traversal_state const* block,
     size_t* out_count)
 {
-    alia_arena* scratch = &alia_ctx_substrate(ctx)->scratch;
+    alia_arena_allocator* scratch = &alia_ctx_substrate(ctx)->scratch;
     size_t const capacity = 1 + count_path_blocks(block);
     alia_id_view* segments
         = static_cast<alia_id_view*>(alia_arena_alloc_aligned(
@@ -2725,7 +2726,7 @@ void
 substrate_traversal_init(
     alia_substrate_traversal& traversal,
     alia_substrate_system& system,
-    alia_arena scratch,
+    alia_arena_allocator scratch,
     bool refresh)
 {
     memset(&traversal, 0, sizeof(traversal));

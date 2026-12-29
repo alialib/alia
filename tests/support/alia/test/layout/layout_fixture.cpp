@@ -103,7 +103,7 @@ struct layout_fixture
     alia_substrate_system substrate_system{};
     alia_substrate_traversal substrate_traversal{};
     void* substrate_scratch_buffer = nullptr;
-    alia_arena substrate_scratch{};
+    alia_arena_allocator substrate_scratch{};
     bool substrate_ready = false;
 
     // type slot of the root substrate block - This is filled in by the

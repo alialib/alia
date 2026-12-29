@@ -430,11 +430,11 @@ provide_chunk(
     size_t bytes_requested)
 {
     alia_memory_pool* pool = static_cast<alia_memory_pool*>(user_data);
-    // An arena keeps its own copy of the chunk's capacity, which is out of
-    // date if another arena on the same pool has grown the chunk since.
-    // (Note that this doesn't require concurrent access. A second arena might
-    // be synchronously adding data to the same pool that this arena is
-    // consuming.)
+    // An allocator keeps its own copy of the chunk's capacity, which is out of
+    // date if another allocator on the same pool has grown the chunk since.
+    // (Note that this doesn't require concurrent access. A second allocator
+    // might be synchronously adding data to the same pool that this allocator
+    // is consuming.)
     if (offset <= chunk->capacity
         && bytes_requested <= chunk->capacity - offset)
     {
@@ -901,7 +901,7 @@ alia_memory_set_storage(
     pool->cap = size;
 }
 
-alia_arena
+alia_arena_allocator
 alia_memory_open_arena(alia_memory_system* memory, alia_memory_pool_id id)
 {
     alia_memory_pool* pool = pool_registered(memory, id);
@@ -910,7 +910,7 @@ alia_memory_open_arena(alia_memory_system* memory, alia_memory_pool_id id)
     ensure_backing(pool);
     note_open(pool);
 
-    alia_arena arena;
+    alia_arena_allocator arena;
     arena.base = pool->cursor.first.base;
     arena.capacity = pool->cursor.first.capacity;
     arena.offset = 0;
@@ -970,7 +970,7 @@ void
 alia_memory_commit_arena(
     alia_memory_system* memory,
     alia_memory_pool_id id,
-    alia_arena const* arena)
+    alia_arena_allocator const* arena)
 {
     alia_memory_pool* pool = pool_registered(memory, id);
     ALIA_ASSERT(pool->kind == ALIA_MEMORY_POOL_ARENA);

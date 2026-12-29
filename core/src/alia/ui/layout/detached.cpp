@@ -116,7 +116,7 @@ alia_layout_detached_begin(
             == alia_ctx_layout(ctx)->system->placement.generation);
         auto& scope
             = stack_push<detached_placement_scope>(alia_ctx_kernel(ctx));
-        alia_arena* placement = &alia_ctx_layout(ctx)->placement;
+        alia_arena_allocator* placement = &alia_ctx_layout(ctx)->placement;
         scope.old_placement = alia_arena_mark(placement);
         alia_arena_jump(placement, detached->region.start);
     }

@@ -99,12 +99,17 @@ How a pool grows depends on how its contents are found again:
 | arenas, stacks   | pointer   | adding a chunk           | as long as the contents are |
 | growable buffers | offset    | moving to a bigger block | until the next allocation   |
 
-- **They're separate types and separate kinds of pools** (`alia_arena` and
-  `alia_growable_buffer`), so that code can't mix them up. Allocating from an
-  arena returns a pointer, and allocating from a growable buffer returns an
-  offset. An offset into an arena wouldn't say which chunk it's in.
-- **An arena allocates from a series of chunks.** The chunks belong to the
-  pool. The arena only keeps track of which one it's in, and where.
+- **They're separate types and separate kinds of pools**, so that code can't
+  mix them up. Allocating from an arena returns a pointer, and allocating from
+  a growable buffer returns an offset. An offset into an arena wouldn't say
+  which chunk it's in.
+- **The arena is the pool's memory, i.e., all of its chunks.** What code uses
+  is an `alia_arena_allocator`, which doesn't own any of it. It only keeps
+  track of which chunk it's in, and where.
+- **The types are named after what they're for.** You allocate from an arena,
+  push onto a stack (`alia_stack`) and append to a buffer
+  (`alia_growable_buffer`), so only the first one is called an allocator. All
+  three are views of a pool.
 - **Every pass completes with correct results, however often its pools grow.**
   Nothing is invalidated or run again.
 - **Growth costs nothing when there's enough capacity.** The check for space is

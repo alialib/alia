@@ -310,7 +310,7 @@ alia_draw_batch_stats
 alia_draw_batch_surface(
     alia_display_list const* list,
     alia_surface_index surface,
-    alia_arena* scratch,
+    alia_arena_allocator* scratch,
     alia_draw_batch_ops const* ops)
 {
     ALIA_ASSERT(list && scratch && ops);

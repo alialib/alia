@@ -48,7 +48,7 @@ Goals:
   as a linked list per scope: a child scope or a run of commands and elements
   belonging directly to the scope (content interrupted by a child scope forms
   two runs). Draw commands are fixed-size headers (material, Z, scope, draw
-  ID, payload offset and size) into a shared payload arena. Elements are
+  ID, payload offset and size) into a shared payload buffer. Elements are
   interaction regions (element ID, box, Z, flags, scope).
 - **The tree is defined only by the items**, so a scope's content needn't be
   contiguous in the command and element arrays (which are in emission order).
@@ -144,7 +144,7 @@ Goals:
   any pass without asking which pass it is, and it only has an effect during
   output passes. (Library widgets keep it with their output code anyway, to
   avoid running code on the wrong pass, but that isn't a requirement.)
-- **The builder (`alia_display_list_builder`, with its arenas and cursors) is
+- **The builder (`alia_display_list_builder`, with its buffers and cursors) is
   private to the core.** Its functions take the builder, not a context, don't
   tolerate use outside output passes and assert their preconditions.
   The public geometry and element functions check for an output pass once and

@@ -74,13 +74,13 @@ typedef struct alia_vertical_requirements
 
 typedef struct alia_placement_context
 {
-    alia_arena scratch;
-    alia_arena arena;
+    alia_arena_allocator scratch;
+    alia_arena_allocator arena;
 } alia_placement_context;
 
 typedef struct alia_measurement_context
 {
-    alia_arena scratch;
+    alia_arena_allocator scratch;
 } alia_measurement_context;
 
 typedef struct alia_line_requirements

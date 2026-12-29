@@ -28,10 +28,13 @@ alia_stack_grow_callback_none(void)
     return ALIA_BRACED_INIT(alia_stack_grow_callback, NULL, NULL);
 }
 
-// `alia_stack` holds entries that are popped in the opposite order that they
-// were pushed. They never move, so code can hold pointers to them. Like an
-// arena, this doesn't own the memory. It's a view of a pool (or of a buffer
-// that it was bound to) that is only good while the pool is open.
+// `alia_stack` manages allocations in a stack-like manner. (i.e., It holds
+// entries that are popped in the opposite order that they were pushed.) The
+// entries that it allocates don't move, so callers can hold pointers to them.
+// Like an arena allocator, a stack doesn't own its memory and is typically
+// backed by a pool in the memory system, so it is only valid as long as that
+// pool is open. (And also like an arena allocator, it can be bound to a raw
+// buffer when needed.)
 typedef struct alia_stack
 {
     uint8_t* base;
