@@ -86,6 +86,12 @@ option(
 # We can only declare the project after we've set the vcpkg manifest features.
 project(alia)
 
+# vcpkg adds a step to every executable that copies the DLLs that it needs. On
+# Windows, that step sometimes fails when many executables are linked at once
+# ("The process cannot access the file because it is being used by another
+# process"). Only the GLFW lab uses a DLL from vcpkg, so it's off elsewhere.
+set(VCPKG_APPLOCAL_DEPS OFF)
+
 alia_detect_compiler()
 alia_check_compiler_version()
 
@@ -263,8 +269,11 @@ if(ALIA_ENABLE_EXAMPLES)
 
         if(ALIA_ENABLE_GLFW AND ALIA_ENABLE_OPENGL AND NOT EMSCRIPTEN
                 AND TARGET alia_glfw)
+            # This needs GLFW's DLL, so go back to the cached setting for it.
+            unset(VCPKG_APPLOCAL_DEPS)
             add_executable(alia_glfw_gl_embed
                 ${ALIA_SOURCE_DIR}/labs/glfw_gl_embed/main.cpp)
+            set(VCPKG_APPLOCAL_DEPS OFF)
             target_link_libraries(alia_glfw_gl_embed PRIVATE
                 alia_glfw
                 alia_gl_renderer
