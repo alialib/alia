@@ -86,10 +86,7 @@ alia_test_substrate_fixture_create(alia_general_allocator allocator)
     }
 
     alia_arena_bind(
-        &fixture->scratch,
-        fixture->scratch_buffer,
-        scratch_capacity,
-        alia_grow_callback_none());
+        &fixture->scratch, fixture->scratch_buffer, scratch_capacity);
 
     alia_struct_spec const kernel_spec = alia_kernel_object_spec();
     fixture->kernel_storage
@@ -108,7 +105,7 @@ alia_test_substrate_fixture_create(alia_general_allocator allocator)
     alia::substrate_system_init(
         fixture->system, allocator, &fixture->instance_ids);
     alia::substrate_traversal_init(
-        fixture->traversal, fixture->system, &fixture->scratch, false);
+        fixture->traversal, fixture->system, fixture->scratch, false);
 
     return fixture;
 }
@@ -187,7 +184,7 @@ alia_test_substrate_fixture_reset_traversal(
     alia::substrate_traversal_finish(fixture->traversal);
     alia_arena_reset(&fixture->scratch);
     alia::substrate_traversal_init(
-        fixture->traversal, fixture->system, &fixture->scratch, refresh);
+        fixture->traversal, fixture->system, fixture->scratch, refresh);
 }
 
 void

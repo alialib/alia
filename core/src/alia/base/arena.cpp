@@ -26,28 +26,30 @@ panic_arena(void)
 extern "C" {
 
 void
-alia_arena_handle_out_of_memory(alia_arena* arena, size_t bytes_requested)
+alia_arena_reserve(alia_arena* arena, size_t bytes_requested)
 {
+    if (bytes_requested <= arena->capacity - arena->offset)
+        return;
     if (!arena->grow.fn)
         panic_arena();
 
-    // `bytes_requested` counts from the offset, but the callback wants what's
-    // needed beyond the current capacity.
-    if (bytes_requested > SIZE_MAX - arena->offset)
-        panic_arena();
-    size_t const required = arena->offset + bytes_requested;
-    ALIA_ASSERT(required > arena->capacity);
-
-    size_t const new_capacity = arena->grow.fn(
-        arena->grow.user_data,
-        arena->base,
-        arena->capacity,
-        required - arena->capacity);
+    alia_memory_chunk* const chunk = arena->grow.fn(
+        arena->grow.user_data, arena->chunk, arena->offset, bytes_requested);
+    if (chunk != arena->chunk)
+    {
+        arena->chunk = chunk;
+        arena->base = chunk->base;
+        arena->offset = 0;
+    }
+    // Even if it's the same chunk, it may have grown.
+    arena->capacity = chunk->capacity;
     // A callback that breaks its contract would let the arena overrun its
-    // buffer, so this is checked in every build.
-    if (new_capacity < required)
+    // chunk, so this is checked in every build.
+    if (arena->offset > arena->capacity
+        || bytes_requested > arena->capacity - arena->offset)
+    {
         panic_arena();
-    arena->capacity = new_capacity;
+    }
 }
 
 void*
@@ -59,16 +61,27 @@ alia_arena_alloc_aligned(alia_arena* arena, size_t bytes, size_t align)
     if (align <= ALIA_MIN_ALIGN)
         return alia_arena_alloc(arena, alia_min_aligned_size(bytes));
 
-    // The padding counts toward what's requested from the offset.
-    size_t const aligned_offset = align_offset(arena->offset, align);
+    size_t aligned_offset = align_offset(arena->offset, align);
     if (aligned_offset + bytes > arena->capacity)
     {
-        alia_arena_handle_out_of_memory(
-            arena, aligned_offset - arena->offset + bytes);
+        // The padding counts toward what's requested from the offset. (If this
+        // moves to another chunk, there isn't any, since chunks have
+        // `ALIA_MAX_ALIGN` alignment.)
+        alia_arena_reserve(arena, aligned_offset - arena->offset + bytes);
+        aligned_offset = align_offset(arena->offset, align);
     }
 
     arena->offset = aligned_offset + bytes;
     return arena->base + aligned_offset;
+}
+
+void
+alia_arena_reset(alia_arena* arena)
+{
+    alia_memory_chunk* first = arena->chunk;
+    while (first && first->previous)
+        first = first->previous;
+    alia_arena_jump(arena, {.chunk = first, .offset = 0});
 }
 
 } // extern "C"

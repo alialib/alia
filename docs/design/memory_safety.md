@@ -178,9 +178,9 @@ the proposals below have to cover.
   of pass memory after its pass. This is implemented. (`ALIA_ENABLE_SANITIZERS`
   builds with ASan, and CI runs the tests that way.) It's done where cursors
   are opened and closed, which are exported functions, so the inline allocation
-  path isn't touched. The pools are the ones with
-  `ALIA_MEMORY_RELEASE_ON_IDLE`. Others are closed and then read (layout nodes)
-  or opened in order to be read (placements).
+  path isn't touched. The pools are the ones with `ALIA_MEMORY_PASS_LOCAL`.
+  Others are closed and then read (layout nodes) or opened in order to be read
+  (placements).
 - **Pools with longer lifetimes would be poisoned when their contents are
   replaced** (layout nodes and placements at the next refresh, and a display
   list's buffers when the next list is finished). That's what catches a

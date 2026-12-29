@@ -1,12 +1,32 @@
 #ifndef ALIA_ABI_BASE_STACK_H
 #define ALIA_ABI_BASE_STACK_H
 
-#include <alia/abi/base/arena.h>
 #include <alia/abi/prelude.h>
 
 ALIA_EXTERN_C_BEGIN
 
 typedef struct alia_stack_vtable alia_stack_vtable;
+
+// in-place grow callback for a stack - `fn` returns the new capacity and must
+// not move `base`, since code holds pointers to the entries on the stack.
+// `bytes_requested` is the number of bytes needed beyond `existing_capacity`,
+// so `fn` must return at least `existing_capacity + bytes_requested` or not
+// return at all. A null `fn` makes an overflow a hard failure.
+typedef struct alia_stack_grow_callback
+{
+    size_t (*fn)(
+        void* user_data,
+        void* base,
+        size_t existing_capacity,
+        size_t bytes_requested);
+    void* user_data;
+} alia_stack_grow_callback;
+
+static inline alia_stack_grow_callback
+alia_stack_grow_callback_none(void)
+{
+    return ALIA_BRACED_INIT(alia_stack_grow_callback, NULL, NULL);
+}
 
 // `alia_stack` holds entries that are popped in the opposite order that they
 // were pushed. They never move, so code can hold pointers to them. Like an
@@ -22,7 +42,7 @@ typedef struct alia_stack
     uint16_t top_entry_size;
     // high-water mark of `top` since this cursor was opened
     size_t peak;
-    alia_grow_callback grow;
+    alia_stack_grow_callback grow;
 } alia_stack;
 
 // Bind `s` to a caller-owned buffer. `buffer` must be aligned to
@@ -30,7 +50,10 @@ typedef struct alia_stack
 // `buffer`.
 static inline void
 alia_stack_bind(
-    alia_stack* s, void* buffer, size_t capacity, alia_grow_callback grow)
+    alia_stack* s,
+    void* buffer,
+    size_t capacity,
+    alia_stack_grow_callback grow)
 {
     ALIA_ASSERT(s);
     ALIA_ASSERT(buffer);

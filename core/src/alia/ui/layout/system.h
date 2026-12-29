@@ -46,20 +46,26 @@ namespace alia {
 // Rewind `scratch` to the start for the next phase, keeping its contents.
 // `high_water` tracks the furthest point that any phase has reached.
 inline void
-rewind_layout_scratch(alia_arena& scratch, size_t& high_water)
+rewind_layout_scratch(alia_arena& scratch, alia_arena_marker& high_water)
 {
-    if (scratch.offset > high_water)
-        high_water = scratch.offset;
-    scratch.offset = 0;
+    alia_arena_marker const position = alia_arena_mark(&scratch);
+    if (alia_arena_marker_position(position)
+        > alia_arena_marker_position(high_water))
+    {
+        high_water = position;
+    }
+    alia_arena_reset(&scratch);
 }
 
 // Publish the usage of all phases, close `scratch`, and trim its pool.
 inline void
 commit_layout_scratch(
-    alia_layout_system* system, alia_arena& scratch, size_t high_water)
+    alia_layout_system* system,
+    alia_arena& scratch,
+    alia_arena_marker high_water)
 {
-    if (scratch.offset < high_water)
-        scratch.offset = high_water;
+    rewind_layout_scratch(scratch, high_water);
+    alia_arena_jump(&scratch, high_water);
     alia_memory_commit_arena(system->memory, system->scratch_pool, &scratch);
     alia_memory_trim(
         system->memory, system->scratch_pool, ALIA_MEMORY_RETAIN_PEAK);

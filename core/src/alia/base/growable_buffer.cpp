@@ -20,13 +20,14 @@ panic_buffer(void)
 extern "C" {
 
 void
-alia_growable_buffer_handle_out_of_memory(
+alia_growable_buffer_reserve(
     alia_growable_buffer* buffer, size_t bytes_requested)
 {
+    if (bytes_requested <= buffer->capacity - buffer->size)
+        return;
     if (!buffer->grow.fn)
         panic_buffer();
 
-    ALIA_ASSERT(bytes_requested > buffer->capacity - buffer->size);
     size_t const size = buffer->size;
     buffer->grow.fn(buffer->grow.user_data, buffer, bytes_requested);
     // A callback that breaks its contract would let the buffer be overrun, so

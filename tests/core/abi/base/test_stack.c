@@ -73,7 +73,7 @@ test_stack_lifecycle_reset_empty(void)
     memset(buf, 0xEF, cap);
 
     alia_stack stack;
-    alia_stack_bind(&stack, buf, cap, alia_grow_callback_none());
+    alia_stack_bind(&stack, buf, cap, alia_stack_grow_callback_none());
     alia_stack* s = &stack;
 
     // Empty peek should be NULL.
@@ -99,7 +99,7 @@ test_stack_push_pop_min_aligned_single(void)
     TEST_ASSERT(buf != NULL);
 
     alia_stack stack;
-    alia_stack_bind(&stack, buf, cap, alia_grow_callback_none());
+    alia_stack_bind(&stack, buf, cap, alia_stack_grow_callback_none());
     alia_stack* s = &stack;
 
     // Push a min-aligned payload (size multiple of ALIA_MIN_ALIGN).
@@ -142,7 +142,7 @@ test_stack_push_aligned_and_prev_chain(void)
     TEST_ASSERT(buf != NULL);
 
     alia_stack stack;
-    alia_stack_bind(&stack, buf, cap, alia_grow_callback_none());
+    alia_stack_bind(&stack, buf, cap, alia_stack_grow_callback_none());
     alia_stack* s = &stack;
 
     // Entry 1: min-aligned push (fast path)
@@ -230,7 +230,7 @@ test_stack_reset_discards_entries(void)
     TEST_ASSERT(buf != NULL);
 
     alia_stack stack;
-    alia_stack_bind(&stack, buf, cap, alia_grow_callback_none());
+    alia_stack_bind(&stack, buf, cap, alia_stack_grow_callback_none());
     alia_stack* s = &stack;
 
     // Push a couple entries

@@ -335,6 +335,9 @@ alia_ui_system_end_update(alia_ui_system* ui)
 {
     ALIA_ASSERT(ui);
     alia::finalize_update(*ui);
+    // No pass is running now, so pools that needed more chunks during the
+    // update can settle into single ones.
+    alia_memory_consolidate(alia_ui_memory(ui));
 }
 
 bool

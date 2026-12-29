@@ -52,8 +52,7 @@ struct effect_fixture
     {
         buffer = effect_aligned_alloc(ALIA_MAX_ALIGN, 64u * 1024u);
         REQUIRE(buffer);
-        alia_arena_bind(
-            &storage.scratch, buffer, 64u * 1024u, alia_grow_callback_none());
+        alia_arena_bind(&storage.scratch, buffer, 64u * 1024u);
     }
 
     ~effect_fixture()

@@ -154,7 +154,10 @@ struct substrate_fixture
         stack_buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 64u * 1024u);
         REQUIRE(stack_buffer);
         alia_stack_bind(
-            &stack, stack_buffer, 64u * 1024u, alia_grow_callback_none());
+            &stack,
+            stack_buffer,
+            64u * 1024u,
+            alia_stack_grow_callback_none());
 
         scratch_buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 64u * 1024u);
         REQUIRE(scratch_buffer);
@@ -162,11 +165,7 @@ struct substrate_fixture
         storage.kernel.substrate
             = alia_test_substrate_fixture_traversal(fixture);
         storage.kernel.stack = &stack;
-        alia_arena_bind(
-            &storage.kernel.scratch,
-            scratch_buffer,
-            64u * 1024u,
-            alia_grow_callback_none());
+        alia_arena_bind(&storage.kernel.scratch, scratch_buffer, 64u * 1024u);
         ctx = ui_context{&storage};
         alia_test_substrate_fixture_prepare_refresh_event(fixture, ctx);
     }

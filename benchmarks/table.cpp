@@ -335,27 +335,15 @@ struct table_fixture
     bool probing = false;
     headless_ui ui;
 
-    // `max_row_count` is the most rows that the table will have.
-    table_fixture(int row_count, int max_row_count)
-        : ui(
-              {1000, 800},
-              [this](alia_ui_context* ctx) {
-                  table_view(
-                      ui_context{ctx}, data, probing ? &probe : nullptr);
-              },
-              max_row_count > 2'400)
+    explicit table_fixture(int row_count)
+        : ui({1000, 800}, [this](alia_ui_context* ctx) {
+              table_view(ui_context{ctx}, data, probing ? &probe : nullptr);
+          })
     {
         data.add_rows(row_count);
         ui.run_frame();
     }
 };
-
-// Get the most rows that the table has while `op` is run.
-int
-max_row_count(operation const& op)
-{
-    return (std::max) (op.row_count, op.expected_row_count);
-}
 
 // Get the center of the label button of the row at `index`, which must be
 // visible.
@@ -465,7 +453,7 @@ total_label_length(table_data const& data)
 bool
 check_and_report(operation const& op)
 {
-    table_fixture fixture(op.row_count, max_row_count(op));
+    table_fixture fixture(op.row_count);
     // Apply the operation once first, so that the counts aren't those of the
     // first time that anything happens.
     op.apply(fixture.data);
@@ -527,7 +515,7 @@ check_and_report(operation const& op)
 bool
 check_input()
 {
-    table_fixture fixture(1'000, 1'000);
+    table_fixture fixture(1'000);
     fixture.probing = true;
     alia_ui_system* const ui = fixture.ui.ui;
     alia_vec2f const positions[2]
@@ -594,9 +582,10 @@ samples_for(int row_count)
 void
 time_operation(operation const& op)
 {
-    table_fixture fixture(op.row_count, max_row_count(op));
+    table_fixture fixture(op.row_count);
     std::vector<double> refresh, layout, output, total;
-    sample_counts const samples = samples_for(max_row_count(op));
+    sample_counts const samples
+        = samples_for((std::max) (op.row_count, op.expected_row_count));
     for (int i = -samples.warmup; i != samples.timed; ++i)
     {
         op.apply(fixture.data);
@@ -624,7 +613,7 @@ time_operation(operation const& op)
 void
 time_hover()
 {
-    table_fixture fixture(1'000, 1'000);
+    table_fixture fixture(1'000);
     alia_ui_system* const ui = fixture.ui.ui;
     alia_vec2f const positions[2]
         = {label_center(fixture, 1), label_center(fixture, 2)};
@@ -667,7 +656,7 @@ report_heap()
 {
     std::printf(
         "%-12s  %10s  %10s  %10s\n", "heap", "total KB", "used KB", "free KB");
-    table_fixture fixture(1'000, 2'000);
+    table_fixture fixture(1'000);
     print_heap_use("1,000 rows");
     // Grow the table a bit at a time, like a UI that's in use for a while.
     while (fixture.data.rows.size() < 2'000)

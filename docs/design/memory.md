@@ -1,9 +1,9 @@
 # Memory
 
 Status: partially implemented. The rules for running out of memory are in
-place, and so are growable buffers, which grow without virtual memory by moving
-(display lists use them). Growing arenas and stacks by adding chunks is a
-proposal. Until that exists, they can't grow without virtual memory.
+place. Without virtual memory, growable buffers grow by moving, and arenas grow
+by adding chunks. Doing that for stacks is a proposal. Until then, they can't
+grow without virtual memory.
 
 This covers where memory comes from, what happens when it runs out and how the
 memory system's pools grow (`alia/abi/base/memory.h`,
@@ -85,12 +85,10 @@ Open question:
   offsets into it are both always good.
 - **WebAssembly has no way to reserve addresses.** Its memory only grows at the
   end, so a pool can't grow once something else is behind it. Pools there are
-  heap blocks. One that can't move is a fixed 1 MB, and running out is a panic.
+  heap blocks. They used to be a fixed 1 MB, and running out was a panic.
 - **A fixed size is wrong in both directions.** It's too small for a big UI. A
   table of 2,000 rows (`benchmarks/table.cpp`) needs about 1.6 MB of draw
-  command payloads. (Now that those can grow, the limit is about 2,400 rows,
-  where the layout nodes run out.) And with about 25 pools, it's more than a
-  small UI needs.
+  command payloads. And with about 25 pools, it's more than a small UI needs.
 
 ### Two kinds of pools
 
@@ -105,15 +103,17 @@ How a pool grows depends on how its contents are found again:
   `alia_growable_buffer`), so that code can't mix them up. Allocating from an
   arena returns a pointer, and allocating from a growable buffer returns an
   offset. An offset into an arena wouldn't say which chunk it's in.
-- **An arena is the whole collection of chunks**, not one of them.
+- **An arena allocates from a series of chunks.** The chunks belong to the
+  pool. The arena only keeps track of which one it's in, and where.
 - **Every pass completes with correct results, however often its pools grow.**
   Nothing is invalidated or run again.
-- **Growth costs nothing when there's room.** The check for space is the one
-  that allocation already makes.
+- **Growth costs nothing when there's enough capacity.** The check for space is
+  the one that allocation already makes.
 
 ### Arenas and stacks
 
 Arenas hold scratch memory, substrate discovery, layout nodes and placements.
+Chunks are implemented for them, but not for stacks.
 
 - **Where there's virtual memory, the first chunk grows in place**, up to the
   pool's limit, so there's never a second one. The rest of this is about pools
@@ -124,7 +124,7 @@ Arenas hold scratch memory, substrate discovery, layout nodes and placements.
 - **A marker says which chunk it's in**, not just an offset. Layout scratch
   relies on markers to go back over the same allocations in each of its phases.
 - **Chunks are only added at the end, and an allocation that doesn't fit goes
-  to the first later chunk that has room.** Every phase of layout makes the
+  to the first later chunk that's big enough.** Every phase of layout makes the
   same allocations in the same order (the layout protocol already requires
   that), and reading placements repeats the allocations that wrote them. With
   this rule, repeating them always leads to the same places, even if chunks
@@ -132,13 +132,16 @@ Arenas hold scratch memory, substrate discovery, layout nodes and placements.
 - **Once a pool's contents are dead, its chunks are replaced by one that fits
   everything.** Nothing has to be moved. So a pool settles into a single block
   after it overflows once. If this doesn't happen, the pool still works. It
-  just stays in chunks.
-  - Pass-local pools (the ones with `ALIA_MEMORY_RELEASE_ON_IDLE`) are dead
-    once they're closed. Alia replaces their chunks at the end of an update,
-    and only has to look for them if some pool has more than one.
+  just stays in chunks. The new block's size goes by how much was used, not by
+  the size of the chunks. (Those can add up to several times as much.)
+  - Pass-local pools (the ones with `ALIA_MEMORY_PASS_LOCAL`) are dead
+    once they're closed. Alia replaces their chunks at the end of an update
+    (`alia_memory_consolidate`), and only has to look for them if some pool has
+    more than one.
   - The contents of other arenas outlive the pass, so their owner says when
-    they're dead by clearing the pool. Those are the layout nodes and the
-    placements, and the layout system knows when it starts on new ones.
+    they're dead by clearing the pool (`alia_memory_clear_pool`). Those are the
+    layout nodes and the placements, which are cleared when a refresh or a
+    layout starts on new ones.
   - *Rejected:* flags that say when to clear a pool (e.g., before layout). The
     memory system would have to know about layout.
 - **Placements are in an arena rather than a buffer**, since a popup can be
@@ -159,7 +162,7 @@ Arenas hold scratch memory, substrate discovery, layout nodes and placements.
 - Color programs are built one step at a time in general scratch and assume
   that the steps are contiguous. The new style system will replace them (see
   [style_model.md](style_model.md)). Until then, general scratch stays at a
-  fixed size.
+  fixed size (`ALIA_MEMORY_ONE_CHUNK`).
 
 ### Growable buffers
 
@@ -170,9 +173,9 @@ implemented.
   twice the size, and the old one is freed.** Everything keeps its offset. The
   first block is 4 KB. Most of the arrays never need more. A pool keeps its
   size between passes, so a steady UI doesn't move anything.
-- **The buffer doesn't know how its pool grows.** It asks for room, and the
-  pool either raises the capacity (virtual memory) or changes the base
-  (moving).
+- **The buffer doesn't know how its pool grows.** It asks for more
+  capacity, and the pool either grows the block in place (virtual memory) or
+  changes the base (moving).
 - **Only one cursor can be open at a time.** Another one would still have the
   old block.
 - **A pointer into a buffer is only good until the next allocation from it.**
@@ -193,14 +196,20 @@ implemented.
   that's exactly the right size doesn't work, since the heap needs extra room
   to align a block to `ALIA_MAX_ALIGN`. Lowering that to 16 would fix it, but
   it only saves a few KB in the table benchmark.)
-- **In practice, little is wasted.** The table benchmark prints this on the
-  web. A table of 1,000 rows has 0.6 MB of holes in a heap of 9 MB, which was
-  17 MB when every pool was a fixed 1 MB. (6 MB of the 9 is the pools that
-  still are.) 10,000 rows created at once leave 5 MB of holes, with 26 MB in
-  use by the UI. Growing to that size bit by bit leaves less than 1 MB.
-- **Arenas have it easier**, since their contents aren't needed anymore
-  when the chunks are replaced. The chunks can be freed before the new block is
-  allocated.
+- **In practice, it takes much less than fixed sizes did.** These are for a
+  table on the web. (The table benchmark prints some of them.)
+
+  | Rows                       | Heap     | Holes    | With 1 MB for each pool |
+  | -------------------------- | -------- | -------- | ----------------------- |
+  | 10                         | 2.1 MB   | none     | 16 MB                   |
+  | 1,000                      | 6.8 MB   | 1.1 MB   | 17 MB                   |
+  | 2,000, added gradually     | 11 MB    | 1.7 MB   | panic                   |
+  | 10,000, created at once    | 48 MB    | 9 MB     | panic                   |
+
+  General scratch and the stack still account for 2 MB of each.
+- **Arenas leave holes too, but they have it easier**, since their contents
+  aren't needed anymore when the chunks are replaced. The chunks are all freed
+  before the new blocks are allocated.
 - If this turns out to matter, an app that knows that it's big could give a
   hint, so that its pools start near their final sizes. After that, the heap
   could be asked to extend a block when there's free space after it.
@@ -239,8 +248,11 @@ fix it, since most of what's in the pools is rebuilt anyway:
 ### Testing
 
 - **A UI whose `alia_memory_ops` have no virtual memory grows its pools this
-  way on any platform.** One of the tests for display lists compares one with a
-  UI whose pools don't move.
+  way on any platform.** There are tests for display lists and for layout that
+  compare one with a UI whose pools grow in place.
+- **Making the first block tiny is a good stress test.** With 256 bytes
+  (`ALIA_MEMORY_FIRST_BLOCK_SIZE`), almost everything crosses from chunk to
+  chunk, and all of the tests that don't check the size itself should pass.
 - **Sanitizers catch pointers that are kept for too long**, since the old block
   is freed as soon as its contents have moved.
 

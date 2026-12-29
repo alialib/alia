@@ -444,15 +444,18 @@ The design is described in [assets.md](assets.md).
   widgets sandbox (most of the time that the pass log couldn't account for),
   and the memory was taken back on the next frame. Now they don't release it
   at all. Their waits would need a deadline for the release. [cleanup]
+- Consolidate memory pools (`alia_memory_consolidate`) after a frame has been
+  presented rather than at the end of an update, which is still within the
+  frame. The hosts would have to do it. (It only does anything after a pool has
+  outgrown its block.) [cleanup] {atomic}
 - Let the rest of the memory pools grow without virtual memory (see
-  [memory.md](memory.md)). Only the ones for display lists do. The others are
-  fixed at 1 MB on the web, so a table of about 2,400 rows runs out of room for
-  its layout nodes and panics there. [cleanup] {discuss}
-  - Let arenas grow by adding chunks. This covers substrate discovery, layout
-    and the GL renderer, but not general scratch (see the item about it under
-    "Styling and visual effects").
+  [memory.md](memory.md)). The stack is fixed at 1 MB on the web, and so is
+  general scratch (see the item about it under "Styling and visual effects").
+  [cleanup] {discuss}
   - Let stacks grow by adding chunks, and measure what it costs to check for
     the end of a chunk on every pop. {atomic}
+  - Run the tests in CI without virtual memory and with tiny first blocks, so
+    that everything crosses chunks. {atomic}
   - Measure growing the same way on the desktop, and decide whether to keep
     using virtual memory there. {discuss}
   - Make the limits of pools a setting of the memory system. They're
@@ -792,10 +795,6 @@ The design is described in [assets.md](assets.md).
 - Make `round_signal_writes` round integers. Its division truncates before the
   rounding is applied (e.g., 17 with a step of 10 gives 10). [cleanup]
   {atomic}
-- Record how much of the discovery pool each pass uses. A traversal allocates
-  from its own copy of the allocator, so `alia_memory_commit_arena` always sees
-  the original offset, and the pool's memory is released and committed again
-  each time it's used. [cleanup] {atomic}
 - Fix small problems in the base layer that nothing runs into yet. [cleanup]
   - Make `alia::milliseconds` multiply in 64 bits. It overflows above 4294 ms.
     {atomic}

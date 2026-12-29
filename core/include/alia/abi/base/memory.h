@@ -17,7 +17,7 @@ typedef uint8_t alia_memory_pool_id;
 // kind of a pool, which is what it's opened as
 typedef enum alia_memory_pool_kind
 {
-    // `alia_arena`
+    // `alia_arena` - Without virtual memory, this grows by adding chunks.
     ALIA_MEMORY_POOL_ARENA = 0,
     // `alia_growable_buffer` - Without virtual memory, this grows by moving to
     // a bigger block, so only one cursor can be open at a time.
@@ -37,12 +37,17 @@ typedef enum alia_memory_retain
     ALIA_MEMORY_RETAIN_USED,
 } alia_memory_retain;
 
-// Drop this pool's pass-local memory from `alia_memory_release_idle`. The
-// contents of the pool must not be used while it's closed. (AddressSanitizer
-// reports it if they are.) Illegal on a general pool. The caller of
-// `alia_memory_release_idle` must not have an open cursor on any pool that
-// passes this flag.
-#define ALIA_MEMORY_RELEASE_ON_IDLE (1u << 0)
+// The contents of this pool are only needed while it's open. They must not be
+// used after that. (AddressSanitizer reports it if they are.) This allows
+// `alia_memory_consolidate` and `alia_memory_release_idle` to free the pool's
+// memory whenever it's closed. Illegal on a general pool.
+#define ALIA_MEMORY_PASS_LOCAL (1u << 0)
+
+// Keep this arena in a single chunk. Without virtual memory, it can't grow, so
+// it starts out as big as its cap. This is temporary. It's only for the
+// general scratch pool, since color programs need their steps to be next to
+// each other. It can be removed once the new style system replaces those.
+#define ALIA_MEMORY_ONE_CHUNK (1u << 1)
 
 // vtable for an allocator that supports virtual memory management
 typedef struct alia_memory_ops_virtual
@@ -169,6 +174,11 @@ alia_memory_set_storage(
 alia_arena
 alia_memory_open_arena(alia_memory_system* memory, alia_memory_pool_id id);
 
+// Get a marker for the start of an arena pool. This is good for as long as the
+// pool is registered, whether it's open or not.
+alia_arena_marker
+alia_memory_arena_start(alia_memory_system* memory, alia_memory_pool_id id);
+
 // Open a buffer pool with a size of zero. This counts as a use of the pool in
 // that it will reserve the backing and freeze the cap.
 alia_growable_buffer
@@ -220,7 +230,23 @@ alia_memory_trim(
 alia_general_allocator
 alia_memory_bind_general(alia_memory_system* memory, alia_memory_pool_id id);
 
-// Give back memory for pools that passed `ALIA_MEMORY_RELEASE_ON_IDLE`.
+// Replace the chunks of pass-local pools that have several with single ones
+// that fit everything, so that the next update doesn't have to. This is cheap
+// if there's nothing to do, so it can be done after every update.
+// (`alia_ui_system_end_update` does it.) Pools that are open are left alone.
+void
+alia_memory_consolidate(alia_memory_system* memory);
+
+// Say that the contents of a pool are no longer needed. The pool's owner
+// should do this whenever it's about to start over in a pool that isn't
+// pass-local. If the pool has several chunks, this frees them, and it gets a
+// single one that fits everything when it's opened. (If the owner doesn't do
+// this, the pool still works, but it stays in chunks once it has them.) The
+// pool must be closed.
+void
+alia_memory_clear_pool(alia_memory_system* memory, alia_memory_pool_id id);
+
+// Give back memory for pass-local pools, which must all be closed.
 // Virtual reservations stay. Heap blocks are freed and allocated again on
 // the next open. Caller buffers stay. The published cursor and the trim
 // retain line are cleared so the next commit cannot republish dropped

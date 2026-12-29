@@ -6,6 +6,7 @@
 #include "acutest.h"
 
 #include <setjmp.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,7 +69,7 @@ test_heap_arena_and_idle_release(void)
     alia_memory_system* memory = make_system(ops, &storage);
 
     alia_memory_pool_id id = alia_memory_register_pool(
-        memory, "test", ALIA_MEMORY_POOL_ARENA, ALIA_MEMORY_RELEASE_ON_IDLE);
+        memory, "test", ALIA_MEMORY_POOL_ARENA, ALIA_MEMORY_PASS_LOCAL);
     alia_memory_set_cap(memory, id, 4096);
 
     alia_arena arena = alia_memory_open_arena(memory, id);
@@ -248,6 +249,179 @@ test_buffer_pool_grows(void)
     aligned_free_portable(storage);
 }
 
+enum
+{
+    NUMBER_COUNT = 10000
+};
+
+// Allocate `NUMBER_COUNT` numbers from `arena`, one at a time. If `check` is
+// set, return whether they still have the values that they were given the last
+// time. Otherwise, give them values.
+static bool
+visit_numbers(alia_arena* arena, bool check)
+{
+    bool all_there = true;
+    for (uint64_t i = 0; i != NUMBER_COUNT; ++i)
+    {
+        uint64_t* const number
+            = (uint64_t*) alia_arena_alloc(arena, sizeof(uint64_t));
+        if (!check)
+            *number = i;
+        else if (*number != i)
+            all_there = false;
+    }
+    return all_there;
+}
+
+static void
+test_arena_pool_adds_chunks(void)
+{
+    counted_heap heap;
+    void* storage = NULL;
+    alia_memory_system* memory
+        = make_system(counted_heap_ops(&heap), &storage);
+    alia_memory_pool_id const id = alia_memory_register_pool(
+        memory, "test", ALIA_MEMORY_POOL_ARENA, ALIA_MEMORY_PASS_LOCAL);
+
+    alia_arena arena = alia_memory_open_arena(memory, id);
+    size_t const first_size = heap.live_bytes;
+    TEST_CHECK(arena.capacity == first_size);
+    uint64_t* const first = (uint64_t*) alia_arena_alloc(&arena, 8);
+    *first = 12345;
+    visit_numbers(&arena, false);
+    TEST_CHECK(arena.chunk->previous != NULL);
+    alia_arena_marker const end = alia_arena_mark(&arena);
+
+    // Nothing has moved, and going over the same allocations finds them again.
+    TEST_CHECK(*first == 12345);
+    alia_arena_reset(&arena);
+    TEST_CHECK(alia_arena_alloc(&arena, 8) == first);
+    TEST_CHECK(visit_numbers(&arena, true));
+    TEST_CHECK(alia_arena_mark(&arena).chunk == end.chunk);
+    TEST_CHECK(alia_arena_mark(&arena).offset == end.offset);
+
+    // That's still true after something that doesn't fit in the later chunks
+    // is allocated from the start.
+    size_t const size_before = heap.live_bytes;
+    alia_arena_reset(&arena);
+    (void) alia_arena_alloc(&arena, 1024u * 1024u);
+    TEST_CHECK(heap.live_bytes >= size_before + 1024u * 1024u);
+    alia_arena_reset(&arena);
+    (void) alia_arena_alloc(&arena, 8);
+    TEST_CHECK(visit_numbers(&arena, true));
+    TEST_CHECK(alia_arena_mark(&arena).chunk == end.chunk);
+
+    // There's a marker for the start that doesn't need an open arena.
+    alia_arena_jump(&arena, alia_memory_arena_start(memory, id));
+    TEST_CHECK(alia_arena_alloc(&arena, 8) == first);
+    TEST_CHECK(visit_numbers(&arena, true));
+
+    alia_memory_commit_arena(memory, id, &arena);
+    alia_memory_pool_stats const stats = alia_memory_pool_query(memory, id);
+    TEST_CHECK(stats.reserved == heap.live_bytes);
+    TEST_CHECK(stats.committed < stats.reserved);
+    TEST_CHECK(stats.used >= NUMBER_COUNT * sizeof(uint64_t));
+    TEST_CHECK(stats.used == alia_arena_marker_position(end));
+
+    alia_memory_system_destroy(memory);
+    TEST_CHECK(heap.live_bytes == 0);
+    aligned_free_portable(storage);
+}
+
+static void
+test_consolidation(void)
+{
+    counted_heap heap;
+    void* storage = NULL;
+    alia_memory_system* memory
+        = make_system(counted_heap_ops(&heap), &storage);
+    alia_memory_pool_id const pass_local = alia_memory_register_pool(
+        memory, "pass_local", ALIA_MEMORY_POOL_ARENA, ALIA_MEMORY_PASS_LOCAL);
+    alia_memory_pool_id const retained = alia_memory_register_pool(
+        memory, "retained", ALIA_MEMORY_POOL_ARENA, 0);
+
+    alia_arena a = alia_memory_open_arena(memory, pass_local);
+    alia_arena b = alia_memory_open_arena(memory, retained);
+    visit_numbers(&a, false);
+    visit_numbers(&b, false);
+
+    // Pools that are open are left alone.
+    size_t const chunked_size = heap.live_bytes;
+    alia_memory_consolidate(memory);
+    TEST_CHECK(heap.live_bytes == chunked_size);
+    alia_arena_reset(&a);
+    TEST_CHECK(visit_numbers(&a, true));
+
+    // So are pools that aren't pass-local, even if they're closed.
+    alia_memory_commit_arena(memory, pass_local, &a);
+    alia_memory_commit_arena(memory, retained, &b);
+    size_t const retained_size
+        = alia_memory_pool_query(memory, retained).reserved;
+    alia_memory_consolidate(memory);
+    TEST_CHECK(
+        alia_memory_pool_query(memory, retained).reserved == retained_size);
+    // The other pool already has its new chunk, which is all that it has.
+    alia_memory_pool_stats const stats
+        = alia_memory_pool_query(memory, pass_local);
+    TEST_CHECK(stats.committed == stats.reserved);
+    TEST_CHECK(stats.committed >= NUMBER_COUNT * sizeof(uint64_t));
+    TEST_CHECK(heap.last_size == stats.reserved);
+    TEST_CHECK(heap.live_bytes == retained_size + stats.reserved);
+    b = alia_memory_open_arena(memory, retained);
+    TEST_CHECK(visit_numbers(&b, true));
+    alia_memory_discard(memory, retained);
+
+    // Those are consolidated when they're cleared.
+    alia_memory_clear_pool(memory, retained);
+    TEST_CHECK(heap.live_bytes == stats.reserved);
+    TEST_CHECK(alia_memory_pool_query(memory, retained).used == 0);
+
+    // After that, everything fits in the first chunk, so there's nothing left
+    // to consolidate.
+    for (int pass = 0; pass != 2; ++pass)
+    {
+        a = alia_memory_open_arena(memory, pass_local);
+        visit_numbers(&a, false);
+        TEST_CHECK(a.chunk->previous == NULL);
+        alia_memory_commit_arena(memory, pass_local, &a);
+        b = alia_memory_open_arena(memory, retained);
+        visit_numbers(&b, false);
+        TEST_CHECK(b.chunk->previous == NULL);
+        alia_memory_commit_arena(memory, retained, &b);
+
+        size_t const size = heap.live_bytes;
+        alia_memory_consolidate(memory);
+        alia_memory_clear_pool(memory, retained);
+        TEST_CHECK(heap.live_bytes == size);
+    }
+
+    alia_memory_system_destroy(memory);
+    TEST_CHECK(heap.live_bytes == 0);
+    aligned_free_portable(storage);
+}
+
+static void
+test_one_chunk_arena(void)
+{
+    counted_heap heap;
+    void* storage = NULL;
+    alia_memory_system* memory
+        = make_system(counted_heap_ops(&heap), &storage);
+    alia_memory_pool_id const id = alia_memory_register_pool(
+        memory, "test", ALIA_MEMORY_POOL_ARENA, ALIA_MEMORY_ONE_CHUNK);
+    alia_memory_set_cap(memory, id, 256u * 1024u);
+
+    // It has everything that it can use from the start.
+    alia_arena arena = alia_memory_open_arena(memory, id);
+    TEST_CHECK(arena.capacity == 256u * 1024u);
+    visit_numbers(&arena, false);
+    TEST_CHECK(arena.chunk->previous == NULL);
+    alia_memory_commit_arena(memory, id, &arena);
+
+    alia_memory_system_destroy(memory);
+    aligned_free_portable(storage);
+}
+
 static void
 test_caller_storage_is_kept(void)
 {
@@ -261,7 +435,7 @@ test_caller_storage_is_kept(void)
     TEST_ASSERT(buffer != NULL);
 
     alia_memory_pool_id id = alia_memory_register_pool(
-        memory, "test", ALIA_MEMORY_POOL_ARENA, ALIA_MEMORY_RELEASE_ON_IDLE);
+        memory, "test", ALIA_MEMORY_POOL_ARENA, ALIA_MEMORY_PASS_LOCAL);
     alia_memory_set_storage(memory, id, buffer, 4096);
 
     alia_arena arena = alia_memory_open_arena(memory, id);
@@ -290,7 +464,7 @@ test_virtual_commit_follows_use(void)
     alia_memory_system* memory = make_system(ops, &storage);
 
     alia_memory_pool_id id = alia_memory_register_pool(
-        memory, "test", ALIA_MEMORY_POOL_ARENA, ALIA_MEMORY_RELEASE_ON_IDLE);
+        memory, "test", ALIA_MEMORY_POOL_ARENA, ALIA_MEMORY_PASS_LOCAL);
     alia_memory_set_cap(memory, id, 1024u * 1024u);
 
     alia_arena arena = alia_memory_open_arena(memory, id);
@@ -337,7 +511,7 @@ test_stack_virtual_commit(void)
     alia_memory_system* memory = make_system(ops, &storage);
 
     alia_memory_pool_id id = alia_memory_register_pool(
-        memory, "test", ALIA_MEMORY_POOL_STACK, ALIA_MEMORY_RELEASE_ON_IDLE);
+        memory, "test", ALIA_MEMORY_POOL_STACK, ALIA_MEMORY_PASS_LOCAL);
     alia_memory_set_cap(memory, id, 1024u * 1024u);
 
     alia_stack stack = alia_memory_open_stack(memory, id);
@@ -559,6 +733,47 @@ test_buffer_pool_near_cap(void)
 }
 
 static void
+test_chunked_arena_near_cap(void)
+{
+    // These are static so that the jump can't leave them indeterminate.
+    static counted_heap heap;
+    static void* storage;
+    static alia_memory_system* memory;
+    static alia_memory_pool_id id;
+    static alia_arena arena;
+    memory = make_system(counted_heap_ops(&heap), &storage);
+    alia_memory_set_exhausted_handler(memory, catch_exhausted, NULL);
+
+    id = alia_memory_register_pool(memory, "test", ALIA_MEMORY_POOL_ARENA, 0);
+    alia_memory_set_cap(memory, id, 24u * 1024u);
+    arena = alia_memory_open_arena(memory, id);
+    (void) alia_arena_alloc(&arena, 4u * 1024u);
+    (void) alia_arena_alloc(&arena, 4u * 1024u);
+    TEST_CHECK(heap.live_bytes == 12u * 1024u);
+
+    // All of the chunks together can't be bigger than the cap. Asking for more
+    // exhausts the pool and changes nothing.
+    exhausted_count = 0;
+    if (setjmp(exhausted_jump) == 0)
+        (void) alia_arena_alloc(&arena, 12u * 1024u);
+    TEST_CHECK(exhausted_count == 1);
+    TEST_CHECK(arena.offset == 4u * 1024u);
+    TEST_CHECK(heap.live_bytes == 12u * 1024u);
+
+    // There's still room for something smaller.
+    exhausted_count = 0;
+    if (setjmp(exhausted_jump) == 0)
+        (void) alia_arena_alloc(&arena, 11u * 1024u);
+    TEST_CHECK(exhausted_count == 0);
+    TEST_CHECK(heap.live_bytes == 24u * 1024u);
+    alia_memory_commit_arena(memory, id, &arena);
+
+    alia_memory_system_destroy(memory);
+    TEST_CHECK(heap.live_bytes == 0);
+    aligned_free_portable(storage);
+}
+
+static void
 test_buffer_pool_with_fixed_storage(void)
 {
     // Virtual memory grows in place, and caller storage doesn't grow at all.
@@ -675,29 +890,15 @@ catch_panic(void* user, alia_panic_info const* info)
 }
 
 static void
-test_grow_request_is_exact(void)
+test_stack_grow_request_is_exact(void)
 {
     void* buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 4096);
     TEST_ASSERT(buffer != NULL);
-    alia_grow_callback const grow = {.fn = short_grow, .user_data = NULL};
+    alia_stack_grow_callback const grow
+        = {.fn = short_grow, .user_data = NULL};
     grow_shortfall = 0;
 
-    // A grow callback that gives exactly what it's asked for is enough for
-    // an arena.
-    alia_arena arena;
-    alia_arena_bind(&arena, buffer, 64, grow);
-    (void) alia_arena_alloc(&arena, 40);
-    (void) alia_arena_alloc(&arena, 64);
-    TEST_CHECK(arena.offset == 104);
-    TEST_CHECK_(arena.capacity == 104, "capacity is %zu", arena.capacity);
-
-    // That includes the padding of an aligned allocation.
-    void* const ptr = alia_arena_alloc_aligned(&arena, 128, 128);
-    TEST_CHECK(ptr == arena.base + 128);
-    TEST_CHECK(arena.offset == 256);
-    TEST_CHECK_(arena.capacity == 256, "capacity is %zu", arena.capacity);
-
-    // The same goes for a stack.
+    // A grow callback that gives exactly what it's asked for is enough.
     alia_stack stack;
     alia_stack_bind(&stack, buffer, 40, grow);
     (void) alia_stack_push(&stack, 64, NULL);
@@ -711,32 +912,20 @@ test_grow_request_is_exact(void)
 }
 
 static void
-test_short_grow_panics(void)
+test_short_stack_grow_panics(void)
 {
     // These are static so that the jump can't leave them indeterminate.
     static void* buffer;
     static int panicked;
-    static alia_arena arena;
     static alia_stack stack;
     buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 4096);
     TEST_ASSERT(buffer != NULL);
-    alia_grow_callback const grow = {.fn = short_grow, .user_data = NULL};
+    alia_stack_grow_callback const grow
+        = {.fn = short_grow, .user_data = NULL};
     grow_shortfall = ALIA_MIN_ALIGN;
 
-    // A grow callback that grows the arena, but not enough, is caught in
-    // every build.
-    alia_arena_bind(&arena, buffer, 64, grow);
-    panicked = 0;
-    alia_set_panic_handler(catch_panic, NULL);
-    if (setjmp(panic_jump))
-        panicked = 1;
-    else
-        (void) alia_arena_alloc(&arena, 128);
-    alia_set_panic_handler(NULL, NULL);
-    TEST_CHECK(panicked);
-    TEST_CHECK(arena.offset == 0);
-
-    // The same goes for a stack.
+    // A grow callback that grows the stack, but not enough, is caught in every
+    // build.
     alia_stack_bind(&stack, buffer, 64, grow);
     panicked = 0;
     alia_set_panic_handler(catch_panic, NULL);
@@ -763,7 +952,7 @@ check_pass_local_poisoning(alia_memory_ops ops, void* buffer, size_t size)
     alia_memory_system* memory = make_system(ops, &storage);
 
     alia_memory_pool_id const pass_local = alia_memory_register_pool(
-        memory, "test", ALIA_MEMORY_POOL_ARENA, ALIA_MEMORY_RELEASE_ON_IDLE);
+        memory, "test", ALIA_MEMORY_POOL_ARENA, ALIA_MEMORY_PASS_LOCAL);
     if (buffer)
         alia_memory_set_storage(memory, pass_local, buffer, size);
     else
@@ -778,6 +967,10 @@ check_pass_local_poisoning(alia_memory_ops ops, void* buffer, size_t size)
         char* const data = (char*) alia_arena_alloc(&arena, 128);
         TEST_CHECK(!__asan_region_is_poisoned(data, 128));
         memset(data, 1, 128);
+        // Without virtual memory, this is in another chunk.
+        char* const more = (char*) alia_arena_alloc(&arena, 4096);
+        TEST_CHECK(!__asan_region_is_poisoned(more, 4096));
+        memset(more, 1, 4096);
 
         // The memory is still in use while any cursor is open.
         alia_memory_open_arena(memory, pass_local);
@@ -787,6 +980,8 @@ check_pass_local_poisoning(alia_memory_ops ops, void* buffer, size_t size)
         alia_memory_commit_arena(memory, pass_local, &arena);
         TEST_CHECK(__asan_address_is_poisoned(data));
         TEST_CHECK(__asan_address_is_poisoned(data + 127));
+        TEST_CHECK(__asan_address_is_poisoned(more));
+        TEST_CHECK(__asan_address_is_poisoned(more + 4095));
     }
 
     // Contents of other pools can still be read after they're closed.
@@ -808,10 +1003,10 @@ test_pass_local_poisoning(void)
     alia_memory_ops ops = alia_memory_ops_system();
     check_pass_local_poisoning(ops, NULL, 65536);
     ops.vm = NULL;
-    check_pass_local_poisoning(ops, NULL, 4096);
-    void* const buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 4096);
+    check_pass_local_poisoning(ops, NULL, 65536);
+    void* const buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 65536);
     TEST_ASSERT(buffer != NULL);
-    check_pass_local_poisoning(ops, buffer, 4096);
+    check_pass_local_poisoning(ops, buffer, 65536);
     aligned_free_portable(buffer);
 }
 
@@ -879,16 +1074,20 @@ memory_tests(void)
     test_heap_arena_and_idle_release();
     test_publish_keeps_peak();
     test_buffer_pool_grows();
+    test_arena_pool_adds_chunks();
+    test_consolidation();
+    test_one_chunk_arena();
     test_caller_storage_is_kept();
     test_virtual_commit_follows_use();
     test_stack_virtual_commit();
     test_trim_retain();
     test_arena_near_cap();
     test_buffer_pool_near_cap();
+    test_chunked_arena_near_cap();
     test_buffer_pool_with_fixed_storage();
     test_stack_near_cap();
-    test_grow_request_is_exact();
-    test_short_grow_panics();
+    test_stack_grow_request_is_exact();
+    test_short_stack_grow_panics();
     test_exhaustion_names_the_pool();
 #if defined(HAS_ADDRESS_SANITIZER)
     test_pass_local_poisoning();

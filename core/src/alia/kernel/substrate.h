@@ -444,14 +444,15 @@ substrate_system_destroy(alia_substrate_system& system);
 void
 substrate_system_reset(alia_substrate_system& system);
 
-// Begin a traversal of `system`, using `scratch` for anything that the pass
-// discovers. `refresh` says whether the pass is a refresh, which must match
-// the context that the traversal runs under.
+// Begin a traversal of `system`. It takes over `scratch` and uses it for
+// anything that the pass discovers. (To see how much it used, look at
+// `traversal.scratch` afterwards.) `refresh` says whether the pass is a
+// refresh, which must match the context that the traversal runs under.
 void
 substrate_traversal_init(
     alia_substrate_traversal& traversal,
     alia_substrate_system& system,
-    alia_arena* scratch,
+    alia_arena scratch,
     bool refresh);
 
 // Finish a traversal. This cleans up the fields of the blocks that were

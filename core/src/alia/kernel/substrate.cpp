@@ -2725,13 +2725,13 @@ void
 substrate_traversal_init(
     alia_substrate_traversal& traversal,
     alia_substrate_system& system,
-    alia_arena* scratch,
+    alia_arena scratch,
     bool refresh)
 {
     memset(&traversal, 0, sizeof(traversal));
     traversal.system = &system;
     system.traversing = true;
-    traversal.scratch = *scratch;
+    traversal.scratch = scratch;
     traversal.pass = ++system.pass_serial;
     traversal.next_discovery_id = first_discovery_id;
     // Only the most recent traversal's sweep list can be swept, and only if

@@ -34,6 +34,8 @@ invoke_controller(ui_system& sys, event_traversal& events)
     layout.system = &sys.layout;
     if (refresh)
     {
+        // This replaces the whole layout tree.
+        alia_memory_clear_pool(memory, sys.layout.node_pool);
         layout.emission.next_ptr = &sys.layout.root.first_child;
         layout.emission.arena
             = alia_memory_open_arena(memory, sys.layout.node_pool);
@@ -48,10 +50,11 @@ invoke_controller(ui_system& sys, event_traversal& events)
         = alia_memory_open_stack(memory, sys.kernel.stack_pool);
 
     alia_substrate_traversal substrate_traversal;
-    alia_arena discovery_arena
-        = alia_memory_open_arena(memory, sys.kernel.substrate_discovery_pool);
     substrate_traversal_init(
-        substrate_traversal, sys.kernel.substrate, &discovery_arena, refresh);
+        substrate_traversal,
+        sys.kernel.substrate,
+        alia_memory_open_arena(memory, sys.kernel.substrate_discovery_pool),
+        refresh);
 
     alia_ui_context ctx = {};
     ctx.kernel.object = &sys.kernel;
@@ -156,7 +159,9 @@ invoke_controller(ui_system& sys, event_traversal& events)
     alia_memory_trim(memory, sys.kernel.scratch_pool, ALIA_MEMORY_RETAIN_PEAK);
 
     alia_memory_commit_arena(
-        memory, sys.kernel.substrate_discovery_pool, &discovery_arena);
+        memory,
+        sys.kernel.substrate_discovery_pool,
+        &substrate_traversal.scratch);
     alia_memory_trim(
         memory, sys.kernel.substrate_discovery_pool, ALIA_MEMORY_RETAIN_PEAK);
 

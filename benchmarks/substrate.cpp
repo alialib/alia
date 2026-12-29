@@ -233,13 +233,12 @@ struct substrate_harness
                 .user_data = nullptr},
             &instance_ids);
 
-        alia_arena_bind(
-            &scratch,
-            scratch_buffer,
-            scratch_capacity,
-            alia_grow_callback_none());
+        alia_arena_bind(&scratch, scratch_buffer, scratch_capacity);
         alia_stack_bind(
-            &stack, stack_buffer, stack_capacity, alia_grow_callback_none());
+            &stack,
+            stack_buffer,
+            stack_capacity,
+            alia_stack_grow_callback_none());
     }
 
     ~substrate_harness()
@@ -266,7 +265,7 @@ struct substrate_harness
     {
         alia_arena_reset(&scratch);
         alia_stack_reset(&stack);
-        alia::substrate_traversal_init(traversal, system, &scratch, true);
+        alia::substrate_traversal_init(traversal, system, scratch, true);
 
         refresh_event = alia_make_refresh_event(alia_refresh{false});
         events = alia_event_traversal{};
@@ -279,10 +278,7 @@ struct substrate_harness
         ctx.refresh = true;
         ctx.stack = &stack;
         alia_arena_bind(
-            &ctx.scratch,
-            context_scratch_buffer,
-            context_scratch_capacity,
-            alia_grow_callback_none());
+            &ctx.scratch, context_scratch_buffer, context_scratch_capacity);
 
         alia_substrate_begin_block(
             &ctx, &system.root_mount, &system.root_slot, ALIA_SITE("root"));

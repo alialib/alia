@@ -38,21 +38,6 @@ aligned_free_portable(void* p)
 #endif
 }
 
-static size_t
-test_grow_fn(
-    void* user_data,
-    void* base,
-    size_t existing_capacity,
-    size_t bytes_requested)
-{
-    (void) user_data;
-    (void) base;
-    (void) bytes_requested;
-
-    TEST_ASSERT(existing_capacity * 2 <= max_arena_capacity);
-    return existing_capacity * 2;
-}
-
 typedef struct test_rig
 {
     void* buffer;
@@ -65,11 +50,7 @@ test_rig_init(test_rig* rig, size_t initial_capacity)
     rig->buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, max_arena_capacity);
     TEST_ASSERT(rig->buffer != NULL);
 
-    alia_arena_bind(
-        &rig->alloc,
-        rig->buffer,
-        initial_capacity,
-        (alia_grow_callback) {.fn = test_grow_fn, .user_data = NULL});
+    alia_arena_bind(&rig->alloc, rig->buffer, initial_capacity);
 }
 
 static void
@@ -113,19 +94,6 @@ test_allocation_alignment(void)
         TEST_CHECK(((uintptr_t) p % align) == 0);
         memset(p, 0, size); // Touch memory.
     }
-
-    test_rig_destroy(&rig);
-}
-
-static void
-test_allocation_growth(void)
-{
-    test_rig rig;
-    test_rig_init(&rig, 1024);
-
-    void* p = alia_arena_alloc(test_rig_view(&rig), 1600);
-    TEST_CHECK(p == rig.buffer);
-    TEST_CHECK(rig.alloc.capacity == 2048);
 
     test_rig_destroy(&rig);
 }
@@ -177,13 +145,12 @@ catch_panic(void* user, alia_panic_info const* info)
 }
 
 static void
-test_overflow_without_grow_panics(void)
+test_overflow_of_bound_arena_panics(void)
 {
     // These are static so that the jump can't leave them indeterminate.
     static int panicked;
     static test_rig rig;
     test_rig_init(&rig, 1024);
-    rig.alloc.grow = alia_grow_callback_none();
 
     // Filling the arena exactly is fine.
     alia_arena_alloc(test_rig_view(&rig), 1024);
@@ -204,12 +171,168 @@ test_overflow_without_grow_panics(void)
     test_rig_destroy(&rig);
 }
 
+// source of chunks that are set up in advance
+typedef struct test_chunks
+{
+    uint64_t memory[4][64];
+    alia_memory_chunk chunks[4];
+    // number of chunks that have been provided
+    int count;
+    // whether to grow the first chunk in place (once) before adding others
+    bool grow_first;
+    // whether to provide chunks that are too small
+    bool break_contract;
+} test_chunks;
+
+static alia_memory_chunk*
+test_provide_chunk(
+    void* user_data,
+    alia_memory_chunk* chunk,
+    size_t offset,
+    size_t bytes_requested)
+{
+    (void) offset;
+    test_chunks* const source = (test_chunks*) user_data;
+    if (source->break_contract)
+        return chunk;
+    if (source->grow_first)
+    {
+        source->grow_first = false;
+        chunk->capacity *= 2;
+        return chunk;
+    }
+    for (alia_memory_chunk* later = chunk->next; later; later = later->next)
+    {
+        if (bytes_requested <= later->capacity)
+            return later;
+    }
+    TEST_ASSERT(source->count < 4);
+    alia_memory_chunk* const last = &source->chunks[source->count - 1];
+    alia_memory_chunk* const added = &source->chunks[source->count];
+    *added = (alia_memory_chunk) {
+        .base = (uint8_t*) source->memory[source->count],
+        .capacity = bytes_requested > 128 ? bytes_requested : 128,
+        .preceding_capacity = last->preceding_capacity + last->capacity,
+        .previous = last,
+        .next = NULL};
+    last->next = added;
+    ++source->count;
+    return added;
+}
+
+// Open an arena whose first chunk has a capacity of 128 bytes.
+static alia_arena
+open_test_chunks(test_chunks* source)
+{
+    memset(source, 0, sizeof(*source));
+    source->chunks[0].base = (uint8_t*) source->memory[0];
+    source->chunks[0].capacity = 128;
+    source->count = 1;
+    return (alia_arena) {
+        .base = source->chunks[0].base,
+        .capacity = source->chunks[0].capacity,
+        .offset = 0,
+        .chunk = &source->chunks[0],
+        .grow = {.fn = test_provide_chunk, .user_data = source}};
+}
+
+static void
+test_chunk_grows_in_place(void)
+{
+    static test_chunks source;
+    alia_arena arena = open_test_chunks(&source);
+    source.grow_first = true;
+
+    void* const a = alia_arena_alloc(&arena, 96);
+    void* const b = alia_arena_alloc(&arena, 64);
+    TEST_CHECK(b == (uint8_t*) a + 96);
+    TEST_CHECK(arena.capacity == 256);
+    TEST_CHECK(source.count == 1);
+}
+
+static void
+test_allocations_repeat_across_chunks(void)
+{
+    static test_chunks source;
+    alia_arena arena = open_test_chunks(&source);
+
+    void* const a = alia_arena_alloc(&arena, 96);
+    alia_arena_marker const after_a = alia_arena_mark(&arena);
+    TEST_CHECK(alia_arena_marker_position(after_a) == 96);
+    // These don't fit in the first chunk.
+    void* const b = alia_arena_alloc(&arena, 64);
+    void* const c = alia_arena_alloc(&arena, 32);
+    TEST_CHECK(b == source.memory[1]);
+    TEST_CHECK(c == (uint8_t*) b + 64);
+    alia_arena_marker const after_c = alia_arena_mark(&arena);
+    TEST_CHECK(alia_arena_marker_position(after_c) == 128 + 96);
+
+    // Something that's too big for the second chunk goes to a new one, even if
+    // it's allocated from further back.
+    alia_arena_jump(&arena, after_a);
+    TEST_CHECK(arena.base == (uint8_t*) source.memory[0]);
+    void* const big = alia_arena_alloc(&arena, 256);
+    TEST_CHECK(big == source.memory[2]);
+
+    // Making the original allocations again still leads to the same places.
+    alia_arena_reset(&arena);
+    TEST_CHECK(alia_arena_alloc(&arena, 96) == a);
+    TEST_CHECK(alia_arena_alloc(&arena, 64) == b);
+    TEST_CHECK(alia_arena_alloc(&arena, 32) == c);
+    TEST_CHECK(alia_arena_mark(&arena).chunk == after_c.chunk);
+    TEST_CHECK(alia_arena_mark(&arena).offset == after_c.offset);
+
+    // So does making only the last one.
+    alia_arena_jump(&arena, after_a);
+    TEST_CHECK(alia_arena_alloc(&arena, 256) == big);
+    TEST_CHECK(source.count == 3);
+
+    // It's possible to jump forward too.
+    alia_arena_reset(&arena);
+    alia_arena_jump(&arena, after_c);
+    TEST_CHECK(alia_arena_alloc(&arena, 8) == (uint8_t*) c + 32);
+}
+
+static void
+test_aligned_allocation_in_new_chunk(void)
+{
+    static test_chunks source;
+    alia_arena arena = open_test_chunks(&source);
+    (void) alia_arena_alloc(&arena, 120);
+    // The padding was only needed in the first chunk.
+    void* const p = alia_arena_alloc_aligned(&arena, 32, 32);
+    TEST_CHECK(p == source.memory[1]);
+    TEST_CHECK(arena.offset == 32);
+}
+
+static void
+test_bad_grow_callback_panics(void)
+{
+    // These are static so that the jump can't leave them indeterminate.
+    static test_chunks source;
+    static alia_arena arena;
+    static int panicked;
+    arena = open_test_chunks(&source);
+    source.break_contract = true;
+    panicked = 0;
+    alia_set_panic_handler(catch_panic, NULL);
+    if (setjmp(panic_jump))
+        panicked = 1;
+    else
+        (void) alia_arena_alloc(&arena, 256);
+    alia_set_panic_handler(NULL, NULL);
+    TEST_CHECK(panicked);
+}
+
 void
 arena_tests(void)
 {
     test_construct_destruct();
     test_allocation_alignment();
-    test_allocation_growth();
     test_mark_jump_reset();
-    test_overflow_without_grow_panics();
+    test_overflow_of_bound_arena_panics();
+    test_chunk_grows_in_place();
+    test_allocations_repeat_across_chunks();
+    test_aligned_allocation_in_new_chunk();
+    test_bad_grow_callback_panics();
 }

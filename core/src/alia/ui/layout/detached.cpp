@@ -25,9 +25,9 @@ alia_vec2f
 measure_detached_size(
     alia_layout_system* system, alia_layout_node* root, alia_vec2f max_size)
 {
-    size_t scratch_high_water = 0;
     alia_measurement_context ctx{};
     ctx.scratch = alia_memory_open_arena(system->memory, system->scratch_pool);
+    alia_arena_marker scratch_high_water = alia_arena_mark(&ctx.scratch);
     alia_horizontal_requirements const horizontal
         = alia_measure_horizontal(&ctx, ALIA_MAIN_AXIS_X, root);
 

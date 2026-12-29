@@ -29,6 +29,7 @@ add_executable(test_apis_cpp
     ui/layout/test_layout_margin.cpp
     ui/layout/test_layout_natural_sizes.cpp
     ui/layout/test_container_options.cpp
+    ui/layout/test_layout_chunks.cpp
     ui/library/test_button.cpp
     ui/library/test_labeled.cpp
     ui/library/test_popup.cpp

@@ -10,11 +10,11 @@ ALIA_EXTERN_C_BEGIN
 
 typedef struct alia_growable_buffer alia_growable_buffer;
 
-// callback that makes room in a growable buffer - `fn` must make room for
-// `bytes_requested` bytes past `buffer->size` or not return at all. It can
-// raise the capacity, or it can move the contents to a bigger block and change
-// `base` too. It can't change the size. A null `fn` makes an overflow a hard
-// failure.
+// callback that increases the capacity of a growable buffer - `fn` must
+// reserve `bytes_requested` bytes past `buffer->size` or not return at all. It
+// can grow the block in place, or it can move the contents to a bigger block
+// and change `base` too. It can't change the size. A null `fn` makes an
+// overflow a hard failure.
 typedef struct alia_growable_buffer_callback
 {
     void (*fn)(
@@ -49,10 +49,10 @@ alia_growable_buffer_ptr(
     return buffer->base + offset;
 }
 
-// Grow `buffer` so that `bytes_requested` bytes fit past its size. If this
-// returns, the buffer has enough capacity for the request.
+// Reserve capacity for `bytes_requested` more bytes. This can move the
+// buffer's contents.
 void
-alia_growable_buffer_handle_out_of_memory(
+alia_growable_buffer_reserve(
     alia_growable_buffer* buffer, size_t bytes_requested);
 
 // Append bytes to the buffer and return their offset. (They have
@@ -64,7 +64,7 @@ alia_growable_buffer_alloc(alia_growable_buffer* buffer, size_t bytes)
     ALIA_ASSERT((bytes & (ALIA_MIN_ALIGN - 1)) == 0);
 
     if (bytes > buffer->capacity - buffer->size)
-        alia_growable_buffer_handle_out_of_memory(buffer, bytes);
+        alia_growable_buffer_reserve(buffer, bytes);
 
     alia_offset const offset = buffer->size;
     buffer->size += bytes;

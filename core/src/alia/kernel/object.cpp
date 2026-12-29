@@ -18,17 +18,19 @@ init_kernel(alia_kernel& kernel, alia_memory_ops memory_ops)
         &kernel.memory,
         "kernel/stack",
         ALIA_MEMORY_POOL_STACK,
-        ALIA_MEMORY_RELEASE_ON_IDLE);
+        ALIA_MEMORY_PASS_LOCAL);
+    // TODO: Remove `ALIA_MEMORY_ONE_CHUNK` once color programs don't need
+    // their steps to be next to each other.
     kernel.scratch_pool = alia_memory_register_pool(
         &kernel.memory,
         "kernel/scratch",
         ALIA_MEMORY_POOL_ARENA,
-        ALIA_MEMORY_RELEASE_ON_IDLE);
+        ALIA_MEMORY_PASS_LOCAL | ALIA_MEMORY_ONE_CHUNK);
     kernel.substrate_discovery_pool = alia_memory_register_pool(
         &kernel.memory,
         "substrate/discovery",
         ALIA_MEMORY_POOL_ARENA,
-        ALIA_MEMORY_RELEASE_ON_IDLE);
+        ALIA_MEMORY_PASS_LOCAL);
     kernel.substrate_storage_pool = alia_memory_register_pool(
         &kernel.memory, "substrate/storage", ALIA_MEMORY_POOL_GENERAL, 0);
 

@@ -436,12 +436,12 @@ renderer_init_gpu(alia_d3d11_renderer* renderer)
         alia_ui_memory(renderer->system),
         "d3d11_renderer/instances",
         ALIA_MEMORY_POOL_ARENA,
-        ALIA_MEMORY_RELEASE_ON_IDLE);
+        ALIA_MEMORY_PASS_LOCAL);
     renderer->batch_scratch_pool = alia_memory_register_pool(
         alia_ui_memory(renderer->system),
         "d3d11_renderer/scratch",
         ALIA_MEMORY_POOL_ARENA,
-        ALIA_MEMORY_RELEASE_ON_IDLE);
+        ALIA_MEMORY_PASS_LOCAL);
     renderer->pools_registered = true;
     return true;
 }

@@ -174,12 +174,8 @@ class headless_ui
  public:
     alia_ui_system* ui = nullptr;
 
-    // `raise_caps` makes room for very big UIs where some pools can't grow
-    // (see `raise_pool_caps`).
     headless_ui(
-        alia_vec2i size,
-        std::function<void(alia_ui_context*)> controller,
-        bool raise_caps = false)
+        alia_vec2i size, std::function<void(alia_ui_context*)> controller)
         : controller_(std::move(controller)),
           storage_(alia_object_alloc(alia_ui_system_object_spec()))
     {
@@ -193,8 +189,6 @@ class headless_ui
                 .user_data = this},
             size,
             counting_memory_ops());
-        if (raise_caps)
-            raise_pool_caps();
         engine_ = make_benchmark_text_engine(alia_ui_memory(ui));
         alia_ui_surface_set_dpi(ui, 96.f);
         // The benchmark says when its data changes, as an application that
@@ -235,6 +229,8 @@ class headless_ui
         alia::run_layout_resolve(*ui);
         auto const resolved = clock::now();
         alia::build_display_list(*ui, ALIA_OUTPUT_DRAW);
+        // (`alia_ui_system_end_update` does this in a normal update.)
+        alia_memory_consolidate(alia_ui_memory(ui));
         auto const finished = clock::now();
         auto const ns = [](clock::duration d) {
             return std::chrono::duration<double, std::nano>(d).count();
@@ -267,26 +263,6 @@ class headless_ui
     }
 
  private:
-    // Make room for very big UIs where pools are backed by the heap (i.e., on
-    // the web). The ones for layout can't grow there yet, and their default
-    // cap of 1 MB is only enough for a table of about 2,400 rows.
-    void
-    raise_pool_caps()
-    {
-        if (alia_memory_ops_system().vm)
-            return;
-        alia_memory_system* const memory = alia_ui_memory(ui);
-        for (int i = 0; i != ALIA_MEMORY_POOL_SLOT_COUNT; ++i)
-        {
-            auto const id = alia_memory_pool_id(i);
-            alia_memory_pool_stats const stats
-                = alia_memory_pool_query(memory, id);
-            // The cap can only be set before a pool is first used.
-            if (stats.registered && stats.reserved == 0 && stats.used == 0)
-                alia_memory_set_cap(memory, id, 16 * 1024 * 1024);
-        }
-    }
-
     std::function<void(alia_ui_context*)> controller_;
     alia_msdf_text_engine* engine_;
     void* storage_;

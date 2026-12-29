@@ -27,7 +27,9 @@ alia_layout_placement_clear(alia_layout_system* system)
 {
     ALIA_ASSERT(system);
     ++system->placement.generation;
-    system->placement.end = {};
+    alia_memory_clear_pool(system->memory, system->placement_pool);
+    system->placement.end
+        = alia_memory_arena_start(system->memory, system->placement_pool);
 }
 
 alia_layout_placement_generation
@@ -55,10 +57,10 @@ alia_layout_placement_resolve(
         = {.start = system->placement.end};
 
     alia_memory_system* memory = system->memory;
-    size_t scratch_high_water = 0;
-
     alia_measurement_context measurement{};
     measurement.scratch = alia_memory_open_arena(memory, system->scratch_pool);
+    alia_arena_marker scratch_high_water
+        = alia_arena_mark(&measurement.scratch);
     alia_measure_horizontal(&measurement, ALIA_MAIN_AXIS_X, root);
     rewind_layout_scratch(measurement.scratch, scratch_high_water);
     alia_vertical_requirements const vertical = alia_measure_vertical(

@@ -60,7 +60,7 @@ struct scratch_rig
             alia_struct_spec{.size = 4096u, .align = ALIA_MAX_ALIGN});
         REQUIRE(buffer != nullptr);
         alia_arena_bind(
-            &arena, buffer, 4096u, alia_grow_callback_none());
+            &arena, buffer, 4096u);
     }
 
     ~scratch_rig()

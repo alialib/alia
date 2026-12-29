@@ -153,7 +153,7 @@ wire_context(layout_fixture& fixture, bool refresh)
         alia::substrate_traversal_init(
             fixture.substrate_traversal,
             fixture.substrate_system,
-            &fixture.substrate_scratch,
+            fixture.substrate_scratch,
             refresh);
     }
 
@@ -226,7 +226,7 @@ layout_fixture_create()
         &fixture->stack,
         fixture->stack_buffer,
         stack_buffer_size,
-        alia_grow_callback_none());
+        alia_stack_grow_callback_none());
 
     fixture->substrate_scratch_buffer
         = aligned_alloc_portable(ALIA_MAX_ALIGN, substrate_scratch_capacity);
@@ -238,8 +238,7 @@ layout_fixture_create()
     alia_arena_bind(
         &fixture->substrate_scratch,
         fixture->substrate_scratch_buffer,
-        substrate_scratch_capacity,
-        alia_grow_callback_none());
+        substrate_scratch_capacity);
 
     alia_general_allocator allocator
         = {.alloc = substrate_alloc,
@@ -251,7 +250,7 @@ layout_fixture_create()
     alia::substrate_traversal_init(
         fixture->substrate_traversal,
         fixture->substrate_system,
-        &fixture->substrate_scratch,
+        fixture->substrate_scratch,
         true);
     fixture->substrate_ready = true;
 

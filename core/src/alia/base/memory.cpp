@@ -109,11 +109,39 @@ pool_registered(alia_memory_system* memory, alia_memory_pool_id id)
 bool
 is_pass_local(alia_memory_pool const* pool)
 {
-    return (pool->flags & ALIA_MEMORY_RELEASE_ON_IDLE) != 0;
+    return (pool->flags & ALIA_MEMORY_PASS_LOCAL) != 0;
+}
+
+// Can `pool` add chunks when it can't grow in place?
+bool
+can_add_chunks(alia_memory_pool const* pool)
+{
+    return pool->kind == ALIA_MEMORY_POOL_ARENA
+        && (pool->flags & ALIA_MEMORY_ONE_CHUNK) == 0;
 }
 
 // Pass-local memory is poisoned while its pool is closed, so that sanitizers
 // catch anything that uses it after its pass.
+
+void
+poison_pool(alia_memory_pool* pool)
+{
+    for (alia_memory_chunk* chunk = &pool->cursor.first; chunk;
+         chunk = chunk->next)
+    {
+        poison_memory(chunk->base, chunk->capacity);
+    }
+}
+
+void
+unpoison_pool(alia_memory_pool* pool)
+{
+    for (alia_memory_chunk* chunk = &pool->cursor.first; chunk;
+         chunk = chunk->next)
+    {
+        unpoison_memory(chunk->base, chunk->capacity);
+    }
+}
 
 void
 note_open(alia_memory_pool* pool)
@@ -123,7 +151,7 @@ note_open(alia_memory_pool* pool)
     ALIA_ASSERT(
         pool->cursor.open_count == 0 || pool->kind != ALIA_MEMORY_POOL_BUFFER);
     if (pool->cursor.open_count == 0 && is_pass_local(pool))
-        unpoison_memory(pool->cursor.base, pool->cursor.committed);
+        unpoison_pool(pool);
     ++pool->cursor.open_count;
 }
 
@@ -133,7 +161,7 @@ note_close(alia_memory_pool* pool)
     ALIA_ASSERT(pool->cursor.open_count > 0);
     --pool->cursor.open_count;
     if (pool->cursor.open_count == 0 && is_pass_local(pool))
-        poison_memory(pool->cursor.base, pool->cursor.committed);
+        poison_pool(pool);
 }
 
 size_t
@@ -151,54 +179,99 @@ default_cap(alia_memory_pool const* pool, alia_memory_ops const* ops)
     if (pool->kind == ALIA_MEMORY_POOL_GENERAL)
         return ALIA_MEMORY_DEFAULT_GENERAL_CAP;
     if (pool->kind == ALIA_MEMORY_POOL_STACK
-        || (pool->kind == ALIA_MEMORY_POOL_ARENA && ops->vm == nullptr))
+        || (pool->kind == ALIA_MEMORY_POOL_ARENA && ops->vm == nullptr
+            && !can_add_chunks(pool)))
+    {
         return ALIA_MEMORY_DEFAULT_HEAP_CAP;
+    }
     return ALIA_MEMORY_DEFAULT_GROWABLE_CAP;
 }
 
+// size of the `alia_memory_chunk` at the end of the block of every chunk but
+// the first
+constexpr size_t CHUNK_HEADER_SIZE
+    = ALIA_MIN_ALIGNED_SIZE(sizeof(alia_memory_chunk));
+
+// Get the smallest size for a heap block of `pool` that's a power of two and
+// at least `size` (or the pool's cap, if that's smaller).
+size_t
+round_up_block_size(alia_memory_pool const* pool, size_t size)
+{
+    size_t rounded = ALIA_MEMORY_FIRST_BLOCK_SIZE;
+    while (rounded < size && rounded < pool->cap)
+        rounded *= 2;
+    return rounded < pool->cap ? rounded : pool->cap;
+}
+
+// Release the memory of `pool`. (Its usage figures are left alone.)
 void
 release_backing(alia_memory_pool* pool)
 {
     if (pool->kind == ALIA_MEMORY_POOL_GENERAL)
         return;
 
-    unpoison_memory(pool->cursor.base, pool->cursor.committed);
-    if (!pool->cursor.base
-        || pool->cursor.backing == ALIA_MEMORY_BACKING_CALLER)
-    {
-        pool->cursor.base = nullptr;
-        pool->cursor.reserved = 0;
-        pool->cursor.committed = 0;
+    auto& cursor = pool->cursor;
+    if (!cursor.first.base)
         return;
-    }
+    unpoison_pool(pool);
 
     alia_memory_system* system = system_from_pool(pool);
     alia_memory_ops const* ops = &system->ops;
-    if (pool->cursor.backing == ALIA_MEMORY_BACKING_VM && ops->vm
-        && ops->vm->release)
+    if (cursor.backing == ALIA_MEMORY_BACKING_VM)
     {
-        ops->vm->release(
-            ops->vm->user, pool->cursor.base, pool->cursor.reserved);
+        ops->vm->release(ops->vm->user, cursor.first.base, cursor.reserved);
     }
-    else if (
-        pool->cursor.backing == ALIA_MEMORY_BACKING_HEAP && ops->heap.free)
+    else if (cursor.backing == ALIA_MEMORY_BACKING_HEAP)
     {
+        if (cursor.first.next)
+            --system->chunked_pool_count;
+        // The later chunks' headers are in the blocks that this frees.
+        for (alia_memory_chunk* chunk = cursor.first.next; chunk;)
+        {
+            alia_memory_chunk* const next = chunk->next;
+            ops->heap.free(
+                ops->heap.user,
+                chunk->base,
+                chunk->capacity + CHUNK_HEADER_SIZE,
+                ALIA_MAX_ALIGN);
+            chunk = next;
+        }
         ops->heap.free(
             ops->heap.user,
-            pool->cursor.base,
-            pool->cursor.reserved,
+            cursor.first.base,
+            cursor.first.capacity,
             ALIA_MAX_ALIGN);
     }
 
-    pool->cursor.base = nullptr;
-    pool->cursor.reserved = 0;
-    pool->cursor.committed = 0;
-    pool->cursor.backing = ALIA_MEMORY_BACKING_NONE;
+    cursor.first = {};
+    cursor.last = nullptr;
+    cursor.reserved = 0;
+    cursor.backing = ALIA_MEMORY_BACKING_NONE;
 }
 
-// Grow a pool in place and return its new capacity. This is the grow callback
-// for arenas and stacks, and growable buffers use it if they have virtual
-// memory.
+// Set the first chunk of `pool`.
+void
+install_backing(
+    alia_memory_pool* pool,
+    alia_memory_backing backing,
+    void* base,
+    size_t reserved,
+    size_t capacity)
+{
+    pool->cursor.backing = backing;
+    pool->cursor.first
+        = {.base = static_cast<uint8_t*>(base),
+           .capacity = capacity,
+           .preceding_capacity = 0,
+           .previous = nullptr,
+           .next = nullptr};
+    pool->cursor.last = &pool->cursor.first;
+    pool->cursor.reserved = reserved;
+}
+
+// Grow the first chunk of a pool in place and return its new capacity. This is
+// the grow callback for stacks. Arenas and growable buffers use it if they
+// have virtual memory.
 size_t
 grow_in_place(
     void* user_data,
@@ -221,8 +294,8 @@ grow_in_place(
 
     // Another cursor may already have committed past this one. Catch up
     // before reserving another chunk, and never record a smaller prefix.
-    if (existing_capacity < pool->cursor.committed)
-        existing_capacity = pool->cursor.committed;
+    if (existing_capacity < pool->cursor.first.capacity)
+        existing_capacity = pool->cursor.first.capacity;
     if (existing_capacity >= required)
         return existing_capacity;
 
@@ -247,11 +320,11 @@ grow_in_place(
     if (!system->ops.vm->commit(system->ops.vm->user, commit_at, grow_bytes))
         call_exhausted(pool, bytes_requested);
 
-    pool->cursor.committed = new_capacity;
+    pool->cursor.first.capacity = new_capacity;
     return new_capacity;
 }
 
-// Move the contents of `pool` to a heap block that has room for
+// Move the contents of `pool` to a heap block with enough capacity for
 // `bytes_requested` bytes past the size of `buffer` (the pool's cursor).
 void
 grow_by_moving(
@@ -259,7 +332,7 @@ grow_by_moving(
     alia_growable_buffer* buffer,
     size_t bytes_requested)
 {
-    ALIA_ASSERT(buffer->base == pool->cursor.base);
+    ALIA_ASSERT(buffer->base == pool->cursor.first.base);
     if (bytes_requested > pool->cap
         || buffer->size > pool->cap - bytes_requested)
     {
@@ -279,9 +352,7 @@ grow_by_moving(
     heap->free(
         heap->user, buffer->base, pool->cursor.reserved, ALIA_MAX_ALIGN);
 
-    pool->cursor.base = block;
-    pool->cursor.reserved = new_size;
-    pool->cursor.committed = new_size;
+    install_backing(pool, ALIA_MEMORY_BACKING_HEAP, block, new_size, new_size);
     buffer->base = static_cast<uint8_t*>(block);
     buffer->capacity = new_size;
 }
@@ -306,6 +377,93 @@ grow_buffer(
         buffer->base,
         buffer->capacity,
         buffer->size + bytes_requested - buffer->capacity);
+}
+
+// Add a chunk to the end of `pool` that fits at least `bytes_requested` bytes.
+alia_memory_chunk*
+add_chunk(alia_memory_pool* pool, size_t bytes_requested)
+{
+    auto& cursor = pool->cursor;
+    size_t const available = pool->cap - cursor.reserved;
+    if (available < CHUNK_HEADER_SIZE
+        || bytes_requested > available - CHUNK_HEADER_SIZE)
+    {
+        call_exhausted(pool, bytes_requested);
+    }
+
+    alia_memory_chunk* const last = cursor.last;
+    size_t block_size
+        = last->capacity + (last == &cursor.first ? 0 : CHUNK_HEADER_SIZE);
+    do
+    {
+        block_size = block_size > available / 2 ? available : block_size * 2;
+    } while (block_size < bytes_requested + CHUNK_HEADER_SIZE);
+
+    alia_memory_system* system = system_from_pool(pool);
+    alia_heap_ops const* heap = &system->ops.heap;
+    void* const block = heap->alloc(heap->user, block_size, ALIA_MAX_ALIGN);
+    if (!block)
+        call_exhausted(pool, block_size);
+
+    size_t const capacity = block_size - CHUNK_HEADER_SIZE;
+    auto* const chunk
+        = new (static_cast<uint8_t*>(block) + capacity) alia_memory_chunk{
+            .base = static_cast<uint8_t*>(block),
+            .capacity = capacity,
+            .preceding_capacity = last->preceding_capacity + last->capacity,
+            .previous = last,
+            .next = nullptr};
+    if (last == &cursor.first)
+        ++system->chunked_pool_count;
+    last->next = chunk;
+    cursor.last = chunk;
+    cursor.reserved += block_size;
+    return chunk;
+}
+
+// This is the grow callback for arenas.
+alia_memory_chunk*
+provide_chunk(
+    void* user_data,
+    alia_memory_chunk* chunk,
+    size_t offset,
+    size_t bytes_requested)
+{
+    alia_memory_pool* pool = static_cast<alia_memory_pool*>(user_data);
+    // An arena keeps its own copy of the chunk's capacity, which is out of
+    // date if another arena on the same pool has grown the chunk since.
+    // (Note that this doesn't require concurrent access. A second arena might
+    // be synchronously adding data to the same pool that this arena is
+    // consuming.)
+    if (offset <= chunk->capacity
+        && bytes_requested <= chunk->capacity - offset)
+    {
+        return chunk;
+    }
+
+    if (pool->cursor.backing != ALIA_MEMORY_BACKING_HEAP
+        || !can_add_chunks(pool))
+    {
+        // `bytes_requested` counts from the offset, but growing in place takes
+        // what's needed beyond the current capacity.
+        if (bytes_requested > SIZE_MAX - offset)
+            call_exhausted(pool, bytes_requested);
+        grow_in_place(
+            pool,
+            chunk->base,
+            chunk->capacity,
+            offset + bytes_requested - chunk->capacity);
+        return chunk;
+    }
+
+    // Use the first later chunk that's big enough. Chunks are only added at
+    // the end, so this always gives the same answer for the same request.
+    for (alia_memory_chunk* later = chunk->next; later; later = later->next)
+    {
+        if (bytes_requested <= later->capacity)
+            return later;
+    }
+    return add_chunk(pool, bytes_requested);
 }
 
 void
@@ -338,7 +496,7 @@ void
 ensure_backing(alia_memory_pool* pool)
 {
     freeze_cap(pool);
-    if (pool->kind == ALIA_MEMORY_POOL_GENERAL || pool->cursor.base)
+    if (pool->kind == ALIA_MEMORY_POOL_GENERAL || pool->cursor.first.base)
         return;
 
     alia_memory_system* memory = system_from_pool(pool);
@@ -347,27 +505,23 @@ ensure_backing(alia_memory_pool* pool)
         void* base = memory->ops.vm->reserve(memory->ops.vm->user, pool->cap);
         if (!base)
             call_exhausted(pool, pool->cap);
-        pool->cursor.backing = ALIA_MEMORY_BACKING_VM;
-        pool->cursor.base = base;
-        pool->cursor.reserved = pool->cap;
-        pool->cursor.committed = 0;
+        install_backing(pool, ALIA_MEMORY_BACKING_VM, base, pool->cap, 0);
         return;
     }
 
-    // A pool that can't move has to start with everything that it can use.
+    // A pool that can't grow has to start with everything that it can use. If
+    // this one can, it starts with enough for what it has needed so far. (This
+    // is how a pool that had several chunks gets a single one that fits
+    // everything.)
     size_t const size
-        = pool->kind == ALIA_MEMORY_POOL_BUFFER
-               && pool->cap > ALIA_MEMORY_FIRST_BLOCK_SIZE
-            ? ALIA_MEMORY_FIRST_BLOCK_SIZE
+        = pool->kind == ALIA_MEMORY_POOL_BUFFER || can_add_chunks(pool)
+            ? round_up_block_size(pool, pool->cursor.retain_peak)
             : pool->cap;
     void* base
         = memory->ops.heap.alloc(memory->ops.heap.user, size, ALIA_MAX_ALIGN);
     if (!base)
         call_exhausted(pool, size);
-    pool->cursor.backing = ALIA_MEMORY_BACKING_HEAP;
-    pool->cursor.base = base;
-    pool->cursor.reserved = size;
-    pool->cursor.committed = size;
+    install_backing(pool, ALIA_MEMORY_BACKING_HEAP, base, size, size);
 }
 
 void*
@@ -509,7 +663,8 @@ system_page_size(void)
 void
 decommit_tail(alia_memory_pool* pool, size_t keep)
 {
-    if (pool->cursor.backing != ALIA_MEMORY_BACKING_VM || !pool->cursor.base)
+    if (pool->cursor.backing != ALIA_MEMORY_BACKING_VM
+        || !pool->cursor.first.base)
         return;
 
     alia_memory_system* system = system_from_pool(pool);
@@ -518,14 +673,27 @@ decommit_tail(alia_memory_pool* pool, size_t keep)
 
     size_t const quantum = commit_quantum(system);
     keep = align_up_size(keep, quantum);
-    if (keep >= pool->cursor.committed)
+    if (keep >= pool->cursor.first.capacity)
         return;
 
-    void* tail = static_cast<uint8_t*>(pool->cursor.base) + keep;
-    size_t const tail_size = pool->cursor.committed - keep;
+    void* tail = pool->cursor.first.base + keep;
+    size_t const tail_size = pool->cursor.first.capacity - keep;
     unpoison_memory(tail, tail_size);
     system->ops.vm->decommit(system->ops.vm->user, tail, tail_size);
-    pool->cursor.committed = keep;
+    pool->cursor.first.capacity = keep;
+}
+
+// If `pool` has several chunks, release them, so that it can have a single one
+// that fits everything instead. The contents must be dead. Return whether
+// there was anything to do.
+bool
+release_chunks(alia_memory_pool* pool)
+{
+    ALIA_ASSERT(pool->cursor.open_count == 0);
+    if (!pool->cursor.first.next)
+        return false;
+    release_backing(pool);
+    return true;
 }
 
 void
@@ -651,10 +819,15 @@ alia_memory_register_pool(
     ALIA_ASSERT(
         kind == ALIA_MEMORY_POOL_ARENA || kind == ALIA_MEMORY_POOL_BUFFER
         || kind == ALIA_MEMORY_POOL_STACK || kind == ALIA_MEMORY_POOL_GENERAL);
-    ALIA_ASSERT((flags & ~uint32_t(ALIA_MEMORY_RELEASE_ON_IDLE)) == 0);
+    ALIA_ASSERT(
+        (flags & ~uint32_t(ALIA_MEMORY_PASS_LOCAL | ALIA_MEMORY_ONE_CHUNK))
+        == 0);
     ALIA_ASSERT(
         kind != ALIA_MEMORY_POOL_GENERAL
-        || (flags & ALIA_MEMORY_RELEASE_ON_IDLE) == 0);
+        || (flags & ALIA_MEMORY_PASS_LOCAL) == 0);
+    ALIA_ASSERT(
+        kind == ALIA_MEMORY_POOL_ARENA
+        || (flags & ALIA_MEMORY_ONE_CHUNK) == 0);
     if (memory->pool_count == ALIA_MEMORY_POOL_SLOT_COUNT)
     {
         panic_memory(ALIA_PANIC_API_MISUSE, "memory pool table is full");
@@ -724,10 +897,7 @@ alia_memory_set_storage(
     ALIA_ASSERT(
         (reinterpret_cast<uintptr_t>(storage) & (ALIA_MAX_ALIGN - 1u)) == 0);
 
-    pool->cursor.backing = ALIA_MEMORY_BACKING_CALLER;
-    pool->cursor.base = storage;
-    pool->cursor.reserved = size;
-    pool->cursor.committed = size;
+    install_backing(pool, ALIA_MEMORY_BACKING_CALLER, storage, size, size);
     pool->cap = size;
 }
 
@@ -741,11 +911,22 @@ alia_memory_open_arena(alia_memory_system* memory, alia_memory_pool_id id)
     note_open(pool);
 
     alia_arena arena;
-    arena.base = static_cast<uint8_t*>(pool->cursor.base);
-    arena.capacity = pool->cursor.committed;
+    arena.base = pool->cursor.first.base;
+    arena.capacity = pool->cursor.first.capacity;
     arena.offset = 0;
-    arena.grow = {.fn = grow_in_place, .user_data = pool};
+    arena.chunk = &pool->cursor.first;
+    arena.grow = {.fn = provide_chunk, .user_data = pool};
     return arena;
+}
+
+alia_arena_marker
+alia_memory_arena_start(alia_memory_system* memory, alia_memory_pool_id id)
+{
+    alia_memory_pool* pool = pool_registered(memory, id);
+    ALIA_ASSERT(pool->kind == ALIA_MEMORY_POOL_ARENA);
+    // The memory of the first chunk can change, but its `alia_memory_chunk`
+    // is part of the pool.
+    return {.chunk = &pool->cursor.first, .offset = 0};
 }
 
 alia_growable_buffer
@@ -758,8 +939,8 @@ alia_memory_open_buffer(alia_memory_system* memory, alia_memory_pool_id id)
     note_open(pool);
 
     alia_growable_buffer buffer;
-    buffer.base = static_cast<uint8_t*>(pool->cursor.base);
-    buffer.capacity = pool->cursor.committed;
+    buffer.base = pool->cursor.first.base;
+    buffer.capacity = pool->cursor.first.capacity;
     buffer.size = 0;
     buffer.grow = {.fn = grow_buffer, .user_data = pool};
     return buffer;
@@ -772,12 +953,12 @@ alia_memory_open_stack(alia_memory_system* memory, alia_memory_pool_id id)
     ALIA_ASSERT(pool->kind == ALIA_MEMORY_POOL_STACK);
 
     ensure_backing(pool);
-    ALIA_ASSERT(pool->cursor.committed <= size_t(0xFFFFFFFFu));
+    ALIA_ASSERT(pool->cursor.first.capacity <= size_t(0xFFFFFFFFu));
     note_open(pool);
 
     alia_stack stack;
-    stack.base = static_cast<uint8_t*>(pool->cursor.base);
-    stack.capacity = pool->cursor.committed;
+    stack.base = pool->cursor.first.base;
+    stack.capacity = pool->cursor.first.capacity;
     stack.top = 0;
     stack.top_entry_size = 0;
     stack.peak = 0;
@@ -794,8 +975,9 @@ alia_memory_commit_arena(
     alia_memory_pool* pool = pool_registered(memory, id);
     ALIA_ASSERT(pool->kind == ALIA_MEMORY_POOL_ARENA);
     ALIA_ASSERT(arena);
-    raise_peak(pool, arena->offset);
-    pool->cursor.used = arena->offset;
+    size_t const used = alia_arena_marker_position(alia_arena_mark(arena));
+    raise_peak(pool, used);
+    pool->cursor.used = used;
     note_close(pool);
 }
 
@@ -869,6 +1051,48 @@ alia_memory_bind_general(alia_memory_system* memory, alia_memory_pool_id id)
 }
 
 void
+alia_memory_consolidate(alia_memory_system* memory)
+{
+    ALIA_ASSERT(memory);
+    if (memory->chunked_pool_count == 0)
+        return;
+
+    // Release all of the old chunks before allocating anything, so that the
+    // heap can reuse the space.
+    bool released[ALIA_MEMORY_POOL_SLOT_COUNT] = {};
+    for (uint16_t id = 0; id < ALIA_MEMORY_POOL_SLOT_COUNT; ++id)
+    {
+        alia_memory_pool* pool = &memory->pools[id];
+        if (pool->registered && is_pass_local(pool)
+            && pool->cursor.open_count == 0)
+        {
+            released[id] = release_chunks(pool);
+        }
+    }
+    // Allocate the consolidated buffers so that they're ready for the next
+    // use.
+    for (uint16_t id = 0; id < ALIA_MEMORY_POOL_SLOT_COUNT; ++id)
+    {
+        if (released[id])
+        {
+            ensure_backing(&memory->pools[id]);
+            poison_pool(&memory->pools[id]);
+        }
+    }
+}
+
+void
+alia_memory_clear_pool(alia_memory_system* memory, alia_memory_pool_id id)
+{
+    alia_memory_pool* pool = pool_registered(memory, id);
+    ALIA_ASSERT(pool->kind != ALIA_MEMORY_POOL_GENERAL);
+    ALIA_ASSERT(pool->cursor.open_count == 0);
+    // The pool is about to be opened, which will allocate the new chunk.
+    release_chunks(pool);
+    pool->cursor.used = 0;
+}
+
+void
 alia_memory_release_idle(alia_memory_system* memory)
 {
     if (!memory)
@@ -877,8 +1101,7 @@ alia_memory_release_idle(alia_memory_system* memory)
     for (uint16_t id = 0; id < ALIA_MEMORY_POOL_SLOT_COUNT; ++id)
     {
         alia_memory_pool* pool = &memory->pools[id];
-        if (!pool->registered
-            || (pool->flags & ALIA_MEMORY_RELEASE_ON_IDLE) == 0)
+        if (!pool->registered || !is_pass_local(pool))
             continue;
         ALIA_ASSERT(pool->cursor.open_count == 0);
         if (pool->cursor.backing == ALIA_MEMORY_BACKING_CALLER)
@@ -916,7 +1139,9 @@ alia_memory_pool_query(
     else
     {
         stats.reserved = pool->cursor.reserved;
-        stats.committed = pool->cursor.committed;
+        // (This leaves out the chunk headers, which aren't usable.)
+        if (alia_memory_chunk const* const last = pool->cursor.last)
+            stats.committed = last->preceding_capacity + last->capacity;
         stats.used = pool->cursor.used;
         stats.peak_used = pool->cursor.peak;
     }

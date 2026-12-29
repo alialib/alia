@@ -10,14 +10,14 @@
 #define ALIA_MEMORY_POOL_SLOT_COUNT 64
 
 #define ALIA_MEMORY_COMMIT_CHUNK (64u * 1024u)
-// default cap for arenas and buffers that can grow (in place or by moving)
+// default cap for arenas and buffers that can grow
 #define ALIA_MEMORY_DEFAULT_GROWABLE_CAP (64u * 1024u * 1024u)
-// default cap for arenas that can't grow, and for stacks
+// default cap for stacks, and for arenas that can't grow
 #define ALIA_MEMORY_DEFAULT_HEAP_CAP (1u * 1024u * 1024u)
 #define ALIA_MEMORY_DEFAULT_GENERAL_CAP (64u * 1024u * 1024u)
 
-// size of the first heap block of a buffer - Each one after it is at
-// least twice as big (unless that's over the cap).
+// size of the first heap block of an arena or a buffer - Each one after it is
+// at least twice as big (unless that's over the cap).
 #define ALIA_MEMORY_FIRST_BLOCK_SIZE (4u * 1024u)
 
 // backing of one pool slot - The memory system is the only owner.
@@ -33,24 +33,29 @@ struct alia_memory_pool
         // arena, buffer or stack pool
         struct
         {
-            // block address - This is null until the backing is installed,
-            // and again after a heap block is released. Caller backing is
-            // installed by `alia_memory_set_storage`.
-            void* base;
-            // reserved address range, or the size of the heap block or caller
-            // buffer
+            // first (and normally only) chunk - Its base is null until the
+            // backing is installed, and again after a heap block is released.
+            // (Caller backing is installed by `alia_memory_set_storage`.) With
+            // virtual memory, its capacity is what's committed.
+            //
+            // Only arenas ever have more chunks. Those are heap blocks, and
+            // each one's `alia_memory_chunk` is at the end of its block.
+            alia_memory_chunk first;
+            // last chunk (or null if there's no backing)
+            alia_memory_chunk* last;
+            // reserved address range, or the total size of the heap blocks or
+            // caller buffer
             size_t reserved;
-            // committed prefix of `base`
-            size_t committed;
             // last published cursor
             size_t used;
             // high water of published cursors since the last idle release -
-            // This is the trim retain line.
+            // This is the trim retain line, and new heap blocks start out big
+            // enough for this much.
             size_t retain_peak;
             // high water of published cursors across idle releases
             size_t peak;
             // open cursors - `alia_memory_release_idle` asserts when this is
-            // non-zero on a pool that opted into idle release.
+            // non-zero on a pass-local pool.
             uint8_t open_count;
             // backing type
             uint8_t backing;
@@ -87,4 +92,6 @@ struct alia_memory_system
     alia_memory_pool pools[ALIA_MEMORY_POOL_SLOT_COUNT];
     // number of registered pools
     alia_memory_pool_id pool_count;
+    // number of pools that have more than one chunk
+    uint8_t chunked_pool_count;
 };

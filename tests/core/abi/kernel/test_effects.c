@@ -47,11 +47,7 @@ effect_rig_init(effect_rig* rig)
     memset(rig, 0, sizeof(*rig));
     rig->buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 4096);
     TEST_ASSERT(rig->buffer != NULL);
-    alia_arena_bind(
-        &rig->ctx.kernel.scratch,
-        rig->buffer,
-        4096,
-        alia_grow_callback_none());
+    alia_arena_bind(&rig->ctx.kernel.scratch, rig->buffer, 4096);
 }
 
 static void

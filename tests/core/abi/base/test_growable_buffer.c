@@ -82,8 +82,8 @@ grow_too_little(
     buffer->capacity = buffer->size + bytes_requested - ALIA_MIN_ALIGN;
 }
 
-// Check that a buffer with room for 64 bytes panics (and is left as it was)
-// if it's asked for more and it uses `grow`.
+// Check that a buffer with a capacity of 64 bytes panics (and is left as it
+// was) if it's asked for more and it uses `grow`.
 static void
 check_overflow_panics(alia_growable_buffer_callback grow)
 {
