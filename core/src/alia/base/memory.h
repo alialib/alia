@@ -10,13 +10,14 @@
 #define ALIA_MEMORY_POOL_SLOT_COUNT 64
 
 #define ALIA_MEMORY_COMMIT_CHUNK (64u * 1024u)
-// default cap for arenas and buffers that can grow
+// default cap for pools that can grow
 #define ALIA_MEMORY_DEFAULT_GROWABLE_CAP (64u * 1024u * 1024u)
-// default cap for stacks, and for arenas that can't grow
-#define ALIA_MEMORY_DEFAULT_HEAP_CAP (1u * 1024u * 1024u)
+// default cap for `ALIA_MEMORY_ONE_CHUNK` pools without virtual memory, which
+// are allocated at full size
+#define ALIA_MEMORY_DEFAULT_ONE_CHUNK_CAP (1u * 1024u * 1024u)
 #define ALIA_MEMORY_DEFAULT_GENERAL_CAP (64u * 1024u * 1024u)
 
-// size of the first heap block of an arena or a buffer - Each one after it is
+// size of the first heap block of a pool that can grow - Each one after it is
 // at least twice as big (unless that's over the cap).
 #define ALIA_MEMORY_FIRST_BLOCK_SIZE (4u * 1024u)
 
@@ -38,8 +39,9 @@ struct alia_memory_pool
             // (Caller backing is installed by `alia_memory_set_storage`.) With
             // virtual memory, its capacity is what's committed.
             //
-            // Only arenas ever have more chunks. Those are heap blocks, and
-            // each one's `alia_memory_chunk` is at the end of its block.
+            // Only arenas and stacks ever have more chunks. Those are heap
+            // blocks, and each one's `alia_memory_chunk` is at the end of its
+            // block.
             alia_memory_chunk first;
             // last chunk (or null if there's no backing)
             alia_memory_chunk* last;

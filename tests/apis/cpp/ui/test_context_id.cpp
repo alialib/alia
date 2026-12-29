@@ -55,11 +55,7 @@ struct id_pass
     id_pass()
     {
         alia_arena_bind(&ctx.kernel.scratch, scratch_mem, sizeof(scratch_mem));
-        alia_stack_bind(
-            &stack,
-            stack_mem,
-            sizeof(stack_mem),
-            alia_stack_grow_callback_none());
+        alia_stack_bind(&stack, stack_mem, sizeof(stack_mem));
         ctx.kernel.stack = &stack;
         ctx.id.metrics = alia_id_unit();
         ctx.id.paint = alia_id_unit();

@@ -23,7 +23,7 @@ typedef enum alia_memory_pool_kind
     // `alia_growable_buffer` - Without virtual memory, this grows by moving to
     // a bigger block, so only one cursor can be open at a time.
     ALIA_MEMORY_POOL_BUFFER,
-    // `alia_stack`
+    // `alia_stack` - Without virtual memory, this grows by adding chunks.
     ALIA_MEMORY_POOL_STACK,
     // counted heap allocations
     ALIA_MEMORY_POOL_GENERAL,
@@ -205,7 +205,7 @@ alia_memory_commit_buffer(
     alia_memory_pool_id id,
     alia_growable_buffer const* buffer);
 
-// Publish `stack`'s top and local peak, then close it.
+// Publish `stack`'s position and peak, then close it.
 void
 alia_memory_commit_stack(
     alia_memory_system* memory,

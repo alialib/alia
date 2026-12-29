@@ -116,7 +116,8 @@ is_pass_local(alia_memory_pool const* pool)
 bool
 can_add_chunks(alia_memory_pool const* pool)
 {
-    return pool->kind == ALIA_MEMORY_POOL_ARENA
+    return (pool->kind == ALIA_MEMORY_POOL_ARENA
+            || pool->kind == ALIA_MEMORY_POOL_STACK)
         && (pool->flags & ALIA_MEMORY_ONE_CHUNK) == 0;
 }
 
@@ -178,12 +179,8 @@ default_cap(alia_memory_pool const* pool, alia_memory_ops const* ops)
 {
     if (pool->kind == ALIA_MEMORY_POOL_GENERAL)
         return ALIA_MEMORY_DEFAULT_GENERAL_CAP;
-    if (pool->kind == ALIA_MEMORY_POOL_STACK
-        || (pool->kind == ALIA_MEMORY_POOL_ARENA && ops->vm == nullptr
-            && !can_add_chunks(pool)))
-    {
-        return ALIA_MEMORY_DEFAULT_HEAP_CAP;
-    }
+    if (ops->vm == nullptr && (pool->flags & ALIA_MEMORY_ONE_CHUNK) != 0)
+        return ALIA_MEMORY_DEFAULT_ONE_CHUNK_CAP;
     return ALIA_MEMORY_DEFAULT_GROWABLE_CAP;
 }
 
@@ -269,59 +266,39 @@ install_backing(
     pool->cursor.reserved = reserved;
 }
 
-// Grow the first chunk of a pool in place and return its new capacity. This is
-// the grow callback for stacks. Arenas and growable buffers use it if they
-// have virtual memory.
-size_t
-grow_in_place(
-    void* user_data,
-    void* base,
-    size_t existing_capacity,
-    size_t bytes_requested)
+// Grow the first chunk of `pool` in place, so that its capacity is at least
+// `required`. This is only possible with virtual memory.
+void
+grow_in_place(alia_memory_pool* pool, size_t required)
 {
-    alia_memory_pool* pool = static_cast<alia_memory_pool*>(user_data);
     alia_memory_system* system = system_from_pool(pool);
+    size_t const existing_capacity = pool->cursor.first.capacity;
+    ALIA_ASSERT(required > existing_capacity);
+    size_t const bytes_requested = required - existing_capacity;
+    // Check the cap before committing anything.
     if (pool->cursor.backing != ALIA_MEMORY_BACKING_VM
-        || system->ops.vm == nullptr || system->ops.vm->commit == nullptr)
+        || system->ops.vm == nullptr || system->ops.vm->commit == nullptr
+        || required > pool->cap)
     {
         call_exhausted(pool, bytes_requested);
     }
-
-    // `bytes_requested` counts from the caller's capacity.
-    if (bytes_requested > SIZE_MAX - existing_capacity)
-        call_exhausted(pool, bytes_requested);
-    size_t const required = existing_capacity + bytes_requested;
-
-    // Another cursor may already have committed past this one. Catch up
-    // before reserving another chunk, and never record a smaller prefix.
-    if (existing_capacity < pool->cursor.first.capacity)
-        existing_capacity = pool->cursor.first.capacity;
-    if (existing_capacity >= required)
-        return existing_capacity;
 
     size_t const quantum = commit_quantum(system);
     size_t extra = bytes_requested + ALIA_MAX_ALIGN;
     if (extra < quantum)
         extra = quantum;
-
-    size_t new_capacity = existing_capacity + extra;
-    if (new_capacity < existing_capacity)
-        call_exhausted(pool, bytes_requested);
-    new_capacity = align_up_size(new_capacity, quantum);
+    size_t new_capacity = align_up_size(existing_capacity + extra, quantum);
     if (new_capacity > pool->cap)
         new_capacity = pool->cap;
-    // Clamping to the cap can leave less than the caller needs. Check that
-    // before committing anything.
-    if (new_capacity < required)
-        call_exhausted(pool, bytes_requested);
 
-    size_t const grow_bytes = new_capacity - existing_capacity;
-    void* commit_at = static_cast<uint8_t*>(base) + existing_capacity;
-    if (!system->ops.vm->commit(system->ops.vm->user, commit_at, grow_bytes))
+    if (!system->ops.vm->commit(
+            system->ops.vm->user,
+            pool->cursor.first.base + existing_capacity,
+            new_capacity - existing_capacity))
+    {
         call_exhausted(pool, bytes_requested);
-
+    }
     pool->cursor.first.capacity = new_capacity;
-    return new_capacity;
 }
 
 // Move the contents of `pool` to a heap block with enough capacity for
@@ -368,15 +345,10 @@ grow_buffer(
         grow_by_moving(pool, buffer, bytes_requested);
         return;
     }
-    // `bytes_requested` counts from the size, but growing in place takes
-    // what's needed beyond the current capacity.
     if (bytes_requested > SIZE_MAX - buffer->size)
         call_exhausted(pool, bytes_requested);
-    buffer->capacity = grow_in_place(
-        pool,
-        buffer->base,
-        buffer->capacity,
-        buffer->size + bytes_requested - buffer->capacity);
+    grow_in_place(pool, buffer->size + bytes_requested);
+    buffer->capacity = pool->cursor.first.capacity;
 }
 
 // Add a chunk to the end of `pool` that fits at least `bytes_requested` bytes.
@@ -421,7 +393,7 @@ add_chunk(alia_memory_pool* pool, size_t bytes_requested)
     return chunk;
 }
 
-// This is the grow callback for arenas.
+// This is the grow callback for arenas and stacks.
 alia_memory_chunk*
 provide_chunk(
     void* user_data,
@@ -444,15 +416,9 @@ provide_chunk(
     if (pool->cursor.backing != ALIA_MEMORY_BACKING_HEAP
         || !can_add_chunks(pool))
     {
-        // `bytes_requested` counts from the offset, but growing in place takes
-        // what's needed beyond the current capacity.
         if (bytes_requested > SIZE_MAX - offset)
             call_exhausted(pool, bytes_requested);
-        grow_in_place(
-            pool,
-            chunk->base,
-            chunk->capacity,
-            offset + bytes_requested - chunk->capacity);
+        grow_in_place(pool, offset + bytes_requested);
         return chunk;
     }
 
@@ -953,7 +919,6 @@ alia_memory_open_stack(alia_memory_system* memory, alia_memory_pool_id id)
     ALIA_ASSERT(pool->kind == ALIA_MEMORY_POOL_STACK);
 
     ensure_backing(pool);
-    ALIA_ASSERT(pool->cursor.first.capacity <= size_t(0xFFFFFFFFu));
     note_open(pool);
 
     alia_stack stack;
@@ -961,8 +926,10 @@ alia_memory_open_stack(alia_memory_system* memory, alia_memory_pool_id id)
     stack.capacity = pool->cursor.first.capacity;
     stack.top = 0;
     stack.top_entry_size = 0;
-    stack.peak = 0;
-    stack.grow = {.fn = grow_in_place, .user_data = pool};
+    stack.chunk_peak = 0;
+    stack.previous_peak = 0;
+    stack.chunk = &pool->cursor.first;
+    stack.grow = {.fn = provide_chunk, .user_data = pool};
     return stack;
 }
 
@@ -1002,13 +969,10 @@ alia_memory_commit_stack(
     alia_stack const* stack)
 {
     alia_memory_pool* pool = pool_registered(memory, id);
+    ALIA_ASSERT(pool->kind == ALIA_MEMORY_POOL_STACK);
     ALIA_ASSERT(stack);
-
-    size_t high = stack->peak;
-    if (size_t(stack->top) > high)
-        high = stack->top;
-    raise_peak(pool, high);
-    pool->cursor.used = stack->top;
+    raise_peak(pool, alia_stack_peak(stack));
+    pool->cursor.used = alia_stack_position(stack);
     note_close(pool);
 }
 

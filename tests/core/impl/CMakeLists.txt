@@ -2,6 +2,7 @@ add_executable(test_core_impl
     runner.cpp
     base/test_bit_packing.cpp
     base/test_operators.cpp
+    base/test_stack.cpp
     kernel/test_block_store.cpp
     kernel/test_block_types.cpp
     kernel/test_timer.cpp

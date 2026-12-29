@@ -275,11 +275,7 @@ substrate_fixture_init(substrate_fixture* t)
 
     t->stack_buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 64u * 1024u);
     TEST_ASSERT(t->stack_buffer != NULL);
-    alia_stack_bind(
-        &t->stack,
-        t->stack_buffer,
-        64u * 1024u,
-        alia_stack_grow_callback_none());
+    alia_stack_bind(&t->stack, t->stack_buffer, 64u * 1024u);
 
     t->ctx = (alia_ui_context) {0};
     t->ctx.kernel.substrate

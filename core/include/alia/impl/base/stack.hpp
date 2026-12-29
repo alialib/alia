@@ -35,8 +35,8 @@ stack_push(alia_kernel_context* ctx)
         constexpr uint32_t entry_size
             = stack_header_area + uint32_t(ALIA_MIN_ALIGNED_SIZE(sizeof(T)));
         static_assert(entry_size <= ALIA_STACK_MAX_ENTRY_SIZE);
-        uint32_t const start = s->top;
-        uint32_t const end = start + entry_size;
+        size_t const start = s->top;
+        size_t const end = start + entry_size;
         if (end <= s->capacity)
         {
             auto* h
@@ -48,8 +48,8 @@ stack_push(alia_kernel_context* ctx)
             h->vtable = nullptr;
             s->top = end;
             s->top_entry_size = uint16_t(entry_size);
-            if (end > s->peak)
-                s->peak = end;
+            if (end > s->chunk_peak)
+                s->chunk_peak = end;
             ptr = s->base + start + stack_header_area;
         }
         else if constexpr (alignof(T) == ALIA_MIN_ALIGN)
@@ -87,8 +87,11 @@ stack_pop(alia_kernel_context* ctx)
     else
         ptr = reinterpret_cast<T*>(entry + h->payload_offset);
     ALIA_ASSERT(h->payload_size == sizeof(T));
+    uint16_t const prev_entry_size = h->prev_entry_size;
     s->top -= s->top_entry_size;
-    s->top_entry_size = h->prev_entry_size;
+    s->top_entry_size = prev_entry_size;
+    if (prev_entry_size == 0)
+        alia_stack_leave_empty_chunk(s);
     return *ptr;
 }
 

@@ -234,11 +234,7 @@ struct substrate_harness
             &instance_ids);
 
         alia_arena_bind(&scratch, scratch_buffer, scratch_capacity);
-        alia_stack_bind(
-            &stack,
-            stack_buffer,
-            stack_capacity,
-            alia_stack_grow_callback_none());
+        alia_stack_bind(&stack, stack_buffer, stack_capacity);
     }
 
     ~substrate_harness()

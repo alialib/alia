@@ -1,16 +1,17 @@
 # Memory
 
 Status: partially implemented. The rules for running out of memory are in
-place. Without virtual memory, growable buffers grow by moving, and arenas grow
-by adding chunks. Doing that for stacks is a proposal. Until then, they can't
-grow without virtual memory.
+place. Without virtual memory, growable buffers grow by moving, and arenas and
+stacks grow by adding chunks. The exception is general scratch, which can't
+grow without virtual memory yet.
 
 This covers where memory comes from, what happens when it runs out and how the
 memory system's pools grow (`alia/abi/base/memory.h`,
-`alia/abi/base/allocator.h`, `alia/abi/base/arena.h` and
-`alia/abi/base/growable_buffer.h`). What memory safety
-means for them is in [memory_safety.md](memory_safety.md), and showing them to
-people is under "Memory" in [inspection.md](inspection.md).
+`alia/abi/base/allocator.h`, `alia/abi/base/memory_chunk.h`,
+`alia/abi/base/arena.h`, `alia/abi/base/stack.h` and
+`alia/abi/base/growable_buffer.h`). What memory safety means for them is in
+[memory_safety.md](memory_safety.md), and showing them to people is under
+"Memory" in [inspection.md](inspection.md).
 
 ## Where memory comes from
 
@@ -41,8 +42,8 @@ people is under "Memory" in [inspection.md](inspection.md).
   | a pool has reached its limit        | probably a runaway loop   | panic    |
   | the system won't provide any memory | there's really none left  | panic    |
 
-  (On the web, the first one is still treated as the second for pools that
-  can't grow there yet.)
+  (On the web, the first one is still treated as the second for general
+  scratch, since it can't grow there yet.)
 - **An allocator that's given to Alia never returns null.** If it can't provide
   what was asked for, it doesn't return, so code that allocates doesn't check.
   The allocators of pools go to the memory system's exhaustion handler
@@ -118,7 +119,8 @@ How a pool grows depends on how its contents are found again:
 ### Arenas and stacks
 
 Arenas hold scratch memory, substrate discovery, layout nodes and placements.
-Chunks are implemented for them, but not for stacks.
+There's one stack, which holds the scopes that are open in a pass. Both are
+implemented.
 
 - **Where there's virtual memory, the first chunk grows in place**, up to the
   pool's limit, so there's never a second one. The rest of this is about pools
@@ -157,17 +159,57 @@ Chunks are implemented for them, but not for stacks.
 - **Stacks are chunked too, rather than having a fixed size.** Their size
   depends on how deeply the UI nests, not on how big it is, but a fixed size
   would still be a guess. They can't move, since code holds pointers to the
-  entries. An entry that doesn't fit goes at the start of a new chunk, and once
-  that's empty, the stack goes back to the previous one. It keeps the empty
-  one, so that pushing and popping at the boundary doesn't allocate each time.
-  Every pop has to check if it emptied a chunk. That should be cheap, since it
-  has already loaded the size of the previous entry, but it has to be measured.
+  entries.
+  - An entry that doesn't fit goes to another chunk, which starts with a link
+    to where the stack was. (That isn't always in the chunk before it, since a
+    big entry can skip chunks.)
+  - Popping the first entry in a chunk follows the link back. The empty chunk
+    is kept, so pushing and popping at the boundary doesn't allocate each time.
+  - Every pop has to check if it emptied a chunk. That has a measurable cost,
+    even with virtual memory (where there's never a second chunk), and it
+    shouldn't stay that way (see "The cost of popping" below).
 - Layout nodes that outlive a refresh (e.g., those of memoized components)
   would need storage of their own. Compacting that is a separate problem.
 - Color programs are built one step at a time in general scratch and assume
   that the steps are contiguous. The new style system will replace them (see
   [style_model.md](style_model.md)). Until then, general scratch stays at a
   fixed size (`ALIA_MEMORY_ONE_CHUNK`).
+
+### The cost of popping (open)
+
+The check for an empty chunk made refreshes roughly 1.5% slower in the table
+benchmark, and 3-4% in the layouts that nest the most
+(`container/deep_nesting` and `container/wrappers`). Those numbers are from a
+laptop on battery power, so they have to be measured again on a stable machine.
+Without the check, the difference went away. A branch hint and doing the check
+at the start of the pop weren't clearly better.
+
+Ideas, none of which have been tried:
+
+1. **Link the entries, and let push do the check** (the favorite). Each entry
+   stores a pointer to the previous one rather than its size. Popping makes the
+   start of the entry the new top, and what it points to the new top entry.
+   That's right even if the previous entry is in another chunk, so there's
+   nothing to check, and chunks don't need a link at the start.
+   - Push already checks for space. Written as
+     `top - base <= capacity - entry_size` (unsigned), that check also fails if
+     `top` is in another chunk. The slow path then finds the right chunk.
+   - `capacity - entry_size` can't be allowed to wrap around, so every chunk
+     has to be at least as big as any entry that's pushed inline. Bigger ones
+     always take the slow path. With virtual memory, the first chunk is empty
+     until something is committed, so opening the stack would have to do that.
+   - Headers probably grow from 16 to 24 bytes.
+2. **Don't track the peak on every push.** That's a comparison too, and the
+   peak is only used for statistics, for trimming and for the size of the new
+   block. Going by the chunks that were used would be coarser. This can be
+   combined with any of the others.
+3. **Store the end of the chunk in every entry**, so that popping restores it
+   without a branch. This is simpler than linking the entries, but it adds a
+   store to every push, and a load and a store to every pop.
+4. **Leave out the check at compile time where there's virtual memory.** This
+   is the fallback. An app that provides ops without virtual memory would have
+   a fixed stack again on those platforms, and testing that mode there would
+   take a separate build.
 
 ### Growable buffers
 
@@ -206,12 +248,12 @@ implemented.
 
   | Rows                       | Heap     | Holes    | With 1 MB for each pool |
   | -------------------------- | -------- | -------- | ----------------------- |
-  | 10                         | 2.1 MB   | none     | 16 MB                   |
-  | 1,000                      | 6.8 MB   | 1.1 MB   | 17 MB                   |
-  | 2,000, added gradually     | 11 MB    | 1.7 MB   | panic                   |
-  | 10,000, created at once    | 48 MB    | 9 MB     | panic                   |
+  | 10                         | 1.1 MB   | none     | 16 MB                   |
+  | 1,000                      | 5.8 MB   | 1.1 MB   | 17 MB                   |
+  | 2,000, added gradually     | 9.8 MB   | 1.7 MB   | panic                   |
+  | 10,000, created at once    | 47 MB    | 9 MB     | panic                   |
 
-  General scratch and the stack still account for 2 MB of each.
+  General scratch still accounts for 1 MB of each.
 - **Arenas leave holes too, but they have it easier**, since their contents
   aren't needed anymore when the chunks are replaced. The chunks are all freed
   before the new blocks are allocated.

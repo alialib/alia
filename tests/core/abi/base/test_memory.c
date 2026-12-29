@@ -863,81 +863,238 @@ test_stack_near_cap(void)
     aligned_free_portable(storage);
 }
 
-// amount by which `short_grow` falls short of what was requested
-static size_t grow_shortfall;
-
-// Grow by exactly `bytes_requested`, minus `grow_shortfall`.
-static size_t
-short_grow(
-    void* user_data,
-    void* base,
-    size_t existing_capacity,
-    size_t bytes_requested)
+// entry that's found again when it's popped
+typedef struct test_entry
 {
-    (void) user_data;
-    (void) base;
-    return existing_capacity + bytes_requested - grow_shortfall;
+    void* payload;
+    uint16_t size;
+} test_entry;
+
+// Push entries of various sizes and alignments, filling each one with a byte
+// that depends on its index.
+static void
+push_entries(alia_stack* stack, test_entry* entries, int count)
+{
+    for (int i = 0; i != count; ++i)
+    {
+        uint16_t const size = (uint16_t) (8 * (1 + i % 40));
+        uint16_t const align = (uint16_t) (8u << (i % 6));
+        void* const payload
+            = i % 3 == 0 ? alia_stack_push(stack, size, NULL)
+                         : alia_stack_push_aligned(stack, size, align, NULL);
+        if (i % 3 != 0)
+            TEST_CHECK(((uintptr_t) payload & (align - 1u)) == 0);
+        memset(payload, i % 251, size);
+        entries[i] = (test_entry) {.payload = payload, .size = size};
+    }
 }
 
-static jmp_buf panic_jump;
-
+// Pop what `push_entries` pushed, and check that it's all still there.
 static void
-catch_panic(void* user, alia_panic_info const* info)
+pop_entries(alia_stack* stack, test_entry const* entries, int count)
 {
-    (void) user;
-    TEST_CHECK(info->reason == ALIA_PANIC_OUT_OF_MEMORY);
-    longjmp(panic_jump, 1);
+    for (int i = count - 1; i >= 0; --i)
+    {
+        TEST_ASSERT(alia_stack_peek_header(stack) != NULL);
+        TEST_CHECK(
+            alia_stack_peek_header(stack)->payload_size == entries[i].size);
+        uint8_t const* const payload
+            = (uint8_t const*) alia_stack_peek_payload(stack);
+        TEST_CHECK(payload == entries[i].payload);
+        bool intact = true;
+        for (uint16_t j = 0; j != entries[i].size; ++j)
+        {
+            if (payload[j] != i % 251)
+                intact = false;
+        }
+        TEST_CHECK_(intact, "entry %i", i);
+        alia_stack_pop(stack);
+    }
 }
 
 static void
-test_stack_grow_request_is_exact(void)
+test_stack_pool_adds_chunks(void)
 {
-    void* buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 4096);
-    TEST_ASSERT(buffer != NULL);
-    alia_stack_grow_callback const grow
-        = {.fn = short_grow, .user_data = NULL};
-    grow_shortfall = 0;
+    counted_heap heap;
+    void* storage = NULL;
+    alia_memory_system* memory
+        = make_system(counted_heap_ops(&heap), &storage);
+    alia_memory_pool_id const id = alia_memory_register_pool(
+        memory, "test", ALIA_MEMORY_POOL_STACK, ALIA_MEMORY_PASS_LOCAL);
 
-    // A grow callback that gives exactly what it's asked for is enough.
-    alia_stack stack;
-    alia_stack_bind(&stack, buffer, 40, grow);
-    (void) alia_stack_push(&stack, 64, NULL);
-    TEST_CHECK(stack.top == 80);
-    TEST_CHECK_(stack.capacity == 80, "capacity is %zu", stack.capacity);
-    (void) alia_stack_push(&stack, 64, NULL);
-    TEST_CHECK(stack.top == 160);
-    TEST_CHECK_(stack.capacity == 160, "capacity is %zu", stack.capacity);
+    enum
+    {
+        COUNT = 400
+    };
+    static test_entry entries[COUNT];
 
-    aligned_free_portable(buffer);
+    alia_stack stack = alia_memory_open_stack(memory, id);
+    alia_memory_chunk* const first_chunk = stack.chunk;
+    push_entries(&stack, entries, COUNT);
+    TEST_CHECK(stack.chunk != first_chunk);
+    TEST_CHECK(stack.chunk->previous != first_chunk);
+    size_t const peak = alia_stack_position(&stack);
+    TEST_CHECK(alia_stack_peak(&stack) == peak);
+
+    // Popping goes back through the chunks but keeps them, so doing it again
+    // doesn't allocate anything.
+    size_t const size = heap.live_bytes;
+    for (int i = 0; i != 2; ++i)
+    {
+        pop_entries(&stack, entries, COUNT);
+        TEST_CHECK(alia_stack_peek_header(&stack) == NULL);
+        TEST_CHECK(stack.chunk == first_chunk);
+        TEST_CHECK(alia_stack_position(&stack) == 0);
+        TEST_CHECK(alia_stack_peak(&stack) == peak);
+        push_entries(&stack, entries, COUNT);
+        TEST_CHECK(heap.live_bytes == size);
+    }
+
+    // Resetting goes back to the first chunk too.
+    alia_stack_reset(&stack);
+    TEST_CHECK(stack.chunk == first_chunk);
+    TEST_CHECK(alia_stack_peek_header(&stack) == NULL);
+    TEST_CHECK(alia_stack_peak(&stack) == peak);
+
+    alia_memory_commit_stack(memory, id, &stack);
+    TEST_CHECK(alia_memory_pool_query(memory, id).used == 0);
+    TEST_CHECK(alia_memory_pool_query(memory, id).peak_used == peak);
+
+    // After consolidation, it all fits in one chunk.
+    alia_memory_consolidate(memory);
+    TEST_CHECK(heap.live_bytes == alia_memory_pool_query(memory, id).reserved);
+    stack = alia_memory_open_stack(memory, id);
+    push_entries(&stack, entries, COUNT);
+    TEST_CHECK(stack.chunk == first_chunk);
+    pop_entries(&stack, entries, COUNT);
+    alia_memory_commit_stack(memory, id, &stack);
+
+    alia_memory_system_destroy(memory);
+    TEST_CHECK(heap.live_bytes == 0);
+    aligned_free_portable(storage);
 }
 
 static void
-test_short_stack_grow_panics(void)
+test_stack_skips_small_chunks(void)
+{
+    counted_heap heap;
+    void* storage = NULL;
+    alia_memory_system* memory
+        = make_system(counted_heap_ops(&heap), &storage);
+    alia_memory_pool_id const id
+        = alia_memory_register_pool(memory, "test", ALIA_MEMORY_POOL_STACK, 0);
+
+    // This doesn't fit in the first chunk, even though that's empty.
+    alia_stack stack = alia_memory_open_stack(memory, id);
+    alia_memory_chunk* const first = stack.chunk;
+    (void) alia_stack_push(&stack, 4096, NULL);
+    alia_memory_chunk* const second = stack.chunk;
+    TEST_CHECK(second == first->next);
+    alia_stack_pop(&stack);
+    TEST_CHECK(stack.chunk == first);
+    TEST_CHECK(alia_stack_peek_header(&stack) == NULL);
+
+    // This doesn't fit in the second one either. Popping it goes back to
+    // where the stack was, rather than to the chunk that it skipped.
+    void* const small = alia_stack_push(&stack, 64, NULL);
+    (void) alia_stack_push(&stack, 32768, NULL);
+    TEST_CHECK(stack.chunk == second->next);
+    size_t const peak = alia_stack_position(&stack);
+    alia_stack_pop(&stack);
+    TEST_CHECK(stack.chunk == first);
+    TEST_CHECK(alia_stack_peek_payload(&stack) == small);
+
+    // The peak is still the highest position, even though the second chunk is
+    // used more now.
+    (void) alia_stack_push(&stack, 4096, NULL);
+    TEST_CHECK(stack.chunk == second);
+    TEST_CHECK(alia_stack_position(&stack) < peak);
+    TEST_CHECK(alia_stack_peak(&stack) == peak);
+
+    // Committing a stack that isn't empty publishes its position.
+    size_t const position = alia_stack_position(&stack);
+    alia_memory_commit_stack(memory, id, &stack);
+    TEST_CHECK(alia_memory_pool_query(memory, id).used == position);
+    TEST_CHECK(alia_memory_pool_query(memory, id).peak_used == peak);
+
+    alia_memory_system_destroy(memory);
+    TEST_CHECK(heap.live_bytes == 0);
+    aligned_free_portable(storage);
+}
+
+static void
+test_stack_leaves_room_for_link(void)
+{
+    counted_heap heap;
+    void* storage = NULL;
+    alia_memory_system* memory
+        = make_system(counted_heap_ops(&heap), &storage);
+    alia_memory_pool_id const id
+        = alia_memory_register_pool(memory, "test", ALIA_MEMORY_POOL_STACK, 0);
+
+    alia_stack stack = alia_memory_open_stack(memory, id);
+    (void) alia_stack_push(&stack, 4096, NULL);
+    alia_memory_chunk* const second = stack.chunk;
+    alia_stack_pop(&stack);
+
+    // This would fit in the second chunk if that didn't have to start with the
+    // link to where the stack was.
+    size_t const header_size
+        = ALIA_MIN_ALIGNED_SIZE(sizeof(alia_stack_entry_header));
+    (void) alia_stack_push(
+        &stack,
+        (uint16_t) (second->capacity - header_size - ALIA_MIN_ALIGN),
+        NULL);
+    TEST_CHECK(stack.chunk == second->next);
+    TEST_CHECK(stack.top <= stack.capacity);
+    alia_stack_pop(&stack);
+    TEST_CHECK(alia_stack_position(&stack) == 0);
+    alia_memory_commit_stack(memory, id, &stack);
+
+    alia_memory_system_destroy(memory);
+    TEST_CHECK(heap.live_bytes == 0);
+    aligned_free_portable(storage);
+}
+
+static void
+test_chunked_stack_near_cap(void)
 {
     // These are static so that the jump can't leave them indeterminate.
-    static void* buffer;
-    static int panicked;
+    static counted_heap heap;
+    static void* storage;
+    static alia_memory_system* memory;
+    static alia_memory_pool_id id;
     static alia_stack stack;
-    buffer = aligned_alloc_portable(ALIA_MAX_ALIGN, 4096);
-    TEST_ASSERT(buffer != NULL);
-    alia_stack_grow_callback const grow
-        = {.fn = short_grow, .user_data = NULL};
-    grow_shortfall = ALIA_MIN_ALIGN;
+    static void* payload;
+    memory = make_system(counted_heap_ops(&heap), &storage);
+    alia_memory_set_exhausted_handler(memory, catch_exhausted, NULL);
 
-    // A grow callback that grows the stack, but not enough, is caught in every
-    // build.
-    alia_stack_bind(&stack, buffer, 64, grow);
-    panicked = 0;
-    alia_set_panic_handler(catch_panic, NULL);
-    if (setjmp(panic_jump))
-        panicked = 1;
-    else
-        (void) alia_stack_push(&stack, 128, NULL);
-    alia_set_panic_handler(NULL, NULL);
-    TEST_CHECK(panicked);
-    TEST_CHECK(stack.top == 0);
+    id = alia_memory_register_pool(memory, "test", ALIA_MEMORY_POOL_STACK, 0);
+    alia_memory_set_cap(memory, id, 12u * 1024u);
+    stack = alia_memory_open_stack(memory, id);
+    payload = alia_stack_push(&stack, 2048, NULL);
 
-    aligned_free_portable(buffer);
+    // Asking for more than the cap allows exhausts the pool and leaves the
+    // stack as it was.
+    exhausted_count = 0;
+    if (setjmp(exhausted_jump) == 0)
+        (void) alia_stack_push(&stack, 8u * 1024u, NULL);
+    TEST_CHECK(exhausted_count == 1);
+    TEST_CHECK(alia_stack_peek_payload(&stack) == payload);
+
+    // Something smaller still works.
+    exhausted_count = 0;
+    if (setjmp(exhausted_jump) == 0)
+        (void) alia_stack_push(&stack, 7u * 1024u, NULL);
+    TEST_CHECK(exhausted_count == 0);
+    TEST_CHECK(heap.live_bytes == 12u * 1024u);
+    alia_stack_pop(&stack);
+    TEST_CHECK(alia_stack_peek_payload(&stack) == payload);
+    alia_memory_commit_stack(memory, id, &stack);
+
+    alia_memory_system_destroy(memory);
+    TEST_CHECK(heap.live_bytes == 0);
+    aligned_free_portable(storage);
 }
 
 #if defined(HAS_ADDRESS_SANITIZER)
@@ -1087,8 +1244,10 @@ memory_tests(void)
     test_chunked_arena_near_cap();
     test_buffer_pool_with_fixed_storage();
     test_stack_near_cap();
-    test_stack_grow_request_is_exact();
-    test_short_stack_grow_panics();
+    test_stack_pool_adds_chunks();
+    test_stack_skips_small_chunks();
+    test_stack_leaves_room_for_link();
+    test_chunked_stack_near_cap();
     test_exhaustion_names_the_pool();
 #if defined(HAS_ADDRESS_SANITIZER)
     test_pass_local_poisoning();

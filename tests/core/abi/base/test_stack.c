@@ -1,8 +1,10 @@
 #include <alia/abi/base/stack.h>
+#include <alia/abi/panic.h>
 
 #define TEST_NO_MAIN
 #include "acutest.h"
 
+#include <setjmp.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -73,7 +75,7 @@ test_stack_lifecycle_reset_empty(void)
     memset(buf, 0xEF, cap);
 
     alia_stack stack;
-    alia_stack_bind(&stack, buf, cap, alia_stack_grow_callback_none());
+    alia_stack_bind(&stack, buf, cap);
     alia_stack* s = &stack;
 
     // Empty peek should be NULL.
@@ -99,7 +101,7 @@ test_stack_push_pop_min_aligned_single(void)
     TEST_ASSERT(buf != NULL);
 
     alia_stack stack;
-    alia_stack_bind(&stack, buf, cap, alia_stack_grow_callback_none());
+    alia_stack_bind(&stack, buf, cap);
     alia_stack* s = &stack;
 
     // Push a min-aligned payload (size multiple of ALIA_MIN_ALIGN).
@@ -142,7 +144,7 @@ test_stack_push_aligned_and_prev_chain(void)
     TEST_ASSERT(buf != NULL);
 
     alia_stack stack;
-    alia_stack_bind(&stack, buf, cap, alia_stack_grow_callback_none());
+    alia_stack_bind(&stack, buf, cap);
     alia_stack* s = &stack;
 
     // Entry 1: min-aligned push (fast path)
@@ -230,7 +232,7 @@ test_stack_reset_discards_entries(void)
     TEST_ASSERT(buf != NULL);
 
     alia_stack stack;
-    alia_stack_bind(&stack, buf, cap, alia_stack_grow_callback_none());
+    alia_stack_bind(&stack, buf, cap);
     alia_stack* s = &stack;
 
     // Push a couple entries
@@ -256,6 +258,78 @@ test_stack_reset_discards_entries(void)
     aligned_free_portable(buf);
 }
 
+static jmp_buf panic_jump;
+
+static void
+catch_panic(void* user, alia_panic_info const* info)
+{
+    (void) user;
+    TEST_CHECK(info->reason == ALIA_PANIC_OUT_OF_MEMORY);
+    longjmp(panic_jump, 1);
+}
+
+// Provide the same chunk, without growing it.
+static alia_memory_chunk*
+fail_to_grow(
+    void* user_data,
+    alia_memory_chunk* chunk,
+    size_t offset,
+    size_t bytes_requested)
+{
+    (void) user_data;
+    (void) offset;
+    (void) bytes_requested;
+    return chunk;
+}
+
+static void
+test_stack_overflow_panics(void)
+{
+    // These are static so that the jump can't leave them indeterminate.
+    static void* buf;
+    static alia_memory_chunk chunk;
+    static alia_stack stack;
+    static int panic_count;
+    static int i;
+    buf = aligned_alloc_portable(ALIA_MAX_ALIGN, 256);
+    TEST_ASSERT(buf != NULL);
+    panic_count = 0;
+
+    alia_set_panic_handler(catch_panic, NULL);
+    for (i = 0; i != 2; ++i)
+    {
+        // The first time, the stack can't grow. The second time, it has a grow
+        // callback that breaks its contract.
+        alia_stack_bind(&stack, buf, 256);
+        if (i == 1)
+        {
+            chunk = (alia_memory_chunk) {
+                .base = (uint8_t*) buf, .capacity = 256};
+            stack.chunk = &chunk;
+            stack.grow
+                = (alia_grow_callback) {.fn = fail_to_grow, .user_data = NULL};
+        }
+
+        // Filling the stack exactly is fine.
+        (void) alia_stack_push(
+            &stack,
+            (uint16_t) (256u
+                        - ALIA_MIN_ALIGNED_SIZE(
+                            sizeof(alia_stack_entry_header))),
+            NULL);
+        TEST_CHECK(stack.top == 256);
+        if (setjmp(panic_jump))
+            ++panic_count;
+        else
+            (void) alia_stack_push(&stack, ALIA_MIN_ALIGN, NULL);
+        TEST_CHECK(stack.top == 256);
+    }
+    alia_set_panic_handler(NULL, NULL);
+    TEST_CHECK(panic_count == 2);
+
+    aligned_free_portable(buf);
+}
+
 void
 stack_tests(void)
 {
@@ -263,4 +337,5 @@ stack_tests(void)
     test_stack_push_pop_min_aligned_single();
     test_stack_push_aligned_and_prev_chain();
     test_stack_reset_discards_entries();
+    test_stack_overflow_panics();
 }

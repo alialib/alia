@@ -449,17 +449,19 @@ The design is described in [assets.md](assets.md).
   frame. The hosts would have to do it. (It only does anything after a pool has
   outgrown its block.) [cleanup] {atomic}
 - Let the rest of the memory pools grow without virtual memory (see
-  [memory.md](memory.md)). The stack is fixed at 1 MB on the web, and so is
-  general scratch (see the item about it under "Styling and visual effects").
+  [memory.md](memory.md)). General scratch is the only one left. It's fixed at
+  1 MB on the web (see the item about it under "Styling and visual effects").
   [cleanup] {discuss}
-  - Let stacks grow by adding chunks, and measure what it costs to check for
-    the end of a chunk on every pop. {atomic}
   - Run the tests in CI without virtual memory and with tiny first blocks, so
     that everything crosses chunks. {atomic}
   - Measure growing the same way on the desktop, and decide whether to keep
     using virtual memory there. {discuss}
   - Make the limits of pools a setting of the memory system. They're
     compile-time defaults in `base/memory.h`. {atomic}
+- Get rid of the check for an empty chunk on every stack pop, or make it free
+  (see "The cost of popping" in [memory.md](memory.md)). Try linking the
+  entries first, and then not tracking the peak on every push. This needs a
+  machine with stable timing. [cleanup]
 - Make the substrate the only source of instance IDs (see "The substrate owns
   instance ID lifetimes" in [ids_and_routing.md](ids_and_routing.md)).
   [cleanup]
@@ -823,7 +825,7 @@ The design is described in [assets.md](assets.md).
     offsets of draw command payloads are, which is only safe while the cap of
     their pool is below 4 GB. `alia_stack_push` takes its size as a `uint16_t`,
     so a bigger one is cut off before it can be checked.
-  - Fix the structs that mix the two (`alia_stack` and `alia_display_list`).
+  - Fix the struct that mixes the two (`alia_display_list`).
 - Make every C++ API header compile on its own, and add a test that checks it.
   Eight don't, since `alia/ui/layout/api.hpp` doesn't include
   `alia/impl/events.hpp`. Others depend on private headers (in `core/src`)
