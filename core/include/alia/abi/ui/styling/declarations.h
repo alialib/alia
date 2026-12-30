@@ -1,7 +1,7 @@
 #ifndef ALIA_ABI_UI_STYLING_DECLARATIONS_H
 #define ALIA_ABI_UI_STYLING_DECLARATIONS_H
 
-// This file contains the type and enum declarations of the style system.
+// This file contains the type and enum declarations for the style system.
 //
 // Alia's style system is essentially a small programming language that
 // operates over styling-related values like numbers and colors. At a very
@@ -27,10 +27,11 @@
 //   and text color. Formulas can read and replace these parts.)
 // - function types (i.e., recipes) - These operate on value types (e.g.,
 //   `soft` is `(color) -> paint`). Functions are NOT first-class values, so
-//   recipes can be defined and called but nothing else.
+//   recipes can be defined, assigned to symbols, and invoked, but they can't
+//   be manipulated programmatically (at least not in the style language).
 // - named styles - A named style is essentially a mixin: a mapping of symbols
-//   to new formulas (e.g., a `compact` style might supply smaller values for
-//   `padding` and `font_size`).
+//   to new definitions (e.g., a `compact` style might supply smaller values
+//   for `padding` and `font_size`).
 //
 // Each symbol is declared once, with one of the above types and a default
 // definition. Its type never changes, but nested scopes can give it new
@@ -118,24 +119,25 @@ alia_style_describe_type(alia_style_type type);
 
 // `ALIA_STYLE_PARTS(X)` lists the parts of a paint that can be asked for (or
 // `WHOLE` for a number or a color). Each entry is
-// `X(NAME, spelling, description)`. Formulas can only read the parts that
-// have a spelling. The others are for drawing.
+// `X(NAME, spelling, description)`, where `spelling` is the function that
+// reads the part in the formula language (e.g., `fill_of(p)`). Formulas can
+// only read the parts that have a spelling. The others are for drawing.
 
 // clang-format off
 #define ALIA_STYLE_PARTS(X)                                                   \
     X(WHOLE, "",                                                              \
       "the whole value, for a number or a color")                             \
-    X(FILL, "fill",                                                           \
+    X(FILL, "fill_of",                                                        \
       "the color that represents the fill (the average of a gradient)")       \
     X(FILL_START, "",                                                         \
       "the color where the fill starts")                                      \
     X(FILL_END, "",                                                           \
       "the color where the fill ends")                                        \
-    X(BORDER, "border",                                                       \
+    X(BORDER, "border_of",                                                    \
       "the color of the border")                                              \
-    X(BORDER_WIDTH, "border_width",                                           \
+    X(BORDER_WIDTH, "border_width_of",                                        \
       "the width of the border")                                              \
-    X(TEXT, "text",                                                           \
+    X(TEXT, "text_of",                                                        \
       "the color of the text (and of any icons that follow it)")              \
     X(ANGLE, "",                                                              \
       "the angle of a gradient")                                              \
@@ -227,7 +229,7 @@ alia_style_enum_info const*
 alia_style_describe_state(unsigned bit);
 
 // FORMULAS
-//
+
 // A formula is a tree that's written in prefix order, so each step comes
 // right before its operands. Since each step says how many operands it has,
 // the tree can always be recovered.
@@ -237,8 +239,8 @@ alia_style_describe_state(unsigned bit);
 // description)`:
 //
 // - `spelling` is how the operation is written in the formula language, or
-//   an empty string if it isn't written as a function or an operator (e.g., a
-//   symbol or a part).
+//   an empty string if it has no spelling of its own (e.g., for a symbol or a
+//   part, it depends on which one it is).
 // - `immediate` is what the step holds besides its operands (an
 //   `ALIA_STYLE_IMMEDIATE_*` without its prefix).
 // - The types are the codes in `ALIA_STYLE_TYPES` (e.g., `C` for a color) and
@@ -288,13 +290,14 @@ alia_style_describe_state(unsigned bit);
       "x, with the mode forced to light")                                     \
     X(PAINT, "paint", NONE, 'P', "C", "fill",                                 \
       "a paint with a solid fill and text that's readable on it")             \
-    X(WITH_BORDER, "border", NONE, 'P', "PC", "paint, color",                 \
+    X(WITH_BORDER, "with_border", NONE, 'P', "PC", "paint, color",            \
       "the paint with a border of the color")                                 \
-    X(WITH_BORDER_WIDTH, "border_width", NONE, 'P', "PN", "paint, width",     \
+    X(WITH_BORDER_WIDTH, "with_border_width", NONE, 'P', "PN",                \
+      "paint, width",                                                         \
       "the paint with a border of the width")                                 \
-    X(WITH_GRADIENT, "gradient", NONE, 'P', "PCN", "paint, end, angle",       \
+    X(WITH_GRADIENT, "with_gradient", NONE, 'P', "PCN", "paint, end, angle",  \
       "the paint with its fill as a gradient that ends at end")               \
-    X(WITH_TEXT, "text", NONE, 'P', "PC", "paint, color",                     \
+    X(WITH_TEXT, "with_text", NONE, 'P', "PC", "paint, color",                \
       "the paint with text of the color")                                     \
     X(ADD, "+", NONE, 'N', "NN", "a, b",                                      \
       "a + b")                                                                \
@@ -421,9 +424,12 @@ enum
     ALIA_STYLE_STEP_PIPED = 1u << 0
 };
 
-// `alia_style_step` is one step of a formula. Steps have no padding, and the
-// fields that a step doesn't use are zero, so formulas can be compared byte
-// for byte.
+// `alia_style_step` is one step of a formula.
+//
+// Note that steps don't have any padding, and fields that aren't used are
+// required to be set to zero. This allows formulas to be compared
+// byte-for-byte.
+//
 typedef struct alia_style_step
 {
     alia_style_op op;
@@ -433,6 +439,8 @@ typedef struct alia_style_step
     uint8_t operand_count;
     // the part that a `PART` reads
     alia_style_part part;
+    // A step without operands can have a value of its own. One with operands
+    // never does, so it uses the space for the size of its subtree.
     union
     {
         // the value of a `NUMBER`
@@ -443,10 +451,12 @@ typedef struct alia_style_step
         alia_style_states state;
         // which parameter a `PARAMETER` is
         uint32_t index;
-        // number of steps in this one, including its operands, for a step
-        // that has operands - It's 0 in formulas that are written in C, and
-        // the core counts them.
-        uint32_t step_count;
+        // for a step with operands, the number of steps in the tree that
+        // starts here (including this one) - This is optional. It lets the
+        // core skip operands that it doesn't need without counting their
+        // steps. If it's 0, the core counts them itself. Any other value has
+        // to be correct. (The macros below always leave it as 0.)
+        uint32_t subtree_size;
     } value;
     // what a `SYMBOL` or a `CALL` refers to
     alia_style_symbol const* symbol;

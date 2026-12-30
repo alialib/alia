@@ -111,7 +111,7 @@ static alia_style_symbol const spot_card_radius = {
     .definition = ALIA_STYLE_FORMULA_OF(spot_card_radius_steps),
 };
 
-// set(surface, paint.fill) + set(text, paint.text)
+// set(surface, fill_of(paint)) + set(text, text_of(paint))
 static alia_style_step const spot_card_contents_surface_steps[]
     = {ALIA_STYLE_PART_OF(FILL, ALIA_STYLE_SYM(spot_card_paint))};
 static alia_style_step const spot_card_contents_text_steps[]
@@ -321,6 +321,13 @@ check_op_infos(void)
             alia_style_describe_op(ALIA_STYLE_OP_SCALE_CHROMA)->name,
             "SCALE_CHROMA")
         == 0);
+    // The operations that add a layer to a paint are spelled with `with_`,
+    // since their plain names (e.g., `border`) are also the names of symbols.
+    TEST_CHECK(
+        strcmp(
+            alia_style_describe_op(ALIA_STYLE_OP_WITH_BORDER)->spelling,
+            "with_border")
+        == 0);
     alia_style_op_info const* const tint
         = alia_style_describe_op(ALIA_STYLE_OP_TINT);
     TEST_CHECK(strcmp(tint->spelling, "tint") == 0);
@@ -399,7 +406,7 @@ check_other_infos(void)
     TEST_CHECK(
         strcmp(
             alia_style_describe_part(ALIA_STYLE_BORDER_WIDTH)->spelling,
-            "border_width")
+            "border_width_of")
         == 0);
     TEST_CHECK(
         alia_style_describe_part(ALIA_STYLE_FILL_END)->spelling[0] == '\0');
@@ -436,7 +443,7 @@ style_declarations_tests(void)
         TEST_CHECK(spot_card_paint.definition.step_count == 16);
         TEST_CHECK(steps[0].op == ALIA_STYLE_OP_WHEN);
         TEST_CHECK(steps[0].operand_count == 3);
-        TEST_CHECK(steps[0].value.step_count == 0);
+        TEST_CHECK(steps[0].value.subtree_size == 0);
         // the inner `when`, which is the outer one's first operand
         TEST_CHECK(steps[1].op == ALIA_STYLE_OP_WHEN);
         TEST_CHECK(skip_step(steps, 16, 1) == 12);
