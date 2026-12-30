@@ -1,8 +1,4 @@
-/.vscode/
-/.vs/
-/*build*/
-/out/
-/vcpkg_installed/
+/build/
 
 # Labs are cloned into here from the alia-labs repo.
 /labs/
