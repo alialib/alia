@@ -397,25 +397,48 @@ sizes" in [layout.md](layout.md).
 what its color is for - The code calls these color slots
 (`alia_style_color_slot`). See "Palette specs" in
 [style_environment.md](style_environment.md). In the proposed style model, a
-role is a style node like any other.
+role is a style symbol like any other.
 
-**style node** (proposed) - a named value in the style system, with a type and
-a default formula (e.g., `primary`, `roundness` or `button.fill`) - See
-"Nodes and scopes" in [style_model.md](style_model.md).
+**style symbol** (proposed) - a name in the style system with a default
+definition: a value (e.g., `primary`, `roundness` or `button.paint`), a
+recipe (e.g., `solid(a)`) or a style (e.g., `raised`) - See "Symbols, formulas
+and scopes" in [style_model.md](style_model.md).
 
-**style scope** (proposed) - an extent (the whole UI, a region or one widget)
-within which some style nodes are redefined
+**recipe** (proposed) - a style formula with parameters (e.g., `solid(a)`),
+which is looked up and redefined like any other style symbol - See "Recipes"
+in [style_model.md](style_model.md).
 
-**style context** (proposed) - a named, reusable set of overrides of style
-nodes (e.g., `raised`) that a region can enter - This is different from the
-`alia_style_context` that the code has now.
+**style** (proposed) - a list of definitions for style symbols (e.g.,
+`set(primary, danger)`), which applies to the whole UI, a region or one widget
+- What a widget ends up being drawn with is its resolved style.
+
+**style scope** (proposed) - a style applied at a place in the UI (the whole UI,
+a region or one widget), within which its definitions are in effect
+
+**base scope** (proposed) - a style scope that sets up a background, a text
+color and a lightness mode together (the window, a dark sidebar or an inverse
+section) - `base(x)` in a formula is `x` evaluated in the nearest one,
+and popups start from it. See "Base scopes" in
+[style_model.md](style_model.md).
+
+**own scope** (proposed) - the style scope that a component resolves its own
+fields in: the surrounding scope plus a one-widget override, which its
+contents don't see
+
+**contents' scope** (proposed) - the style scope that a component enters for
+its contents: the surrounding scope with whatever the component says that they
+get, which is normally its fill as `surface` and its label color as `text` -
+See "A component's scopes" in [style_model.md](style_model.md).
+
+**named style** (proposed) - a style symbol that stands for a style (e.g.,
+`raised` or `button.quiet`), so that it can be redefined like any other
 
 **style override** - a redefinition of part of the style for some extent - In
 the code, it replaces a component's whole style struct
 (`alia_style_override`). In the proposed style model, it redefines individual
-style nodes, and it's qualified by its kind: theme, context, inline (written
-where it's used) or transient (e.g., while a button is hovered or fading). See
-"Nodes and scopes" in [style_model.md](style_model.md).
+style symbols, and it's qualified by its kind: theme, named or inline
+(written where it's used). See "Symbols, formulas and scopes" in
+[style_model.md](style_model.md).
 
 **palette spec** - a partial description of a palette (any subset of its roles,
 given whole or channel by channel, and a lightness hint) that completion
@@ -429,13 +452,14 @@ doesn't give, from the colors that it does give (`alia_palette_complete`)
 should be light or dark (or has no preference) - It only decides when the
 given colors don't.
 
-**treatment** (proposed) - a named recipe for using color for a purpose,
-including its states (e.g., `soft(accent)`), that components use instead of
-deriving colors from raw operations - It produces a paint. See "Treatments" in
+**treatment** (proposed) - a recipe for using color for a purpose, including
+its states (e.g., `soft(a)`), that components use instead of deriving colors
+from raw operations - It returns a paint. See "Treatments" in
 [styling.md](styling.md).
 
-**paint** (proposed) - what a treatment produces: a fill, a border and a
-content color
+**paint** (proposed) - the style value for a box and what's on it: a fill, a
+border and a content color, with optional parts such as a gradient - See
+"Paint" in [style_model.md](style_model.md).
 
 **detached layout** - a layout tree that's separate from the main one and
 resolved after it, so that its content doesn't affect the main layout (e.g.,

@@ -214,10 +214,11 @@ section of the spec.
 - **A memoized component has no undeclared inputs.** It may only read its
   arguments (as signals or comparable values, compared by value ID), its own
   persistent state (so it can be stateful), and ambient context (covered by the
-  metrics and paint IDs in `alia_context_ids`). It must not read application
-  data through pointers, globals or captured references, since Alia can't see
-  when that data changes. Posting effects is fine, since effects are outputs of
-  a pass.
+  metrics and paint IDs in `alia_context_ids`, whose style part is described
+  under "Memoized components" in [style_model.md](style_model.md)). It must not
+  read application data through pointers, globals or captured references, since
+  Alia can't see when that data changes. Posting effects is fine, since effects
+  are outputs of a pass.
 - **During refresh, it's skipped unless an argument's value ID changed, the
   metrics or paint ID changed, or it's dirty.** The first two are checked at
   the call site, and the last is a bit in its routing table entry.
@@ -340,7 +341,9 @@ what they show.
   frame pipeline drawn out (also on the roadmap), before more of them are
   built separately.
 - **State-dependent layout belongs here too** (see "States that affect more
-  than paint" in [style_model.md](style_model.md)).
+  than paint" in [style_model.md](style_model.md)), and so does a component
+  whose contents' styles depend on its interaction states (see "States and
+  contents" there).
 - **Discovery doesn't need a pass cap.** Each pass that discovers something
   records the type of a slot that had none, and there are only so many slots,
   so the passes always end. (Code that made a new dynamic slot on every pass

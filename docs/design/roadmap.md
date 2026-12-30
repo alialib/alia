@@ -854,6 +854,10 @@ plans for memoization are under "What reruns when" in
   downstream components, box readers and "last measured" slots (see "Backward
   dependencies" in [passes_and_effects.md](passes_and_effects.md)). [cleanup]
   {discuss}
+  - Cover a component whose contents' styles depend on its interaction states.
+    It uses the state as of the refresh and marks itself dirty when the state
+    changes (see "States and contents" in [style_model.md](style_model.md)).
+    The style rebuild does this ad hoc first.
   - Replace the UI system's cap of 100 refresh passes. Discovery needs no
     cap, but development builds should report a block that's discovered on a
     pass after one that discovered something and changed nothing. Refreshes
@@ -923,6 +927,10 @@ plans for memoization are under "What reruns when" in
   [viz:r2, art:r2]
 - Sort out focus navigation (Tab and Shift+Tab) and how focus is rendered.
   [demo:forms]
+  - Track whether the focus should be shown, for the `focus_visible` state
+    (the rule behind CSS's `:focus-visible`: the keyboard was used last, the
+    focus is in something that takes typing, or code moved the focus after
+    keyboard use).
 - Refactor the "standard" keyboard shortcuts into a general utility that works
   on normal events. [cleanup]
 - Separate key repeats from initial key presses. `alia_key_input` doesn't say
@@ -991,6 +999,9 @@ The layout model and its planned work are described in [layout.md](layout.md).
   it by hand (`if (is_refresh_event(ctx)) update(...)`) and needs comments to
   explain why its output only changes on refresh passes. Text buffers already
   absorb the rule for text. [cleanup] {discuss}
+- Add loops over changing lists to the C++ API, on top of keyed blocks. Code
+  that needs one has to call the C ABI or use a fixed number of slots (as the
+  style model lab's viewer does). [cleanup] {discuss}
 - Check in development builds that non-refresh passes consume the placements
   that the last refresh emitted (see "Skipping and placement structure" in
   [layout.md](layout.md)). A mismatch currently fails far from its cause. When
@@ -1001,7 +1012,9 @@ The layout model and its planned work are described in [layout.md](layout.md).
   a mismatch turned up while looking for it: timer events were delivered
   without refreshing or resolving layout first, and the shell's F8 key toggled
   the overlay in the middle of a pass. (Both are fixed. The widgets sandbox
-  now writes a minidump when a pool is exhausted.) [cleanup]
+  now writes a minidump when a pool is exhausted.) The style model lab's viewer
+  made the same mistake as the overlay, by changing what it emits as soon as it
+  detected a click rather than posting an action. [cleanup]
 - Report the right baseline for a row whose only baseline is that of a child
   that's at the top or bottom of it. It's reported as if the child were
   centered, since a child doesn't tell its parent how it's aligned. It only
@@ -1266,6 +1279,11 @@ The design is described in [display_lists.md](display_lists.md).
     until which it's needed, and have the hosts and the shell's frame function
     render without updating (see "Frames that only render" in
     [passes_and_effects.md](passes_and_effects.md)).
+  - Once the fades of components don't need refreshes, add a flag to buttons
+    (e.g., `ALIA_BUTTON_CONTENT_ONLY_USES_TEXT_COLOR`) for contents that use no
+    styles of their own, only plain text. Hovering such a button then needs no
+    refresh at all (see "States and contents" in
+    [style_model.md](style_model.md)).
   - Give shaders a time input as the first periodic value.
   - Let transition and flare queries return their trajectories.
   - Map trajectories onto CSS transitions and animations in the DOM driver.
@@ -1352,7 +1370,16 @@ The design is described in [display_lists.md](display_lists.md).
   - Draw the checkbox glyph through the text engine, and look it up once
     rather than every frame.
   - Draw the remaining UI icons through the text engine.
-- Make panels real containers. [art:r1]
+- Pull the pressable box out of the button (the box, the input handling and
+  the focus ring, without the colors or the row), so that selectable rows and
+  clickable cards can use it. [art:r1] {discuss}
+- Make panels real containers, once the new style system is in (see "Rebuild"
+  under "Styling and visual effects"). The style model lab has a draft. A
+  panel provides the structure, the padding and the layout (a row or a column),
+  and the scope that it's given decides how it looks. [art:r1]
+  - Decide what they do about pointer events. If they don't register a hit
+    region, clicks on a panel's background fall through to whatever is under
+    it. That matters for popups, which otherwise need their own. {discuss}
 - List the widgets that the examples need, and add an item for each one that's
   missing. [demo:sandbox] {discuss}
 - Have controls return a small result with `activated` and the control's
@@ -1420,9 +1447,10 @@ The design is described in [display_lists.md](display_lists.md).
 
 ## Styling and visual effects
 
-The style system is due to be rebuilt around named formulas that any scope can
-redefine. The goals and vocabulary are in [styling.md](styling.md), the design
-is in [style_model.md](style_model.md), and what exists now is in
+The style system is due to be rebuilt around named formulas (including
+recipes) that any scope can redefine. The goals and vocabulary are in
+[styling.md](styling.md), the design is in [style_model.md](style_model.md),
+and what exists now is in
 [style_environment.md](style_environment.md) and
 [resolved_styles.md](resolved_styles.md).
 
@@ -1430,22 +1458,38 @@ is in [style_model.md](style_model.md), and what exists now is in
   [style_model.md](style_model.md). [cleanup]
   - Settle the steps that formulas are made of (see "Formula steps" there) and
     what's left of the vocabulary (including sunken areas and the reach of a
-    new `base`). {discuss}
-  - Design the C ABI for declarations, overrides and scopes. {discuss}
-  - Build a thin slice beside the current system (nodes, scopes, the store and
-    the button), and measure what a theme switch, `raised`, an inline override
-    and a live value cost. Include a button whose contents follow it when it's
-    hovered, with a fade (see "Transient overrides" there).
-  - Add a basic style viewer along with the slice: pick a widget and trace a
-    value back to what it's derived from.
-  - Port the other widgets and remove the current system.
+    new `surface`). {discuss}
+  - Try what's left under "Refinements to try" there in the style model lab.
+    [probe]
+  - Build the rest of the first version in the core (see "Migration" there for
+    the pieces and what they cover), and measure what a theme switch, `raised`,
+    an inline override and a live value cost. The button marks itself dirty
+    when hovering changes its contents' scope, as an ad hoc backward dependency
+    for now.
+  - Mark the UI dirty when a mouse button is pressed or released. The button's
+    state changes after the event is delivered, so if the app's state is
+    tracked, a button whose contents follow it would show a press one frame
+    late.
+  - Port the other widgets and delete `ui/old_styling/`.
   - Once color programs are gone (or no longer need their steps to be next to
     each other), let the pool for general scratch grow without virtual memory.
     Until then, it stays at a fixed 1 MB on the web, since a chunked pool could
     put a gap between two steps, and only an assertion checks for that (see
     "Arenas and stacks" in [memory.md](memory.md)).
-  - Extend the viewer with a sheet for each context, the list of what uses a
-    node and links to the source. Show light and dark side by side if it's
+  - Add a basic style viewer: pick a widget and trace a value back to what it's
+    derived from. (The style model lab has one.)
+  - Fall back to the definition that was replaced when one has an error. This
+    needs a way to report an error without stopping.
+  - Check that each formula has the type of the symbol that it defines, using
+    the operand and result types in `ALIA_STYLE_OPS`. Every symbol's type is
+    declared, so a formula's type is known without running it, and `previous`
+    has the type of what it replaces. Formulas written in C++ are checked at
+    compile time. Nothing says yet when the others are checked. The candidates
+    are when a declaration that's written in C is first used (in development
+    builds, since no compiler checks that data) and when a theme file is loaded
+    (as an error that falls back like any other). {discuss}
+  - Extend the viewer with a sheet for each named style, the list of what uses a
+    symbol and links to the source. Show light and dark side by side if it's
     cheap to do.
 - Bake styles: record the store in an instrumented run, load it at startup,
   report misses, and allow the evaluator to be left out (see "Baking" in
@@ -1453,10 +1497,15 @@ is in [style_model.md](style_model.md), and what exists now is in
 - Design theme files, reloading them while the application runs, and an editor
   built on the style viewer (see "Theme files and the editor" in
   [style_model.md](style_model.md)). [probe] {discuss}
-- Support layout that depends on interaction states, through the same transient
-  overrides as paint (see "States that affect more than paint" in
-  [style_model.md](style_model.md)), along with the pipeline's other backward
-  dependencies. [cleanup] {discuss}
+- Support layout that depends on interaction states, through the same refresh
+  on a change of state as a component's contents (see "States that affect more
+  than paint" in [style_model.md](style_model.md)), along with the pipeline's
+  other backward dependencies. [cleanup] {discuss}
+- Make the default formulas work where two accents meet (e.g., a danger badge
+  on a primary button, which is nearly invisible against it now). An
+  operation that takes both contrast limits at once is the candidate, since a
+  fill that meets both existed in every failing case that was checked. See
+  "Default formulas" in [styling.md](styling.md). {discuss}
 - Have `alia_palette_spec_guess_roles` prefer an accent that isn't red for the
   primary and count very light or dark tints as grays (see "Pasted palettes"
   in [styling.md](styling.md)). [cleanup] {atomic}
