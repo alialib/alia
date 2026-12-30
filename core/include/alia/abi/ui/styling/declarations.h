@@ -574,7 +574,8 @@ struct alia_style
 struct alia_style_group
 {
     alia_module const* module;
-    // what comes before the dot in the names of its symbols
+    // what comes before the dot in the names of its symbols, or null if their
+    // names don't have a dot (e.g., `primary`)
     char const* name;
     alia_style_symbol const* const* symbols;
     uint32_t symbol_count;
@@ -603,6 +604,21 @@ enum
     ALIA_STYLE_SYMBOL_AFFECTS_LAYOUT = 1u << 0
 };
 
+// Get the description to store in a symbol. `text` is a string that says what
+// the symbol is for.
+//
+// Only tools use this, so it's null without the development features. Symbols
+// are static data that point directly to their descriptions, so the linker
+// would never be able to remove the text. (The other descriptions in this
+// header don't need this. If a program never calls the functions that return
+// them, the linker can leave them out.)
+//
+#if ALIA_DEVELOPMENT
+#define ALIA_STYLE_DESCRIPTION(text) (text)
+#else
+#define ALIA_STYLE_DESCRIPTION(text) NULL
+#endif
+
 // `alia_style_symbol` is a static declaration of a value, a recipe or a
 // named style.
 struct alia_style_symbol
@@ -611,6 +627,8 @@ struct alia_style_symbol
     alia_style_group const* group;
     // the name within the group, or null for the symbol that's named after it
     char const* name;
+    // what it's for, or null - Set this with `ALIA_STYLE_DESCRIPTION`.
+    char const* description;
     alia_style_type type;
     // ALIA_STYLE_SYMBOL_* flags
     uint8_t flags;

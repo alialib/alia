@@ -84,6 +84,7 @@ add_library(alia_core STATIC
     src/alia/ui/system/work.cpp
     src/alia/ui/styling/color_math.cpp
     src/alia/ui/styling/declarations.cpp
+    src/alia/ui/styling/symbols.cpp
     src/alia/ui/old_styling/palette.cpp
     src/alia/ui/old_styling/descriptors.cpp
     src/alia/ui/old_styling/color_program.cpp

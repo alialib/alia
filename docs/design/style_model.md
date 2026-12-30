@@ -3,7 +3,8 @@
 Status: proposal. What's under "Decisions" and "Contracts" is settled within
 the proposal. There's a prototype in the `alia-labs` repo (see "Prototypes"),
 and the core's version is being built (see "Migration"). So far, that's the
-color math, the declarations and writing formulas in C++.
+color math, the declarations, writing formulas in C++ and the symbols that a
+button needs.
 
 This covers how styles would be defined, changed, resolved and shown in tools.
 It would replace the mechanisms in
@@ -98,11 +99,12 @@ A recipe is a formula with parameters. The treatments in
 ```cpp
 ALIA_STYLE_RECIPE(solid, (color a),
     paint(a | contrast(surface, 1.5) | contrast(solid.text(a), legibility)
-            | when(hovered, away(solid.text(a), 0.05))
-            | when(pressed, away(solid.text(a), 0.1)),
+            | when(hovered, away(solid.text(a), interaction.hover))
+            | when(pressed, away(solid.text(a), interaction.press)),
           solid.text(a)))
 ALIA_STYLE_RECIPE(interaction, (color c),
-    c | when(hovered, strengthen(0.05)) | when(pressed, strengthen(0.1)))
+    c | when(hovered, strengthen(interaction.hover))
+      | when(pressed, strengthen(interaction.press)))
 ```
 
 - **A recipe is stored like any other formula**, with a node that means "the
@@ -1138,8 +1140,21 @@ Not tried. See "Memoized components" in
 
 **Other points**
 
-- **C++ handles are generated from the same declarations** (an X-macro list),
-  so that C and C++ refer to the same symbols.
+- **Alia's own symbols are in one list** (`ALIA_STYLE_SYMBOLS` in
+  `alia/abi/ui/styling/symbols.h`), and the C declarations, the C++ handles and
+  the core's groups are generated from it. So C and C++ refer to the same
+  symbols. The default formulas are written in C++, in the core's
+  `symbols.cpp`, where each one is checked against the type in the list.
+  - The symbols are exported data (e.g., `alia_style_primary`), unlike the
+    descriptions of operations, because static data has to be able to hold
+    their addresses.
+  - Symbols that have no dot in their names (e.g., `primary`) are in a group
+    with no name.
+  - Release builds leave out the symbols' descriptions, unless the development
+    features are on (like sites). A symbol points directly to its description,
+    so the linker can't remove the text. The descriptions of operations,
+    states, etc. are only reached through functions, so the linker drops them
+    from programs that never call those functions.
 - **On Windows, static data can't hold the address of something in another
   DLL.** If Alia is built as a DLL, each module compiles its own copy of the
   declarations that it uses, and the core matches them by name when they're
@@ -1204,15 +1219,42 @@ and `strengthen` is 12.
 - **Contrast is one operation, `contrast(color, ratio)`, against any color.**
   The current code has separate forms for a palette color, white and black. It
   moves the working color away from the other one. If the target can't be
-  reached on that side, it stays there if that's still readable (3:1) and
+  reached on that side, it stays there if it still has a minimum ratio and
   only crosses over otherwise. Choosing white or near-black text is a
   separate operation (`on(accent)`).
-  - What counts as readable is an operand of both (`contrast`'s fallback and
-    the ratio that `on` needs for white), and Alia's formulas take it from a
-    theme symbol (e.g., `contrast.readable`). A theme or an accessibility
-    setting can then raise it. 3:1 is WCAG's level for large text and the
-    parts of controls, but normal text needs 4.5:1 for AA, so the default is
-    still to be decided.
+- **`legibility` is the overall setting for contrast** (agreed). It's the ratio
+  that text should have, and it's 4.5 by default.
+  - `legibility.minimum` is what a text color settles for when it can't reach
+    its ratio and the background can't change. On a mid-tone surface, light
+    text can get as far as white and still fall short. If it has the minimum
+    there, it stays white, and if not, it becomes dark. So the color prefers
+    the side of the background that it's already on.
+  - The minimum is `legibility * 2 / 3`, so it's 3 by default, and raising
+    `legibility` raises it too. WCAG's pairs for normal and large text are
+    close to this (4.5 and 3, or 7 and 4.5).
+  - *Rejected:* no minimum, so that text always changes sides when it can't
+    reach its ratio. A solid fill can end up with exactly 4.5:1 against white,
+    and a ghost button on it asks for 5.5:1, which neither side can reach. It
+    would get dark text next to the fill's white text.
+- **`solid.white_text_threshold` says when a solid fill has white text**
+  (agreed). It's the ratio that the accent needs against white, before
+  anything moves, for `on` to pick white over near-black. It's 3 by default.
+  - The fill moves until the text is legible, so either choice works, and this
+    is a matter of taste. At 3, it limits how far a fill is pushed to keep its
+    text white. With no limit, a yellow accent (`#f2c037`) turns olive brown
+    (`#947100`).
+  - Above 4.5 or so, it favors near-black text, and some fills get lighter for
+    it.
+  - A theme can redefine `solid.text` instead. For example,
+    `solid.text(accent) = text` makes labels follow the mode, and the fills
+    move to suit them.
+  - *Rejected:* `legibility.flip`, as part of `legibility`. The text is legible
+    whichever way this goes.
+- **The operations take these ratios as operands**, so Alia's formulas are what
+  refer to the symbols.
+  - *Rejected:* a `contrast` group for the ratios. `contrast` would have been
+    both an operation and a group, and that took a special case in the list of
+    symbols and in the C++ names.
 - **Lightness is corrected near black** (Ottosson's `L_r`, which Okhsl also
   uses), in every operation that reads or changes it. OkLCh's lightness is
   nearly flat there, so a step that's visible elsewhere took a raised panel on
@@ -1680,9 +1722,12 @@ the processor was running.
      recipes are deleted. Until the port is done, widgets don't match, but
      everything builds and the tests pass.
    - The pieces, in order: the color math (done), the declarations (done),
-     writing formulas in C++ (done) and the first symbols, scopes and the
-     store, the evaluator (values, then paints and recipes, then moving between
-     scopes), themes and places, components, the button, fades, and popups.
+     writing formulas in C++ (done), the first symbols (done), writing styles
+     in C++, scopes and the store, the evaluator (values, then paints and
+     recipes, then moving between scopes), themes and places, components, the
+     button, fades, and popups.
+   - The first symbols are the ones that the button needs. The others are added
+     as the widgets that need them are ported.
    - The lab checks the core's evaluator against its own.
    - **What's left out at first** (agreed): the viewer (the lab's keeps
      working), falling back when a definition has an error (it panics and names

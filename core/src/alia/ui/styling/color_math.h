@@ -93,15 +93,20 @@ tint(style_color const& surface, style_color const& accent, float t);
 // ratio of at least `ratio` against `background`.
 //
 // This moves away from the background. If the ratio is out of reach on that
-// side, the result is as far as it goes there if that's still readable (3:1).
-// Otherwise, this tries the other side.
+// side, the result is as far as it goes there, as long as that has a contrast
+// ratio of at least `minimum`. Otherwise, this tries the other side.
+//
 style_color
 ensure_contrast(
-    style_color const& c, style_color const& background, float ratio);
+    style_color const& c,
+    style_color const& background,
+    float ratio,
+    float minimum);
 
-// Return the color for text on top of `c`: white if it's readable (3:1), and a
-// near-black with a hint of the hue of `c` otherwise.
+// Return the color for text on top of `c`. This is white if that has a
+// contrast ratio of at least `threshold` against `c`. Otherwise, it's a
+// near-black with a hint of the hue of `c`.
 style_color
-text_color_on(style_color const& c);
+text_color_on(style_color const& c, float threshold);
 
 }} // namespace alia::style_math

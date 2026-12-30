@@ -45,14 +45,20 @@
 // DEVELOPMENT BUILDS
 
 // `ALIA_DEVELOPMENT` enables the features that are meant for development
-// rather than for release: recording sites, describing the substrate and
-// checking that substrate uses match the block types. It's on by default in
-// debug builds, and it can be defined as 1 to turn it on in optimized builds.
+// rather than for release. These are extra checks and extra information for
+// tools (e.g., descriptions of things and where they are in the source code).
+// It's on by default in debug builds, and it can be defined as 1 to turn it on
+// in optimized builds.
+//
 // It doesn't change the layout of any ABI type, but the inline functions of
-// the C++ API depend on it, so all of the code that's linked into one program
-// has to agree on it. (The CMake build makes it a public definition of the
-// core, so that everything that links to the core does.) C code that's built
-// without it still works with a core that has it. Its sites are just empty.
+// the C++ API depend on it, so all of the C++ code that's linked into one
+// program has to agree on it. (The CMake build makes it a public definition of
+// the core, so that everything that links to the core does.)
+//
+// C code doesn't have to agree with the core. If the core has the development
+// features on and some C code doesn't, everything still works, but the sites
+// and descriptions in that C code are null, so tools can't show them.
+//
 #ifndef ALIA_DEVELOPMENT
 #if defined(NDEBUG)
 #define ALIA_DEVELOPMENT 0

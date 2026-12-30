@@ -161,16 +161,33 @@ TEST_CASE("style color math: tints")
 TEST_CASE("style color math: contrast")
 {
     auto const ensure = [](uint32_t c, uint32_t background, float ratio) {
-        return ensure_contrast(from_hex(c), from_hex(background), ratio);
+        return ensure_contrast(from_hex(c), from_hex(background), ratio, 3.f);
     };
     check_drawn(ensure(0x808080, 0xffffff, 4.5f), 0x767676);
     check_drawn(ensure(0x3366cc, 0x101418, 4.5f), 0x457ae1);
     check_drawn(ensure(0xe0c000, 0xffffff, 4.5f), 0x8a7500);
-    // White only has 4.48:1 here, but that's still readable.
+    // White only has 4.48:1 here, but that's still more than the minimum.
     check_drawn(ensure(0x90a0ff, 0x777777, 4.5f), 0xffffff);
     // This can't get away from the background in the direction that it starts
     // in, so it goes the other way.
     check_drawn(ensure(0xf0f0f0, 0xe0e0e0, 4.5f), 0x636363);
+}
+
+TEST_CASE("style color math: the minimum decides when contrast crosses over")
+{
+    // White has 3.95:1 against this gray, and black has 5.32:1.
+    style_color const background = from_hex(0x808080);
+    style_color const light = from_hex(0xd0d0d0);
+    // White is as light as this can get, and that's enough if 3:1 is.
+    check_drawn(ensure_contrast(light, background, 4.5f, 3.f), 0xffffff);
+    // If it isn't, then this has to go to the dark side.
+    style_color const crossed = ensure_contrast(light, background, 4.5f, 4.f);
+    CHECK(crossed.l < background.l);
+    CHECK(contrast_between(crossed, background) >= 4.5f);
+    // The minimum doesn't matter if the ratio is within reach.
+    CHECK(
+        ensure_contrast(light, background, 2.5f, 3.f)
+        == ensure_contrast(light, background, 2.5f, 21.f));
 }
 
 TEST_CASE("style color math: contrast is enough, and no more than that")
@@ -182,7 +199,7 @@ TEST_CASE("style color math: contrast is enough, and no more than that")
             for (float const ratio : {1.5f, 3.f, 4.5f})
             {
                 style_color const result
-                    = ensure_contrast(c, background, ratio);
+                    = ensure_contrast(c, background, ratio, 3.f);
                 // Some ratios can't be reached. The result is black or white
                 // then.
                 bool const is_extreme = result == with_lightness(result, 0.f)
@@ -210,11 +227,15 @@ TEST_CASE("style color math: contrast is enough, and no more than that")
 
 TEST_CASE("style color math: text colors")
 {
-    check_drawn(text_color_on(from_hex(0x2060d0)), 0xffffff);
-    check_drawn(text_color_on(from_hex(0x777777)), 0xffffff);
-    check_drawn(text_color_on(from_hex(0xe0c000)), 0x120e01);
-    check_drawn(text_color_on(from_hex(0xf0f0f0)), 0x0e0e0e);
+    check_drawn(text_color_on(from_hex(0x2060d0), 3.f), 0xffffff);
+    check_drawn(text_color_on(from_hex(0x777777), 3.f), 0xffffff);
+    check_drawn(text_color_on(from_hex(0xe0c000), 3.f), 0x120e01);
+    check_drawn(text_color_on(from_hex(0xf0f0f0), 3.f), 0x0e0e0e);
+    // White has 4.48:1 on this gray, so a higher threshold makes the
+    // text near-black.
+    check_drawn(text_color_on(from_hex(0x777777), 4.4f), 0xffffff);
+    CHECK(text_color_on(from_hex(0x777777), 4.5f).l < 0.3f);
     for_each_color([](style_color const& c) {
-        CHECK(contrast_between(text_color_on(c), c) >= 3.f);
+        CHECK(contrast_between(text_color_on(c, 3.f), c) >= 3.f);
     });
 }

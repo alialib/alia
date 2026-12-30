@@ -8,9 +8,6 @@ namespace alia { namespace style_math {
 
 namespace {
 
-// lowest contrast ratio that still counts as readable
-float const readable_ratio = 3.f;
-
 float
 clamp01(float x)
 {
@@ -249,7 +246,10 @@ tint(style_color const& surface, style_color const& accent, float t)
 
 style_color
 ensure_contrast(
-    style_color const& c, style_color const& background, float ratio)
+    style_color const& c,
+    style_color const& background,
+    float ratio,
+    float minimum)
 {
     float const background_luminance = drawn_luminance(background);
     auto const contrast_of = [&](style_color const& x) {
@@ -264,7 +264,7 @@ ensure_contrast(
     if (reach_contrast(result, background_luminance, ratio, is_lighter))
         return result;
     style_color const extreme = with_lightness(c, is_lighter ? 1.f : 0.f);
-    if (contrast_of(extreme) >= readable_ratio)
+    if (contrast_of(extreme) >= minimum)
         return extreme;
 
     if (reach_contrast(result, background_luminance, ratio, !is_lighter))
@@ -275,10 +275,10 @@ ensure_contrast(
 }
 
 style_color
-text_color_on(style_color const& c)
+text_color_on(style_color const& c, float threshold)
 {
     style_color const white = {1.f, 0.f, 0.f, 1.f};
-    if (contrast_between(white, c) >= readable_ratio)
+    if (contrast_between(white, c) >= threshold)
         return white;
     float const chroma = chroma_of(c);
     float const scale = chroma > 0.15f ? 0.03f / chroma : 0.2f;

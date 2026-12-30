@@ -283,7 +283,8 @@ The mechanism is under "Base scopes" in [style_model.md](style_model.md).
 ### Default formulas
 
 These are the main ones from the mock-up. They're a starting point, and the
-numbers haven't been tuned much. Lightness is corrected.
+numbers haven't been tuned much. Lightness is corrected. The ones that a button
+needs are in the core (`core/src/alia/ui/styling/symbols.cpp`).
 
 ```
 primary         = oklch(0.48, 0.17, 258)
@@ -300,15 +301,17 @@ neutral         = mix(surface, text, 0.5)
 focus           = primary | contrast(surface, 3)
 
 strengthen(c, t) = c | shift(surface, text, t)
-interaction(c)   = c | when(hovered, strengthen(0.05))
-                     | when(pressed, strengthen(0.1))
+interaction(c)   = c | when(hovered, strengthen(interaction.hover))
+                     | when(pressed, strengthen(interaction.press))
 ink(a)           = a | contrast(surface, legibility)
 
 solid.text(a)     = on(a)
 solid(a)          = paint(a | contrast(surface, 1.5)
                             | contrast(solid.text(a), legibility)
-                            | when(hovered, away(solid.text(a), 0.05))
-                            | when(pressed, away(solid.text(a), 0.1)),
+                            | when(hovered,
+                                   away(solid.text(a), interaction.hover))
+                            | when(pressed,
+                                   away(solid.text(a), interaction.press)),
                           solid.text(a))
 soft.text(a)      = mix(a, text, 0.35)
                         | contrast(tint(surface, a, soft.strength),
@@ -325,12 +328,23 @@ ghost(a)          = paint(none | when(hovered, tint(surface, a, 0.1))
 
 - `legibility` is 4.5, and `soft.strength` is 0.18. The rules for disabled
   are left out.
+- `interaction.hover` is 0.05, and `interaction.press` is 0.1. They're symbols
+  so that a theme can adjust how strongly things react without rewriting
+  `solid`. `ghost` doesn't use them, since its amounts are of tint rather than
+  lightness.
+  - *Rejected:* separate recipes for hovered and pressed. `solid` and `ghost`
+    react in their own ways, so redefining one of those would only have changed
+    some of the components.
 - `surface` and `text` are the outermost scope's definitions here. Panels,
   bases and the contents of components set them further in (see "Elevation"
   and "Bases and the mode").
 - `shift(from, to, t)` moves the lightness by `t` times the difference between
   `from` and `to`.
-- `on` picks white if it has at least 3:1 contrast, and near-black otherwise.
+- `on` picks white if it has a contrast ratio of at least
+  `solid.white_text_threshold`, and near-black otherwise. If `contrast` can't
+  reach its ratio, it accepts `legibility.minimum`. Both are 3 by default, and
+  both are operands in the actual formulas (e.g.,
+  `on(a, solid.white_text_threshold)`). They're left out here.
 - `away` moves the lightness away from a color, or toward it if there's no
   room.
 - `tint(s, a, t)` moves the lightness by `t` and the color by
@@ -374,3 +388,16 @@ ghost(a)          = paint(none | when(hovered, tint(surface, a, 0.1))
 - How do `secondary`, `tertiary` and a longer series of colors (e.g., for
   charts) relate?
 - Is `neutral` the only source for tracks and thumbs, or do they need roles?
+- Should `solid` react more gently in low-contrast themes, as `soft` does?
+  `interaction.hover` and `interaction.press` are plain changes in lightness in
+  `solid`, but in `interaction` (and so in `soft`), they're fractions of the
+  difference between the surface and the text. Hovering a soft button moves its
+  lightness by about 0.04 in the default theme and 0.02 in Solarized, and a
+  solid button moves by 0.05 in both. This should be judged by eye once the
+  button page works.
+- Should `legibility` depend on the size of the text? Small text could use
+  more contrast, and large text needs less. If it did by default, the same
+  accent could give two slightly different colors on one panel, and a button's
+  fill could depend on the size of its label. A named style (e.g., for
+  captions) can already set its own `legibility`. This can wait until there
+  are text styles.

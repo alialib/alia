@@ -5,6 +5,7 @@
 // in prefix order.
 
 #include <alia/abi/ui/styling/declarations.h>
+#include <alia/abi/ui/styling/symbols.h>
 
 #define TEST_NO_MAIN
 #include "acutest.h"
@@ -13,37 +14,24 @@
 #include <stddef.h>
 #include <string.h>
 
-// STAND-INS FOR WHAT ALIA WOULD DECLARE
+// SYMBOLS THAT THE COMPONENT USES
+//
+// (The rest are Alia's own.)
 
 #define STAND_IN(id, type_)                                                   \
     static alia_style_symbol_slot id##_slot;                                  \
     static alia_style_symbol const id                                         \
         = {.slot = &id##_slot, .name = #id, .type = type_};
 
-STAND_IN(surface, ALIA_STYLE_COLOR)
-STAND_IN(text, ALIA_STYLE_COLOR)
-STAND_IN(primary, ALIA_STYLE_COLOR)
-STAND_IN(border, ALIA_STYLE_COLOR)
-STAND_IN(border_strong, ALIA_STYLE_COLOR)
 STAND_IN(shape_medium, ALIA_STYLE_NUMBER)
 STAND_IN(brand_color, ALIA_STYLE_COLOR)
-
-// interaction(base) - Its definition doesn't matter here.
-static alia_style_symbol_slot interaction_slot;
-static alia_style_symbol const interaction = {
-    .slot = &interaction_slot,
-    .name = "interaction",
-    .type = ALIA_STYLE_COLOR,
-    .parameter_count = 1,
-    .parameter_types = {ALIA_STYLE_COLOR},
-};
 
 // soft(accent) = paint(tint(surface, accent, 0.15))
 // clang-format off
 static alia_style_step const soft_steps[] = {
     ALIA_STYLE_DO_1(PAINT,
         ALIA_STYLE_DO_3(TINT,
-            ALIA_STYLE_SYM(surface),
+            ALIA_STYLE_SYM(alia_style_surface),
             ALIA_STYLE_PARAM(0),
             ALIA_STYLE_NUM(0.15f)))};
 // clang-format on
@@ -80,15 +68,16 @@ static alia_style_step const spot_card_paint_steps[] = {
                 ALIA_STYLE_DO_2(WITH_TEXT,
                     ALIA_STYLE_DO_1(PAINT,
                         ALIA_STYLE_CALL_1(
-                            interaction, ALIA_STYLE_SYM(surface))),
-                    ALIA_STYLE_SYM(text)),
-                ALIA_STYLE_SYM(border)),
+                            alia_style_interaction,
+                            ALIA_STYLE_SYM(alia_style_surface))),
+                    ALIA_STYLE_SYM(alia_style_text)),
+                ALIA_STYLE_SYM(alia_style_border)),
             ALIA_STYLE_IN_STATE(ALIA_STYLE_SELECTED),
-            ALIA_STYLE_CALL_1(soft, ALIA_STYLE_SYM(primary))),
+            ALIA_STYLE_CALL_1(soft, ALIA_STYLE_SYM(alia_style_primary))),
         ALIA_STYLE_IN_STATE(SPOT_CARD_PINNED),
         ALIA_STYLE_DO_2(WITH_BORDER,
             ALIA_STYLE_WORKING,
-            ALIA_STYLE_SYM(border_strong)))};
+            ALIA_STYLE_SYM(alia_style_border_strong)))};
 // clang-format on
 static alia_style_symbol_slot spot_card_paint_slot;
 static alia_style_symbol const spot_card_paint = {
@@ -106,6 +95,7 @@ static alia_style_symbol const spot_card_radius = {
     .slot = &spot_card_radius_slot,
     .group = &spot_card_group,
     .name = "radius",
+    .description = ALIA_STYLE_DESCRIPTION("the corner radius"),
     .type = ALIA_STYLE_NUMBER,
     .flags = ALIA_STYLE_SYMBOL_AFFECTS_LAYOUT,
     .definition = ALIA_STYLE_FORMULA_OF(spot_card_radius_steps),
@@ -117,9 +107,9 @@ static alia_style_step const spot_card_contents_surface_steps[]
 static alia_style_step const spot_card_contents_text_steps[]
     = {ALIA_STYLE_PART_OF(TEXT, ALIA_STYLE_SYM(spot_card_paint))};
 static alia_style_mod const spot_card_contents_mods[] = {
-    {.symbol = &surface,
+    {.symbol = &alia_style_surface,
      .definition = ALIA_STYLE_FORMULA_OF(spot_card_contents_surface_steps)},
-    {.symbol = &text,
+    {.symbol = &alia_style_text,
      .definition = ALIA_STYLE_FORMULA_OF(spot_card_contents_text_steps)},
 };
 static alia_style const spot_card_contents_style
@@ -211,7 +201,7 @@ static alia_style const smaller_quiet
 // of it keep
 static alia_style_step const brand_steps[] = {ALIA_STYLE_SYM(brand_color)};
 static alia_style_mod const brand_mod = {
-    .symbol = &primary,
+    .symbol = &alia_style_primary,
     .definition = ALIA_STYLE_FORMULA_OF(brand_steps),
     .flags = ALIA_STYLE_MOD_IS_CARRIED,
 };
@@ -453,13 +443,13 @@ style_declarations_tests(void)
         TEST_CHECK(steps[13].op == ALIA_STYLE_OP_WITH_BORDER);
         TEST_CHECK(steps[14].op == ALIA_STYLE_OP_WORKING);
         TEST_CHECK(steps[15].op == ALIA_STYLE_OP_SYMBOL);
-        TEST_CHECK(steps[15].symbol == &border_strong);
+        TEST_CHECK(steps[15].symbol == &alia_style_border_strong);
         // the paint, with the call to `interaction` and its argument after it
         TEST_CHECK(steps[4].op == ALIA_STYLE_OP_PAINT);
         TEST_CHECK(steps[4].operand_count == 1);
         TEST_CHECK(steps[5].op == ALIA_STYLE_OP_CALL);
-        TEST_CHECK(steps[5].symbol == &interaction);
-        TEST_CHECK(steps[6].symbol == &surface);
+        TEST_CHECK(steps[5].symbol == &alia_style_interaction);
+        TEST_CHECK(steps[6].symbol == &alia_style_surface);
     }
 
     // A part comes before the paint that it's from.

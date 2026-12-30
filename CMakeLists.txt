@@ -63,9 +63,8 @@ if(ALIA_ENABLE_GLFW AND NOT ALIA_IS_EMSCRIPTEN)
   list(APPEND VCPKG_MANIFEST_FEATURES "glfw")
 endif()
 
-# This turns on the development features (recording sites, describing the
-# substrate and checking substrate uses) in optimized builds, for demos that
-# show inspection. Debug builds always have them.
+# This turns on the development features (extra checks and extra information
+# for tools) in optimized builds. Debug builds always have them.
 option(
     ALIA_ENABLE_DEVELOPMENT
     "Turn on the development features in optimized builds"

@@ -410,6 +410,18 @@ rgb(std::uint32_t hex)
         'C');
 }
 
+// `none` is no color at all (i.e., it's fully transparent). For example, the
+// fill of a button that only has a background when it's hovered starts out as
+// this.
+inline constexpr struct none_t
+{
+    constexpr
+    operator expr() const
+    {
+        return detail::leaf(alia_style_step{.op = ALIA_STYLE_OP_COLOR}, 'C');
+    }
+} none{};
+
 // `previous` is the definition that this formula replaces. It's for adjusting
 // something without starting over. For example, in the formula for a paint,
 // `previous | with_border(primary)` only changes the color of the border.
