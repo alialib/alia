@@ -35,11 +35,6 @@ option(
     ${ALIA_IS_MAIN_PROJECT})
 
 option(
-    ALIA_ENABLE_LABS
-    "Build the labs too (if ALIA_ENABLE_EXAMPLES is on)"
-    ${ALIA_IS_MAIN_PROJECT})
-
-option(
     ALIA_ENABLE_BENCHMARKS
     "Build benchmarks"
     ${ALIA_IS_MAIN_PROJECT})
@@ -89,7 +84,7 @@ project(alia)
 # vcpkg adds a step to every executable that copies the DLLs that it needs. On
 # Windows, that step sometimes fails when many executables are linked at once
 # ("The process cannot access the file because it is being used by another
-# process"). Only the GLFW lab uses a DLL from vcpkg, so it's off elsewhere.
+# process"). Only the GLFW lab uses a DLL from vcpkg, so it turns this back on.
 set(VCPKG_APPLOCAL_DEPS OFF)
 
 alia_detect_compiler()
@@ -233,55 +228,19 @@ if(ALIA_ENABLE_EXAMPLES)
         alia_shaders_sandbox
         ${ALIA_BLOG_TARGETS})
 
-    if(ALIA_ENABLE_LABS)
-        add_executable(alia_surfaces_lab
-            ${ALIA_SOURCE_DIR}/labs/surfaces/main.cpp)
-        target_link_libraries(alia_surfaces_lab PRIVATE
-            alia_cpp alia_platform)
-        list(APPEND _alia_web_apps alia_surfaces_lab)
-
-        # The font picker has to download and generate a lot of fonts, so it's
-        # only built when it's asked for by name.
-        alia_add_font_set(alia_font_picker_fonts
-            MANIFESTS
-                "${ALIA_FONT_MANIFEST_UI_ICONS}"
-                "${ALIA_FONT_MANIFEST_ROBOTO}"
-                "${ALIA_SOURCE_DIR}/labs/font_picker/fonts.yaml")
-        add_executable(alia_font_picker
-            ${ALIA_SOURCE_DIR}/labs/font_picker/main.cpp)
-        target_link_libraries(alia_font_picker PRIVATE
-            alia_cpp alia_platform alia_font_picker_fonts)
-        # Without this, MSVC doesn't encode the accented letters as UTF-8.
-        if(MSVC)
-            target_compile_options(alia_font_picker PRIVATE /utf-8)
-        endif()
-        set_target_properties(
-            alia_font_picker alia_font_picker_fonts
-            PROPERTIES EXCLUDE_FROM_ALL ON)
-        if(TARGET alia_font_picker_fonts_atlas)
-            set_target_properties(alia_font_picker_fonts_atlas
-                PROPERTIES EXCLUDE_FROM_ALL ON)
-        endif()
-        if(EMSCRIPTEN)
-            alia_configure_web_app(alia_font_picker
-                FONTS alia_font_picker_fonts)
-        endif()
-
-        if(ALIA_ENABLE_GLFW AND ALIA_ENABLE_OPENGL AND NOT EMSCRIPTEN
-                AND TARGET alia_glfw)
-            # This needs GLFW's DLL, so go back to the cached setting for it.
-            unset(VCPKG_APPLOCAL_DEPS)
-            add_executable(alia_glfw_gl_embed
-                ${ALIA_SOURCE_DIR}/labs/glfw_gl_embed/main.cpp)
-            set(VCPKG_APPLOCAL_DEPS OFF)
-            target_link_libraries(alia_glfw_gl_embed PRIVATE
-                alia_glfw
-                alia_gl_renderer
-                alia_stock_fonts)
-            target_include_directories(alia_glfw_gl_embed PRIVATE
-                ${ALIA_SOURCE_DIR}/core/src)
-        endif()
-    endif()
+    # The labs live in a repo of their own (alia-labs), where each one has a
+    # branch. To work on one, clone its branch into a directory in `labs`. Git
+    # ignores that directory, and this builds every lab that it finds there.
+    # The programs go in the same place as Alia's own.
+    file(GLOB _alia_lab_files CONFIGURE_DEPENDS
+        "${ALIA_SOURCE_DIR}/labs/*/CMakeLists.txt")
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    foreach(_alia_lab_file IN LISTS _alia_lab_files)
+        get_filename_component(_alia_lab_dir "${_alia_lab_file}" DIRECTORY)
+        get_filename_component(_alia_lab_name "${_alia_lab_dir}" NAME)
+        add_subdirectory("${_alia_lab_dir}" "labs/${_alia_lab_name}")
+    endforeach()
+    unset(CMAKE_RUNTIME_OUTPUT_DIRECTORY)
 
     if(EMSCRIPTEN)
         foreach(_alia_web_app IN LISTS _alia_web_apps)

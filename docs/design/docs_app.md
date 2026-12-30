@@ -11,8 +11,8 @@ the repository. Terms are in [glossary.md](glossary.md).
 
 ## Kinds of programs
 
-The repository has three directories of programs, which differ in purpose and
-in how much human review they get (see "AI Tiers" in `AGENTS.md`):
+There are three kinds of programs, which differ in purpose and in how much
+human review they get (see "AI Tiers" in `AGENTS.md`):
 
 - **examples** (`examples/`) - complete programs (in the "owned" tier) that are
   meant to be read and copied - They show how an application starts (its `main`,
@@ -20,10 +20,10 @@ in how much human review they get (see "AI Tiers" in `AGENTS.md`):
 - **sandboxes** (`sandboxes/`) - programs for developing parts of the core and
   seeing how they work (e.g., the widgets, layout and shaders sandboxes) -
   They're closely monitored but aren't presented as idiomatic code.
-- **labs** (`labs/`) - experiments that show how well the architecture
-  accommodates new features or integrations (e.g., mixing DOM and GPU
-  surfaces, or embedding Alia in a GLFW loop) - They give feedback about what
-  needs to change in the core.
+- **labs** (in the `alia-labs` repo) - experiments that show how well the
+  architecture accommodates new features or integrations (e.g., mixing DOM and
+  GPU surfaces, or embedding Alia in a GLFW loop) - They give feedback about
+  what needs to change in the core.
 
 The docs app is a fourth thing: a single program that presents the library
 (its widgets, concepts, mechanics, API, costs, etc.). Its content is built

@@ -24,8 +24,8 @@ typedef struct alia_dom_text_engine alia_dom_text_engine;
 // Product hosts: Win32+DXGI on Windows, and the web DOM host on Emscripten.
 // On the web, the root surface is native (the DOM), and GPU surfaces embedded
 // in it are drawn through a shared WebGL 2 context.
-// GLFW is not a product host; see alia_glfw (input/surface glue) and the
-// glfw_gl_embed lab (`labs/glfw_gl_embed`) for embedding.
+// GLFW is not a product host. For embedding, see alia_glfw (input/surface glue)
+// and the glfw_gl_embed lab (in the `alia-labs` repo).
 
 typedef struct alia_host_window_options
 {

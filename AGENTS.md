@@ -156,3 +156,25 @@ repo. NEVER PUSH!
 
 That includes the index, so don't stage anything (and don't use `git mv`).
 Move files with a plain move.
+
+# Labs
+
+Labs live in the `alia-labs` repo, with a branch for each one. A lab is active
+while its branch is cloned into `labs/`. You maintain the active labs:
+
+- **Keep them working.** They should build, and their checks should pass. If
+  a core change would take substantial work to follow, ask first.
+- **Commit and push them yourself**, as the author. This is an exception to
+  the rules under "Git Usage". It only covers lab branches in `alia-labs`.
+  Never force a push or delete a branch there.
+- **Record the Alia commit** that a lab was updated for in its commit message.
+  If the lab depends on uncommitted changes in Alia, wait for those to be
+  committed first.
+- **Agree on the question first.** Each lab has a README that says what it's
+  testing and what was learned. Discuss a new lab, or a change in what one is
+  testing, before starting on it.
+- **Put findings in the design documents**, where they get reviewed. Don't
+  change the core just to suit a lab. Raise the need instead.
+- **Suggest retiring a lab** when its question is answered or it isn't worth
+  its upkeep. Once that's agreed, make sure that everything is pushed before
+  removing the clone. Its branch stays.

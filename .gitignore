@@ -3,3 +3,6 @@
 /*build*/
 /out/
 /vcpkg_installed/
+
+# Labs are cloned into here from the alia-labs repo.
+/labs/

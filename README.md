@@ -172,17 +172,19 @@ lower tier.
 
 ### Experimental
 
-- `labs/` *[vibe]* - vibe-coded experiments to see how well the core
-  architecture can accommodate new features or integrations with new
-  technologies (e.g., the "non-goals for now"). They aren't meant to be used by
-  anyone. They provide visible demos of what is possible and feedback about
-  what needs to change in the core to better accommodate the feature.
+- `labs/` (and the sister `alia-labs` repo) *[vibe]* - vibe-coded experiments
+  to see how well the core architecture can accommodate new features or
+  integrations with new technologies (e.g., the "non-goals for now"). They live
+  on branches in the `alia-labs` repo, but those branches should be cloned into
+  subdirectories of `labs/` to work on them. They aren't meant for any real
+  use. They provide visible demos of what is possible and feedback about what
+  needs to change in the core to better accommodate a feature.
 
 ### Other
 
 `legacy/` - This is code from the previous generation of Alia that doesn't yet
-have a replacemnt in the current generation and is kept for reference. It
-doesn't have a tier because it is delete-only.
+have a replacement in the current generation and is kept for reference. It
+doesn't have a tier because it's delete-only.
 
 Anything else that is not specifically mentioned above is considered to be in
 the *[owned]* tier by default.

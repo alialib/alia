@@ -221,6 +221,13 @@ The design is described in [platform.md](platform.md).
     coi-serviceworker, since GitHub Pages can't set response headers), so that
     timings in the pass log overlay are precise (see "The pass log" in
     [inspection.md](inspection.md)). [probe]
+- Deploy the labs that are worth showing, once the first example is online.
+  They'd go on the `alia-labs` repo's own GitHub Pages (e.g., at
+  `labs.alia.dev`), with an index page and a directory for each lab. Like the
+  blog's demos, they're frozen builds that are added by hand, so a lab stays up
+  after its source stops compiling. The builds go in a branch with no history.
+  Each page says that it's an experiment, what it was testing and what was
+  learned. [probe]
 - Build the sample shell (see "The sample shell" in
   [docs_app.md](docs_app.md)). [demo:sandbox, art:r1]
   - Sketch its layout: the example, its source, the controls and (later) the
@@ -317,11 +324,10 @@ The design is described in [platform.md](platform.md).
   For now, such a window gets a default size. [cleanup] {discuss}
 - Choose the stock fonts (see "Stock fonts" in [platform.md](platform.md)). The
   contenders are Roboto (the current one), Inter, IBM Plex Sans, Source Sans 3,
-  Geist and Atkinson Hyperlegible Next. The font picker (`labs/font_picker`)
-  compares them, along with Nunito, Source Serif 4 and Literata. This is
-  deferred on purpose, and nothing depends on it. IBM Plex Sans with Commit Mono
-  looked promising. The blog's fonts should follow whatever the shell ships.
-  [probe] {discuss}
+  Geist and Atkinson Hyperlegible Next. The font picker (a lab) compares them,
+  along with Nunito, Source Serif 4 and Literata. This is deferred on purpose,
+  and nothing depends on it. IBM Plex Sans with Commit Mono looked promising.
+  The blog's fonts should follow whatever the shell ships. [probe] {discuss}
   - Decide whether Alia's own look (its docs, demos and logo) should have fonts
     of its own. The idea is clean and minimal with a hint of 8-bit, like
     headings in Departure Mono and a logo that's made of pixels. Apps shouldn't

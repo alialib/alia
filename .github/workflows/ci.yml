@@ -108,7 +108,6 @@ jobs:
           flags: core
 
   # everything that runs on Windows, including the platform and the examples
-  # (but not the labs, which are allowed to break)
   windows:
     name: Windows (MSVC, ${{ matrix.config }})
     runs-on: windows-2022
@@ -142,7 +141,6 @@ jobs:
           cmake -B build -G Ninja
           "-DCMAKE_BUILD_TYPE=${{ matrix.config }}"
           "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-          "-DALIA_ENABLE_LABS=OFF"
           "-DALIA_FONT_CACHE_DIR=$env:GITHUB_WORKSPACE/font_cache"
 
       - name: Build
@@ -196,7 +194,6 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DALIA_ENABLE_TESTING=OFF \
             -DALIA_ENABLE_BENCHMARKS=OFF \
-            -DALIA_ENABLE_LABS=OFF \
             -DALIA_FONT_CACHE_DIR="$GITHUB_WORKSPACE/font_cache"
 
       - name: Build
