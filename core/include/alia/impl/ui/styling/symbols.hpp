@@ -1,24 +1,18 @@
 #pragma once
 
 // This file contains the C++ names for Alia's own style symbols, for use in
-// formulas (see formulas.hpp). A symbol that belongs to a group is a member of
-// an object (e.g., `button.accent`), so it's written the same way in C++ as it
-// is in the formula language.
+// formulas and styles (see formulas.hpp and styles.hpp). A symbol that belongs
+// to a group is a member of an object (e.g., `button.accent`), so it's written
+// the same way in C++ as it is in the formula language.
 //
 // These are all generated from the list in `alia/abi/ui/styling/symbols.h`,
 // which also describes what each one is for.
 
 #include <alia/abi/ui/styling/symbols.h>
 #include <alia/impl/ui/styling/formulas.hpp>
+#include <alia/impl/ui/styling/styles.hpp>
 
 namespace alia { namespace style {
-
-// `named_style` refers to a named style (e.g., `button.quiet`). It isn't a
-// value, so it can't be used in a formula.
-struct named_style
-{
-    alia_style_symbol const* declaration;
-};
 
 namespace detail {
 
@@ -69,7 +63,8 @@ ALIA_STYLE_SYMBOLS(
 
 // These are the symbols themselves. Each named group is an object with its
 // symbols as members. If the group's name is also a symbol, the object works
-// as that symbol too, since it inherits from it.
+// as that symbol too, since it inherits from it. `get_group` gets the group
+// that an object stands for (e.g., for `reset(button)`).
 #define ALIA_STYLE_X_SYMBOL(name, type, description)                          \
     inline constexpr detail::handle<detail::name##_type> name{                \
         &alia_style_##name};
@@ -89,7 +84,12 @@ ALIA_STYLE_SYMBOLS(
 #define ALIA_STYLE_X_END_GROUP(group, contents)                               \
     }                                                                         \
     ;                                                                         \
-    inline constexpr group##_symbols group{};
+    inline constexpr group##_symbols group{};                                 \
+    constexpr alia_style_group const*                                         \
+    get_group(group##_symbols const&)                                         \
+    {                                                                         \
+        return &alia_style_##group##_group;                                   \
+    }
 ALIA_STYLE_SYMBOLS(
     ALIA_STYLE_X_SYMBOL,
     ALIA_STYLE_X_GROUP,

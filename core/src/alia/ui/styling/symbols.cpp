@@ -10,10 +10,6 @@
 
 namespace alia { namespace style { namespace {
 
-// the steps of the formula that a lambda of type `F` returns
-template<class Type, class F>
-inline constexpr auto static_steps = steps_of<Type>(F{});
-
 // Get the definition for the formula that `F` (a lambda with no captures)
 // returns. `Type` is the type of the symbol that it's for.
 template<class Type, class F>
@@ -22,8 +18,8 @@ formula_definition(F)
 {
     return {
         .kind = ALIA_STYLE_FORMULA,
-        .step_count = uint32_t(static_steps<Type, F>.size()),
-        .data = {.steps = static_steps<Type, F>.data()}};
+        .step_count = uint32_t(detail::static_steps<Type, F>.size()),
+        .data = {.steps = detail::static_steps<Type, F>.data()}};
 }
 
 // a definition and where it was written
@@ -195,36 +191,25 @@ DEFINE(button_look, solid(button.accent))
 DEFINE(button_paint, button.look)
 DEFINE(button_radius, shape.small)
 
-// `DEFINE_STYLE(name, ...)` defines a named style as a list of modifications.
-// `SET(name, formula)` is a modification that redefines a symbol. (Both take
-// names in the same form as `DEFINE`.)
-#define SET(name, ...)                                                        \
-    alia_style_mod                                                            \
-    {                                                                         \
-        .symbol = &alia_style_##name,                                         \
-        .definition = formula_definition<detail::name##_type>([]() -> expr {  \
-            return __VA_ARGS__;                                               \
-        }),                                                                   \
-        .site = ALIA_SITE(nullptr)                                            \
-    }
+// `DEFINE_STYLE(name, style)` defines a named style. `name` is in the same
+// form as in `DEFINE`.
 #define DEFINE_STYLE(name, ...)                                               \
-    constexpr alia_style_mod name##_mods[] = {__VA_ARGS__};                   \
-    constexpr alia_style name##_style = {                                     \
-        .mods = name##_mods, .mod_count = uint32_t(std::size(name##_mods))};  \
+    constexpr auto name##_mods = __VA_ARGS__;                                 \
+    constexpr lowered_style name##_style{name##_mods};                        \
     constexpr default_definition name##_default                               \
-        = {{.kind = ALIA_STYLE_NESTED, .data = {.style = &name##_style}},     \
+        = {{.kind = ALIA_STYLE_NESTED,                                        \
+            .data = {.style = &name##_style.style}},                          \
            ALIA_SITE(nullptr)};
 
 // To what's inside of a button, the button's fill is the surface.
 DEFINE_STYLE(
     button_contents,
-    SET(surface, fill_of(button.paint)),
-    SET(text, text_of(button.paint)))
+    set(surface, fill_of(button.paint)) & set(text, text_of(button.paint)))
 
 // A variant only sets the look, so it can be combined with any accent.
-DEFINE_STYLE(button_secondary, SET(button_look, soft(button.accent)))
-DEFINE_STYLE(button_outlined, SET(button_look, outline(button.accent)))
-DEFINE_STYLE(button_quiet, SET(button_look, ghost(button.accent)))
+DEFINE_STYLE(button_secondary, set(button.look, soft(button.accent)))
+DEFINE_STYLE(button_outlined, set(button.look, outline(button.accent)))
+DEFINE_STYLE(button_quiet, set(button.look, ghost(button.accent)))
 
 // THE SYMBOLS
 

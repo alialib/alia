@@ -101,7 +101,7 @@ static alia_style_symbol const spot_card_radius = {
     .definition = ALIA_STYLE_FORMULA_OF(spot_card_radius_steps),
 };
 
-// set(surface, fill_of(paint)) + set(text, text_of(paint))
+// set(surface, fill_of(paint)) & set(text, text_of(paint))
 static alia_style_step const spot_card_contents_surface_steps[]
     = {ALIA_STYLE_PART_OF(FILL, ALIA_STYLE_SYM(spot_card_paint))};
 static alia_style_step const spot_card_contents_text_steps[]
@@ -180,10 +180,10 @@ static alia_style_mod const small_quiet_mods[] = {
 static alia_style const small_quiet
     = {.mods = small_quiet_mods, .mod_count = 2};
 
-// set(spot_card.quiet, previous + set(spot_card.radius, 2)) - Quiet cards keep
-// what they did before and get a smaller radius.
+// set(spot_card.quiet, apply(spot_card.quiet) & set(spot_card.radius, 2)) -
+// Quiet cards keep what they did before and get a smaller radius.
 static alia_style_mod const smaller_quiet_mods[] = {
-    {.definition = {.kind = ALIA_STYLE_APPLY}},
+    {.symbol = &spot_card_quiet, .definition = {.kind = ALIA_STYLE_APPLY}},
     {.symbol = &spot_card_radius,
      .definition = ALIA_STYLE_FORMULA_OF(small_radius_steps)},
 };
@@ -471,16 +471,15 @@ style_declarations_tests(void)
     TEST_CHECK(spot_card_group.contents == &spot_card_contents);
     TEST_CHECK(spot_card_contents.definition.data.style->mod_count == 2);
 
-    // Modifications can stand for a whole group, apply a named style (or the
-    // definition that they replace) or be carried.
+    // Modifications can stand for a whole group, apply a named style (even in
+    // its own definition) or be carried.
     TEST_CHECK(default_cards.mods[0].symbol == NULL);
     TEST_CHECK(default_cards.mods[0].group == &spot_card_group);
     TEST_CHECK(small_quiet.mods[0].definition.kind == ALIA_STYLE_APPLY);
     alia_style const* const nested
         = smaller_quiet.mods[0].definition.data.style;
     TEST_CHECK(nested->mods[0].definition.kind == ALIA_STYLE_APPLY);
-    TEST_CHECK(nested->mods[0].symbol == NULL);
-    TEST_CHECK(nested->mods[0].group == NULL);
+    TEST_CHECK(nested->mods[0].symbol == smaller_quiet.mods[0].symbol);
     TEST_CHECK(brand.mods[0].flags == ALIA_STYLE_MOD_IS_CARRIED);
 
     check_op_infos();

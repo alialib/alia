@@ -43,6 +43,8 @@
 // - Redefine a symbol (`set(button.accent, danger)`).
 // - Include the modifications of a named style (`apply(button.quiet)`).
 // - Restore a group's symbols to the theme's definitions (`reset(button)`).
+// `&` joins modifications into a list. They're done in order, so if two of
+// them redefine the same symbol, the later one wins.
 //
 // Formulas are always evaluated lazily, within the scope where they are
 // needed. Assigning a formula to a symbol captures the formula rather than
@@ -51,6 +53,12 @@
 // happens (not where the formula is captured). Altogether, this means that
 // redefining `primary` in a card changes everything in the card that's derived
 // from `primary`, including what the theme itself derived from it.
+//
+// Note that there are exceptions to this symbol lookup strategy:
+// - In a symbol's own definition, its name refers to the definition that's
+//   being replaced (e.g., `set(primary, primary | darken(0.1))`).
+// - It's possible to explicitly request evaluation in a different scope
+//   (e.g., using `outer`).
 //
 // The sections below go from the bottom up (values, states, formulas,
 // definitions, modifications and styles, then symbols and groups), since C
@@ -252,9 +260,6 @@ alia_style_describe_state(unsigned bit);
 //   none are listed.
 // - The operand names are separated by commas. The description refers to the
 //   operands by these names.
-//
-// The names are provisional where the design leaves them open (e.g.,
-// `PREVIOUS`).
 
 // clang-format off
 #define ALIA_STYLE_OPS(X)                                                     \
@@ -263,13 +268,14 @@ alia_style_describe_state(unsigned bit);
     X(COLOR, "rgb", COLOR, 'C', "", "",                                       \
       "a constant color")                                                     \
     X(SYMBOL, "", SYMBOL, '*', "", "",                                        \
-      "the value of a symbol")                                                \
+      "the value of a symbol. If this is in a definition of the same "        \
+      "symbol, it is the value of the definition that this one replaces.")    \
     X(CALL, "", SYMBOL, '*', "", "",                                          \
-      "a call to a recipe, whose operands are the arguments")                 \
+      "a call to a recipe, whose operands are the arguments. If this is in "  \
+      "a definition of the same recipe, it is a call to the definition that " \
+      "this one replaces.")                                                   \
     X(PARAMETER, "", INDEX, '*', "", "",                                      \
       "a parameter of the recipe that this defines")                          \
-    X(PREVIOUS, "previous", NONE, '*', "", "",                                \
-      "the definition that this one replaces")                                \
     X(WORKING, "", NONE, '*', "", "",                                         \
       "what a WHEN is applied to, inside of its third operand")               \
     X(STATE, "", STATE, 'N', "", "",                                          \
@@ -484,8 +490,9 @@ typedef struct alia_style_step
       "Only a modification in a style can have this.")                        \
     X(APPLY, "apply",                                                         \
       "everything that the modification's symbol, which is a named style, "   \
-      "does where the style is entered. Only a modification in a style can "  \
-      "have this.")
+      "does where the style is entered. If this is in a definition of the "   \
+      "same named style, it is everything that the definition that this one " \
+      "replaces does. Only a modification in a style can have this.")
 // clang-format on
 
 typedef uint32_t alia_style_definition_kind;
@@ -531,11 +538,7 @@ typedef struct alia_style_mod
 {
     // the symbol that's redefined, or the named style that's applied
     alia_style_symbol const* symbol;
-    // the group whose symbols a `RESET` restores, if there's no symbol -
-    // If this is null as well, the modification is a `previous` in the
-    // definition of a named style (as in
-    // `set(card, previous + set(raised, raise(2)))`). It stands for
-    // everything that the named style's previous definition does.
+    // the group whose symbols a `RESET` restores, if there's no symbol
     alia_style_group const* group;
     alia_style_definition definition;
     // ALIA_STYLE_MOD_* flags

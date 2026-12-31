@@ -165,7 +165,7 @@ The mechanism is under "Base scopes" in [style_model.md](style_model.md).
   lift(c, n, k) = c | shift(base(surface), peak,
                             pow(0.6, n) - pow(0.6, n + k))
   raise(k) = set(surface, outer(surface) | lift(outer(elevation), k))
-                 + set(elevation, outer(elevation) + k)
+                 & set(elevation, outer(elevation) + k)
   raised = raise(1)
   ```
 

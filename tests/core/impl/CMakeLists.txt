@@ -19,6 +19,7 @@ add_executable(test_core_impl
     ui/old_styling/test_scoped_palettes.cpp
     ui/styling/test_color_math.cpp
     ui/styling/test_formulas.cpp
+    ui/styling/test_styles.cpp
     ui/styling/test_symbols.cpp
     ui/system/test_refresh.cpp
     ui/system/test_timers.cpp

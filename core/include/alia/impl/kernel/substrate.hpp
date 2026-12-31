@@ -74,7 +74,7 @@ struct dynamic_block_type
 
 // Make the substrate site for `location`, with `label` as its label. (Outside
 // of development builds, this is an empty site.)
-inline alia_substrate_site
+constexpr alia_substrate_site
 make_site(std::source_location const& location, char const* label = nullptr)
 {
 #if ALIA_DEVELOPMENT

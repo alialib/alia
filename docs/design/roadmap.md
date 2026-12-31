@@ -1482,12 +1482,11 @@ and what exists now is in
     needs a way to report an error without stopping.
   - Check that each formula has the type of the symbol that it defines, using
     the operand and result types in `ALIA_STYLE_OPS`. Every symbol's type is
-    declared, so a formula's type is known without running it, and `previous`
-    has the type of what it replaces. Formulas written in C++ are checked at
-    compile time. Nothing says yet when the others are checked. The candidates
-    are when a declaration that's written in C is first used (in development
-    builds, since no compiler checks that data) and when a theme file is loaded
-    (as an error that falls back like any other). {discuss}
+    declared, so a formula's type is known without running it. Formulas written
+    in C++ are checked at compile time. Nothing says yet when the others are
+    checked. The candidates are when a declaration that's written in C is first
+    used (in development builds, since no compiler checks that data) and when a
+    theme file is loaded (as an error that falls back like any other). {discuss}
   - Extend the viewer with a sheet for each named style, the list of what uses a
     symbol and links to the source. Show light and dark side by side if it's
     cheap to do.

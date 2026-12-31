@@ -87,13 +87,6 @@ wrong_number_of_operands();
 // The formula as a whole has a different type than the symbol that it's for.
 void
 formula_has_the_wrong_type();
-// `previous` is used as something that it can't be. It represents the
-// definition that the formula replaces, so it always has the same type as the
-// formula itself. For example, `lighten(previous, 0.1)` is wrong inside the
-// formula for a paint, because `previous` is a paint there, and `lighten`
-// needs a color.
-void
-previous_is_used_as_the_wrong_type();
 } // namespace formula_errors
 
 // EXPRESSIONS
@@ -104,27 +97,16 @@ inline constexpr unsigned max_formula_steps = 64;
 // `expr` is a formula, or a piece of one, that's still being built. It only
 // exists inside the compiler.
 //
-// It would just be a list of steps, except for two complications:
-//
-// - Its first operand can be missing. For example, `lighten(0.1)` doesn't say
-//   which color to lighten. This is what makes `|` work: `a | lighten(0.1)`
-//   fills in `a` as the missing operand. An `expr` that's missing its first
-//   operand is called "open".
-//
-// - Its type isn't always known. This is mostly because of `previous`. It has
-//   the same type as the finished formula, but while we're building a piece of
-//   the formula, we don't know what the finished one will be. So we keep track
-//   of which type `previous` is used as, and once the formula is finished,
-//   `steps_of` checks that this was the right one.
+// It would just be a list of steps, except that its first operand can be
+// missing. For example, `lighten(0.1)` doesn't say which color to lighten.
+// This is what makes `|` work: `a | lighten(0.1)` fills in `a` as the missing
+// operand. An `expr` that's missing its first operand is called "open".
 //
 // Types are represented by their codes in `ALIA_STYLE_OPS` ('N', 'C' and 'P').
-// There are also two special codes for types that aren't known yet:
-//
-// - '?' is the type of `previous`, whatever that turns out to be.
-//
-// - 'A' could be any type. For example, `outer()` can be applied to anything,
-//   and its result has the same type as whatever it's applied to. Until its
-//   missing operand is filled in, both of those types are 'A'.
+// There's also a special code, 'A', for a type that isn't known yet. For
+// example, `outer()` can be applied to anything, and its result has the same
+// type as whatever it's applied to. Until its missing operand is filled in,
+// both of those types are 'A'.
 //
 struct expr
 {
@@ -137,9 +119,6 @@ struct expr
     bool open = false;
     // the type that the missing operand needs to have, if there is one
     char hole = 0;
-    // the type that `previous` is used as - This is '?' if we can't tell yet,
-    // or if `previous` isn't used at all.
-    char previous_type = '?';
 
     constexpr expr() = default;
     // Make a formula that's just a number. This conversion is implicit, so
@@ -175,25 +154,7 @@ inline constexpr char parameter_codes[] = {P::code..., '\0'};
 constexpr bool
 fits(char actual, char expected)
 {
-    return actual == '?' || actual == 'A' || expected == '?' || expected == 'A'
-        || actual == expected;
-}
-
-// Record that `previous` is used as a value of type `type` somewhere in `e`.
-//
-// `previous` only has one type, so it's an error if it was already used as a
-// different one. If `type` isn't known yet, we haven't learned anything about
-// `previous`, so this does nothing.
-//
-constexpr void
-use_previous_as(expr& e, char type)
-{
-    if (type == '?' || type == 'A')
-        return;
-    if (e.previous_type == '?')
-        e.previous_type = type;
-    else if (e.previous_type != type)
-        formula_errors::previous_is_used_as_the_wrong_type();
+    return actual == 'A' || expected == 'A' || actual == expected;
 }
 
 // Make an `expr` from a single step that has no operands (e.g., a number or a
@@ -283,25 +244,14 @@ make_step(
     // add 1 to the index when the `expr` is open.
     expr const* const list[] = {&operands..., nullptr};
 
-    // Combine what we've learned about `previous` from each operand.
-    for (unsigned i = 0; i != given; ++i)
-        use_previous_as(e, list[i]->previous_type);
-
     // Figure out which type 'A' stands for this time, by looking at the
     // operands that are marked with it. If we know the type of any of them,
-    // that's the answer. Otherwise, if one of them has the type of `previous`,
-    // the answer is '?'. If we can't tell anything from the operands, it's
-    // still 'A'.
+    // that's the answer. Otherwise, it's still 'A'.
     char any = 'A';
     for (unsigned i = 0; i != given; ++i)
     {
-        if (types[i + (open ? 1 : 0)] != 'A')
-            continue;
-        char const type = list[i]->type;
-        if (type != '?' && type != 'A')
-            any = type;
-        else if (type == '?' && any == 'A')
-            any = '?';
+        if (types[i + (open ? 1 : 0)] == 'A' && list[i]->type != 'A')
+            any = list[i]->type;
     }
 
     // Check the type of each operand, and add its steps.
@@ -310,11 +260,7 @@ make_step(
         char expected = types[i + (open ? 1 : 0)];
         if (expected == 'A')
             expected = any;
-        // If the operand has the type of `previous`, then instead of checking
-        // its type, we learn something about what `previous` has to be.
-        if (list[i]->type == '?')
-            use_previous_as(e, expected);
-        else if (!fits(list[i]->type, expected))
+        if (!fits(list[i]->type, expected))
             formula_errors::operand_has_the_wrong_type();
         append(e, *list[i]);
     }
@@ -338,21 +284,13 @@ make_step(
 constexpr expr
 fill_hole(expr const& e, expr const& first, bool piped)
 {
-    expr r;
-    r.previous_type = e.previous_type;
-    use_previous_as(r, first.previous_type);
-
-    // Check that `first` has the type that `e` needs. If one of the two is the
-    // type of `previous`, then the other one tells us what that type is.
-    if (first.type == '?')
-        use_previous_as(r, e.hole == '?' ? r.previous_type : e.hole);
-    else if (e.hole == '?')
-        use_previous_as(r, first.type);
-    else if (!fits(first.type, e.hole))
+    // Check that `first` has the type that `e` needs.
+    if (!fits(first.type, e.hole))
         formula_errors::operand_has_the_wrong_type();
 
     // The step for the operation itself still comes first. Then comes the new
     // operand, followed by the operands that were already there.
+    expr r;
     r.steps[0] = e.steps[0];
     if (piped)
         r.steps[0].flags = uint8_t(r.steps[0].flags | ALIA_STYLE_STEP_PIPED);
@@ -421,19 +359,6 @@ inline constexpr struct none_t
         return detail::leaf(alia_style_step{.op = ALIA_STYLE_OP_COLOR}, 'C');
     }
 } none{};
-
-// `previous` is the definition that this formula replaces. It's for adjusting
-// something without starting over. For example, in the formula for a paint,
-// `previous | with_border(primary)` only changes the color of the border.
-inline constexpr struct previous_t
-{
-    constexpr
-    operator expr() const
-    {
-        return detail::leaf(
-            alia_style_step{.op = ALIA_STYLE_OP_PREVIOUS}, '?');
-    }
-} previous{};
 
 // `state` is a state that a component can be in. In a formula, it's a number:
 // 1 if the component is in that state, and 0 if it isn't.
@@ -675,6 +600,16 @@ struct recipe<R(P...)>
 
 namespace detail {
 
+// Check that `e` is a finished formula whose value has the type `type`.
+constexpr void
+check_formula(expr const& e, char type)
+{
+    if (e.open)
+        formula_errors::first_operand_is_missing();
+    if (e.type != type)
+        formula_errors::formula_has_the_wrong_type();
+}
+
 // `steps_of` uses `signature` to call the lambda that a formula is written in.
 //
 // This is the version for ordinary symbols. `T` is the type of the symbol's
@@ -741,21 +676,15 @@ struct signature<R(P...)>
 // that's passed in (which is why the parameter has no name) and make a new one
 // from its type. That's only possible if it has no captures.
 //
+// Always use the result to initialize a `constexpr` variable. Otherwise, MSVC
+// gets some of the steps wrong. (See `packed_step` in styles.hpp.)
+//
 template<class Signature, class F>
 consteval auto
 steps_of(F)
 {
     constexpr expr e = detail::signature<Signature>::build(F{});
-    constexpr char type = detail::signature<Signature>::result::code;
-
-    // The formula is finished, so now we can check it as a whole. We also know
-    // what the type of `previous` is, so we can check how it was used.
-    if (e.open)
-        formula_errors::first_operand_is_missing();
-    if (e.previous_type != '?' && e.previous_type != type)
-        formula_errors::previous_is_used_as_the_wrong_type();
-    if (!detail::fits(e.type, type))
-        formula_errors::formula_has_the_wrong_type();
+    detail::check_formula(e, detail::signature<Signature>::result::code);
 
     // Copy the steps that are in use into an array without any extra space.
     std::array<alia_style_step, e.count> steps{};

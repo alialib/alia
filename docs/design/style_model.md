@@ -3,8 +3,8 @@
 Status: proposal. What's under "Decisions" and "Contracts" is settled within
 the proposal. There's a prototype in the `alia-labs` repo (see "Prototypes"),
 and the core's version is being built (see "Migration"). So far, that's the
-color math, the declarations, writing formulas in C++ and the symbols that a
-button needs.
+color math, the declarations, writing formulas and styles in C++, and the
+symbols that a button needs.
 
 This covers how styles would be defined, changed, resolved and shown in tools.
 It would replace the mechanisms in
@@ -64,11 +64,22 @@ it also reads a part of a paint (e.g., `fill_of(soft(primary))`).
   in the scope where the result is needed, not where the formula was written.
   This is what makes an override of `primary` reach everything that's derived
   from it, and an override of `solid` reach every component that uses it.
-- **`previous` is the definition that an override replaces, evaluated in the
-  current scope** (and, for a recipe, with the same arguments). So it keeps
-  adapting (e.g.,
-  `set(button.paint, previous | with_border(border.strong))`). It's the usual
-  choice for adjusting a look.
+- **In its own definition, a symbol's name means the definition that's being
+  replaced.** For example,
+  `set(button.paint, button.paint | with_border(border.strong))` adds a border
+  to whatever `button.paint` was. It's the one exception to the rule above, and
+  it's the usual choice for adjusting a look.
+  - The old definition is still evaluated in the current scope, so it keeps
+    adapting.
+  - Without the exception, the name would refer to its own definition, which
+    is a cycle, so nothing that would otherwise work means something else.
+  - Only what's written in the definition itself counts. If the new `ghost`
+    calls `outline`, and `outline` calls `ghost`, that's still a cycle.
+  - Inside of `outer`, `base` and `theme`, the name is looked up in another
+    scope as usual. So `set(primary, theme(primary))` goes back to the theme's
+    `primary`. `dark_mode` and `light_mode` stay in the current scope, so the
+    exception applies inside of them.
+  - It's the same for recipes (see "Recipes") and named styles (see "Styles").
 - **`outer(x)` is `x` evaluated in the surrounding scope, with every state
   off.** It becomes a constant when the scope is entered, like a function
   argument. It's needed wherever an override would otherwise depend on itself,
@@ -128,6 +139,11 @@ ALIA_STYLE_RECIPE(interaction, (color c),
   value or passed to another recipe. `button.paint` holds a paint, not the
   recipe that made it. That's what keeps this from becoming a general
   programming language.
+- **A recipe's new definition can call the old one with other arguments**, so
+  a theme can change what goes into a recipe as well as what comes out of it.
+  With `solid(a) = solid(a | darken(0.1))`, the label, the contrast limits and
+  the hover changes all follow the darker accent. Darkening the fill afterward
+  would leave them as they were.
 - **A recipe is redefined whole, never for one argument.** There's no
   `solid(danger)` to override separately from `solid(a)`, since that's
   specialization, and it needs rules of precedence. A theme that wants danger
@@ -139,7 +155,7 @@ ALIA_STYLE_RECIPE(interaction, (color c),
 - **Parts of a recipe that other parts depend on should have names of their
   own** (e.g., `solid.text(a)`). A theme that overrides `solid.text`
   gets fills that are limited against the new label. One that changes the
-  label through `solid(a) = previous | with_text(...)` doesn't. (In the
+  label through `solid(a) = solid(a) | with_text(...)` doesn't. (In the
   prototype, the first gave a contrast of 4.5:1 and the second 2.4:1.)
 - **A recipe that refers to another one follows it.** If `outline` is built
   from `ghost`, a theme's new `ghost` changes outline buttons too. Alia's
@@ -198,15 +214,15 @@ button.look = solid(button.accent)   // what a call site chooses
 button.paint = button.look           // what's drawn
 ```
 
-- **A call site sets `button.look`, and a theme adjusts `button.paint` with
-  `previous`.** `previous` is `button.look` there, and references are late. So
-  a theme's `previous | with_border(border.strong)` reaches a button that the
-  application made a ghost.
+- **A call site sets `button.look`, and a theme adjusts `button.paint`.** The
+  definition that the theme replaces is just `button.look`, and references are
+  late. So a theme's `button.paint | with_border(border.strong)` reaches a
+  button that the application made a ghost.
 - **This isn't a second order of precedence.** Each symbol still goes to its
   innermost definition, and a call site that insists can set `button.paint`.
-- **A theme that replaces `button.paint` without `previous` makes every button
-  the same**, whatever the call sites chose. To change the default look, it
-  sets `button.look`. Development builds could report the first.
+- **A theme that replaces `button.paint` without referring to the old one makes
+  every button the same**, whatever the call sites chose. To change the default
+  look, it sets `button.look`. Development builds could report the first.
 - **A component whose look isn't chosen by call sites only has a paint** (e.g.,
   a checkbox, a row or a panel).
 - **The standard variants of a component are named styles** (e.g.,
@@ -246,25 +262,35 @@ with(ctx, set(primary, accent_signal), [&] { ... });       // a live value
   how it changes what `raised` means inside a card:
 
   ```cpp
-  set(card, previous + set(raised, raise(2)))
+  set(card, apply(card) & set(raised, raise(2)))
   ```
 
   The override applies at any depth inside a card, and tools can show it as
   `card / raised`. Inline overrides work the same way (e.g., a borderless
   button inside a card).
+- **`&` joins definitions into a list.** They're done in order, so if two of
+  them set the same symbol, the later one wins. Formulas already use `+` for
+  arithmetic and `|` for passing a value through a step, so `&` always means
+  that a style is being put together.
+- **A recipe is redefined with a lambda** that has its parameters:
+
+  ```cpp
+  set(ghost, [](expr a) { return ghost(a) | with_border(a); })
+  ```
+
 - **A style can apply a named one**, which stands for everything that the named
   one does (lab):
 
   ```cpp
   toolbar = apply(button.quiet)                    // a region's buttons
-  apply(button.quiet) + set(button.accent, neutral)  // one widget
+  apply(button.quiet) & set(button.accent, neutral)  // one widget
   ```
 
   It's looked up where the style is entered, like any other reference, so a
-  theme that changes what `button.quiet` means changes both of these. A style
-  that applies itself is an error. (Inside of the outer style, the named one's
-  definitions count as if they'd been written there, so `outer` means the scope
-  around the outer style.)
+  theme that changes what `button.quiet` means changes both of these. A named
+  style that applies itself gets the definition that it's replacing. (Inside of
+  the outer style, the named one's definitions count as if they'd been written
+  there, so `outer` means the scope around the outer style.)
 - **Containers enter a named style of their own** (cards, panels, dialogs),
   even if it's empty by default. Otherwise, a theme has nothing to attach such
   an override to.
@@ -308,13 +334,13 @@ with(ctx, set(primary, accent_signal), [&] { ... });       // a live value
   falls through to the definition that it replaces:
 
   ```cpp
-  surface = previous | when(dark, rgb(0x282a36))   // a dark palette
-  surface = rgb(0xffffff) | when(dark, previous)   // a light one
+  surface = surface | when(dark, rgb(0x282a36))   // a dark palette
+  surface = rgb(0xffffff) | when(dark, surface)   // a light one
   ```
 
-  `previous` is Alia's default there, so the missing mode is derived. Every
-  theme therefore has both modes. Adjusting something in one mode only is the
-  same form.
+  The `surface` on the right is Alia's default, so the missing mode is derived.
+  Every theme therefore has both modes. Adjusting something in one mode only is
+  the same form.
 - **`dark_mode(x)` and `light_mode(x)` are `x` evaluated in the current scope
   with the mode forced.** So `theme(dark_mode(text))` is the theme's text color
   for dark mode, from anywhere. That's how a base scope of another mode gets
@@ -422,14 +448,14 @@ with(ctx, set(primary, accent_signal), [&] { ... });       // a live value
 
   ```cpp
   popup = carry(set(elevation, outer(elevation) + 1))
-        + set(surface, base(surface) | lift(0, elevation))
+        & set(surface, base(surface) | lift(0, elevation))
   ```
 
 - **`outer` in a popup's style means the base scope with the carried
   values**, as it would in any style that's entered there. A popup
   doesn't have two surrounding scopes.
 - **A popup that should follow the place where it's declared** enters that
-  scope instead, with `set(surface, base(surface)) + set(text, base(text))`.
+  scope instead, with `set(surface, base(surface)) & set(text, base(text))`.
   Both kinds are built from the same parts, so it's a choice for each popup.
 
 ### A component's scopes
@@ -452,7 +478,7 @@ default).
 
   ```cpp
   button.contents = set(surface, fill_of(button.paint))
-                  + set(text, text_of(button.paint))
+                  & set(text, text_of(button.paint))
   ```
 
   So everything that's derived from `surface` and `text` (muted text, borders,
@@ -464,8 +490,8 @@ default).
 - **A component or a theme can add to it**, so contents can react to their
   component without knowing about it. In the lab, the arrow at the end of a row
   turns to the accent color while the row is hovered, with `set(icon.tint, ...
-  | when(hovered, ink(primary)))` in `row.contents`. A theme uses `previous +
-  ...` for this, as for any named style.
+  | when(hovered, ink(primary)))` in `row.contents`. A theme uses
+  `apply(row.contents) & ...` for this, as for any named style.
 - **Plain text is always in the color that `text` has in the current place**,
   and icons are too by default. There's no separate foreground color that's
   passed along. During a fade, the place is a mix, so plain text fades with the
@@ -559,7 +585,7 @@ default).
   `when(selected, soft(primary))` in a row). If they reacted as well, it would
   apply twice.
 - **So a toggle button is a quiet button with a state**, and a button can stay
-  selected while its menu is open. A theme's `ghost(a) = previous |
+  selected while its menu is open. A theme's `ghost(a) = ghost(a) |
   when(selected, solid(a))` makes both bolder.
 - **A component can declare more states** next to its fields. Those only count
   in the formulas of its own group, and they read as off everywhere else
@@ -840,16 +866,16 @@ both. The cases are worded for the model as it is now.
   (prototype, lab)
 - **All delete buttons outlined** needs the application to mark them, with a
   named style of its own (e.g., `delete_button`). A theme redefines that named
-  style with `previous` plus `set(button.look, outline(button.accent))`.
+  style as `apply(delete_button) & set(button.look, outline(button.accent))`.
   (prototype)
 - **A theme that insists on borders, while the application has a ghost Cancel
   button**: the application sets `button.look`, and the theme's
-  `set(button.paint, previous | with_border(...))` adds the border to that.
+  `set(button.paint, button.paint | with_border(...))` adds the border to that.
   (lab)
 - **A company's own button** (`acme_button`) wraps Alia's and pushes its
-  overrides innermost. With `set(button.paint, previous | with_border(...))`, it
-  adds to what the application asked for rather than replacing it.
-  (prototype)
+  overrides innermost. With
+  `set(button.paint, button.paint | with_border(...))`, it adds to what the
+  application asked for rather than replacing it. (prototype)
 - **A checkbox in a selected row** sees the selected fill, since the row
   builds its contents' scope from its paint for its current states. (The
   prototype showed the problem when they were dropped. The lab has tags and
@@ -874,7 +900,9 @@ both. The cases are worded for the model as it is now.
 - **A cycle is an error.** (For example, `border` is derived from
   `text.muted`, and a theme derives `text.muted` from `border`.) It's found
   during evaluation and reported by name, and the definition that closed it is
-  ignored. Recipes can't be recursive for the same reason.
+  ignored. Recipes can't be recursive for the same reason. (A symbol that
+  refers to itself in its own definition isn't a cycle, since that means the
+  definition that's being replaced.)
 - **A definition with an error falls back to the one that it replaced**, and
   the error is reported once for each scope. Results that depended on the
   fallback are ordinary results. (The lab stops with an exception instead, so
@@ -985,20 +1013,17 @@ reasons. What was agreed on in review is marked.
   component have groups as well (e.g., `text`).
 - **A style is an array of modifications** (`alia_style_mod`), each with a
   symbol, a definition (a formula, a run-time constant or a nested style) and
-  a source line. A modification can also stand for `previous` or for
-  everything that a named style does. A flag on a modification makes popups
-  keep its value, and one on the style makes it a base.
+  a source line. A modification can also stand for everything that a named style
+  does. A flag on a modification makes popups keep its value, and one on the
+  style makes it a base.
   - It's "modification" rather than "item" because what each one does is
     change the definitions from around the style. "Edit" suggested editing by
     hand, "change" is used too much for other things here, and "override" is
     already the word for a whole style that a component enters. The code
     shortens it to `mod`.
-  - A `previous` among the modifications is an `APPLY` with no symbol: it
-    applies the definition of the named style that the new one replaces.
-    Writing the named style itself there would apply the new definition, so
-    it would be a cycle. A named style's definition is a list rather than a
-    formula, so the `PREVIOUS` operation can't be used there, but `previous`
-    means the same thing in both.
+  - A symbol that refers to itself in its own definition is stored like any
+    other reference. The core sees that it's the symbol whose definition is
+    being evaluated (or applied) and uses the one that was replaced.
 - **Declarations have to outlive the UI**, since the core keeps pointers to
   them. `alia_ui_set_theme` copies the styles that it's given, but not the
   formulas and the nested styles that they point to, which have to live until
@@ -1006,6 +1031,9 @@ reasons. What was agreed on in review is marked.
 - **A modification can send a whole group back to the theme**:
   `reset(button)` means "the default buttons here", without knowing what there
   is to override. (lab)
+  - A single symbol can go back as well (e.g., `reset(button.accent)`). If a
+    group has the same name as a symbol, `reset` means the whole group, so
+    `reset(text)` includes `text.muted`.
   - It goes back to the theme's definitions, or to Alia's if the theme has
     none. They're evaluated where they're used, so the buttons still follow the
     local `surface`. That's different from `theme(x)`, which is a value from
@@ -1187,7 +1215,7 @@ rather than more discussion.
   against what it's on (see "Default formulas" in [styling.md](styling.md)).
 - **Development builds check the contrast of every resolved paint** (its
   text against its fill), since a paint holds both. This would catch
-  `previous | with_text(...)` (see "Recipes").
+  `solid(a) | with_text(...)` (see "Recipes").
 
 ### Formula steps
 
@@ -1320,12 +1348,21 @@ a stub in place of the core:
   is to make the number a symbol: the formula says `lighten(attention)`, and
   the UI code says `set(attention, x)`. An override that only sets a symbol to
   a value needs no formula.
-- **`previous` is checked against what it replaces.** Its type is the type of
-  the symbol being defined (or the recipe's result), and the compiler records
-  what each formula uses it as. So `paint(lighten(previous, 0.1))` doesn't
-  compile as a definition of a paint, though its result is a paint.
-- **Inline formulas have a maximum length** (12 steps in the prototype), since
-  the steps are carried in the override. Longer ones need a named style.
+- **Inline formulas have a maximum length** (12 steps), since the steps are
+  carried in the override. A longer one is written as a lambda without
+  captures, as in `set(button.accent, [] { return ...; })`. Its steps are
+  static data of exactly the right size.
+- **MSVC gets unions wrong when a `consteval` function returns them** (as of
+  19.43). It treats the first member as the active one, so a step count of 6
+  silently became the bits of 6.0f. An inline formula stores the values of its
+  steps as plain bits instead, and they're copied into real steps when the
+  style is used.
+- **The core's version costs somewhat more than the prototype's.** Making the
+  override and comparing it with a copy takes 23 ns for a formula of 6 steps
+  with MSVC and 12 ns with Clang (in Release, with a stand-in for the core's
+  side). With MSVC, `apply(...) & set(...)` takes 43 ns, probably because
+  joining modifications copies them. This is only paid on refreshes, and it's
+  measured again once there are scopes.
 
 ### Resolving in the background
 
@@ -1454,7 +1491,7 @@ Later work. What's settled is what they must not do:
 
 - **An editor's changes are overrides in a theme, by name.** They're never made
   in the code or in a baked sheet.
-- **An editor adjusts through `previous` by default**, so that an adjusted
+- **An editor adjusts the old definition by default**, so that an adjusted
   value keeps following what it's derived from. Replacing a formula with a
   fixed value is an explicit choice.
 - **An override whose target no longer exists is reported**, not dropped
@@ -1587,6 +1624,17 @@ the processor was running.
 - **"Set" and "context" for what's now a style.** Both are used for other
   things (`set` also assigns a value, and Alia has plenty of contexts), and
   neither says that it's about styles in UI code.
+- **`+` or `|` for joining the definitions in a style.** Formulas use both.
+  With `+`, `roundness + 1` and `raised + set(...)` would do unrelated things,
+  and with `|`, one line could have it at two levels with different meanings.
+  `&` could be read as "only what's in both", but nobody has a use for that.
+- **A keyword for the definition that's being replaced** (`previous`, or
+  `self`). The compiler didn't know its type until the formula was finished,
+  so checking it took a lot of bookkeeping, and in a recipe, it couldn't be
+  used after a `|`. The symbol's own name has a type, and it reads like
+  `x = x + 1`. The keyword did make it more obvious that a reference was to the
+  old definition, and a symbol that refers to itself by accident is no longer
+  reported as a cycle. (The lab still has `previous`.)
 - **A choice between fast and accurate color math.** Nobody could see the
   difference, and the same theme would give different colors depending on the
   setting (and wouldn't match a baked sheet).
@@ -1666,8 +1714,9 @@ the processor was running.
   would set. `theme(dark_mode(x))` reaches the theme's own `surface` and
   `text`, and a theme can't set the wrong pair by mistake.
 - **`theme(x)` as the theme's definition evaluated in the current scope**
-  (like `previous`). It would read whatever's set nearby, which is harder to
-  predict, and it would look like `base(x)` while meaning something else.
+  (like a symbol in its own definition). It would read whatever's set nearby,
+  which is harder to predict, and it would look like `base(x)` while meaning
+  something else.
 - **Leaving `text` unset in a new base scope**, so that the nearest definition
   is evaluated with the new mode. That only works directly under the
   outermost scope.
@@ -1723,9 +1772,9 @@ the processor was running.
      everything builds and the tests pass.
    - The pieces, in order: the color math (done), the declarations (done),
      writing formulas in C++ (done), the first symbols (done), writing styles
-     in C++, scopes and the store, the evaluator (values, then paints and
-     recipes, then moving between scopes), themes and places, components, the
-     button, fades, and popups.
+     in C++ (done), scopes and the store, the evaluator (values, then paints
+     and recipes, then moving between scopes), themes and places, components,
+     the button, fades, and popups.
    - The first symbols are the ones that the button needs. The others are added
      as the widgets that need them are ported.
    - The lab checks the core's evaluator against its own.
@@ -1769,7 +1818,6 @@ the processor was running.
   help, or should some helpers carry by default, as `raise` does?
 - Should the four helpers that make a base scope be one, with the mode as an
   argument?
-- Is `previous` the right name? (`self` was considered.)
 - **What are the variants called?** `secondary` says how important a button is,
   and `outlined` says how it looks, which stops being true if a theme changes
   it.

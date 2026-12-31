@@ -163,7 +163,7 @@ TEST_CASE("the spot card's paint")
         (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 5));
 }
 
-TEST_CASE("arithmetic, parts and previous")
+TEST_CASE("arithmetic and parts")
 {
     constexpr auto radius
         = style::steps_of<number>([] { return roundness * 12 + 2; });
@@ -189,27 +189,15 @@ TEST_CASE("arithmetic, parts and previous")
             ALIA_STYLE_NUM(0.1f))};
     // clang-format on
     check_steps(fill, expected_fill, 1u << 0);
-
-    // `previous` has the type of whatever it's defining.
-    constexpr auto adjusted = style::steps_of<paint>([] {
-        return style::previous | style::with_border(border_strong);
-    });
-    // clang-format off
-    static alia_style_step const expected_adjusted[] = {
-        ALIA_STYLE_DO_2(WITH_BORDER,
-            ALIA_STYLE_DO_0(PREVIOUS),
-            ALIA_STYLE_SYM(border_strong_declaration))};
-    // clang-format on
-    check_steps(adjusted, expected_adjusted, 1u << 0);
 }
 
 TEST_CASE("the parts of a paint")
 {
     // The parts of anything that's a paint can be read, including a symbol and
-    // `previous`.
+    // a call to a recipe.
     constexpr auto actual = style::steps_of<paint>([] {
         return style::paint(
-                   style::fill_of(style::previous), style::text_of(look))
+                   style::fill_of(soft(primary)), style::text_of(look))
              | style::with_border(style::border_of(look))
              | style::with_border_width(style::border_width_of(look) * 2);
     });
@@ -219,7 +207,9 @@ TEST_CASE("the parts of a paint")
             ALIA_STYLE_DO_2(WITH_BORDER,
                 ALIA_STYLE_DO_2(WITH_TEXT,
                     ALIA_STYLE_DO_1(PAINT,
-                        ALIA_STYLE_PART_OF(FILL, ALIA_STYLE_DO_0(PREVIOUS))),
+                        ALIA_STYLE_PART_OF(FILL,
+                            ALIA_STYLE_CALL_1(soft_declaration,
+                                ALIA_STYLE_SYM(primary_declaration)))),
                     ALIA_STYLE_PART_OF(TEXT,
                         ALIA_STYLE_SYM(look_declaration))),
                 ALIA_STYLE_PART_OF(BORDER,
@@ -249,25 +239,12 @@ TEST_CASE("a state and the working value")
     check_steps(hover, expected, 1u << 0);
 }
 
-TEST_CASE("the type of previous")
+TEST_CASE("the type of a when")
 {
-    // `previous` gets its type from where it's used. Here, it's the color that
-    // the `when` gives when the component isn't hovered.
-    constexpr auto hover = style::steps_of<color>([] {
-        return style::previous | style::when(style::hovered, primary);
-    });
-    // clang-format off
-    static alia_style_step const expected_hover[] = {
-        ALIA_STYLE_DO_3(WHEN,
-            ALIA_STYLE_DO_0(PREVIOUS),
-            ALIA_STYLE_IN_STATE(ALIA_STYLE_HOVERED),
-            ALIA_STYLE_SYM(primary_declaration))};
-    // clang-format on
-    check_steps(hover, expected_hover, 1u << 0);
-
-    // Here, the `when` has the type of `previous`, and that's a number.
+    // It has the type of whatever it chooses between. That's a number here, so
+    // it can be added to.
     constexpr auto radius = style::steps_of<number>([] {
-        return (roundness | style::when(style::hovered, style::previous)) + 1;
+        return (roundness | style::when(style::hovered, 2)) + 1;
     });
     // clang-format off
     static alia_style_step const expected_radius[] = {
@@ -275,7 +252,7 @@ TEST_CASE("the type of previous")
             ALIA_STYLE_DO_3(WHEN,
                 ALIA_STYLE_SYM(roundness_declaration),
                 ALIA_STYLE_IN_STATE(ALIA_STYLE_HOVERED),
-                ALIA_STYLE_DO_0(PREVIOUS)),
+                ALIA_STYLE_NUM(2.f)),
             ALIA_STYLE_NUM(1.f))};
     // clang-format on
     check_steps(radius, expected_radius, 1u << 1);
